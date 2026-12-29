@@ -1717,6 +1717,7 @@ void AzrSetCloudPass(const FAzrCloudPassInput& In)
 			if (Move >= .6f) G.bRingCatch = false;
 			G.SunWas = Copy.SunDir; G.SunFrame = GFrameNumberRenderThread;
 		}
+		if (Copy.SkySerial != G.In.SkySerial) { for (int32 I = 0; I < 2; I++) G.AuxFrom[I] = G.MapFrom[I] = G.ThrFrom[I] = nullptr; G.FaceFrom = nullptr; for (FRHITexture*& R : G.RingFrom) R = nullptr; G.bRingFull = true; }
 		G.In = Copy; G.NewSun = Copy.SunDir; G.NewAway = Copy.AwayB; if (G.bHold) { G.In.SunDir = G.HoldSun; G.In.AwayB = G.HoldAway; }
 		for (int32 I = 0; I < 4; I++) G.Fx[I] = FxRes[I] ? FxRes[I]->GetRenderTargetTexture() : nullptr;
 		for (int32 I = 0; I < 8; I++) G.Tex[I] = Ref[I];

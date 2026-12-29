@@ -9,6 +9,7 @@ class UTextureRenderTarget2D;
 struct FAzrCloudPassInput
 {
 	bool bOn = false;
+	int32 SkySerial = 0;      // 第幾次換天空：變了就把照舊雲算的圖全部重算。不能只比貼圖位址，先刪再載時新圖可能剛好拿到同一個位址
 	UTexture* VolS = nullptr;
 	UTexture* VolV = nullptr;
 	UTexture* VolG0 = nullptr;
