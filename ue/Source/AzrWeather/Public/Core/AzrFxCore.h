@@ -22,7 +22,7 @@ enum Kind : uint8_t { Smoke, Wisp, ExA, ExB, ExBig, Skirt, Fire, FireBall, Flame
 struct PoolDef { int cap, frames; double loopFps, maxPx; bool add; };      // maxPx：畫面高 1080 時一顆最大幾點，再大就改成變淡（網頁 uMax）
 inline const PoolDef& Def(int K) { static const PoolDef D[KindCount] = {{18000, 0, 0, 320, false}, {900, 64, 20, 1100, false}, {160, 25, 0, 1100, false}, {160, 25, 0, 1100, false}, {80, 25, 0, 1100, false}, {4000, 0, 0, 1100, false}, {3000, 0, 0, 400, true}, {120, 64, 0, 1100, true}, {260, 64, 30, 1100, true}}; return D[K]; }
 
-struct Puff { P3 p, v, ax; float r0, g0, b0, a0, r, g, b, a = 0; double life, maxLife, s0, s1, size, drag, rise, rot, spin, cell; uint32_t serial; };      // ax：飛彈尾煙的走向（單位向量），其他是 0
+struct Puff { P3 p, v, ax; float r0, g0, b0, a0, r, g, b, a = 0; double life, maxLife, s0, s1, size, drag, rise, rot, spin, cell; uint32_t serial; bool sea = false; };      // ax：飛彈尾煙的走向（單位向量），其他是 0
 struct Spark { P3 p, v; double life, maxLife; };
 struct Wave { P3 p; double t = 0, life = 1, size = 1, r0 = 0, rv = 0, amp = 1; bool follow = false, full = false; };      // full：不是爆炸（音爆），強度不打對折
 
@@ -58,9 +58,10 @@ public:
 	void Clear() { for (auto& p : pool) p.clear(); sparks.clear(); waves.clear(); debris.clear(); fallers.clear(); tracers.clear(); jets.clear(); lamps.clear(); slugs.clear(); beams.clear(); bursts.clear(); burns.clear(); flashT = 1; }
 
 	P3 axis;      // 接下來冒出來的煙的走向
+	bool spray = false;      // 接下來冒出來的是海的水花：AzrBoom.cpp 照球面切海面、AzrBoomFx.ush 照網頁的明暗上色
 	void Emit(Kind K, P3 p, P3 v, double life, double s0, double s1, double r, double g, double b, double a, double drag = 1.5, double rise = 0, double delay = 0)
 	{
-		const PoolDef& D = Def(K); Puff q; q.p = p; q.v = v; q.ax = axis; q.maxLife = life; q.life = life + delay; q.s0 = q.size = s0; q.s1 = s1; q.r0 = q.r = float(r); q.g0 = q.g = float(g); q.b0 = q.b = float(b); q.a0 = float(a); q.a = K == Fire && delay <= 0 ? float(a) : 0; q.drag = drag; q.rise = rise; q.serial = serial++;
+		const PoolDef& D = Def(K); Puff q; q.p = p; q.v = v; q.ax = axis; q.maxLife = life; q.life = life + delay; q.s0 = q.size = s0; q.s1 = s1; q.r0 = q.r = float(r); q.g0 = q.g = float(g); q.b0 = q.b = float(b); q.a0 = float(a); q.a = K == Fire && delay <= 0 ? float(a) : 0; q.drag = drag; q.rise = rise; q.serial = serial++; q.sea = spray;
 		if (D.frames) { q.rot = K == Flame ? 0 : (R01() - .5) * .6; q.spin = D.loopFps > 0 ? R01() * D.frames : 0; q.cell = q.spin; }
 		else { q.rot = R01() * 6.283185307; q.spin = (R01() - .5) * (D.add ? 2.4 : .5); q.cell = std::floor(R01() * 4); }
 		auto& A = pool[K]; if (int(A.size()) < D.cap) { A.push_back(q); return; }
@@ -93,6 +94,7 @@ public:
 		for (int i = 0; i < 8; i++) { const P3 V = Dir(-.3, 1) * (R(60, 140) * S); Emit(Fire, pos, V, R(.25, .6), 2.2 * S, .6, 1, .8, .45, 1, 1.2, -9.8); }
 		if (Gr)
 		{
+			spray = Sea;
 			for (int i = 0, N = Round(10 + 8 * S); i < N; i++)      // 塵土（海面：水花）貼地往外推
 			{
 				const double a = R01() * 6.283, sp = R(14, 30) * S, c = Sea ? R(.85, .95) : R(.36, .48), L = R(2.5, 4.5), B = R(30, 46) * S;
@@ -117,6 +119,7 @@ public:
 				const double c = R(.1, .2), Dl = R(.3, 1.2), L = R(6, 9), B = R(70, 110) * S; const P3 P{pos.x + R(-4, 4) * S, pos.y + R(-4, 4) * S, Gy + R(8, 20) * S}, V{R(-2, 2), R(-2, 2), R(12, 22) * S};
 				Emit(Wisp, P, V, L, 26 * S, B, c, c, c, .7, .6, 2.5, Dl);
 			}
+			spray = false;
 		}
 		if (!Gr) for (int i = 0, N = size >= 1.5 ? 16 : size >= .8 ? 9 : 0; i < N; i++)      // 碎片
 		{
@@ -136,7 +139,7 @@ public:
 	/** 機砲打中的火花 */
 	void HitSpark(P3 p) { for (int i = 0; i < 4; i++) { const P3 V{R(-40, 40), R(-40, 40), R(-40, 40)}; Emit(Fire, p, V, R(.12, .3), 2.5, .5, 1, .85, .4, 1, 3); } }
 	/** 砲彈落海 */
-	void Splash(P3 p) { Emit(Smoke, p, {0, 0, 14}, .7, 3, 9, .9, .95, 1, .6, 2); }
+	void Splash(P3 p) { spray = true; Emit(Smoke, p, {0, 0, 14}, .7, 3, 9, .9, .95, 1, .6, 2); spray = false; }
 	/** 飛彈尾煙：Prev → P 是這一步（1/60 秒）飛過的一段。發動機燒完後只剩很淡的一條 */
 	void MissileTrail(P3 Prev, P3 P, bool bBurning)
 	{

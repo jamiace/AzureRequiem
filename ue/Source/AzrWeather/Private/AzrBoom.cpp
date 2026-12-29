@@ -149,8 +149,10 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	for (const FQuad& Q : Qs)
 	{
 		if (Q.B) { Burst(*Q.B); continue; }
-		const Puff& S = *Q.Q; const FVector O = Rel(S.p); const double Cs = FMath::Cos(S.rot) * Q.Half, Sn = FMath::Sin(S.rot) * Q.Half; const FVector Y = Up * -Cs + Rt * Sn; FVector X = Rt * Cs + Up * Sn; const double Id = (Q.K == Flame ? 18 : Q.K) + (S.ax.x != 0 || S.ax.y != 0 || S.ax.z != 0 ? .25 : 0); if (Q.K == Flame) X *= .5;      // 貼圖由上往下；火苗的格子是瘦長的。種類多 .25＝飛彈尾煙，材質看到就不做碰到東西的柔邊
-		const int32 V = Vert(O - X - Y, 0, 0, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O + X - Y, 1, 0, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O + X + Y, 1, 1, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O - X + Y, 0, 1, Id, S.cell, Q.A, S.r, S.g, S.b); Quad(V);
+		const Puff& S = *Q.Q; FVector O = Rel(S.p); double Half = Q.Half, Lift = 0;
+		if (S.sea) { const double Z = O | F, Zf = FMath::Max(Z - Half, FMath::Min(Z, 1.0)); Lift = (Z - Zf) / FMath::Max(Half, 1e-3); O *= Zf / Z; Half *= Zf / Z; }      // 水花照球面切海面：看板移到球的最前面，畫面上大小不變（AzrFx_BallSoft）
+		const double Cs = FMath::Cos(S.rot) * Half, Sn = FMath::Sin(S.rot) * Half; const FVector Y = Up * -Cs + Rt * Sn; FVector X = Rt * Cs + Up * Sn; const double Id = (Q.K == Flame ? 18 : Q.K) + (S.ax.x != 0 || S.ax.y != 0 || S.ax.z != 0 ? .25 : S.sea ? -.25 : 0), Cell = S.cell + .4 * Lift; if (Q.K == Flame) X *= .5;      // 貼圖由上往下；火苗的格子是瘦長的。種類多 .25＝飛彈尾煙，材質看到就只柔 2 公尺；少 .25＝海的水花，格號的小數 ÷ .4＝移了幾個半徑
+		const int32 V = Vert(O - X - Y, 0, 0, Id, Cell, Q.A, S.r, S.g, S.b); Vert(O + X - Y, 1, 0, Id, Cell, Q.A, S.r, S.g, S.b); Vert(O + X + Y, 1, 1, Id, Cell, Q.A, S.r, S.g, S.b); Vert(O - X + Y, 0, 1, Id, Cell, Q.A, S.r, S.g, S.b); Quad(V);
 	}
 	for (const Spark& S : Sim.sparks)      // 火星：沿速度拉長 .075 秒，半寬 .5 m、遠處至少距離的 .0028 倍；近處最多 .005 倍（1080 條線約 9 點寬【提案】：網頁沒有上限，從鏡頭旁飛過會變成幾十點寬的白色粗棒）
 	{
