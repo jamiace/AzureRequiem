@@ -36,6 +36,8 @@ SamplerState FlowSmp;
 #if AZR_FLOW
 float FlowT;
 #endif
+float MidTight;         // 中層雲先看高度再讀雜訊（azr.CloudPass.MidTight，AzrCloudVolHigh.ush）
+#define AZRH_TIGHT MidTight
 #include "/Project/AzrWeather/AzrCloudVolSun.ush"
 #include "/Project/AzrWeather/AzrFlatSky.ush"
 #if !AZRP_AUX
