@@ -60,6 +60,7 @@ namespace
 	{
 		FString File, LateFirst; TStaticArray<int32, 2000> Hist{InPlace, 0}; double FrameMax = -1;      // 飛的時候每一張花幾毫秒（半毫秒一格）：平均張數看不出頓
 		TArray<FString> Old; TFuture<void> Writing; FString Ver; double FlyAt = -1, NextPlay = 0; int32 Step = 0, Skies = 0; int64 VramPeak = -1, SharedPeak = -1;      // Old＝之前幾次開的那幾行
+		FIntPoint View{0, 0};
 		 int64 LateAt = 0; int32 Late = 0; double Last = 0, Wrote = 0, Stall = 0, CompileSec = -1, FlySec = 0, CompilePeak = -1, FlyLow = -1; int32 Most = 0, Left = 0, Frames = 0; uint64 Made = 0, MadeWhenFlying = 0; bool bFlying = false, bClean = false; FVector Eye = FVector::ZeroVector, From = FVector::ZeroVector;
 
 		// 修當機那組寫的：玩的時候真的漏編，一次一行（AzrPsoPlan.cpp）。檔案會一直接下去，只算這一趟多出來的
@@ -95,6 +96,7 @@ namespace
 			}
 			if (Now - Wrote >= 1)
 			{
+				if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport) if (const FIntPoint V = GEngine->GameViewport->Viewport->GetSizeXY(); V.X > 0) View = V;      // 每秒記：離開時才問，視窗已經收掉，會寫成 0x0
 				Wrote = Now; int64 Own = -1, Shared = -1; if (Vram(Own, Shared)) { VramPeak = FMath::Max(VramPeak, Own); SharedPeak = FMath::Max(SharedPeak, Shared); }
 				if (!File.IsEmpty()) { ReadLate(); Save(); }
 				if (const int32 S = FlySec >= 10 ? 2 : CompileSec >= 0 ? 1 : 0; S > Step || (S == 2 && Now >= NextPlay)) { Step = S; NextPlay = Now + 60; Play(false); }
@@ -114,7 +116,6 @@ namespace
 			static IConsoleVariable* Slow = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.PsoSlowSec")); static IConsoleVariable* SlowName = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.PsoSlowName"));      // 修當機那組記的；沒有就是沒量到
 			static IConsoleVariable* Missing = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.PsoListMissing"));      // 編完才算數；沒有這個變數＝這一版不會記漏編，兩項都寫 -1
 			double P99 = -1; if (Frames >= 100) { int32 N = 0, I = 0; while (I < 1999 && (N += Hist[I]) < Frames * 99 / 100) I++; P99 = (I + 1) * .5; }      // 第 99 百分位，算到半毫秒
-			FIntPoint View(0, 0); if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport) View = GEngine->GameViewport->Viewport->GetSizeXY();
 			const FPlatformMemoryStats M = FPlatformMemory::GetStats(); const double Mb = 1048576.0;
 			return FString::Printf(TEXT("{\"format\":\"AzrRun1\",\"version\":\"%s\",\"when\":\"%s\",\"to_fly_sec\":%.1f,\"vram_mb\":%.0f,\"vram_shared_mb\":%.0f,\"stage\":\"%s\",\"uptime_sec\":%.1f,\"shaders_most\":%d,\"shaders_left\":%d,\"psos_made\":%llu,\"compile_sec\":%.1f,\"stall_sec\":%.1f,\"fly_sec\":%.1f,\"made_while_flying\":%llu,\"peak_ram_mb\":%.0f,\"peak_commit_mb\":%.0f,\"compile_peak_mb\":%.0f,\"fly_low_mb\":%.0f,\"compile_mem_mb\":%.0f,\"slowest_sec\":%.2f,\"slowest_name\":\"%s\",\"skies\":%d,\"list_missing\":%d,\"late_shaders\":%d,\"late_first\":\"%s\",\"frame_p99_ms\":%.1f,\"frame_max_ms\":%.1f,\"fps\":%.1f,\"view\":\"%dx%d\",\"fly_from_m\":[%.0f,%.0f,%.0f],\"fly_now_m\":[%.0f,%.0f,%.0f],\"gpu\":\"%s\",\"driver\":\"%s\",\"clean_exit\":%s}"),
 				*Ver.ReplaceCharWithEscapedChar(), *FDateTime::Now().ToString(), FlyAt, VramPeak < 0 ? -1.0 : VramPeak / Mb, SharedPeak < 0 ? -1.0 : SharedPeak / Mb,
