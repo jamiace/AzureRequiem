@@ -97,15 +97,18 @@ inline double PuffFade(double t) { return (1 - t) * (1 - t * .3) * Smooth(0, 1, 
 /** 音爆什麼時候炸（網頁 Sim.ts updateBooms）：降到 .95 馬赫以下、而且離上次過了 20 秒才準備好；到 1 馬赫炸一次。導演 42.14：「音爆後面還有兩三次較弱的」 */
 struct BoomOnce { bool armed = false; double since = 99; bool Step(double speed, double dt) { since += dt; const double m = speed / 340; if (m < .95 && since > 20) armed = true; else if (armed && m >= 1) { armed = false; since = 0; return true; } return false; } };
 /** 畫出來的音爆傘濃淡（導演 12-30：減速後、第二次破音速都要慢慢淡掉；網頁版是固定 3.9 秒、第二次一格就沒了）。
- *  第一次破音速和 BoomCone 一模一樣：速度留在 .96 馬赫以上時兩者同值。.96 掉到 .90 跟著速度變淡；要一下子不見的，每 .35 秒剩約三成七，約 1.5 秒看不見【.90、.35 是提案】 */
+ *  第一次破音速、速度留在 .96 馬赫以上：和 BoomCone 同值。.96 掉到 .90 跟著速度變淡；要一下子不見的，每 .25 秒剩約三成七，約 1.5 秒看不見【.90、.25 是提案】
+ *  傘有好幾層疊在一起，I 剩 .03 畫面上還有三成濃，所以淡出的尾巴要一路收到 .0005，不能用直線收（12-30 雲端看到最後 .1 秒突然不見） */
 struct BoomFade
 {
-	double now = 0;
+	double now = 0; bool bSoft = false, bBurst = false;      // bSoft＝正在補的淡出；bBurst＝上一格就是原本 3.9 秒那條
 	double Step(const PlaneState& s, double Since, double dt)
 	{
-		PlaneState Fast; Fast.speed = 0; const double bu = BoomCone(Fast, Since), slow = Clamp((s.speed / 340 - .9) / .06, 0, 1), to = std::max(BoomCone(s, 99), bu * slow);
-		return now = Since < .12 ? to : std::max(to, std::min(now * std::exp(-std::max(dt, 0.0) / .35), now - dt / 3.9));      // 剛炸開的 .12 秒照舊；至少和原本 3.9 秒那樣快
+		PlaneState Still; const double bu = BoomCone(Still, Since), slow = Clamp((s.speed / 340 - .9) / .06, 0, 1), pre = BoomCone(s, 99), to = std::max(pre, bu * slow), left = now * std::exp(-std::max(dt, 0.0) / .25);
+		const bool bAsWas = slow >= 1 && (Since < .12 || bBurst); bSoft = !bAsWas && left > to; bBurst = slow >= 1 && !bSoft && bu > 0 && bu >= pre;
+		return now = bSoft ? left : to;
 	}
+	bool Seen() const { return now > (bSoft ? .0005 : .005); }
 };
 constexpr double PuffAmount = 1.0 / 3;      // 47.03 導演：顆數是 46.87 的三分之一，大小、濃度不變
 }  // namespace azrw::plane
