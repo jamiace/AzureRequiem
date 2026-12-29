@@ -22,7 +22,7 @@ int2 PlMin;      // 飛機在畫面上那一塊的左上角（雙數）
 int2 PlMax;
 int PlShow;
 float4 PlN[3];      // 兩個後燃器噴管的開口：0、1 中心（減掉鏡頭位移的世界座標，公分；w＝開口半徑）、2 朝機尾（w＝多深）
-float4 PlV[16];      // 0～3 天頂、地平線、海、太陽（a＝用幾成）；4 太陽方向；5、6 半球光；7 月光方向、四周實景倍率；8 月光、引擎燈光倍率；9 補光、入夜幾成；10 場景月光；11、12 反算表；13 對比、中間亮度、天空比例；14 太陽換色；15 金屬、亮漆、亮漆粗糙
+float4 PlV[16];      // 0～3 天頂、地平線、海、太陽（a＝用幾成）；4 太陽方向（w＝傍晚用幾成真正的天空）；5、6 半球光；7 月光方向、四周實景倍率；8 月光、引擎燈光倍率；9 補光、入夜幾成；10 場景月光；11、12 反算表；13 對比、中間亮度、天空比例；14 太陽換色；15 金屬、亮漆、亮漆粗糙
 
 Texture2D PlB;      // 引擎原本的 GBufferB（金屬感、反射率、粗糙度、種類），只有 StashPS 用
 Texture2D PlD;      // 引擎原本的 GBufferD（亮漆），只有 StashPS 用
@@ -74,11 +74,18 @@ void AzrPl_Light(int2 p, out float3 X, out float3 Y)
 	S.Rough = min(max(Rough, 0.0525) + g, 1.0); S.CoatRough = min(max(PlV[15].z, 0.0525) + g, 1.0);      // 同 AzrAir_Surf
 	AzrAirSky K; K.Top = PlV[0].rgb; K.Hor = PlV[1].rgb; K.Bot = PlV[2].rgb; K.Sun = PlV[3].rgb; K.Dir = PlV[4].xyz; const float Tg = SceneTexturesStruct.GBufferDTexture.Load(int3(p, 0)).g; K.W = PlV[0].a * Tg * lerp(1.0, Tg * Tg, PlV[15].w);      // 網頁那片傍晚天空很亮很橘，厚雲裡只剩一成也會在機身側面映出一條亮橘色
 	// 每一項都是塗裝的一次式：塗裝當 0 算一次、當 1 算一次就夠。四周實景只讀一次（編譯器會合併兩次裡相同的部分）
+	// 傍晚、日出（azr.F14DuskReal）：補光、半球光的亮度照舊，顏色換成這一面真的朝到的天空和海。朝夕陽那面暖、背光那面偏藍紫都是照出來的，沒有寫死的顏色；核爆的火光映在四周實景裡，也會跟著
+	float3 Hs = PlV[5].rgb, Hg = PlV[6].rgb, Fl = PlV[9].rgb;
+	[branch] if (PlV[4].w > 0.0)
+	{
+		const float3 Yw = float3(0.2126, 0.7152, 0.0722), I = AzrAir_Irr(PlEnv, PlEnvSampler, N); const float l = dot(I, Yw); const float3 t = l > 1e-7 ? I / l : 1.0;
+		Hs = lerp(Hs, t * dot(Hs, Yw), PlV[4].w); Hg = lerp(Hg, t * dot(Hg, Yw), PlV[4].w); Fl = lerp(Fl, t * dot(Fl, Yw), PlV[4].w);
+	}
 	float3 E[2];
 	UNROLL for (int i = 0; i < 2; i++)
 	{
 		const float3 B = (float)i;
-		E[i] = Tc * Op * (AzrAir_Fill(B, Coat, N, S.Nc, V, PlV[9].rgb, 1.0) + AzrAir_Hemi(B, Metal, Coat, lerp(AO, 1.0, Nz.In), N, S.Nc, V, PlV[5].rgb, PlV[6].rgb, 1.0)) + AzrAir_Skin(S, B, Metal, Coat, AO, PlEnv, PlEnvSampler, K, PlV[13].z * PlV[7].w * View.PreExposure, Nz)
+		E[i] = Tc * Op * (AzrAir_Fill(B, Coat, N, S.Nc, V, Fl, 1.0) + AzrAir_Hemi(B, Metal, Coat, lerp(AO, 1.0, Nz.In), N, S.Nc, V, Hs, Hg, 1.0)) + AzrAir_Skin(S, B, Metal, Coat, AO, PlEnv, PlEnvSampler, K, PlV[13].z * PlV[7].w * View.PreExposure, Nz)
 			+ Tc * AzrAir_NozVis(Nz, PlV[7].xyz, 0.02) * AzrAir_Moon(S, B, Metal, Coat, PlV[7].xyz, PlV[8].rgb, 1.0)      // 只照飛機的那盞光：傍晚是很橘的夕陽，雲要擋得住（夜裡 Tc 固定是 1）
 			+ AzrAir_NozVis(Nz, PlV[10].xyz, 0.02) * AzrAir_Moon(S, B, Metal, Coat, PlV[10].xyz, PlV[10].w * float3(0.55, 0.68, 1.0), 1.0);
 	}

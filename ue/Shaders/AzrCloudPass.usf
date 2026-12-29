@@ -1117,7 +1117,7 @@ float3 AzrP_PushOne(float r, float R, float s, float k, bool hi, float z)      /
 {
 	if (R <= 1.0) return 0.0; const float n = hi ? 0.0 : smoothstep(0.2, 0.45, k), lim = (1.8 - 0.35 * n) * R + 1500.0 - 700.0 * n, P = 0.5 - 0.25 * n, W = lim - R, x = (lim - r) / W, xc = clamp(x, 0.0, 1.0), c1 = 2.0 * P * R / W;      // lim、P 同 AzrDis_Reach
 	const float pile = hi ? 0.0 : s * AzrDis_WallOf((r - R) / W) * smoothstep(1500.0, 5000.0, R);
-	if (pile > 0.5) return float3(min(AZRD_PILE * R, r), AZRD_LIFT * pile * AzrDis_WallZ(z), 0.0);      // 雲牆：看得到的多半是疊上來的那批（AzrDis_Pile）
+	if (pile > 0.5) return float3(min(AZRD_PILE * R, r), (AZRD_LIFT + AZRD_PEAK_LIFT * AzrDis_Peak(R)) * pile * AzrDis_WallZ(z), 0.0);      // 雲牆：看得到的多半是疊上來的那批（AzrDis_Pile）
 	return float3(min(s * (P * R * xc * xc + max(R - r, 0.0) * c1), r), (hi ? min(850.0, 0.075 * R) * s * smoothstep(0.3, 1.0, x) : AZRD_WALL * s * AzrDis_WallOf((r - R) / W) * smoothstep(1500.0, 5000.0, R) * AzrDis_WallZ(z)) + (k > 0.05 && !hi ? AZRP_KICK * AzrP_Hit(r, R, k) : 0.0), s * c1 * xc);
 }
 // v＝離鏡頭（引擎座標：北、東、高，m）。傳回上一格的位置減這一格的
