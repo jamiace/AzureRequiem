@@ -43,7 +43,7 @@ inline double NukeCover(const double c[3], const double p[3], double alt, double
 }
 inline bool NukeOver(double t) { return t > kNukeBack; }      // 洞和火光都結束了，可以拿掉
 // 火光：z＝多高（m）、rgb＝網頁版的 blastRadiance()。傳回 false＝沒有火光。en：閃光、餘光各自的亮度（BlastLight.ts 的 uBlastEnergy.x、.y）
-inline bool NukeFire(double alt, double t, float& z, float rgb[3], float en[2] = nullptr)
+inline bool NukeFire(double alt, double t, float& z, float rgb[3], float en[2] = nullptr, double day = 1.0)
 {
 	if (t < 0.0 || t >= 62.0) return false;
 	const double H = alt + 300.0 * std::min(1.0, t / 2.0) + 8000.0 * (1.0 - std::exp(-std::max(0.0, t - 0.8) / 10.0)), a = 300.0 + 900.0 * (1.0 - std::exp(-t / 8.0)), grow = std::min(1.0, t / 1.8);      // 雲帽中心高度、雲帽厚度
@@ -54,6 +54,6 @@ inline bool NukeFire(double alt, double t, float& z, float rgb[3], float en[2] =
 	// 前幾秒加亮：火球在雲層底下時，雲要從裡面亮起來。退得比網頁版慢（3 → 5 秒）：白天 8 秒後雲就只剩太陽的白，金橘色不見了【提案】
 	const double f = fl * 2.8 * 5.0, g = glow * (0.28 + 1.1 * std::exp(-t / 5.0)) * 5.0; if (en) { en[0] = float(f); en[1] = float(g); }
 	const double warm = DisturbSmooth((t - 0.5) / 1.5);      // 閃光的尾巴從白轉金橘，火光的藍收小；7 秒後火光變弱，綠要多一點，不然淡淡的紅加在偏藍的雲上就是粉白。前面亮的時候綠多了會變檸檬黃（ROG 12-29 爆後 1.5～15 秒）【提案】
-	rgb[0] = float(f + g); rgb[1] = float(f * (0.95 - 0.47 * warm) + g * (0.29 + 0.19 * DisturbSmooth((t - 7.0) / 7.0))); rgb[2] = float(f * (0.87 - 0.77 * warm) + g * 0.05); return true;
+	rgb[0] = float(f + g); rgb[1] = float(f * (0.95 - 0.47 * warm) + g * (0.35 + day * (0.19 * DisturbSmooth((t - 7.0) / 7.0) - 0.06))); rgb[2] = float(f * (0.87 - (0.62 + 0.15 * day) * warm) + g * (0.14 - 0.09 * day)); return true;
 }
 }

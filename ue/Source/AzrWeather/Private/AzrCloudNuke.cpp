@@ -138,7 +138,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 			bDisturb = true;
 		}
 		float Z, Rgb[3], En[2];      // 好幾顆時只算照到鏡頭最亮的那一顆（網頁版 main.ts updateNuke 的 lightScore）
-		if (!azrw::NukeFire(N.Alt, N.Age, Z, Rgb, En) || En[0] + En[1] < 0.001f) continue;
+		if (!azrw::NukeFire(N.Alt, N.Age, Z, Rgb, En, azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg())))) || En[0] + En[1] < 0.001f) continue;
 		const double Score = (En[0] + En[1]) / (1.0 + (FMath::Square(N.East - Eye.Y) + FMath::Square(N.North - Eye.X) + FMath::Square(N.Alt - Eye.Z)) / 3.8e8);
 		if (Score > Best)
 		{
