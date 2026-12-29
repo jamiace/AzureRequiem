@@ -1512,11 +1512,12 @@ float AzrP_SeaHaze(float3 dir, float far, float3 cam)
 }
 float3 BlastAt;      // 核爆的火光離鏡頭多遠（引擎座標，m）、多亮（nits；0＝沒有）
 float3 BlastRgb;
+float BlastDust;      // 炸起來的塵土把火光散到整片天空多少（日落、夜裡；白天 0）
 // 核爆照亮爆心附近的天空：網頁版 BlastLight.ts 的 blastSky()，遠方的份量壓低，整片天才不會像罩橘色濾鏡（導演 12-29 准的第 2 項）。島、海、飛機只加遠處那層空氣（VolumetricSky.ts：7.5～18 km 漸入，0.32 倍）
 float3 AzrP_BlastSky(float3 dir, float far)
 {
 	const float d2 = dot(BlastAt, BlastAt), toward = saturate(0.5 + 0.5 * dot(dir, BlastAt * rsqrt(max(d2, 1.0))));
-	return BlastRgb * float3(1.0, 1.1, 1.0) * ((0.008 + 0.065 * exp(-abs(dir.z) / 0.06) + 0.07 * toward * toward * toward + 0.45 * pow(toward, 24.0)) / (1.0 + d2 / 3.8e8) * (far >= 1.6e7 ? 1.0 : 0.32 * smoothstep(7500.0, 18000.0, far) + 0.68 * smoothstep(30000.0, 90000.0, far)) * (1.0 + 4.0 * exp(-abs(dir.z) / 0.08)));      // 貼著海平線看穿的空氣最厚，被火光照亮的也最多：不加的話，近的雲和頭上的雲都是金的，中間剩一條切得很直的深藍（12-29）【提案】
+	return BlastRgb * (float3(1.0, 1.1, 1.0) + float3(0.0, 0.3, 0.6) * saturate(BlastDust * 12.0)) * ((0.008 + BlastDust + 0.065 * exp(-abs(dir.z) / 0.06) + 0.07 * toward * toward * toward + 0.45 * pow(toward, 24.0)) / (1.0 + d2 / 3.8e8) * (far >= 1.6e7 ? 1.0 : 0.32 * smoothstep(7500.0, 18000.0, far) + 0.68 * smoothstep(30000.0, 90000.0, far)) * (1.0 + 4.0 * exp(-abs(dir.z) / 0.08)));      // 貼著海平線看穿的空氣最厚，被火光照亮的也最多：不加的話，近的雲和頭上的雲都是金的，中間剩一條切得很直的深藍（12-29）【提案】
 }
 // 遠處的雲（圈雲、海平線那幾排）走步時沒有算火光，和近處被照亮的雲之間會切出一條水平的暗帶：這裡照離爆心多遠補上，和 AzrVol_Fire 同一個退法【提案】
 float3 AzrP_BlastCloud(float3 dir, float tc)

@@ -63,7 +63,7 @@ inline double NukeDay(double sunZ) { return DisturbSmooth((sunZ - .07) / .27); }
 inline double NukeDusk(double t) { return t <= 0.0 || t >= 130.0 ? 0.0 : DisturbSmooth(t / 1.5) * (1.0 - DisturbSmooth((t - 45.0) / 85.0)); }
 inline double NukeDayAt(double sunZ, double t) { return NukeDay(sunZ) * (1.0 - NukeDusk(t)); }      // 火光的顏色、光圈照「還剩幾成像白天」走，全程就是日落那一套
 // 太陽、天空光往日落那一套走幾成。太陽越高壓得越多，日落、夜裡完全不動
-inline double NukeDimK(double t, double distM, double sunZ) { return NukeDusk(t) * NukeDay(sunZ) * std::clamp(45000.0 / std::max(1.0, distM), 0.0, 1.0); }
+inline double NukeDimK(double t, double distM) { return NukeDusk(t) * std::clamp(45000.0 / std::max(1.0, distM), 0.0, 1.0); }
 inline double NukeExposure(double t, double distM, double day)
 {
 	const double k = DisturbSmooth((NukeGlowT(t) - 3.0) / 18.0), in = DisturbSmooth((t - .05) / .25), f = std::clamp(30000.0 / std::max(1.0, distM), 0.0, 1.0); return 1.0 - in * f * (.72 + .04 * day) * (1.0 - k);
