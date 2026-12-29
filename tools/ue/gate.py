@@ -15,11 +15,11 @@ SIM, JET = "ue/Source/AzureRequiem/Sim/AzrSimNuke.cpp", "ue/Source/AzureRequiem/
 COMBAT, DIST = "ue/Source/AzureRequiem/Game/AzrCombat.cpp", "ue/Source/AzrWeather/Public/Core/AzrCloudDisturb.h"
 DIRECTOR, PASS = "ue/Source/AzrWeather/Private/AzrWeatherDirector.cpp", "ue/Source/AzrWeatherShaders/Private/AzrCloudPass.cpp"
 NUKE = "ue/Source/AzrWeather/Private/AzrCloudNuke.cpp"
-# 導演的話：(原話, 訊息編號)。編號 None＝我們訂的
-KEEP = ("發亮時間3倍，跟核爆持續時間無關，持續時間不變（150、300 秒是我們照這句訂的）", "ApiVvZDqRT4Vs5vRxAWLVp")
+# 導演的話：(原話, 訊息編號, 我們的補充)。編號 None＝我們訂的。原話那格只准放他打的字
+KEEP = ("發亮時間3倍，跟核爆持續時間無關，持續時間不變", "ApiVvZDqRT4Vs5vRxAWLVp", "150、300 秒是我們照這句訂的")
 FOV = ("直向30度，橫向照著換算", "U8BxS1GPY79JKvbsZJmvKM")
 KNOCK = ("衝擊波沒有把飛機掀飛，我只要你重做視覺效果，你不要連掀飛也拿掉好嗎", "PsaxPo1MuWhEreKpnvdiSU")
-SOUND = ("武器聲音、配樂、網頁版已經提供，照用就好／敵機也要做好（0.60.0～0.60.2 三包都沒有聲音）", "NEAuEje8Ha22B7GbdxUBji")
+SOUND = ("武器聲音、配樂、網頁版已經提供，照用就好／敵機也要做好", "NEAuEje8Ha22B7GbdxUBji", "0.60.0～0.60.2 三包都沒有聲音，是素材沒進包")
 OURS = lambda s: (s, None)
 def cvar(name): return r'TEXT\("' + re.escape(name) + r'"\),\s*(-?[\d.]+)f?'
 # 已經定案的數值：叫什麼、檔案、怎麼找、應該是多少、導演的話
@@ -41,6 +41,7 @@ CVARS = {m.group(0): v[3] for v in VALUES for m in [re.search(r"azr\.[A-Za-z.]+$
 class Bad(list):
     def add(self, where, what, said, fix):
         q = "導演「%s」（%s%s）" % (said[0], MSG, said[1]) if said[1] else "我們訂的：" + said[0]
+        if len(said) > 2: q += "。" + said[2]
         self.append("✗ %s\n    哪裡：%s\n    依據：%s\n    怎麼改：%s" % (what, where, q, fix))
 
 def strip(t):
@@ -128,7 +129,7 @@ def index(p):
 def older(bad):
     """本來就有的兩支檢查，一起跑"""
     jobs = [(n, said, fix, subprocess.Popen([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue", n)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)) for n, said, fix in (
-        ("shader_defuse_check.py", ("不用變淡!!!!!!!!（近處雲變淡刪掉的那幾個函式不准回來；先定義再用是我們訂的）", "USKyWfjbvV6Ar6bk1uezk5"), "照上面列的檔名和行數改：先用後定義就把函式搬到前面，用到刪掉的函式就刪那一行"),
+        ("shader_defuse_check.py", ("不用變淡!!!!!!!!", "USKyWfjbvV6Ar6bk1uezk5", "指近處雲變淡那幾個刪掉的函式不准回來；函式先定義再用是我們訂的"), "照上面列的檔名和行數改：先用後定義就把函式搬到前面，用到刪掉的函式就刪那一行"),
         ("flat_world_check.py", ("地球曲率也她媽給我拿掉　不要只改一項而沒改到相關，你做錯一萬次了", "UpBaVtKosgwbGczsfoSY9k"), "把往下彎的公式拿掉，遠處一律平的，見 ue/docs/flat-world.md"))]
     for n, said, fix, p in jobs:
         out = p.communicate()[0].decode("utf-8", "replace")
