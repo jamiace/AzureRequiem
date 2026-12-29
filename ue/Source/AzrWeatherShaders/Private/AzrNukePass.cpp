@@ -26,8 +26,8 @@ static TAutoConsoleVariable<int32> CVarGrade(TEXT("azr.Nuke.Grade"), 1, TEXT("1�
 
 namespace
 {
-enum EKind { Sea, Shell, Flash, Wall, KindNum };      // 同 AzrNukePass.usf
-constexpr int32 kTris[KindNum] = {48 * 48 * 2, 64 * 40 * 2, 2, 160 * 6 * 2};
+enum EKind { Sea, Shell, Flash, Wall, Ring, KindNum };      // 同 AzrNukePass.usf
+constexpr int32 kTris[KindNum] = {48 * 48 * 2, 64 * 40 * 2, 2, 160 * 6 * 2, 160 * 12 * 2};
 
 BEGIN_SHADER_PARAMETER_STRUCT(FAzrNukeParams, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
@@ -323,8 +323,8 @@ FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUn
 		if (S.bWarm) { azrw::NukeShape Q; Q.sx = Q.sy = Q.sz = 0; for (int32 K = 0; K < KindNum; K++) Draw(EKind(K), Q); Draw(Flash, Q, 2.f); Volume(S, FIntRect(R.Min, R.Min + FIntPoint(FMath::Min(16, R.Width()), FMath::Min(16, R.Height()))), 0.f); continue; }
 		const auto One = [&](EKind Kind, const azrw::NukeShape& Q, float Side = 0.f) { if (Q.on) Draw(Kind, Q, Side); };
 		// 半圓殼和水牆的背面那一半在煙的後面，先畫；朝鏡頭的那一半在煙的前面，後畫。以前殼整個最後畫，背面的白霧蓋在煙柱上，海平線的地方切出一條直線（12-29）
-		One(Sea, O.sea); One(Shell, O.shell, -1.f); One(Wall, O.wall, -1.f); Volume(S, R, 1.f); One(Flash, O.flash); One(Flash, O.air, 2.f);      /* 2＝空氣被煙照亮 */
-		One(Wall, O.wall, 1.f); One(Shell, O.shell, 1.f);
+		One(Sea, O.sea); One(Shell, O.shell, -1.f); One(Wall, O.wall, -1.f); for (const azrw::NukeShape& Q : O.ring) One(Ring, Q, -1.f); Volume(S, R, 1.f); One(Flash, O.flash); One(Flash, O.air, 2.f);      /* 2＝空氣被煙照亮 */
+		for (const azrw::NukeShape& Q : O.ring) One(Ring, Q, 1.f); One(Wall, O.wall, 1.f); One(Shell, O.shell, 1.f);
 	}
 	return Cover;
 }

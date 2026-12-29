@@ -16,8 +16,8 @@ static Vol VS, VV; static Noise SH; using std::log2;
 #include <random>
 int main(int c, char **v)
 {
-	const std::string a = v[1]; VS.load(a + "/S.u8", 2048, 64, 1); VV.loadV(a); const float E = -32900, N = -28200;
-	for (float t : {-1.f, 1.f, 3.f, 8.f, 15.f, 30.f, 45.f, 55.f, 70.f, 90.f, 120.f, 132.f, 300.f})
+	const std::string a = v[1]; VS.load(a + "/S.u8", 2048, 64, 1); VV.loadV(a); SH.load(a + "/shape.u8", 128); const float E = -32900, N = -28200;
+	for (float t : {-1.f, 1.f, 3.f, 8.f, 11.f, 15.f, 30.f, 45.f, 55.f, 70.f, 90.f, 120.f, 132.f, 300.f})
 	{
 		azrw::CloudDisturb d{}; if (t >= 0 && !azrw::NukeHole(E, N, 1500, t, d)) continue; { auto f = [](const float *q) { return F4(q[0], q[1], q[2], q[3]); }; const float z[4] = {}; AzrDis_Set(f(d.a), f(d.b), f(z), f(z)); }
 		const float R = t < 0 ? 22000 : d.a[2] * AzrDis_Hole(d.b[0]), R2 = t < 0 ? 41000 : d.a[3]; std::atomic<long> n{0}, bad{0}, deep{0}; std::atomic<long> go_{0}; std::atomic<int> worst{0};

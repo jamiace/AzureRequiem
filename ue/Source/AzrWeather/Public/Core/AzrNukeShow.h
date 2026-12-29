@@ -6,7 +6,7 @@
 #include "AzrCloudDisturb.h"
 namespace azrw {
 struct NukeShape { bool on = false; double e = 0, n = 0, z = 0, sx = 1, sy = 1, sz = 1; float k0[4] = {}; };      // 一片或一顆：中心、大小（東、高、北）、上色用的數字
-struct NukeShow { NukeShape sea, wall, flash, shell, air; };
+struct NukeShow { NukeShape sea, wall, flash, shell, air, ring[2]; };
 constexpr double kNukeBright = 5.0;
 // 衝擊波掃過海面的白環、閃光、衝擊波殼（煙和火球在下面的 NukeVolume）。c：爆心（東、北相對於鏡頭；高＝離海面）；camZ：鏡頭離海面多高；ground：爆心附近的地面高度（海＝0）；humidity：晴 .8、陰 1、雨 1.25
 inline NukeShow NukeUpdate(double t, double ce, double cn, double alt, double camZ, double ground, double humidity)
@@ -16,6 +16,13 @@ inline NukeShow NukeUpdate(double t, double ce, double cn, double alt, double ca
 	const auto k = [](float* v, double a, double b = 0, double c = 0, double d = 0) { v[0] = float(a); v[1] = float(b); v[2] = float(c); v[3] = float(d); };
 	// 煙自己的光把四周的空氣照亮：離蘑菇頭多遠，那條視線上的光就照距離變弱（公式在 AzrNukePass.usf）。跟著煙裡的火一起亮、一起退【提案：多亮】
 	if (t > 1.0) { const double u = NukeCool(t), H = alt + 300.0 * std::min(1.0, t / 2.0) + 8000.0 * (1.0 - std::exp(-std::max(0.0, t - 0.8) / 10.0)), s = DisturbSmooth((t - 1.0) / 3.0) * (1.0 - DisturbSmooth((u - 12.0) / 54.0)) * NukeLeft(t); if (s > .004) { set(o.air, H, 2.4, 1, 1); k(o.air.k0, .30 * s, 800.0 + 3200.0 * (1.0 - std::exp(-t / 9.0)), DisturbSmooth((u - 8.0) / 26.0)); } }
+	// 蘑菇雲上面留下的兩圈震波環：震波掃過高空那層濕空氣，凝出兩圈又扁又寬的薄雲，留在原來的高度，蘑菇頭從底下升上來（導演 12-29 15:50；樣子照 Castle Bravo 第 36.6 秒）。低的那圈繞在蘑菇頭外面，高的那圈在頭頂上；慢慢變寬、變淡，120 秒散完【提案：高度、半徑、停留多久】
+	for (int i = 0; i < 2; i++)
+	{
+		const double z = alt + (i ? 10400.0 : 7700.0), R0 = i ? 5900.0 : 8600.0, t0 = std::pow(std::hypot(z - alt, R0) / 2400.0, 1.0 / .72), x = t - t0; if (x <= 0.0 || t >= 120.0) continue; const double g = 1.0 - std::exp(-x / 25.0);
+		NukeShape& s = o.ring[i]; set(s, z, R0 * (.92 + .26 * g), (i ? 220.0 : 280.0) * (.7 + .8 * g), (i ? 1500.0 : 2000.0) * (.6 + .7 * g));
+		const double T = NukeGlowT(t); k(s.k0, DisturbSmooth(x / 2.5) * (1.0 - DisturbSmooth((t - 50.0) / 70.0)), i * 5.3 + t * .006, (.3 + .7 * std::exp(-std::max(0.0, T - 5.0) / 9.0)) * NukeLeft(t));
+	}
 	if (t >= 25.0) return o;
 	const double pulse = t < 0.04 ? t / 0.04 : std::exp(-(t - 0.04) / 0.16), ball = std::min(1.0, t / 0.12) * std::exp(-t / 4.0), glow = std::min(1.0, t) * (0.4 + 0.6 * std::exp(-std::max(0.0, t - 6.0) / 12.0)), Rs = NukeShockR(t), hum = std::min(1.3, humidity);
 	// 閃光，之後變成火球四周的光暈：火球亮到鏡頭裡暈開一大圈，由白轉橘，約 12 秒收完，跟著火球往上【提案】
@@ -41,8 +48,8 @@ inline NukeVol NukeVolume(double t, double altM)
 	const double H = alt + .3 * std::min(1.0, t / 2) + 8 * (1 - std::exp(-e / 10)), A = (.4 + 2.6 * (1 - std::exp(-t / 9))) * grow * (1 + .22 * sm((t - 30) / 60)), a = (.3 + 1.18 * (1 - std::exp(-t / 8))) * (.35 + .65 * grow);      // 環加粗三成：雲帽才像一團往外翻的煙，不像一片飛碟（協調者、驗收 12-29）
 	const double Rb = 1.55 * (1 - std::exp(-t / .38)) * (1 + .1 * std::min(1.0, t / 3)) * (1 - .72 * sm((t - 2.2) / 7)), sv = std::max(.02, sm((t - 1) / 5));
 	const double top = (H - a * .3) * sv, rs = (.17 + .33 * (1 - std::exp(-t / 10))) * 1.15 * std::max(.05, sv) * (1 + .75 * sm((t - 14) / 40)), surgeR = 7.0 * (1 - std::exp(-e / 9)), surgeH = (.30 + .50 * std::min(1.0, t / 10)) * sm(e / 1.6) * (1 - .45 * sm((u - 26) / 40));
-	// 熱度：3～20 秒中心白熱，38 秒起慢慢冷（原本 16 秒起、66 秒全暗；放慢 3 倍，散的時候裡面還在亮，導演 12-29「維持發亮久300%」）；火牆亮到 83 秒；翻騰：前 16 秒每秒 .41 弧度，到 40 秒慢成 .08，不停（第 5 項）
-	const double heat = 3.6 * std::exp(-t / 2.5) + 2.4 * (1 - sm((u - 16) / 50)), wave = 2.4 * (1 - sm((u - 12) / 18)), x = std::clamp((t - 16) / 24, 0.0, 1.0), roll = .5 * (.16 * t + .66 * (t - 24 * x * x * x * (1 - x / 2) - std::max(0.0, t - 40)));      // .5：翻騰速度一半（導演 12-29）
+	// 熱度：3～20 秒中心白熱，38 秒起慢慢冷（原本 16 秒起、66 秒全暗；放慢 3 倍，散的時候裡面還在亮，導演 12-29「維持發亮久300%」）；火牆亮到 83 秒；翻騰：前 16 秒每秒 .205 弧度，到 40 秒慢成 .04，不停（第 5 項）
+	const double heat = 3.6 * std::exp(-t / 2.5) + 2.4 * (1 - sm((u - 16) / 50)), wave = 2.4 * (1 - sm((u - 12) / 18)), x = std::clamp((t - 16) / 24, 0.0, 1.0), roll = .25 * (.16 * t + .66 * (t - 24 * x * x * x * (1 - x / 2) - std::max(0.0, t - 40)));      // .25：3d560708 的四分之一（導演 12-29 13:06「翻騰速度50%」、15:50「再慢50%」）
 	return {{{float(t), float(alt), float(H), float(A)}, {float(a), float(Rb), float(rs), float(top)}, {float(surgeR), float(surgeH), float(heat), float(u)}, {0.f, 0.f, float(roll), float(.175 * t)}}, float(std::clamp((t - kNukeThin) / (kNukeSmoke - kNukeThin), 0.0, 1.0)), float(wave)};
 }
 // 縮光圈：閃光退開時整個畫面縮到不到三成，3 秒起慢慢張開、27 秒全開；這段時間火光比太陽亮，朝爆心的一面是金橘、背面是暗的（導演 12-29 准的第 2 項；幾成、幾秒是【提案】）
@@ -54,6 +61,6 @@ inline double NukePass(double t, double distM) { const double tp = std::pow(std:
 inline double NukeDay(double sunZ) { return DisturbSmooth((sunZ - .07) / .27); }
 inline double NukeExposure(double t, double distM, double day)
 {
-	const double k = DisturbSmooth((t - 3.0) / 18.0), in = DisturbSmooth((t - .05) / .25), f = std::clamp(30000.0 / std::max(1.0, distM), 0.0, 1.0); return 1.0 - in * f * (.72 + .04 * day) * (1.0 - k);
+	const double k = DisturbSmooth((NukeGlowT(t) - 3.0) / 18.0), in = DisturbSmooth((t - .05) / .25), f = std::clamp(30000.0 / std::max(1.0, distM), 0.0, 1.0); return 1.0 - in * f * (.72 + .04 * day) * (1.0 - k);
 }
 }

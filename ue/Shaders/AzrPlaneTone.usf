@@ -11,6 +11,7 @@ Texture2D PtColor;
 Texture2D PtBase;
 Texture2D PtNg;      // 隔點算時材質交出來的（AzrPlaneLight.usf 的 PlColor）；PtNgOn＝0 沒有
 float PtNgOn;
+float PtDusk;      // 傍晚用幾成真正的天空
 float PtCloud;      // 傍晚厚雲：用幾成（AzrPlaneLight.usf 的 AzrPl_Cloud）
 int2 PtMin;
 float4 PtI0;
@@ -55,6 +56,8 @@ void MainPS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
 	//   取平均和三色最大那個的中間：傍晚的太陽是橘的，照平均算紅先到頂，機翼從橘變成亮黃；全照最大的算又收太多，整架像橘色紙板（兩種都拍過）【提案】
 	const float Tg = SceneTexturesStruct.GBufferDTexture.Load(int3(px, 0)).g, Tc = lerp(1.0, Tg * Tg * Tg, PtCloud);      // 厚雲：太陽還看得到幾成（同 AzrPlaneLight.usf 的 AzrPl_Cloud）
 	const float e0 = sqrt(max(scene.x, max(scene.y, scene.z)) * dot(scene, 0.3333)) / max(sqrt(max(paint.x, max(paint.y, paint.z)) * dot(paint, 0.3333)), 0.05), Le = log(max(e0, 1.0)), e1 = e0 <= 1.0 ? e0 : exp(0.1 * Le + 0.26 * (1.0 - exp(-Le * 0.9 / 0.26))); if (PtKp.x > 1.0) scene *= e1 / max(e0, 1e-3);
+	// 傍晚照真正的天空上色時（azr.F14DuskReal），機身和天空要過同一道白平衡，不然天空是紫的、機身映出來卻是青的
+	const float3 wa = float3(dot(scene, PtWb0.xyz), dot(scene, PtWb1.xyz), dot(scene, PtWb2.xyz)); scene = lerp(scene, max(float3(dot(wa, float3(1.7050515, -0.6217907, -0.0832587)), dot(wa, float3(-0.1302571, 1.1408029, -0.0105482)), dot(wa, float3(-0.0240033, -0.1289688, 1.1529717))), 0.0), PtDusk);
 	const float3 c = scene * 1.75, v = float3(dot(c, float3(0.59719, 0.35458, 0.04823)), dot(c, float3(0.07600, 0.90834, 0.01566)), dot(c, float3(0.02840, 0.13383, 0.83777)));      // 1.75＝曝光 1.05 ÷ .6
 	const float3 o = (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);
 	const float3 d = max(float3(dot(o, float3(1.60475, -0.53108, -0.07367)), dot(o, float3(-0.10208, 1.10813, -0.00605)), dot(o, float3(-0.00327, -0.07276, 1.07602))), 0.0);
