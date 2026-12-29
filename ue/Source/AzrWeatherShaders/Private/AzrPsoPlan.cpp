@@ -91,7 +91,8 @@ void AzrPsoPlanStart()
 	FString Rec; bRecord = FParse::Value(FCommandLine::Get(), TEXT("AzrShaderList="), Rec);      // 記名單時不先編名單上的，不然舊名單會全部算成用到
 	TSet<TPair<FName, int32>> Want; for (const FUsed& U : Used) if (U.Name && !bRecord) Want.Add({FName(U.Name), U.Perm});
 	int32 All = 0, Found = 0; TSet<FName> Kinds; for (const TPair<FName, int32>& W : Want) Kinds.Add(W.Key);
-	EachCompute([&](FShaderType* T, int32 P) { All++; const bool bOurs = FCString::Strncmp(T->GetName(), TEXT("FAzr"), 4) == 0 && !AzrCloudPassUnused(T, P), bWant = Want.Contains({FName(T->GetName()), P}); if (bWant) Found++; if (bOurs || bWant) { Jobs.Add({T, P}); Known.Add({T, P}); } else if (Kinds.Contains(FName(T->GetName()))) Rest.Add({T, P}); });
+	FPlatformTypeLayoutParameters Layout; Layout.InitializeForCurrent(); const EShaderPermutationFlags Flags = GetShaderPermutationFlags(Layout);
+	EachCompute([&](FShaderType* T, int32 P) { All++; const bool bOurs = FCString::Strncmp(T->GetName(), TEXT("FAzr"), 4) == 0 && !AzrCloudPassUnused(T, P), bWant = Want.Contains({FName(T->GetName()), P}); if (bWant) Found++; if (bOurs || bWant) { Jobs.Add({T, P}); Known.Add({T, P}); } else if (Kinds.Contains(FName(T->GetName())) && T->GetGlobalShaderType()->ShouldPrecachePermutation(GMaxRHIShaderPlatform, P, Flags) == EShaderPermutationPrecacheRequest::Precached) Rest.Add({T, P}); });      // 引擎自己說不用先編的不補：這張顯示卡用不到的排列硬編會被拒絕，ROG 每趟 30 個
 	UE_LOG(LogTemp, Display, TEXT("[AzrPsoPlan] 運算著色器全部 %d 個，要編 %d 個；名單 %d 個，這一包裡有 %d 個；進遊戲後再補 %d 個"), All, Jobs.Num(), Want.Num(), Found, Rest.Num());
 	CVarMissing->Set(bRecord ? 0 : Want.Num() - Found, ECVF_SetByCode);
 	DefaultMaterial();

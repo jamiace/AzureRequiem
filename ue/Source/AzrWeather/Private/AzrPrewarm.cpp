@@ -19,6 +19,8 @@ namespace
 		TEXT("azr.CloudPass.Stride=1;azr.CloudPass.Fast=0;azr.CloudPass.Core=0.1"),
 		TEXT("azr.OceanSkip=0"),
 		TEXT("azr.OceanSkip=1;azr.F14EnvSave=7"),
+		// 換天空那一格雲還沒畫好，畫面格式和平常不同（R11G11B10），傍晚的光暈前置步驟就要另一份著色器。讀取時白天、傍晚各輪 8 格，所以連開 5 次（20 格）才兩種都畫得到
+		TEXT("azr.CloudPass.NoAA=0"), TEXT("azr.CloudPass.NoAA=0"), TEXT("azr.CloudPass.NoAA=0"), TEXT("azr.CloudPass.NoAA=0"), TEXT("azr.CloudPass.NoAA=0"),
 	};
 	constexpr int32 kSwitchFrames = 4, kDrawFrames = 30, kQuiet = 20;      // 開關各用幾格、至少畫幾格、最後連續幾格沒有新著色器才算好【提案】
 	constexpr double kStuck = 120;      // 連續幾秒沒有進展就算卡住：畫面寫原因，繼續等【提案】
