@@ -92,16 +92,28 @@ float AzrFx_Mist(float2 Uv, float2 Kind, float A, float3 N, float3 V, float Time
 	const float2 q = Uv * 2.0 - 1.0; const float r = length(q), nz = AzrFx_N(q / max(r, 1e-3) * 2.2 + float2(10.0 + r * 4.0 - Time * 2.0, 3.0));
 	return 1.0 - pow(1.0 - clamp(A * (Kind.x < 3.5 ? smoothstep(0.16, 0.62, r + (nz - 0.5) * 0.12) * (1.0 - smoothstep(lerp(0.74, 0.25, Kind.y), 1.0, r + (nz - 0.5) * 0.16)) : AzrFx_G((r - 0.84) / 0.085) * (0.7 + 0.3 * nz)), 0.0, 0.95) * (1.0 - smoothstep(0.88, 1.0, r) * (Kind.x < 3.5)), Kind.x < 3.5 ? AZRFX_BOOM_THICK : 1.0);
 }
+// 海面上的煙團當成一顆球來切（網頁 Effects.ts:173 SPHERE_DEPTH）：平的看板碰到海會切出一條直線，球面是中間靠前、邊緣靠後，交界是彎的。
+//   看板已經由 C++ 沿視線往鏡頭移到球的最前面（畫面上的大小、位置不變），W＝移了幾個半徑（0～1）。SceneD、PixD＝後面的東西、看板的深度（cm），Fade＝幾公分內淡掉。回傳還剩幾成
+float AzrFx_BallSoft(float2 Uv, float W, float SceneD, float PixD, float Fade)
+{
+	const float h = PixD * ResolvedView.ViewSizeAndInvSize.w / ResolvedView.ViewToClip[1][1] / max(length(ddx(Uv)), 1e-6), r = h * PixD / max(PixD - W * h, 0.001 * PixD); const float2 q = Uv * 2.0 - 1.0;      // h 看板的半寬、r 原本那顆的半徑
+	return saturate((SceneD - PixD - W * r * (1.0 - sqrt(saturate(1.0 - dot(q, q))))) / Fade);
+}
 // 水氣是一團霧，太陽從哪邊照都會散出來：當成正對太陽、反照率 .5 的面（霧往四面八方散，朝鏡頭約一半）【提案】；天空那份取上、下、朝鏡頭三個方向平均
 float3 AzrFx_MistAmb(float3 V, TextureCube Env, SamplerState Smp) { return (AzrAir_Env(Env, Smp, float3(0, 0, 1), 5.0) + AzrAir_Env(Env, Smp, float3(0, 0, -1), 5.0) + AzrAir_Env(Env, Smp, V, 5.0) + AzrAir_Env(Env, Smp, -V, 5.0)) * 0.25; }
 float3 AzrFx_MistLit(float3 V, TextureCube Env, SamplerState Smp) { return AzrFx_MistAmb(V, Env, Smp) + ResolvedView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * (0.5 / 3.14159265); }      // 太陽＝第一盞大氣燈；這裡沒算雲投下來的影子
 // 煙團的明暗，照網頁 Effects.ts 的煙：當成一顆有起伏的球，向陽面亮、背光面暗，再乘貼圖的明暗（網頁最多三成五跟著天色，這裡的陽光、天光是真的亮度，全部跟著）
-float AzrFx_PuffShade(float2 Uv, float2 Kind, float3 V, Texture2D Puff, SamplerState SP)
+float AzrFx_PuffLit(float2 Uv, float3 V)      // 這一點朝太陽幾成（網頁的 lit）
 {
-	const float2 q = Uv - 0.5, dx = ddx(Uv), dy = ddy(Uv); if (Kind.x > 0.5) return 1.0;      // 尾跡、音爆傘是純色
+	const float2 q = Uv - 0.5, dx = ddx(Uv), dy = ddy(Uv);
 	const float det = dx.x * dy.y - dx.y * dy.x; float2 p = abs(det) > 1e-12 ? float2(q.x * dy.y - q.y * dy.x, q.y * dx.x - q.x * dx.y) / det : 0.0; p *= 2.0 * length(q) / max(length(p), 1e-6);      // 貼圖轉過角度，換回畫面上的左右上下
 	const float3 n = normalize(ResolvedView.ViewRight * p.x * 0.9 - ResolvedView.ViewUp * p.y * 0.9 + V * sqrt(max(0.05, 1.0 - dot(p, p) * 0.8)));
-	const float lit = saturate(dot(n, ResolvedView.AtmosphereLightDirection[0].xyz) * 0.6 + 0.45); const float2 c = float2(fmod(round(Kind.y), 2.0), floor(round(Kind.y) / 2.0)) * 0.5;
+	return saturate(dot(n, ResolvedView.AtmosphereLightDirection[0].xyz) * 0.6 + 0.45);
+}
+float AzrFx_PuffShade(float2 Uv, float2 Kind, float3 V, Texture2D Puff, SamplerState SP)
+{
+	const float2 dx = ddx(Uv), dy = ddy(Uv); if (Kind.x > 0.5) return 1.0;      // 尾跡、音爆傘是純色
+	const float lit = AzrFx_PuffLit(Uv, V); const float2 c = float2(fmod(round(Kind.y), 2.0), floor(round(Kind.y) / 2.0)) * 0.5;
 	return 0.97 * (0.78 + 0.27 * lit) * (0.72 + 0.4 * Puff.SampleLevel(SP, c + clamp(Uv, 0.01, 0.99) * 0.5, max(log2(max(max(length(dx), length(dy)) * 256.0, 1e-4)), 0.0)).r);
 }
 // 後燃器後面的熱浪：背景在畫面上晃多少（網頁 PostFX.ts 的 plume）。Uv.x 沿軸 0～1、Uv.y 橫向幾個半寬；Along 沿軸幾個半寬；A＝最大晃動（畫面高的比例）
