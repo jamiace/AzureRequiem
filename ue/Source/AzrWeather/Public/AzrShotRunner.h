@@ -95,6 +95,9 @@ private:
 	bool bFlyDump = false;
 	bool bFlyWeatherDone = false;      // -AzrFlyWeather=天氣@秒 已經切過
 	int32 FlyEvery = 1;      // -AzrFlyEvery=n：每 n 格存一張圖（長時間錄影用）
+	bool FlyAgain();
+	TArray<FString> FlyQueue;      // -AzrFlyAgain 還沒做的指令
+	FString FlyExec;      // 這一趟起飛後打的指令，空的＝照命令列 -AzrFlyExec
 	double FlyTime = 0;
 	double FlyLastReal = 0;
 	FString FlyCsv;
