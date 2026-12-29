@@ -19,9 +19,9 @@ inline NukeShow NukeUpdate(double t, double ce, double cn, double alt, double ca
 	// 蘑菇雲上面留下的兩圈震波環：震波掃過高空那層濕空氣，凝出兩圈水霧，留在原來的高度，蘑菇頭從中間升上來（導演 12-29 15:50；樣子照 Castle Bravo 第 36.6 秒）。兩圈都比蘑菇頭寬、一上一下：環要細，中間看得到天空才認得出是圈，寬了就像一片抹開的雲；慢慢變寬、變淡，120 秒散完【提案：高度、半徑、停留多久】
 	for (int i = 0; i < 2; i++)
 	{
-		const double z = alt + (i ? 9700.0 : 7000.0), R0 = i ? 7250.0 : 9100.0, t0 = std::pow(std::hypot(z - alt, R0) / 2400.0, 1.0 / .72), x = t - t0; if (x <= 0.0 || t >= 120.0) continue; const double g = 1.0 - std::exp(-x / 25.0);
-		NukeShape& s = o.ring[i]; set(s, z, R0 * (.92 + .26 * g), (i ? 200.0 : 220.0) * (.8 + .4 * g), (i ? 760.0 : 900.0) * (.7 + .5 * g));
-		const double T = NukeGlowT(t); k(s.k0, DisturbSmooth(x / 2.5) * (1.0 - DisturbSmooth((t - 50.0) / 70.0)), i * 5.3 + t * .006, (.3 + .7 * std::exp(-std::max(0.0, T - 5.0) / 9.0)) * NukeLeft(t));
+		const double z = alt + (i ? 9700.0 : 7000.0), R0 = i ? 7250.0 : 9100.0, t0 = std::pow(std::hypot(z - alt, R0) / 2400.0, 1.0 / .72), x = t - t0; if (x <= 0.0 || t >= 120.0) continue; const double g = 1.0 - std::exp(-x / 25.0), wide = DisturbSmooth((t - 30.0) / 70.0);
+		NukeShape& s = o.ring[i]; set(s, z, R0 * (.92 + .26 * g), (i ? 200.0 : 220.0) * (.8 + .4 * g) * (1.0 + .5 * wide), (i ? 760.0 : 900.0) * (.7 + .5 * g) * (1.0 + .8 * wide));
+		const double T = NukeGlowT(t); k(s.k0, DisturbSmooth(x / 2.5) * (1.0 - DisturbSmooth((t - 40.0) / 80.0)), i * 5.3 + t * .006, (.3 + .7 * std::exp(-std::max(0.0, T - 5.0) / 9.0)) * NukeLeft(t));
 	}
 	if (t >= 25.0) return o;
 	const double pulse = t < 0.04 ? t / 0.04 : std::exp(-(t - 0.04) / 0.16), ball = std::min(1.0, t / 0.12) * std::exp(-t / 4.0), glow = std::min(1.0, t) * (0.4 + 0.6 * std::exp(-std::max(0.0, t - 6.0) / 12.0)), Rs = NukeShockR(t), hum = std::min(1.3, humidity);
@@ -59,6 +59,11 @@ inline double NukeVeil(double t, double distM) { return t < 0.0 || t > 4.5 ? 0.0
 inline double NukePass(double t, double distM) { const double tp = std::pow(std::max(1.0, distM) / 2400.0, 1.0 / .72), x = t - tp; return x < -.15 || x > 1.2 ? 0.0 : .92 * (x < 0.0 ? DisturbSmooth((x + .15) / .15) : std::exp(-x / .34) * (1.0 - DisturbSmooth((x - .5) / .7))) * std::clamp(30000.0 / std::max(1.0, distM), .15, 1.0); }
 // day：太陽多高（NukeDay）。白天的太陽把火光洗成粉白，光圈多縮一些、照在雲海島上的火光照比例補回去：火光一樣亮，太陽變暗，雲才會是金黃（驗收第 3 版）。原本縮到 .14，飛機全黑、整張像入夜（ROG 第 5 版），改 .24、張開快六秒【提案】
 inline double NukeDay(double sunZ) { return DisturbSmooth((sunZ - .07) / .27); }
+// 不管幾點引爆，整個場景的光都像日落那一張（導演 12-29 17:53「我要让核爆的整个场景光线都像日落那一张的感觉一样」）：火球出來就把太陽、天空光真的壓低、轉成日落的暖紫，火光當主光；45～130 秒慢慢還給原本的時刻【提案：幾秒】
+inline double NukeDusk(double t) { return t <= 0.0 || t >= 130.0 ? 0.0 : DisturbSmooth(t / 1.5) * (1.0 - DisturbSmooth((t - 45.0) / 85.0)); }
+inline double NukeDayAt(double sunZ, double t) { return NukeDay(sunZ) * (1.0 - NukeDusk(t)); }      // 火光的顏色、光圈照「還剩幾成像白天」走，全程就是日落那一套
+// 太陽、天空光往日落那一套走幾成。太陽越高壓得越多，日落、夜裡完全不動
+inline double NukeDimK(double t, double distM, double sunZ) { return NukeDusk(t) * NukeDay(sunZ) * std::clamp(45000.0 / std::max(1.0, distM), 0.0, 1.0); }
 inline double NukeExposure(double t, double distM, double day)
 {
 	const double k = DisturbSmooth((NukeGlowT(t) - 3.0) / 18.0), in = DisturbSmooth((t - .05) / .25), f = std::clamp(30000.0 / std::max(1.0, distM), 0.0, 1.0); return 1.0 - in * f * (.72 + .04 * day) * (1.0 - k);

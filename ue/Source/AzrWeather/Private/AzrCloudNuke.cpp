@@ -139,13 +139,13 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 			bDisturb = true;
 		}
 		float Z, Rgb[3], En[2];      // 好幾顆時只算照到鏡頭最亮的那一顆（網頁版 main.ts updateNuke 的 lightScore）
-		if (!azrw::NukeFire(N.Alt, N.Age, Z, Rgb, En, azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg())))) || En[0] + En[1] < 0.001f) continue;
+		if (!azrw::NukeFire(N.Alt, N.Age, Z, Rgb, En, azrw::NukeDayAt(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg())), N.Age)) || En[0] + En[1] < 0.001f) continue;
 		const double Score = (En[0] + En[1]) / (1.0 + (FMath::Square(N.East - Eye.Y) + FMath::Square(N.North - Eye.X) + FMath::Square(N.Alt - Eye.Z)) / 3.8e8);
 		if (Score > Best)
 		{
 			Best = Score; Lit = 1.0;      // 海、島、飛機和雲都照足（導演 12-29 准的第 2 項；之前 .8 秒後壓到兩成，整張地圖看不出被照亮）；遠方的天空另外在 AzrP_BlastSky 壓低
 			DisFireAt = FVector4f(float(N.East - WindOffsetYM), float(N.North - WindOffsetXM), Z, 0.f);
-			const double Far = FVector::Dist(FVector(N.East, N.North, N.Alt), FVector(Eye.Y, Eye.X, Eye.Z)), Up = azrw::NukeExposure(N.Age, Far, 0) / azrw::NukeExposure(N.Age, Far, azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg()))));
+			const double Far = FVector::Dist(FVector(N.East, N.North, N.Alt), FVector(Eye.Y, Eye.X, Eye.Z)), Up = azrw::NukeExposure(N.Age, Far, 0) / azrw::NukeExposure(N.Age, Far, azrw::NukeDayAt(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg())), N.Age));
 			DisFire = FVector4f(FVector3f(Rgb[0], Rgb[1], Rgb[2]) * float(Up), 0.f); BlastEn = FVector2f(En[0], En[1]) * float(Up);
 			bDisturb = true;
 		}
@@ -165,6 +165,16 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	if (!bOk && bDisturb && !bWas) UE_LOG(LogAzrDisturb, Warning, TEXT("MPC_AzrTrueSun 沒有核彈的參數：海面和島上的雲影不會有洞。重跑 ue/Scripts/build_cloud_vol_sun.py 和 build_ground_content.py（AZR_GROUND_ONLY=ocean_v2）"));
 	bDisturbSent = !bDisturb;
 	FlowSent = FlowT;
+}
+
+FLinearColor AAzrWeatherDirector::NukeDimNow() const
+{
+	static TAutoConsoleVariable<FString> CVarDim(TEXT("azr.Nuke.DuskLight"), TEXT(".20,.135,.155"), TEXT("白天引爆時，太陽和天空光的紅、綠、藍剩幾成；1,1,1＝不壓"));
+	TArray<FString> V; CVarDim.GetValueOnGameThread().ParseIntoArray(V, TEXT(",")); if (V.Num() < 3 || !CloudNukes.Num()) return FLinearColor::White;
+	const float D[3] = {FCString::Atof(*V[0]), FCString::Atof(*V[1]), FCString::Atof(*V[2])};
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0); const FVector Eye = Cam ? Cam->GetCameraLocation() / 100.0 : FVector::ZeroVector;
+	double K = 0.0; for (const FCloudNuke& N : CloudNukes) K = FMath::Max(K, azrw::NukeDimK(N.Age, FVector::Dist(FVector(N.North, N.East, N.Alt), Eye), FMath::Sin(FMath::DegreesToRadians(SunElevationDeg()))));
+	return FLinearColor(float(FMath::Lerp(1.0, D[0], K)), float(FMath::Lerp(1.0, D[1], K)), float(FMath::Lerp(1.0, D[2], K)), float(1.0 - K));
 }
 
 double AAzrWeatherDirector::NukeCover(const FVector& CamM, const FVector& AtM) const
