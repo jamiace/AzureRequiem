@@ -23,6 +23,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/FileHelper.h"
@@ -610,8 +611,7 @@ bool AAzrShotRunner::InitFly(const FString& Arg)
 	bFlyDump = FParse::Param(FCommandLine::Get(), TEXT("AzrFlyDump"));
 	FParse::Value(FCommandLine::Get(), TEXT("AzrFlyEvery="), FlyEvery);
 	FlyEvery = FMath::Max(1, FlyEvery);
-	OutDir = TEXT("D:/Azure_Unreal/ue_shots/auto");
-	FParse::Value(FCommandLine::Get(), TEXT("AzrShotDir="), OutDir);
+	if (FlyExec.IsEmpty() && FlyQueue.Num() == 0 && FlyTime <= 0) OutDir = TEXT("D:/Azure_Unreal/ue_shots/auto"), FParse::Value(FCommandLine::Get(), TEXT("AzrShotDir="), OutDir);
 	OutDir.ReplaceInline(TEXT("\\"), TEXT("/"));
 	IFileManager::Get().MakeDirectory(*OutDir, true);
 	FlyCsv = TEXT("frame,sim_s,alt_ft,real_ms,x_m,y_m,z_m,yaw,pitch,roll,vfov,hour,cloud_dx_m,cloud_dy_m\n");
@@ -750,7 +750,7 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 		FlyTime += DeltaSeconds * Skip;
 		PlaceFly(FlyTime);
 		FString FX;      // -AzrFlyExec=指令：飛到第 2 格時在主控台打這個指令（ProfileGPU 看一格的時間花在哪）
-		if (Frames == 2 && GEngine && FParse::Value(FCommandLine::Get(), TEXT("AzrFlyExec="), FX, false)) GEngine->Exec(GetWorld(), *FX);
+		if (Frames == 2 && GEngine && (FlyExec.IsEmpty() ? FParse::Value(FCommandLine::Get(), TEXT("AzrFlyExec="), FX, false) : !(FX = FlyExec).IsEmpty())) GEngine->Exec(GetWorld(), *FX);
 		// -AzrFlyWeather=rain@5：飛到第 5 秒時切成這種天氣，照遊戲裡的過渡慢慢變（錄晴轉雨用）
 		FString FW, FWName, FWAt;
 		if (!bFlyWeatherDone && FParse::Value(FCommandLine::Get(), TEXT("AzrFlyWeather="), FW, false) && FW.Split(TEXT("@"), &FWName, &FWAt) && FlyTime >= FCString::Atod(*FWAt))
@@ -789,9 +789,29 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 		return;
 	}
 	if (Now - StageStart < 3.0 || GJpgPending > 0) return;      // 等最後幾張截圖寫完
+	if (FlyAgain()) return;
 	Stage = EStage::Done;
 	NaniteWatch().Report(OutDir);
 	FPlatformMisc::RequestExit(false, TEXT("AzrFly"));
+}
+
+// -AzrFlyAgain=檔案：雲端載入一次要十幾分鐘，所以飛完不關，等這個檔出現。每行一個主控台指令（例如 recompileshaders changed），
+//   「fly 路線檔 每秒幾格 輸出資料夾 [起飛後打的指令…]」＝從頭再飛一趟，「quit」＝關掉。一趟飛完自動接下一行
+bool AAzrShotRunner::FlyAgain()
+{
+	FString File; if (!FParse::Value(FCommandLine::Get(), TEXT("AzrFlyAgain="), File)) return false;
+	TArray<FString> Lines;
+	if (FPaths::FileExists(File)) { FFileHelper::LoadFileToStringArray(Lines, *File); IFileManager::Get().Delete(*File); FlyQueue = Lines; }
+	if (FlyQueue.Num() == 0) { FPlatformProcess::Sleep(1.f); return true; }
+	const FString L = FlyQueue[0]; FlyQueue.RemoveAt(0); TArray<FString> W; L.ParseIntoArrayWS(W); if (W.Num() == 0) return true;
+	UE_LOG(LogAzrShots, Display, TEXT("再飛指令：%s"), *L);
+	if (W[0] == TEXT("quit")) { FlyQueue.Reset(); return false; }
+	if (W[0] != TEXT("fly") || W.Num() < 4) { GEngine->Exec(GetWorld(), *L); return true; }
+	FlyPath.Reset(); FlyArgs.Reset(); OutDir = W[3]; IFileManager::Get().MakeDirectory(*OutDir, true); FlyExec.Reset(); for (int32 I = 4; I < W.Num(); I++) FlyExec += (I > 4 ? TEXT(" ") : TEXT("")) + W[I];
+	InitFly(TEXT("@") + W[1]); FlyTime = 0; ReadyAt = 0; Frames = 1; StageStart = FPlatformTime::Seconds();
+	static double Step = 0.0; Step = 1.0 / FMath::Max(FCString::Atod(*W[2]), 0.1);      // 一格幾秒要在遊戲這一拍以外設，在裡面設會被引擎還原（5.9）
+	static const FDelegateHandle Begin = FCoreDelegates::OnBeginFrame.AddLambda([] { if (Step > 0.0) { FApp::SetFixedDeltaTime(Step); Step = 0.0; } });
+	GEngine->Exec(GetWorld(), TEXT("azr.Nuke clear")); return true;
 }
 
 void AAzrShotRunner::Finish()

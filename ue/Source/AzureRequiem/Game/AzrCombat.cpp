@@ -53,7 +53,7 @@ void FAzrCombat::Reset(EAzrFight InMode)
 	MissionRoster R = defaultRoster(); R.allies[0].aircraft = "F-14"; Rearm(R.allies[0]); if (!bBattle) { R.allies.resize(1); R.waves.clear(); } else if (int32 Few = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrWaves="), Few) && Few > 0 && Few < int32(R.waves.size())) R.waves.resize(Few);      // 測試用：只打前幾波
 	 R.settings.story = false; R.settings.freeFlight = !bBattle; R.settings.mission = "D01"; Wrecks.Reset(); Paths.Reset(); Passed.Reset(); HitStop = 0;
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->ClearCloudNukes();
-	Sim = MakeUnique<azr::sim::Sim>(R); Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
+	Sim = MakeUnique<azr::sim::Sim>(R); Sim->empLate = true; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
 	Sim->flyPlayer = [this](Aircraft& A, double) { if (Fly) A.state.fromCore(*Fly); };
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrGod"))) Sim->cheats.noDamage = true;      // 測試用：打不死，才測得到打贏的結尾
 	if (!bRange) { Tune.Reset(); return; }
@@ -137,8 +137,9 @@ void FAzrCombat::Step(double Dt, const azr::AircraftState& Air, const azr::Contr
 	for (auto& W : Sim->nukeWaves)      // 衝擊波掃過鏡頭：大震一下（main.ts:1374）。光先到、震後到
 	{
 		const double Far = FVector::Dist(D(W.p), Eye); if (W.heard || nukeShockR(W.t + Dt) < Far) continue; W.heard = true;      // 不能只看「這一小步剛好掃過」：鏡頭每格才動一次，迎面飛會直接跨過波前
-		const double K = FMath::Clamp(30000 / FMath::Max(1., Far), .25, 1.); Cam->AddShake(1.2 * K); Shake->Pulse(1, 1, 1.6, false, FPlatformTime::Seconds()); if (Sound.IsValid()) Sound->Play(azrsnd::Play::Nuke, 0, 0, K);
+		const double K = FMath::Clamp(30000 / FMath::Max(1., Far), .25, 1.); Cam->AddShake(1.6 * K); NukeQuake = 1.6 * K; Shake->Pulse(1, 1, 1.6, false, FPlatformTime::Seconds()); if (Sound.IsValid()) { Sound->Play(azrsnd::Play::Nuke, 0, 0, K); Sound->Play(azrsnd::Play::NukeRumble, 0, 0, K); }
 	}
+	if (NukeQuake > .02) { Cam->HoldShake(NukeQuake); NukeQuake *= FMath::Exp(-Dt / 1.8); }      // 震動拖 4、5 秒慢慢退（網頁版半秒就停）
 	Sim->step(Dt); if (Range) Range->update(Dt); else StepBgm(); Events(); if (InBattle()) Planes(Dt);
 }
 
@@ -156,6 +157,8 @@ void FAzrCombat::Jam(azr::ControlInput& In, double Dt) { if (Sim && !Range && !S
 void FAzrCombat::Knock(azr::AircraftState& Air, double Dt, bool bAfter)
 {
 	if (!Sim) return; const Aircraft& Me = *Sim->player;
+	static const bool bLog = FParse::Param(FCommandLine::Get(), TEXT("AzrKnockLog"));      // 測試用：震波前後每 .25 秒印飛機的左右傾、被推多快、被翻多快
+	if (bLog && bAfter && !Sim->nukeWaves.empty() && FMath::Fmod(Sim->time, .25) < Dt) UE_LOG(LogTemp, Display, TEXT("掀飛 爆後 %.2f 秒：離爆心 %.0f m、波前 %.0f m、推 %.1f m/s、翻 %.2f 弧度/秒、機頭 (%.2f %.2f %.2f)、機背朝上 %.2f、桿 滾 %.2f 拉 %.2f"), Sim->nukeWaves[0].t, Me.pos().distanceTo(Sim->nukeWaves[0].p), nukeShockR(Sim->nukeWaves[0].t), Me.blastDrift.length(), Me.tumble.length(), Air.fwd.x, Air.fwd.y, Air.fwd.z, Air.up.y, Me.input.roll, Me.input.pitch);
 	if (bAfter) { if (const Vector3& V = Me.blastDrift; V.lengthSq() > 0) Air.pos = azr::V3(Air.pos.x + V.x * Dt, Air.pos.y + V.y * Dt, Air.pos.z + V.z * Dt); }
 	else if (Me.tumble.lengthSq() > 0) { FlightState S; S.fromCore(Air); azr::sim::Sim::Spin(S, Me.tumble, Dt); S.toCore(Air); }
 }
@@ -327,4 +330,9 @@ FString FAzrCombat::Report() const
 {
 	if (!Sim) return FString(); const Aircraft& Me = *Sim->player; const WeaponSlot* W = Me.weapons->current(); const LockState* L = Me.weapons->locks.empty() ? nullptr : &Me.weapons->locks[0]; const auto S = [](const std::string& V) { return FString(UTF8_TO_TCHAR(V.c_str())); };
 	return FString::Printf(TEXT("兵裝 %s、目標 %s（%.0f m）、鎖定 %.0f%%%s、空中飛彈 %d 枚、砲彈 %d 發、開砲 %.0f 發中 %.0f、飛彈 %.0f 枚中 %.0f、標靶命中 %d、熱焰彈放 %.0f 次"), W ? *S(W->def->name) : TEXT("無"), Me.target ? *S(Me.target->def->shortName) : TEXT("無"), Me.target ? Me.target->pos().distanceTo(Me.pos()) : 0.0, L ? L->progress * 100 : 0.0, L && L->locked ? TEXT("（鎖定）") : TEXT(""), int32(Sim->missiles.size()), int32(Sim->bullets.size()), Me.stats.gunFired, Me.stats.gunHits, Me.stats.mslFired, Me.stats.mslHits, Range ? Range->totalHits : 0, double(Me.stats.flaresUsed)) + (Mode != EAzrFight::Battle ? FString() : FString::Printf(TEXT("、第 %d 波、場上敵機 %d 架、還剩 %d 架、我擊墜 %.0f 架、耐久 %.0f%%、朝我來的飛彈 %d 枚、殘骸 %d、近的敵機 %.0f m%s"), Sim->wave, Sim->enemiesOnField(), Sim->enemiesRemaining(), double(Me.stats.kills), Hull() * 100, int32(Me.incoming.size()), Wrecks.Num(), [this, &Me]() { double B = 1e9; for (const Aircraft* A : Sim->enemies()) if (A->active()) B = FMath::Min(B, A->pos().distanceTo(Me.pos())); return B; }(), Sim->result.empty() ? TEXT("") : *(TEXT("、結果 ") + S(Sim->result) + TEXT(" ") + S(Sim->resultReason))));
+}
+
+double FAzrCombat::NukeWhite() const
+{
+	double K = 0; if (Sim) for (const auto& W : Sim->nukeWaves) if (W.t < 1.8) K = FMath::Max(K, 1 - FMath::SmoothStep(.3, 1.8, W.t)); return K;
 }

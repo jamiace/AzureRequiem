@@ -57,6 +57,8 @@ public:
 	}
 	/** 從鏡頭（m）看過去，後面那一點被蕈狀雲擋住幾成：爆炸、煙是最後才畫的半透明，不問這個就會畫在蕈狀雲前面 */
 	double NukeCover(const FVector& CamM, const FVector& AtM) const;
+	/** 島的高度圖（北、東中心和邊長在 Box，m）：核爆的光在海上投山影用。沒有就 false */
+	bool IsleHeightMap(UTexture2D*& Tex, FLinearColor& Box) const { Tex = IcHeight; Box = FLinearColor(float(IcBox.X), float(IcBox.Y), float(IcBox.Z), 1.f); return IcHeight != nullptr; }
 	bool HasNuke() const { return CloudNukes.Num() > 0; }
 	void WarmCloudDisturb() { bWarmDisturb = true; }      // 等開場時每格呼叫：先用「雲被核爆推開」那一版著色器畫（推開的量是 0，畫面不變），第一次用到才不會卡
 	/** 島的影子裡補多少天空光（0～1）：太陽或月亮越平、越直，補得越少，影子越黑 */
@@ -231,6 +233,8 @@ private:
 	void UpdateIsleCloudMap();
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> IcRT;            // 三張輪流
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> IcMid;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> BlastShadeMid;      // 核爆點光的山影
+	bool bBlastShadeTried = false;
 	UPROPERTY(Transient) TObjectPtr<class UTexture2D> IcHeight;
 	FVector IcBox = FVector::ZeroVector;                                              // 中心北、中心東、一邊長（m）
 	bool bIcTried = false;
@@ -243,6 +247,7 @@ private:
 	bool bShTried = false;
 	int32 ShPrev = 0, ShCur = 0, ShBuild = 0, ShHave = 0, ShTile = 0;              // ShHave＝有幾張能用
 	float ShOwe = 0.f;                                                                // 照秒數畫時欠了幾塊（azr.CloudShadowSec）
+	int32 ShCatch = 0;                                                                // 按住改時間：還要快畫幾張才追得上太陽
 	double ShSlow = 1.0;                                                              // 照秒數畫時一張要多幾倍格數
 	int32 ShTurn[3] = {};                                                             // 每張圖轉幾度、順光方向幾格（0＝不轉）
 	FVector2D ShCenter[3] = {};                                                       // 每張的中心（m，東、北，已扣掉風）
@@ -308,6 +313,7 @@ private:
 	struct FCloudNuke { double East, North, Alt, Age; };      // 世界座標（m）。洞和蕈狀雲都固定在爆心，雲從旁邊飄過去（同網頁版 cloudBlast.ts 的 worldXZ）
 	TArray<FCloudNuke, TInlineAllocator<3>> CloudNukes;      // [0]＝最新的
 	FVector4f DisA[2], DisB[2], DisFireAt, DisFire;
+	FVector2f BlastEn = FVector2f(0.f, 0.f);      // 火光裡閃光、火球各多少（引擎那盞燈用）
 	float DisturbSec = 2.f;      // 有核彈時：雲影、立體陽光、天空拍攝幾秒更新完一輪（洞擴大得快時短一點）
 	bool bDisturb = false, bDisturbFast = false, bDisturbSent = true, bWarmDisturb = false, bWarmNuke = false;
 	float NukeHoldWas = -1.f;

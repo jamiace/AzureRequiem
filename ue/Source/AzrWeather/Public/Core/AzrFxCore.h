@@ -338,6 +338,4 @@ inline bool WaveOnScreen(const Wave& w, double Dist, double TanHalf, double& Rad
 	Radius = std::max(M / (Dist * TanHalf) * .5, w.rv > 0 ? .004 : .07 * e + .006); if (Radius > 1.2) return false;
 	K = std::pow(1 - w.t, 1.5) * std::min(1.0, w.t * 12) * .9 * w.amp * (w.full ? 1 : .5); DepthM = std::max(2.0, Dist - M); return true;
 }
-/** 遠近分層（fxOrder.ts）：遠的一整層先畫，同一層裡才照種類 */
-inline int Band(double D2) { static const double E[] = {60, 150, 400, 900, 2000, 4000, 8000, 16000, 32000}; int b = 0; for (double e : E) if (D2 < e * e) b++; return b; }
 }  // namespace azrw::fx

@@ -226,7 +226,7 @@ void AAzrF14::StepEnv(const FVector& At)
 	// 開場、瞬間移動、換時間（太陽一格走超過 0.5 度）：六面都過時，重新拍滿
 	const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
 	const FVector Sun = Dir ? FRotator(Dir->GetSun().elevationDeg, Dir->GetSun().azimuthDeg, 0.0).Vector() : FVector::UpVector;
-	if (FVector::DistSquared(At, EnvAt) > FMath::Square(50000.0) || FVector::DotProduct(Sun, EnvSun) < 0.99996) EnvWarm = 0;
+	if (FVector::DistSquared(At, EnvAt) > FMath::Square(50000.0) || FVector::DotProduct(Sun, EnvSun) < 0.99996) { EnvWarm = bEnvWarmed ? FMath::Max(CVarF14EnvWarm.GetValueOnGameThread() - 24, 0) : 0; bEnvFresh = true; }      // 開場拍滿 60 格；之後換位置、換時間只要 24 格：重飛的黑幕只有 .9 秒，60 格拍不完，亮回來還有一兩秒每格多十幾毫秒【提案】
 	EnvAt = At; EnvSun = Sun;
 	const bool bAll = CVarF14EnvFaces.GetValueOnGameThread() <= 0 || EnvWarm < CVarF14EnvWarm.GetValueOnGameThread();
 	EnvWarm++;
@@ -235,7 +235,8 @@ void AAzrF14::StepEnv(const FVector& At)
 	for (USceneCaptureComponent* C : {static_cast<USceneCaptureComponent*>(EnvCap.Get()), static_cast<USceneCaptureComponent*>(EnvFaceCap.Get())}) C->ShowFlags.SetDynamicShadows(!(Save & 2));
 	// 引擎每個畫面（主畫面、四周實景）都先算一組「半透明東西受光」的立體圖。這個遊戲會受光的半透明只有座艙玻璃，它逐像素打光，不讀這組圖
 	if (static IConsoleVariable* const Tv = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TranslucencyLightingVolume")); Tv && bool(Save & 4) != bNoTransVolume) { bNoTransVolume = Save & 4; Tv->Set(bNoTransVolume ? 0 : 1, ECVF_SetByCode); }
-	if (bAll) { EnvFace = -1; EnvStep = 0; if (EnvWarm == 1) EnvHistory = MakeShared<FAzrEnvHistory, ESPMode::ThreadSafe>(); return; }
+	if (bAll) { EnvFace = -1; EnvStep = 0; if (bEnvFresh) EnvHistory = MakeShared<FAzrEnvHistory, ESPMode::ThreadSafe>(); bEnvFresh = false; return; }
+	bEnvWarmed = true;
 	if (Pace > 0)
 	{
 		const float Change = EnvHistory->Change.exchange(0.f); if (Change > CVarF14EnvFast.GetValueOnGameThread()) { if (EnvDense <= 0) UE_LOG(LogAzrF14, Verbose, TEXT("四周實景變得快（差 %.2f），改成密集拍"), Change); EnvDense = 30; } else if (EnvDense > 0) EnvDense--;

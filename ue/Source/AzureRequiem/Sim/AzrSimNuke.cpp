@@ -183,7 +183,7 @@ double Sim::nukeInterference(Aircraft& ac) {
   double strength = 0;
   for (const NukeWave& w : nukeWaves) {
     const double t = w.t, near = jsPow(clamp(1 - ac.pos().distanceTo(w.p) / 45000, 0, 1), 1.3), env = t < 3 ? 1 : t < 45 ? 0.22 + 0.78 * jsm::exp(-(t - 3) / 9) : std::max(0.0, 0.22 * (51 - t) / 6);
-    strength = std::max(strength, near * env);
+    strength = std::max(strength, near * env * (empLate ? 0.12 + 0.88 * clamp((t - 5) / 2, 0, 1) : 1));
   }
   return strength;
 }

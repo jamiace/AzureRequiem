@@ -213,18 +213,19 @@ AzrCardHit AzrCard_At(Texture2D TC, SamplerState CS, Texture2D TT, SamplerState 
 	AzrCardHit R; float el = 57.29578 * asin(clamp(To.z, -1.0, 1.0)), fe = clamp((el - AZR_CARD_EL.x) / AZR_CARD_EL.y, 0.0, 2.999), e0 = floor(fe); fe -= e0;
 	float f = frac(atan2(To.y, To.x) / 6.2831853) * 16.0, i0 = floor(f), u = f - i0; u = smoothstep(0.25, 0.75, u); fe = smoothstep(0.2, 0.8, fe);
 	float pxm = AZR_CARD_M * min(length(qx), length(qy)), fine = AZR_ISL_FILTER * smoothstep(AZR_CARD_FINE.x, AZR_CARD_FINE.y, pxm), sf = 1.0 + lerp(AZR_CARD_SOFT, 1.0, fine) * (AzrCanopy_Soft(pxm) - 1.0); qx = qx * sf; qy = qy * sf;
-	float2 sz = float2(0.125, 0.125), gx = float2(qx.x, -qx.y) * sz, gy = float2(qy.x, -qy.y) * sz, p = float2(q.x + 0.5, 0.5 - q.y); float4 s = float4(0.0, 0.0, 0.0, 0.0); float w = 0.0;
+	float2 sz = float2(0.125, 0.125), gx = float2(qx.x, -qx.y) * sz, gy = float2(qy.x, -qy.y) * sz, p = float2(q.x + 0.5, 0.5 - q.y); float4 s = float4(0.0, 0.0, 0.0, 0.0); float2 to = float2(0.0, 0.0); float w = 0.0;      // to＝亂數、遮蔽
 	for (int k = 0; k < 4; k++)
 	{
 		float ia = k == 0 || k == 2 ? i0 : i0 + 1.0, wk = (k == 0 || k == 2 ? 1.0 - u : u) * (k < 2 ? 1.0 - fe : fe);
 		if (wk < 0.01) continue;
 		ia = ia > 15.5 ? 0.0 : ia; float col = ia > 7.5 ? ia - 8.0 : ia, row = (ia > 7.5 ? 1.0 : 0.0) + 2.0 * (e0 + (k < 2 ? 0.0 : 1.0));
 		float4 c = TC.SampleGrad(CS, (p + float2(col, row)) * sz, gx, gy); s = s + float4(c.x * c.w, c.y * c.w, c.z * c.w, c.w) * wk;
+		// 遮蔽要和顏色一起混：以前只讀最近的一張，視線每轉 22.5 度（仰角 20 度）整棵樹的明暗、自己的影子就一格換掉【提案】
+		float4 x = TT.SampleGrad(TS, (p + float2(col, row)) * sz, gx, gy); to = to + float2(x.x, x.z) * (c.w * wk);
 	}
 	float low = smoothstep(-0.05, -0.12, q.y) * smoothstep(0.12, 0.90, pxm) * smoothstep(2.0, 1.1, pxm) * smoothstep(0.55, 0.30, To.z);      // 離地 3 m 以下的細樹幹：遠了比一個畫面點還細會整根不見，樹看起來浮在半空；補粗到剛好留得住。更遠、從高處往下看不補，不然變成一條條黑短線【提案】
 	R.cov = saturate(s.w * (1.0 + AZR_CARD_TRUNK * low)) * lerp(1.0, 0.72, saturate((sf - 1.0) / max(AZR_CARD_SOFT * (AZR_CAN_SOFTX - 1.0), 1e-3))); w = 1.0 / max(s.w, 1e-3); float2 n = float2(s.x * w * 2.0 - 1.0, s.y * w * 2.0 - 1.0); R.v = s.z * w;
-	float ib = floor(f + 0.5); ib = ib > 15.5 ? 0.0 : ib; float cb = ib > 7.5 ? ib - 8.0 : ib, rb = (ib > 7.5 ? 1.0 : 0.0) + 2.0 * (e0 + (fe > 0.5 ? 1.0 : 0.0));
-	float4 x = TT.SampleGrad(TS, (p + float2(cb, rb)) * sz, gx, gy); R.t = x.x; R.open = lerp(x.z, 0.66, AZR_CARD_FLAT * fine); R.v = lerp(R.v, 0.85, AZR_CARD_FLAT * fine); R.v = lerp(R.v, max(R.v, 0.55), low); R.open = lerp(R.open, max(R.open, 0.50), low);
+	R.t = to.x * w; R.open = lerp(to.y * w, 0.66, AZR_CARD_FLAT * fine); R.v = lerp(R.v, 0.85, AZR_CARD_FLAT * fine); R.v = lerp(R.v, max(R.v, 0.55), low); R.open = lerp(R.open, max(R.open, 0.50), low);
 	n = n * (1.0 - 0.5 * AZR_CARD_FLAT * fine); R.n = normalize(float3(n.x, n.y, sqrt(saturate(1.0 - dot(n, n))))); return R;
 }
 static const float2 AZR_CARD_TOWARD = float2(0.50, 0.93);      // 視線離太陽 60 度開始壓、22 度以內壓到底：引擎的葉片透光到那麼近才強，壓太早樹會變成深綠的剪影
