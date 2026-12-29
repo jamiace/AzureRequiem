@@ -268,11 +268,13 @@ FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUn
 	FGlobalShaderMap* Map = GetGlobalShaderMap(View.GetFeatureLevel());
 
 	FRDGTextureRef SmokeFar = GSystemTextures.GetBlackDummy(GB);      // 剛畫好的那朵煙：最前面多遠、透過幾成
+	// 煙前面那份雲只照最近的那顆算（AzrNukeFront）：別顆拿去用，沒算到的地方是空的，煙柱一條條深色、雲變灰方塊（ROG 12-30 兩顆同框）。別顆照雲的距離分前後
+	FVector NearAt = FVector::ZeroVector; double NearD = MAX_dbl; for (const FAzrNukeShot& S : G.Shots) if (const double D = FVector::DistSquared(S.PosM, Cam); D < NearD) { NearD = D; NearAt = S.PosM; }
 	const auto Volume = [&](const FAzrNukeShot& S, const FIntRect& Vr, float Fade)
 	{
 		FNukeVol O; if (const FNukeVol* Had = !S.bWarm ? Frame(GB, View).Vol.FindByPredicate([&S](const FNukeVol& V) { return V.PosM == S.PosM && V.Age == S.Age; }) : nullptr) O = *Had; else O = DrawVolume(GB, View, ViewUB, Depth, S, Vr, Cam); SmokeFar = O.Far;
 		auto* Y = GB.AllocParameters<FAzrNukeCompPS::FParameters>();
-		Y->View = ViewUB; Y->CloudTex = Cloud; Y->DistTex = Dist; Y->VolTex = O.Col; Y->VolFar = O.Far; Y->FrontTex = CloudFront ? CloudFront : GSystemTextures.GetBlackDummy(GB); Y->bFront = CloudFront ? 1.f : 0.f; Y->VolSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); Y->SceneDepth = Depth;
+		Y->View = ViewUB; Y->CloudTex = Cloud; Y->DistTex = Dist; Y->VolTex = O.Col; Y->VolFar = O.Far; const bool bNear = CloudFront && (S.bWarm || S.PosM == NearAt); Y->FrontTex = bNear ? CloudFront : GSystemTextures.GetBlackDummy(GB); Y->bFront = bNear ? 1.f : 0.f; Y->VolSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); Y->SceneDepth = Depth;
 		Y->ViewMin = Vr.Min; Y->CloudSize = R.Size(); Y->VolSize = O.Size; Y->VolUv = FVector2f(1.f / O.Size.X, 1.f / O.Size.Y); Y->VolStep = float(kVolStep); Y->Haze = FVector4f(G.HazeCol, G.HazeM.X); Y->HazeEnd = G.HazeM.Y; Y->Fade = Fade;
 		Y->RenderTargets[0] = FRenderTargetBinding(Color, ERenderTargetLoadAction::ELoad); if (Cover) Y->RenderTargets[1] = FRenderTargetBinding(Cover, ERenderTargetLoadAction::ELoad);
 		FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("NukeComp"), TShaderMapRef<FAzrNukeCompPS>(Map), Y, Vr, TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_One, BF_Zero, CW_RG, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI());
