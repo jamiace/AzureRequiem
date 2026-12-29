@@ -59,6 +59,11 @@ inline double NukeVeil(double t, double distM) { return t < 0.0 || t > 4.5 ? 0.0
 inline double NukePass(double t, double distM) { const double tp = std::pow(std::max(1.0, distM) / 2400.0, 1.0 / .72), x = t - tp; return x < -.15 || x > 1.2 ? 0.0 : .92 * (x < 0.0 ? DisturbSmooth((x + .15) / .15) : std::exp(-x / .34) * (1.0 - DisturbSmooth((x - .5) / .7))) * std::clamp(30000.0 / std::max(1.0, distM), .15, 1.0); }
 // day：太陽多高（NukeDay）。白天的太陽把火光洗成粉白，光圈多縮一些、照在雲海島上的火光照比例補回去：火光一樣亮，太陽變暗，雲才會是金黃（驗收第 3 版）。原本縮到 .14，飛機全黑、整張像入夜（ROG 第 5 版），改 .24、張開快六秒【提案】
 inline double NukeDay(double sunZ) { return DisturbSmooth((sunZ - .07) / .27); }
+// 不管幾點引爆，整個場景的光都像日落那一張（導演 12-29 17:53「我要让核爆的整个场景光线都像日落那一张的感觉一样」）：火球出來就把太陽、天空光真的壓低、轉成日落的暖紫，火光當主光；45～130 秒慢慢還給原本的時刻【提案：幾秒】
+inline double NukeDusk(double t) { return t <= 0.0 || t >= 130.0 ? 0.0 : DisturbSmooth(t / 1.5) * (1.0 - DisturbSmooth((t - 45.0) / 85.0)); }
+inline double NukeDayAt(double sunZ, double t) { return NukeDay(sunZ) * (1.0 - NukeDusk(t)); }      // 火光的顏色、光圈照「還剩幾成像白天」走，全程就是日落那一套
+// 太陽、天空光往日落那一套走幾成。太陽越高壓得越多，日落、夜裡完全不動
+inline double NukeDimK(double t, double distM, double sunZ) { return NukeDusk(t) * NukeDay(sunZ) * std::clamp(45000.0 / std::max(1.0, distM), 0.0, 1.0); }
 inline double NukeExposure(double t, double distM, double day)
 {
 	const double k = DisturbSmooth((NukeGlowT(t) - 3.0) / 18.0), in = DisturbSmooth((t - .05) / .25), f = std::clamp(30000.0 / std::max(1.0, distM), 0.0, 1.0); return 1.0 - in * f * (.72 + .04 * day) * (1.0 - k);
