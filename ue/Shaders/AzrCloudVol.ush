@@ -132,13 +132,14 @@ float AzrVol_Raw(float3 q, float l, AZRV_ARGS)
 float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 {
 	float over = max(max(AZRV_Z0 - m.z, m.z - AZRV_Z0 - AZRV_H), 0.0);
-	if (AzrDisN > 0) { AzrDisV = 1.0; AzrDisFar = 0.0; }
+	if (AzrDisN > 0) { AzrDisV = 1.0; AzrDisV0 = 1.0; AzrDisFar = 0.0; AzrDisRaw = 0.0; }
 	if (over > 0.0) return -AZRV_OUT * 0.5 - over;
 	const float l = max(log2(max(pix, 1.0) / AZRV_VOX), 0.0);
 	if (AzrDisN > 0)      // 有遊戲事件時。洞的中間不用讀貼圖
 	{
 		const AzrDisPt o = AzrDis_Sum(m); if (o.far > 400.0) { AzrDisV = 1.0; AzrDisFar = o.far; return -o.far; }
-		AzrDisV = AzrDis_Speed(o); AzrDisFar = o.far; return o.cut >= AZRD_GONE ? -300.0 : AzrVol_Raw(AzrVol_Keep(m + o.d), l, AZRV_PASS) - o.cut;
+		AzrDisV0 = AzrDis_Speed(o); AzrDisV = AzrDisV0 + o.steep; AzrDisFar = o.far; if (o.cut >= AZRD_GONE) return -300.0;
+		const float raw = AzrVol_Raw(AzrVol_Keep(m + o.d), l, AZRV_PASS); AzrDisRaw = raw + o.hump; return raw - o.cut;
 	}
 	return AzrVol_Raw(m, l, AZRV_PASS);
 }
