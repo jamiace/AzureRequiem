@@ -126,7 +126,13 @@ bool FAzrPrewarm::Tick()
 int32 FAzrPrewarm::Watch(double RealSeconds)
 {
 	AzrPsoPlanRecord(); if (Stage != EStage::Done) return 0;
-	static const double From = FPlatformTime::Seconds(); AzrPsoPlanRest();
+	static double From = 0; AzrPsoPlanRest();
+	if (From == 0)      // 第一格：預熱完到起飛之間（讀取畫面還蓋著）建的分開記，不算玩的時候
+	{
+		From = FPlatformTime::Seconds(); const uint64 Before = Created() - LastCount; PlayCount = LastCount = Created();
+		if (Before > 0) UE_LOG(LogTemp, Display, TEXT("[AzrPrewarm] 預熱完到起飛之間又建了 %llu 個，讀取畫面還蓋著"), Before);
+		return 0;
+	}
 	const uint64 C = Created(); const int32 N = int32(C - LastCount); LastCount = C;
 	if (N > 0) UE_LOG(LogTemp, Warning, TEXT("[AzrPrewarm] 玩的時候才建著色器：這一格 %d 個（開始玩以後共 %llu 個），這一格 %.0f 毫秒；名字看 LogPSOHitching"), N, C - PlayCount, RealSeconds * 1000);
 	if (N > 0) AzrPsoPlanLate(N, RealSeconds * 1000, FPlatformTime::Seconds() - From);
