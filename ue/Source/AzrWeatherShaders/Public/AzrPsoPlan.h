@@ -21,3 +21,7 @@ AZRWEATHERSHADERS_API void AzrPsoPlanTick();
 AZRWEATHERSHADERS_API int32 AzrPsoPlanLeft();
 /** 有 -AzrShaderList= 才動：把到目前為止真的用到的引擎運算著色器寫成名單 */
 AZRWEATHERSHADERS_API void AzrPsoPlanRecord();
+/** 進遊戲後每格叫：一次一個，慢慢編名單上那些種類的其他排列。不同顯示卡、解析度會用到名單外的，先補好就不會在用到那一格才編 */
+AZRWEATHERSHADERS_API void AzrPsoPlanRest();
+/** 玩的時候真的漏編了：寫進 Saved/azr_late_shaders.txt（正式版也寫），下一包把名字補進名單 */
+AZRWEATHERSHADERS_API void AzrPsoPlanLate(int32 Num, double Ms, double PlaySec);
