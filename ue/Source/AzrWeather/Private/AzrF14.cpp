@@ -46,7 +46,8 @@ static TAutoConsoleVariable<float> CVarF14EnvFast(TEXT("azr.F14EnvFast"), .12f, 
 static TAutoConsoleVariable<int32> CVarF14EnvWarm(TEXT("azr.F14EnvWarm"), 60, TEXT("飛機四周實景：開場、瞬間移動、換時間後，六面全拍幾格才改成輪流拍（雲端測試時改小）"));
 static TAutoConsoleVariable<float> CVarF14DayFill(TEXT("azr.F14DayFill"), 1.0f, TEXT("白天的機身補光（網頁 45.28 skinFill，朝鏡頭的面多一點，顏色跟著太陽高低）幾成：1＝網頁版原數值、0＝不給"));
 static TAutoConsoleVariable<float> CVarF14DayEnv(TEXT("azr.F14DayEnv"), 1.0f, TEXT("白天、傍晚機身映到的天空用網頁版那一片（WorldView.ts buildSkyEnvironment）幾成：1＝網頁版、0＝飛機四周的實景。進雲會自己換回實景，夜裡一律用實景"));
-static TAutoConsoleVariable<float> CVarF14DaySun(TEXT("azr.F14DaySun"), 1.0f, TEXT("白天、傍晚太陽照到機身的亮度和顏色照網頁版（引擎的太陽 × 網頁÷引擎，影子照舊；天空、海、島不動）幾成：1＝網頁版、0＝引擎的太陽"));
+static TAutoConsoleVariable<float> CVarF14DuskReal(TEXT("azr.F14DuskReal"), 1.f, TEXT("日出、傍晚的機身顏色跟著當下真正的天空、海、太陽，不照網頁版那片橘（導演 12-29：「修」）。0＝照網頁版"));
+TAutoConsoleVariable<float> CVarF14DaySun(TEXT("azr.F14DaySun"), 1.0f, TEXT("白天、傍晚太陽照到機身的亮度和顏色照網頁版（引擎的太陽 × 網頁÷引擎，影子照舊；天空、海、島不動）幾成：1＝網頁版、0＝引擎的太陽"));
 static TAutoConsoleVariable<float> CVarF14Contrast(TEXT("azr.F14Contrast"), 1.5f, TEXT("機身的光影對比幾倍（預設 1.5，導演 12-27 17:07：「F14光影對比加強50%」）：照到光和沒照到光的差距乘這個數，塗裝深淺不動；1＝不加；-1＝核對用，畫出受光多少"));
 static TAutoConsoleVariable<int32> CVarF14Rate(TEXT("azr.F14Rate"), 1, TEXT("機身光影幾點算一次（預設 1，導演 12-27 17:07：「F14的光影也是1/4交錯去算」）：1＝每 2×2 點算一點、上下排錯開，中間補過渡；0＝每點都算。太陽直射和影子是引擎整個畫面一起算的，不在裡面。飛行中可以切"));
 static TAutoConsoleVariable<float> CVarF14CloudSun(TEXT("azr.F14CloudSun"), 1.f, TEXT("傍晚（太陽 8 度以下，15 度以上不動）飛進厚雲，機身的太陽、補光、橘色調照雲的厚度收掉幾成；0＝照舊【提案】"));
@@ -68,6 +69,9 @@ FVector3f ToUe(const float* p) { return FVector3f(-p[2], p[0], p[1]); }
 FQuat QuatUe(const float* q) { return FQuat(q[2], -q[0], -q[1], q[3]); }
 // 光影對比以多少為準：機身受光（螢幕亮度 ÷ 塗裝亮度，AzrTone_Contrast）的中間值，照太陽仰角；雲端用 azr.F14Contrast -1 逐個時刻量的【提案】
 // Storm（晴 0、多雲 .45、陰雨 1）：陰雨機身受光的中間值只有晴天的 .55 倍（15:12 雲端量），不跟著降的話整架都算背光、越拉越黑
+// 傍晚、日出用幾成「真正的天空」：太陽 18 度開始、8 度全開，−5 度開始讓給夜裡那套、−8 度關【我們訂的】。白天、夜裡是 0，和以前一樣
+float DuskReal(double El) { return FMath::Clamp(CVarF14DuskReal.GetValueOnGameThread(), 0.f, 1.f) * float((1 - FMath::SmoothStep(8.0, 18.0, El)) * FMath::SmoothStep(-8.0, -5.0, El)); }
+double Lum(const azrw::plane::V3& C) { return .2126 * C.x + .7152 * C.y + .0722 * C.z; }
 FVector2f PlaneContrast(double El, double Storm)
 {
 	// 太陽仰角、整架受光的中間值、開關每多 1 次方加多少。開關的 1.5＝同一種灰漆「受光面 ÷ 背光面」真的是關掉時的 1.5 倍：白天受光平均，要的次方比夜裡大。四個時刻用雲端的圖量的（37.5、2.3、−29、−40 度），中間用內插【提案】
@@ -294,15 +298,21 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 		const double Storm = FMath::Min(WxC * .45 + WxS, 1.0), ElS = Dir->GetSun().elevationDeg; azrw::plane::DayLight Dl; Dl.fill = azrw::plane::DayFill(ElS); azrw::plane::DayHemi(ElS, Dl.hemiSky, Dl.hemiGround); azrw::plane::DaySky(ElS, Dl.sky); Dl.sun = azrw::plane::DaySun(ElS);
 		for (azrw::plane::V3& K : Dl.sky) K = K * (FMath::Max(CVarF14Sky.GetValueOnGameThread(), 0.f) / .35);      // DaySky 的表是網頁晴天的 .35 倍；多雲、陰雨的表已經是網頁那時的比例（.70、.54）
 		azrw::plane::MixWeather(ElS, WxC, WxS, Dl);
-		const azrw::plane::NightLight L = CVarF14NightMoon.GetValueOnGameThread() ? azrw::plane::AircraftNight(Su, Mo, Storm) : azrw::plane::NightLight(); const azrw::plane::V3 DayF = Dl.fill * (L.amb * CVarF14DayFill.GetValueOnGameThread()); const bool bOn = L.dirK < 1 || L.amb > 1 || DayF.x > 0;
+		azrw::plane::NightLight L = CVarF14NightMoon.GetValueOnGameThread() ? azrw::plane::AircraftNight(Su, Mo, Storm) : azrw::plane::NightLight(); const azrw::plane::V3 DayF = Dl.fill * (L.amb * CVarF14DayFill.GetValueOnGameThread()); const bool bOn = L.dirK < 1 || L.amb > 1 || DayF.x > 0;
 		if (CVarF14EnvLog.GetValueOnGameThread() > 0 && ApplyCount % 8 == 1) UE_LOG(LogAzrF14, Log, TEXT("太陽仰角 %.2f 度、方位 %.1f 度"), Dir->GetSun().elevationDeg, Dir->GetSun().azimuthDeg);
+		const float Dusk = DuskReal(ElS); const FVector3f SeD = AzrPlaneSun();
+		if (Dusk > 0)      // 亮度照舊，顏色換成引擎當下的太陽：只照飛機的那盞光、照到機身的太陽
+		{
+			const azrw::plane::V3 Sr{SeD.X, SeD.Y, SeD.Z}; const double Ls = Lum(Sr), A = FMath::SmoothStep(.0, .2, Ls); const azrw::plane::V3 White{1, 1, 1}, Ti = White * (1 - A) + Sr * (A / FMath::Max(Ls, 1e-3));      // 太陽沒了就用白的
+			L.col = L.col * (1 - Dusk) + Ti * (Lum(L.col) * Dusk); Dl.sun = Dl.sun * (1 - Dusk) + Ti * (Lum(Dl.sun) * Dusk);
+		}
 		const azrw::ToneTable Tone = AzrToneAt(Dir->GetSun().elevationDeg); Fx.SetTone(Tone);
 		FAzrPlaneToneInput Pt; Pt.Center = GetActorLocation(); ON_SCOPE_EXIT { AzrSetPlaneTone(Pt); };
 		{
-			const double El = Dir->GetSun().elevationDeg; Pt.W = CVarF14DayTone.GetValueOnGameThread() * float(1 - AzrToneNight(El)); Pt.Kp = PlaneContrast(El, Storm);
+			const double El = Dir->GetSun().elevationDeg; Pt.W = CVarF14DayTone.GetValueOnGameThread() * float(1 - AzrToneNight(El)); Pt.Kp = PlaneContrast(El, Storm); Pt.Dusk = DuskReal(El);
 			if (FAzrPrewarm::Get().Drawing() && CVarF14DayTone.GetValueOnGameThread() > 0) Pt.W = FMath::Max(Pt.W, 1e-4f);      // 夜裡起飛、飛到天亮才第一次用到，讀取時先畫
 			if (Pt.W > 0) { const azrw::ToneTable D = azrw::MakeToneTable(El); Pt.I0 = FVector4f(D.i[0], D.i[1], D.i[2], D.i[3]); Pt.I1 = FVector4f(D.i[4], D.i[5], D.i[6], D.i[7]);
-				const azrw::PlaneToneParams Q = azrw::MakePlaneTone(El, Storm); const auto V4 = [](const double (&A)[4]) { return FVector4f(A[0], A[1], A[2], A[3]); }; Pt.S = V4(Q.s); Pt.H = V4(Q.h); for (int32 K = 0; K < 3; K++) Pt.Wb[K] = V4(Q.wb[K]); Pt.Cc = V4(Q.cc); Pt.F0 = V4(Q.f0); Pt.F1 = V4(Q.f1); }
+				const azrw::PlaneToneParams Q = azrw::MakePlaneTone(El, Storm, DuskReal(El)); const auto V4 = [](const double (&A)[4]) { return FVector4f(A[0], A[1], A[2], A[3]); }; Pt.S = V4(Q.s); Pt.H = V4(Q.h); for (int32 K = 0; K < 3; K++) Pt.Wb[K] = V4(Q.wb[K]); Pt.Cc = V4(Q.cc); Pt.F0 = V4(Q.f0); Pt.F1 = V4(Q.f1); }
 			Pt.bLog = CVarF14EnvLog.GetValueOnGameThread() > 0;
 		}
 		if (bOn || bNightMoon)
@@ -310,12 +320,12 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 			if (bOn != bNightMoon) UE_LOG(LogAzrF14, Display, TEXT("只照飛機的夜間月光%s：太陽（北東上）%.3f %.3f %.3f、月亮 %.3f %.3f %.3f，光的方向 %.3f %.3f %.3f、強度 %.3f %.3f %.3f、四周 × %.3f、直射 × %.3f"), bOn ? TEXT("開") : TEXT("關"), Su.x, Su.y, Su.z, Mo.x, Mo.y, Mo.z, L.dir.x, L.dir.y, L.dir.z, L.col.x, L.col.y, L.col.z, L.amb, L.dirK);
 			bNightMoon = bOn; const float EnvK = .78f + .22f * FMath::SmoothStep(-6.f, 8.f, static_cast<float>(Dir->GetSun().elevationDeg));      // 網頁 skyLight.ts envIntensity：夜裡四周實景的倒影 × .78
 			// 入夜後網頁版照到飛機的只有場景月光、只照飛機的月光和補光，天空的反光幾乎是 0；所以月光出來幾成（L.moon），引擎的月亮和四周實景就讓出幾成，不會重複算
-			const int32 Part = CVarF14NightPart.GetValueOnGameThread(); const float Tn = CVarF14NightTone.GetValueOnGameThread(), Tm = Part & 1 ? Tn : 0.f, Tf = Part & 2 ? Tn : 0.f; const FLinearColor D(L.dir.x, L.dir.y, L.dir.z, Part & 4 ? L.amb * EnvK * (1 - L.moon) : 0.f), C(L.col.x * Tm, L.col.y * Tm, L.col.z * Tm, L.dirK * (1 - L.moon)), Mn(Mo.x, Mo.y, Mo.z, .9047787f * L.dirK * L.moonK * Tm), Fi(L.fill.x * Tf + DayF.x, L.fill.y * Tf + DayF.y, L.fill.z * Tf + DayF.z, CVarF14NightCurve.GetValueOnGameThread() ? float(AzrToneNight(Dir->GetSun().elevationDeg)) : 0.f);
+			const int32 Part = CVarF14NightPart.GetValueOnGameThread(); const float Tn = CVarF14NightTone.GetValueOnGameThread(), Tm = Part & 1 ? Tn : 0.f, Tf = Part & 2 ? Tn : 0.f; const FLinearColor D(L.dir.x, L.dir.y, L.dir.z, Part & 4 ? L.amb * EnvK * (1 - L.moon) * FMath::Lerp(1.f, CVarF14Sky.GetValueOnGameThread() / .95f, Dusk) : 0.f), C(L.col.x * Tm, L.col.y * Tm, L.col.z * Tm, L.dirK * (1 - L.moon)), Mn(Mo.x, Mo.y, Mo.z, .9047787f * L.dirK * L.moonK * Tm), Fi(L.fill.x * Tf + DayF.x, L.fill.y * Tf + DayF.y, L.fill.z * Tf + DayF.z, CVarF14NightCurve.GetValueOnGameThread() ? float(AzrToneNight(Dir->GetSun().elevationDeg)) : 0.f);
 			const azrw::plane::V3 Hsv = Dl.hemiSky, Hgv = Dl.hemiGround; const float Hk = L.amb * CVarF14DayFill.GetValueOnGameThread(); const FLinearColor Hs(Hsv.x * Hk, Hsv.y * Hk, Hsv.z * Hk, 0.f), Hg(Hgv.x * Hk, Hgv.y * Hk, Hgv.z * Hk, 0.f);
 			// 太陽照到機身：網頁 ÷ 引擎，每色各算；太陽 0 度以下引擎的太陽快沒了，漸漸不換
 			const azrw::plane::V3 Sw = Dl.sun; const FVector3f Se = AzrPlaneSun(); const float Kd = Se.X > .01f ? CVarF14DaySun.GetValueOnGameThread() * FMath::SmoothStep(-1.f, 1.f, static_cast<float>(Dir->GetSun().elevationDeg)) : 0.f;
 			const auto Kc = [Kd](double W, float E) { return FMath::Lerp(1.f, FMath::Clamp(float(W) / FMath::Max(E, 1e-3f), 0.f, 3.f), Kd); }; const FLinearColor SunK(Kc(Sw.x, Se.X), Kc(Sw.y, Se.Y), Kc(Sw.z, Se.Z), 1.f);
-			const azrw::plane::V3 (&Sk)[4] = Dl.sky; const float Wk = CVarF14DayEnv.GetValueOnGameThread() * FMath::SmoothStep(-6.f, -1.f, static_cast<float>(Dir->GetSun().elevationDeg)); static const FName SkN[4] = {TEXT("SkyTop"), TEXT("SkyHor"), TEXT("SkyBot"), TEXT("SkySun")};
+			const azrw::plane::V3 (&Sk)[4] = Dl.sky; const float Wk = (1 - Dusk) * CVarF14DayEnv.GetValueOnGameThread() * FMath::SmoothStep(-6.f, -1.f, static_cast<float>(Dir->GetSun().elevationDeg)); static const FName SkN[4] = {TEXT("SkyTop"), TEXT("SkyHor"), TEXT("SkyBot"), TEXT("SkySun")};
 			const double Rs = L.amb;
 			const FVector2f Kp = PlaneContrast(Dir->GetSun().elevationDeg, Storm); Pt.SunInv = FVector3f(1.f / FMath::Max(C.A * SunK.R, .02f), 1.f / FMath::Max(C.A * SunK.G, .02f), 1.f / FMath::Max(C.A * SunK.B, .02f)); Pt.bQuarter = CVarF14Rate.GetValueOnGameThread() > 0 && EnvRT && AzrPlaneQuarterReady(); const FLinearColor Look(Kp.X, Kp.Y, .95f, Pt.bQuarter ? 1.f : 0.f);
 			if (Pt.bQuarter)      // 和下面給材質的同一組數字
@@ -323,7 +333,7 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 				for (int32 K = 0; K < 4; K++) Pt.V[K] = FVector4f(Sk[K].x * Rs, Sk[K].y * Rs, Sk[K].z * Rs, Wk);
 				for (int32 K = 0; K < 2; K++) Pt.Noz[K] = Fx.NozzleAt(S, K);
 				Pt.NozAft = -FVector(S.fwd.x, S.fwd.y, S.fwd.z); Pt.NozRad = 47.f - 7.f * float(azrw::plane::NozzleClose(S)); Pt.NozDeep = 256.f;      // 模型量的：開口半徑 .47 m、收口時小 .07、內壁到渦輪 2.55 m
-				Pt.V[4] = FVector4f(Su.x, Su.y, Su.z, 0); const FLinearColor Lc[] = {Hs, Hg, D, C, Fi, Mn}; for (int32 K = 0; K < 6; K++) Pt.V[5 + K] = FVector4f(Lc[K]); for (int32 K = 0; K < 2; K++) Pt.V[11 + K] = FVector4f(Tone.i[K * 4], Tone.i[K * 4 + 1], Tone.i[K * 4 + 2], Tone.i[K * 4 + 3]);
+				Pt.V[4] = FVector4f(Su.x, Su.y, Su.z, Dusk); const FLinearColor Lc[] = {Hs, Hg, D, C, Fi, Mn}; for (int32 K = 0; K < 6; K++) Pt.V[5 + K] = FVector4f(Lc[K]); for (int32 K = 0; K < 2; K++) Pt.V[11 + K] = FVector4f(Tone.i[K * 4], Tone.i[K * 4 + 1], Tone.i[K * 4 + 2], Tone.i[K * 4 + 3]);
 				Pt.V[13] = FVector4f(Look); Pt.V[14] = FVector4f(SunK); Pt.V[15] = FVector4f(.75f, .8075f, .07f, CVarF14CloudSun.GetValueOnGameThread() * (1 - FMath::SmoothStep(8.f, 15.f, float(ElS))) * FMath::SmoothStep(-6.f, -3.f, float(ElS))); Pt.Env = EnvRT; Pt.Show = CVarF14RateShow.GetValueOnGameThread();
 			}
 			const auto Give = [&](UMaterialInstanceDynamic* I, const FLinearColor& Lk) { I->SetVectorParameterValue(TEXT("SunDir"), FLinearColor(Su.x, Su.y, Su.z, 0.f)); for (int32 K = 0; K < 4; K++) I->SetVectorParameterValue(SkN[K], FLinearColor(Sk[K].x * Rs, Sk[K].y * Rs, Sk[K].z * Rs, Wk)); I->SetVectorParameterValue(TEXT("Look"), Lk); I->SetVectorParameterValue(TEXT("MoonDir"), D); I->SetVectorParameterValue(TEXT("SunK"), SunK); I->SetVectorParameterValue(TEXT("HemiSky"), Hs); I->SetVectorParameterValue(TEXT("HemiGround"), Hg); I->SetVectorParameterValue(TEXT("MoonCol"), C); I->SetVectorParameterValue(TEXT("MoonFill"), Fi); I->SetVectorParameterValue(TEXT("MoonScene"), Mn); AzrSetTone(I, Tone); };
