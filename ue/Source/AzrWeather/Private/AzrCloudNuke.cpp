@@ -22,6 +22,7 @@ constexpr double kPaceFastS = 12.0;      // 引爆後這麼多秒內洞邊每秒
 
 TAutoConsoleVariable<float> CVarHold(TEXT("azr.Nuke.HoldSec"), -1.f, TEXT("拍照核對用：0 以上＝在鏡頭前方放一顆測試核彈，時間停在引爆後第幾秒；−1＝關"));
 TAutoConsoleVariable<float> CVarLampKm(TEXT("azr.CloudLamp.HoldKm"), 0.f, TEXT("拍照核對用：大於 0＝在鏡頭正前方幾公里放一盞一直亮著的爆炸光（網頁版大小 1 的爆炸最亮那一刻）；0＝關"));
+TAutoConsoleVariable<float> CVarNukeRate(TEXT("azr.Nuke.Rate"), 1.f, TEXT("拍照核對用：引爆 20 秒以後走快幾倍（整朵要 150 秒才散完，雲端拍一格約 5 秒）；1＝照真的時間"));
 TAutoConsoleVariable<float> CVarHoldKm(TEXT("azr.Nuke.HoldKm"), 25.f, TEXT("上面那顆放在鏡頭前方幾公里"));
 
 TAutoConsoleVariable<float> CVarFlow(TEXT("azr.CloudFlow"), 0.f, TEXT("雲隨時間慢慢變形（依據見 tools/ue/cloud_flow/README.md）：1＝照真實時間、大於 1＝快幾倍；0＝關。導演還沒看過，預設關"));
@@ -127,7 +128,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	const FVector Eye = Cam ? Cam->GetCameraLocation() / 100.0 : FVector::ZeroVector;      // X＝北、Y＝東
 	for (FCloudNuke& N : CloudNukes)
 	{
-		if (Hold >= 0.f) N.Age = Hold; else N.Age += Dt;
+		if (Hold >= 0.f) N.Age = Hold; else N.Age += N.Age > 20.0 ? Dt * CVarNukeRate.GetValueOnGameThread() : Dt;
 		if (N.Age < kPaceFastS) DisturbSec = 1.f;
 		bDisturbFast |= N.Age < 45.0;      // 網頁版 main.ts：洞還在擴大的 45 秒內 fastChange＝1
 		azrw::CloudDisturb D;
@@ -221,6 +222,5 @@ void AAzrWeatherDirector::PushNukeShow()
 	const azrw::WebSmokeLook L = azrw::WebSkyBlendSmoke(Look(Blender.Active() ? BlendFromType : To), Look(To), Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, El);
 	const auto V = [](const azrw::Rgb& C) { return FVector3f(float(C.r), float(C.g), float(C.b)); };
 	In.HazeCol = V(L.fog); In.HazeM = FVector2f(float(L.fogNear), float(L.fogFar)); In.Humidity = L.humidity;
-	{ const double Way = FMath::DegreesToRadians(Applied()[azrw::P::CloudWindDir] + 180.0 + 60.0); In.Wind = FVector2D(FMath::Sin(Way), FMath::Cos(Way)); }
 	AzrSetNukes(In);
 }

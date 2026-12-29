@@ -31,16 +31,16 @@ inline NukeShow NukeUpdate(double t, double ce, double cn, double alt, double ca
 	return o;
 }
 // 立體煙（AzrNukeVol.ush）的時間曲線，單位 km。雲帽的高度、半徑和 NukeUpdate、Sim 的蕈狀雲同一組式子，煙柱、基浪、裙子、冰帽、潮濕層的白圈、熱度是新訂的【提案】；參考見 ue/docs/nuke.md
-struct NukeVol { float v[4][4]; float gone, lean, wave; };      // wave：火牆多熱； gone：55 秒起由下往上慢慢變薄，150 秒散光；lean：被風拉歪多少（每高 1 km 往下風偏幾 km）
+struct NukeVol { float v[4][4]; float gone, wave; };      // wave：火牆多熱；gone：55 秒起由下往上慢慢變薄，150 秒散光。整朵全程直立（導演 12-29）
 inline NukeVol NukeVolume(double t, double altM)
 {
-	const auto sm = [](double x) { return DisturbSmooth(x); }; const double alt = altM * .001, grow = std::min(1.0, t / 1.8), e = std::max(0.0, t - .8);
+	const auto sm = [](double x) { return DisturbSmooth(x); }; const double alt = altM * .001, grow = std::min(1.0, t / 1.8), u = NukeCool(t), e = std::max(0.0, t - .8);
 	const double H = alt + .3 * std::min(1.0, t / 2) + 8 * (1 - std::exp(-e / 10)), A = (.4 + 2.6 * (1 - std::exp(-t / 9))) * grow * (1 + .22 * sm((t - 30) / 60)), a = (.3 + 1.18 * (1 - std::exp(-t / 8))) * (.35 + .65 * grow);      // 環加粗三成：雲帽才像一團往外翻的煙，不像一片飛碟（協調者、驗收 12-29）
 	const double Rb = 1.55 * (1 - std::exp(-t / .38)) * (1 + .1 * std::min(1.0, t / 3)) * (1 - .72 * sm((t - 2.2) / 7)), sv = std::max(.02, sm((t - 1) / 5));
-	const double top = (H - a * .3) * sv, rs = (.17 + .33 * (1 - std::exp(-t / 10))) * 1.15 * std::max(.05, sv) * (1 + .75 * sm((t - 14) / 40)), surgeR = 7.0 * (1 - std::exp(-e / 9)), surgeH = (.30 + .50 * std::min(1.0, t / 10)) * sm(e / 1.6) * (1 - .45 * sm((t - 26) / 40));
-	// 熱度：3～20 秒中心白熱，20 秒起慢慢冷，60 秒全暗（導演 12-29 准的第 6 項）；火牆亮到 28 秒；翻騰：前 16 秒每秒 .82 弧度（一團煙從頂端翻到底部不到 4 秒，驗收第 3 版），到 40 秒慢成 .16，不停（第 5 項）
-	const double heat = 3.6 * std::exp(-t / 2.5) + 2.4 * (1 - sm((t - 16) / 50)), wave = 2.4 * (1 - sm((t - 12) / 18)), x = std::clamp((t - 16) / 24, 0.0, 1.0), roll = .16 * t + .66 * (t - 24 * x * x * x * (1 - x / 2) - std::max(0.0, t - 40));
-	return {{{float(t), float(alt), float(H), float(A)}, {float(a), float(Rb), float(rs), float(top)}, {float(surgeR), float(surgeH), float(heat), 0.f}, {0.f, 0.f, float(roll), float(.35 * t)}}, float(std::clamp((t - 55) / (kNukeSmoke - 55), 0.0, 1.0)), float(.75 * sm((t - 28) / 82)), float(wave)};
+	const double top = (H - a * .3) * sv, rs = (.17 + .33 * (1 - std::exp(-t / 10))) * 1.15 * std::max(.05, sv) * (1 + .75 * sm((t - 14) / 40)), surgeR = 7.0 * (1 - std::exp(-e / 9)), surgeH = (.30 + .50 * std::min(1.0, t / 10)) * sm(e / 1.6) * (1 - .45 * sm((u - 26) / 40));
+	// 熱度：3～20 秒中心白熱，38 秒起慢慢冷（原本 16 秒起、66 秒全暗；放慢 3 倍，散的時候裡面還在亮，導演 12-29「維持發亮久300%」）；火牆亮到 83 秒；翻騰：前 16 秒每秒 .41 弧度，到 40 秒慢成 .08，不停（第 5 項）
+	const double heat = 3.6 * std::exp(-t / 2.5) + 2.4 * (1 - sm((u - 16) / 50)), wave = 2.4 * (1 - sm((u - 12) / 18)), x = std::clamp((t - 16) / 24, 0.0, 1.0), roll = .5 * (.16 * t + .66 * (t - 24 * x * x * x * (1 - x / 2) - std::max(0.0, t - 40)));      // .5：翻騰速度一半（導演 12-29）
+	return {{{float(t), float(alt), float(H), float(A)}, {float(a), float(Rb), float(rs), float(top)}, {float(surgeR), float(surgeH), float(heat), float(u)}, {0.f, 0.f, float(roll), float(.175 * t)}}, float(std::clamp((t - kNukeThin) / (kNukeSmoke - kNukeThin), 0.0, 1.0)), float(wave)};
 }
 // 縮光圈：閃光退開時整個畫面縮到不到三成，3 秒起慢慢張開、27 秒全開；這段時間火光比太陽亮，朝爆心的一面是金橘、背面是暗的（導演 12-29 准的第 2 項；幾成、幾秒是【提案】）
 // 閃光蓋住整張畫面幾成：45 公里內都是全白，更遠變弱【提案】

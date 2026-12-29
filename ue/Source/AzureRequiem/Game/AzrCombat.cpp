@@ -157,6 +157,8 @@ void FAzrCombat::Jam(azr::ControlInput& In, double Dt) { if (Sim && !Range && !S
 void FAzrCombat::Knock(azr::AircraftState& Air, double Dt, bool bAfter)
 {
 	if (!Sim) return; const Aircraft& Me = *Sim->player;
+	static const bool bLog = FParse::Param(FCommandLine::Get(), TEXT("AzrKnockLog"));      // 測試用：震波前後每 .25 秒印飛機的左右傾、被推多快、被翻多快
+	if (bLog && bAfter && !Sim->nukeWaves.empty() && FMath::Fmod(Sim->time, .25) < Dt) UE_LOG(LogTemp, Display, TEXT("掀飛 爆後 %.2f 秒：離爆心 %.0f m、波前 %.0f m、推 %.1f m/s、翻 %.2f 弧度/秒、機頭 (%.2f %.2f %.2f)、機背朝上 %.2f、桿 滾 %.2f 拉 %.2f"), Sim->nukeWaves[0].t, Me.pos().distanceTo(Sim->nukeWaves[0].p), nukeShockR(Sim->nukeWaves[0].t), Me.blastDrift.length(), Me.tumble.length(), Air.fwd.x, Air.fwd.y, Air.fwd.z, Air.up.y, Me.input.roll, Me.input.pitch);
 	if (bAfter) { if (const Vector3& V = Me.blastDrift; V.lengthSq() > 0) Air.pos = azr::V3(Air.pos.x + V.x * Dt, Air.pos.y + V.y * Dt, Air.pos.z + V.z * Dt); }
 	else if (Me.tumble.lengthSq() > 0) { FlightState S; S.fromCore(Air); azr::sim::Sim::Spin(S, Me.tumble, Dt); S.toCore(Air); }
 }
