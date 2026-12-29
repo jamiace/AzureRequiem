@@ -469,6 +469,7 @@ void AAzrJetPawn::MenuTick(float Dt)
 
 void AAzrJetPawn::TurnClock(double Hours)
 {
+	Hours = FMath::Clamp(Hours, -.025, .025);      // 一格最多走 .05 秒的份：卡一下就跳一大段的話，雲的光、機身四周實景會當成換時間全部重算，那一格更慢，下一格又跳更遠
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->SetParam(azrw::P::TimeHour, FMath::Fmod(Dir->Applied()[azrw::P::TimeHour] + Hours + 24.0, 24.0));      // 按住每秒半小時【提案】
 }
 

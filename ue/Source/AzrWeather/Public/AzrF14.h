@@ -66,6 +66,7 @@ private:
 	UPROPERTY() TObjectPtr<USceneCaptureComponent2D> EnvFaceCap;
 	UPROPERTY() TObjectPtr<UTextureRenderTarget2D> EnvFaceRT;
 	void StepEnv(const FVector& At);      // 四周實景每格更新一面
+	bool bEnvFresh = true, bEnvWarmed = false;      // 換位置後還沒清掉舊的混色；開場那 60 格拍滿過沒有
 	int32 EnvFace = -1, EnvWarm = 0, EnvStep = 0, EnvDense = 0;      // EnvDense：四周變得快，還要密集拍幾格
 	TSharedPtr<struct FAzrEnvHistory, ESPMode::ThreadSafe> EnvHistory;
 	bool bNoTransVolume = false;
