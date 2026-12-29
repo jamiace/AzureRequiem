@@ -24,7 +24,7 @@
 
 每份新的 clone 要打開一次：`git config core.hooksPath tools/hooks`，或跑一次 `python3 -I tools/ue/gate.py source`（會順手打開）。沒打開的話 commit 不會擋，但打包一樣會擋。
 
-`.claude/settings.json` 另外擋 `--no-verify`，只在導演電腦上直接從這個 repo 開的 Claude Code 有效。官方文件寫明：專案的雲端 thread 不讀 repo 裡的 hooks（https://code.claude.com/docs/en/settings#settings-in-cloud-sessions ，2026-12-29 查）。hook 要擋是結束碼 2，結束碼 1 會照樣放行（https://code.claude.com/docs/en/hooks ）。
+`.claude/settings.json` 另外擋 `--no-verify`，只對直接從這個 repo 開的 Claude Code 有效（指令和結束碼試過，還沒在真的工作階段裡看它擋一次）。官方文件寫明：專案的雲端 thread 不讀 repo 裡的 hooks（https://code.claude.com/docs/en/settings#settings-in-cloud-sessions ，2026-12-29 查）。hook 要擋是結束碼 2，結束碼 1 會照樣放行（https://code.claude.com/docs/en/hooks ）。
 
 ## 導演改了主意
 
