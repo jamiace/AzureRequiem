@@ -300,7 +300,7 @@ private:
 	int32 SkySet = 0, SkySerial = 0, SkyFreeIn = 0, SkyCopies = 0; uint32 SkyFreed = 0;      // SkyFreed 第 N 位＝第 N 份的原檔已經從顯示卡拿掉，再用要重新載一份
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> SkyNow;      // 現在這份天空的六張雲圖；空的＝還沒換過，用材質原本接的第 0 份
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> SkyOld; TArray<int32> SkyOldN;      // 換下來、等著從顯示卡拿掉的，和各是第幾份
-	bool LoadSky(int32 N, TArray<TObjectPtr<UTexture>>& Out); void FreeOldSky();
+	bool LoadSky(int32 N, TArray<TObjectPtr<UTexture>>& Out); void FreeOldSky(); bool DropSky(const TArray<TObjectPtr<UTexture>>& Tex, const TArray<int32>& Set);
 	bool bWorldPaused = false;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> VolSunMat;      // 固定立體雲接真的太陽光（azr.CloudVol 1 且 azr.TrueSun 1；ue/Scripts/build_cloud_vol_sun.py）
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> SunMPC;      // 六個方向的天空亮度
@@ -338,6 +338,9 @@ private:
 	bool bNukeShown = false;
 	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */
 	bool TrueSun() const;
+	static bool OldCloudWanted();
+	void LoadOldClouds();
+	bool bOldClouds = false;      // 舊的雲載進來了（只有對照用）
 	void ApplyTrueSun(bool bFirst);
 	float FireWhite() const;      // 夜裡曝光開多大，雲裡的火光就縮多小；日落以上＝1
 	FLinearColor NukeDimNow() const;      // 核爆時太陽、天空光每個顏色剩幾成；A＝還剩幾成是原本的時刻
