@@ -47,7 +47,7 @@ float NvRoll(float phi, float qx, float qz, float th, float sc, float M, float s
 //   回傳 x＝鼓多高（0～1）、y＝縫有多淺（0＝縫底、1＝團頂），亮暗只看 y，不另外撒斑點
 float2 NvPuff(float3 big, float3 mid, float3 fine, int o)
 {
-	const float a = NvNoise(big), b = NvNoise(mid), c = NvNoise(fine); float h = 0.62 * a + 0.29 * b + 0.09 * c, y = 0.40 * NvS(0.50, 0.93, a) + 0.36 * NvS(0.50, 0.92, b) + 0.24 * NvS(0.48, 0.92, c);
+	const float a = NvNoise(big), b = NvNoise(mid), c = o > 2 ? NvNoise(fine) : 0.62; float h = 0.62 * a + 0.29 * b + 0.09 * c, y = 0.40 * NvS(0.50, 0.93, a) + 0.36 * NvS(0.50, 0.92, b) + 0.24 * NvS(0.48, 0.92, c);
 	if (o > 3) { const float e = NvNoise(fine * 2.0 + float3(0.0, 0.37, 0.71)) - 0.5; h += 0.04 * e; y += 0.22 * e; } return float2(h, saturate(y));
 }
 float2 NvCurl(FNv N, float phi, float qx, float qz, int o)
@@ -99,14 +99,14 @@ float3 NvFire(float h)      // 多熱 → 顏色（線性）：暗紅、橘、�
 //   age：這一塊冷到第幾秒；每塊不一樣，外皮先冷。之後團頂先轉橘、轉暗紅，縫裡還亮
 float3 NvGlow(float lit, float age)
 {
-	const float y = lit * lit * (3.0 - 2.0 * lit), a = NvS(8.0, 17.0, age), b = NvS(17.0, 34.0, age);
-	const float3 lo = lerp(float3(1.20, 0.27, 0.018), float3(1.05, 0.17, 0.010), a), hi = lerp(float3(3.0, 2.1, 0.95), float3(2.3, 0.70, 0.07), a);
-	return lerp(lerp(lo, hi, y), lerp(float3(1.7, 0.45, 0.035), float3(0.36, 0.045, 0.004), y), b);
+	const float y = lit * lit * (3.0 - 2.0 * lit), a = NvS(8.0, 16.0, age), b = NvS(17.0, 34.0, age);
+	const float3 lo = lerp(float3(1.20, 0.27, 0.018), float3(0.95, 0.12, 0.006), a), hi = lerp(float3(3.0, 2.1, 0.95), float3(2.2, 0.52, 0.040), a);
+	const float3 fire = lerp(lerp(lo, float3(1.9, 0.40, 0.026), b), lerp(hi, float3(1.8, 0.33, 0.018), b), y); return lerp(fire, float3(0.50, 0.075, 0.007), NvS(1.05 - b * 0.90, 1.85 - b * 0.90, y));      // 結皮從鼓得最高的地方先開始，往縫裡蔓延；縫一直是亮的，所以每一刻都看得出凹凸
 }
 float3 NvStemGlow(float lit, float h, float age)      // h：0 腳、1 頂。上白、中橘、底紅
 {
-	const float3 lo = lerp(float3(0.75, 0.07, 0.008), float3(1.20, 0.27, 0.02), NvS(0.2, 0.95, h)), hi = lerp(float3(1.55, 0.30, 0.025), float3(2.7, 1.70, 0.65), NvS(0.25, 0.95, h)); const float a = NvS(8.0, 16.0, age), b = NvS(15.0, 32.0, age);
-	return lerp(lerp(lo, hi, lit) * lerp(float3(1.0, 1.0, 1.0), float3(0.80, 0.42, 0.18), a), lerp(float3(1.3, 0.28, 0.02), float3(0.20, 0.025, 0.003), lit), b);
+	const float3 lo = lerp(float3(0.75, 0.07, 0.008), float3(1.20, 0.27, 0.02), NvS(0.2, 0.95, h)), hi = lerp(float3(1.55, 0.30, 0.025), float3(2.7, 1.70, 0.65), NvS(0.25, 0.95, h)); const float a = NvS(8.0, 16.0, age), b = NvS(16.0, 34.0, age);
+	const float3 fire = lerp(lo, hi, lit) * lerp(float3(1.0, 1.0, 1.0), float3(0.80, 0.42, 0.18), a); return lerp(lerp(fire, float3(1.5, 0.30, 0.02), b * (1.0 - lit)), float3(0.34, 0.045, 0.004), NvS(1.05 - b * 0.90, 1.85 - b * 0.90, lit));
 }
 // 往太陽看被自己擋多少：大形走四步，疙瘩只看最近兩步
 float NvShadow(FNv N, float3 p, float3 l, float d0)
