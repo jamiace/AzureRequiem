@@ -119,7 +119,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	const bool bWas = bDisturb;
 	bWarmNuke = bWarmDisturb; bDisturb = bWarmDisturb; bDisturbFast = bWarmDisturb = false;
 	for (int32 I = 0; I < 2; I++) DisA[I] = DisB[I] = FVector4f(0, 0, 0, 0);
-	DisFireAt = DisFire = FVector4f(0, 0, 0, 0);
+	DisFireAt = DisFire = FVector4f(0, 0, 0, 0); BlastEn = FVector2f(0.f, 0.f);
 	int32 Slot = 0;
 	double Best = 0.0, Lit = 1;
 	DisturbSec = 2.f;
@@ -145,7 +145,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 			Best = Score; Lit = 1.0;      // 海、島、飛機和雲都照足（導演 12-29 准的第 2 項；之前 .8 秒後壓到兩成，整張地圖看不出被照亮）；遠方的天空另外在 AzrP_BlastSky 壓低
 			DisFireAt = FVector4f(float(N.East - WindOffsetYM), float(N.North - WindOffsetXM), Z, 0.f);
 			const double Far = FVector::Dist(FVector(N.East, N.North, N.Alt), FVector(Eye.Y, Eye.X, Eye.Z)), Up = azrw::NukeExposure(N.Age, Far, 0) / azrw::NukeExposure(N.Age, Far, azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg()))));
-			DisFire = FVector4f(FVector3f(Rgb[0], Rgb[1], Rgb[2]) * float(Up), 0.f);
+			DisFire = FVector4f(FVector3f(Rgb[0], Rgb[1], Rgb[2]) * float(Up), 0.f); BlastEn = FVector2f(En[0], En[1]) * float(Up);
 			bDisturb = true;
 		}
 	}
@@ -186,7 +186,7 @@ void AAzrWeatherDirector::UpdateBlastLight(double Lit)
 	const bool bOn = DisFire.X > 0.f;
 	if (BlastPoint->IsVisible() != (bOn || bWarmNuke)) BlastPoint->SetVisibility(bOn || bWarmNuke);
 	if (!bOn) { if (bWarmNuke) BlastPoint->SetIntensity(1e-3f); return; }      // 讀取時也亮一下（看不出來），第一次引爆才不用臨時編
-	const double F = FMath::Max((DisFire.Y - .39 * DisFire.X) / .56, 0.0), Flash = F / 14.0, Glow = FMath::Max(DisFire.X - F, 0.0) / 1.1;
+	const double Flash = BlastEn.X / 14.0, Glow = BlastEn.Y / 1.1;
 	const FLinearColor Col = FMath::Lerp(FLinearColor(1.f, .56f, .24f), FLinearColor(1.f, .93f, .82f), float(FMath::Min(1.0, Flash * 3.0)));
 	BlastPoint->SetWorldLocation(FVector(BlastAt.R, BlastAt.G, BlastAt.B) * 100.0);
 	BlastPoint->SetLightColor(Col, false);
@@ -202,7 +202,7 @@ void AAzrWeatherDirector::UpdateBlastLight(double Lit)
 		else UE_LOG(LogAzrDisturb, Warning, TEXT("缺 M_AzrBlastShade（AZR_GROUND_ONLY=ocean_v2 跑 build_ground_content.py）：核爆的光沒有山影"));
 	}
 	if (BlastShadeMid) BlastShadeMid->SetVectorParameterValue(TEXT("AzrBlastAt"), BlastAt);
-	BlastPoint->SetIntensity(float(5.0 * (FMath::Min(1.6e10 * Flash, 3e9) + 2e9 * Glow) * White));      // 閃光那份收在 3e9：再亮，爆心下面的水面反光會超過半精度的上限，整片海死白、.7 秒那一格又整片恢復（ROG 12-29）；十幾公里外的島照樣是全白
+	BlastPoint->SetIntensity(float(5.0 * (FMath::Min(1.6e10 * Flash, 1.5e9) + 2e9 * Glow) * White));      // 閃光那份收在 1.5e9：再亮，爆心下面的水面反光會超過半精度的上限，整片海死白、.7 秒那一格又整片恢復（ROG 12-29）；十幾公里外的島照樣是全白
 }
 
 // 火球、蕈狀雲、衝擊波：位置和引爆後幾秒交給 AzrNukePass 畫。煙受的光、遠方霧的顏色照網頁版，會隨太陽高度變暗
