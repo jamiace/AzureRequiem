@@ -24,6 +24,7 @@ ROG 實測（全新著色器快取，960×540，13900HX 32 執行緒）：
 
 - 引擎的「全部運算著色器」和「預設材質配全部網格」關掉（`DefaultEngine.ini`），改成名單 `AzrUsedShaders.inl` 加上自己寫的。
 - 同時編幾個照開機時剩下的記憶體定，2～8 個（`AzrWeatherShadersModule.cpp`）。
+- `r.pso.evictiontime`（用過的多久沒用就清掉）不是原因：0（不清）最高 21.2 GB、飛行 9.0 GB；60 秒最高 21.5 GB、飛行最低 9.0 GB。沒省到，維持 0，免得爆炸時重建。只飛約一分鐘，飛很久的沒量。
 - 沒打開的功能不編：`AzrCloudPassUnused()`。雲主著色器每加一個開關，要編的就多一倍，一份要十幾秒。
 - 換了光影、反射、陰影的引擎設定，名單要重記：開遊戲加 `-AzrShaderList=<檔>`，把會用到的都玩過，再跑 `tools/ue/pc/used_shaders.py` 合併。旁邊的 `.sec.txt` 是每個編了幾秒。
 - 量記憶體：`tools/ue/pc/mem_watch.py`。執行檔換一個沒用過的名字，顯示卡就當成新遊戲，等於全新快取，不必刪電腦的快取。
