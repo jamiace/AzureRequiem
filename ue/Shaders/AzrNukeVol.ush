@@ -20,8 +20,8 @@ float NvStem(FNv N, float r, float z)
 // 火牆：貼著海往外衝的一圈，截面是會往前翻的圓滾，後面拖一層矮矮的餘火；g（0～1）讓前緣有的跑得遠、有的落後
 float NvSurge(FNv N, float r, float z, float g, float g2)
 {
-	if (N.surgeR < 0.05) return 9.0; const float R = N.surgeR * (0.86 + 0.20 * g), b = N.surgeH * (0.16 + 0.50 * g), qx = r - R, qz = (z - b * 0.55) * (z < b * 0.55 ? 0.35 : 1.0); const float roll = sqrt(qx * qx * (qx < 0.0 ? 0.35 : 1.0) + qz * qz) - b;
-	const float skirt = N.surgeH * 0.8 * exp(-r / max(N.surgeR * 0.16, 0.05)); return NvMin(roll, max(z - skirt - N.surgeH * (1.1 * (g2 - 0.92) - 0.8 * NvS(0.8, 0.45, r / R)), r - R), 0.10) * 0.7;
+	if (N.surgeR < 0.05) return 9.0; const float R = N.surgeR * (0.86 + 0.20 * g), b = N.surgeH * (0.10 + 0.75 * g * g), qx = r - R, qz = (z - b * 0.55) * (z < b * 0.55 ? 0.35 : 1.0); const float roll = sqrt(qx * qx * (qx < 0.0 ? 0.35 : 1.0) + qz * qz) - b;
+	const float skirt = N.surgeH * 0.8 * exp(-r / max(N.surgeR * 0.16, 0.05)); return NvMin(roll, max(z - skirt - N.surgeH * (1.3 * (g2 - 0.62) - 0.9 * NvS(0.6, 0.25, r / R)), r - R), 0.10) * 0.7;
 }
 // 疙瘩：圓鼓鼓往外、縫是細的（花椰菜）。o＝幾層
 float NvBump(float3 p, int o)
@@ -42,7 +42,8 @@ FNvHit NvMap(FNv N, float3 p, int o)
 {
 	FNvHit H; const float r = sqrt(p.x * p.x + p.y * p.y); const bool bLow = r < N.surgeR * 1.3 + 0.6 && p.z < N.surgeH * 2.0 + 0.4; const float phi = atan2(p.y, p.x) * 0.15915494 + 0.5;
 	const float g = bLow ? saturate(0.55 * NvS(0.3, 0.8, NvNoise(float3(phi * 3.0, 0.37 + p.z * 0.25, N.t * 0.01))) + 0.75 * NvS(0.35, 0.8, NvNoise(float3(phi * 8.0, 0.71 + p.z * 0.6, N.t * 0.02))) - 0.1) * (0.80 + 0.35 * NvNoise(float3(phi * 21.0, r * 0.12, N.t * 0.05))) : 1.0,
-		g2 = bLow ? NvNoise(float3(p.x, p.y, N.t * 0.05) * 0.21) * 0.6 + NvNoise(float3(p.x, p.y, 0.3) * 0.57) * 0.4 : 0.0, dc = NvCap(N, r, p.z), ds = NvStem(N, r, p.z), db = NvSurge(N, r, p.z, g, g2); H.heat = 0.0; H.ground = 0.0;
+		g2 = bLow ? NvNoise(float3(p.x, p.y, N.t * 0.05) * 0.21) * 0.6 + NvNoise(float3(p.x, p.y, 0.3) * 0.57) * 0.4 : 0.0, lob = NvNoise(float3(phi, 0.13, N.roll * 0.035)), lob2 = NvNoise(float3(phi * 2.0, 0.57, N.roll * 0.05)), old5 = NvS(3.0, 7.0, N.t),
+		dc = NvCap(N, r * (1.0 - old5 * 0.42 * (lob - 0.5)), p.z - old5 * N.a * 0.9 * (lob2 - 0.5)), ds = NvStem(N, r, p.z), db = NvSurge(N, r, p.z, g, g2); H.heat = 0.0; H.ground = 0.0;
 	const float young = NvS(5.0, 2.0, N.t), ae = lerp(N.a, max(N.a, N.Rb * 0.62), young), amp = ae * 0.72, dj = NvMin(dc, ds, N.a * 0.4); H.d = min(dj, db + amp - max(0.3, N.surgeH * 0.5)); if (H.d > amp) { H.d = max(H.d - amp * 0.8, 0.02); return H; }
 	float d = max(min(dj, db), 0.0) + 0.05, crack = 0.0; bool bHit = false;
 	if (dc < ds + 0.6)
@@ -53,7 +54,7 @@ FNvHit NvMap(FNv N, float3 p, int o)
 		if (ax > 0.0) { const float3 q = p - float3(0.0, 0.0, N.H + N.roll * N.a * 0.75); b += ax * NvBump(q * (0.36 / ae), o); }
 		d = dc - (b - 0.42) * ae * 1.5; bHit = true; crack = NvS(0.60, 0.34, b);
 		// 剛爆開：鼓起來的地方白熱、縫是橘紅；之後反過來：外皮先冷成深色，縫裡還透火光
-		const float skin = 0.07 + 0.75 * exp(-N.t / 8.0), side = 0.60 + 0.40 * NvS(N.a * 0.9, -N.a * 0.5, p.z - N.H);
+		const float skin = 0.07 + 0.75 * exp(-N.t / 8.0), side = 0.60 + 0.40 * NvS(N.a * 0.9, -N.a * 0.5, p.z - N.H + N.a * 2.2 * (b - 0.5));      // 上暗下亮的界線跟著煙團走，不是一條橫線
 		H.heat = N.heat * lerp(max(skin * 0.75, crack) * side + 0.5 * saturate(-d / (N.a * 0.4)), 0.0, young) + young * lerp(4.0, lerp(0.07, 1.35, NvS(0.46, 0.84, b)) * (1.0 + 0.25 * NvS(-0.6, 0.6, (N.H - p.z) / max(N.Rb, 0.1))), NvS(0.25, 0.9, N.t));
 	}
 	if (ds < 1.0) { const float tw = N.rise * 0.05 + p.z * 0.25, c = cos(tw), s = sin(tw); const float b = NvBump(float3(p.x * c - p.y * s, p.x * s + p.y * c, p.z * 0.62 - N.rise) * (0.2 / N.rs), o), e = ds - (b - 0.42) * N.rs * 2.6; if (!bHit || e < d) H.heat = N.heat * (0.14 + 0.85 * NvS(0.70, 0.42, b)) * lerp(1.15, 0.85, saturate(p.z / max(N.top, 0.1))) * NvS(38.0, 14.0, N.t); d = bHit ? NvMin(d, e, N.a * 0.25) : e; bHit = true; }
@@ -62,7 +63,7 @@ FNvHit NvMap(FNv N, float3 p, int o)
 		// 火牆：越大圈疙瘩格數越多，兩種格數慢慢換
 		const float w = max(N.surgeH * 0.5, 0.05), sc = 0.30 / w, R = N.surgeR * (0.86 + 0.20 * g), lm = max(log2(6.2831853 * R * sc), 1.0), f = frac(lm), M = exp2(floor(lm)), th = N.t * 1.1; const float qx = r - R, qz = p.z - w * 0.5;
 		const float b = (1.0 - f) * NvRoll(phi, qx, qz, th, sc, M, 0.0, o - 1) + f * NvRoll(phi, qx, qz, th, sc, M * 2.0, 0.0, o - 1), front0 = NvS(-3.0 * w, 0.0, qx), e = db - (b - 0.42) * w * lerp(1.1, 2.9, front0);
-		if (!bHit || e < d) { H.ground = 1.0; const float front = NvS(-2.2 * w, 0.3 * w, qx), c = NvS(0.70, 0.42, b); H.heat = N.wave * (front * (0.34 + 1.10 * c) + (1.0 - front) * c * (0.34 + 0.5 * NvS(0.0, 1.0, r / max(R, 0.1)))) * lerp(1.20, 0.42, NvS(0.3 * w, 2.3 * w, p.z)); d = e; }
+		if (!bHit || e < d) { H.ground = 1.0; const float front = NvS(-2.2 * w, 0.3 * w, qx), c = NvS(0.70, 0.42, b); H.heat = N.wave * (front * (0.34 + 1.10 * c) + (1.0 - front) * c * NvS(0.35, 0.7, g2) * (0.60 + 0.5 * NvS(0.0, 1.0, r / max(R, 0.1)))) * lerp(1.20, 0.42, NvS(0.3 * w, 2.3 * w, p.z)); d = e; }
 	}
 	H.d = d; return H;
 }

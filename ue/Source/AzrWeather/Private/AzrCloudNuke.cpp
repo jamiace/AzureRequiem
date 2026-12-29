@@ -6,6 +6,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/PointLightComponent.h"
 #include "Core/AzrCloudDisturb.h"
+#include "Core/AzrNukeShow.h"
 #include "Core/AzrWebSkyBlend.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
@@ -143,7 +144,8 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 		{
 			Best = Score; Lit = 1.0;      // 海、島、飛機和雲都照足（導演 12-29 准的第 2 項；之前 .8 秒後壓到兩成，整張地圖看不出被照亮）；遠方的天空另外在 AzrP_BlastSky 壓低
 			DisFireAt = FVector4f(float(N.East - WindOffsetYM), float(N.North - WindOffsetXM), Z, 0.f);
-			DisFire = FVector4f(Rgb[0], Rgb[1], Rgb[2], 0.f);
+			const double Far = FVector::Dist(FVector(N.East, N.North, N.Alt), FVector(Eye.Y, Eye.X, Eye.Z)), Up = azrw::NukeExposure(N.Age, Far, 0) / azrw::NukeExposure(N.Age, Far, azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg()))));
+			DisFire = FVector4f(FVector3f(Rgb[0], Rgb[1], Rgb[2]) * float(Up), 0.f);
 			bDisturb = true;
 		}
 	}

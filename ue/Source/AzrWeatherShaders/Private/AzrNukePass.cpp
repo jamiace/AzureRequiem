@@ -189,7 +189,7 @@ FNukeVol DrawVolume(FRDGBuilder& GB, const FSceneView& View, const TUniformBuffe
 	O.Far = GB.CreateTexture(FRDGTextureDesc::Create2D(Vs, PF_G32R32F, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.NukeVolFar"));
 	auto* X = GB.AllocParameters<FAzrNukeVolPS::FParameters>(); const azrw::NukeVol N = azrw::NukeVolume(S.Age, FMath::Max(S.PosM.Z - S.GroundM, 1.0));
 	X->View = ViewUB; X->NoiseTex = GB.CreateSRV(GB.RegisterExternalTexture(GNoise)); X->NoiseSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI(); X->SceneDepth = Depth;
-	for (int32 I = 0; I < 4; I++) X->V[I] = FVector4f(N.v[I][0], N.v[I][1], N.v[I][2], N.v[I][3]); X->V[4] = FVector4f(1.25f / float(FMath::Clamp(azrw::NukeExposure(S.Age, FVector::Dist(S.PosM, Cam)), .2, 1.0)), float(kVolStep), N.gone, N.lean); X->V[5] = FVector4f(N.wave, float(G.Wind.X), float(G.Wind.Y), 0);
+	for (int32 I = 0; I < 4; I++) X->V[I] = FVector4f(N.v[I][0], N.v[I][1], N.v[I][2], N.v[I][3]); X->V[4] = FVector4f(1.25f / float(FMath::Clamp(azrw::NukeExposure(S.Age, FVector::Dist(S.PosM, Cam), azrw::NukeDay(G.SunDir.Z)), .1, 1.0)), float(kVolStep), N.gone, N.lean); X->V[5] = FVector4f(N.wave, float(G.Wind.X), float(G.Wind.Y), 0);
 	X->CenterM = FVector3f(float(S.PosM.X - Cam.X), float(S.PosM.Y - Cam.Y), float(S.GroundM - Cam.Z)); X->SunDir = FVector3f(G.SunDir);
 	X->RenderTargets[0] = FRenderTargetBinding(O.Col, ERenderTargetLoadAction::ENoAction); X->RenderTargets[1] = FRenderTargetBinding(O.Far, ERenderTargetLoadAction::ENoAction);
 	FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("NukeVol %dx%d", Vs.X, Vs.Y), TShaderMapRef<FAzrNukeVolPS>(Map), X, FIntRect(FIntPoint::ZeroValue, Vs));
@@ -273,20 +273,20 @@ FRDGTextureRef AzrRenderNukes(FRDGBuilder& GB, const FSceneView& View, const TUn
 	for (const FAzrNukeShot& S : G.Shots)
 	{
 		const azrw::NukeShow O = azrw::NukeUpdate(S.Age, S.PosM.X - Cam.X, S.PosM.Y - Cam.Y, S.PosM.Z, Cam.Z, S.GroundM, G.Humidity);
-		if (CVarGrade.GetValueOnRenderThread() > 0) { const float E = float(azrw::NukeExposure(S.Age, FVector::Dist(S.PosM, Cam))); GGrade = E > 1.f || GGrade > 1.f ? FMath::Max(GGrade, E) : FMath::Min(GGrade, E); }
+		if (CVarGrade.GetValueOnRenderThread() > 0) { const float E = float(azrw::NukeExposure(S.Age, FVector::Dist(S.PosM, Cam), azrw::NukeDay(G.SunDir.Z))); GGrade = E > 1.f || GGrade > 1.f ? FMath::Max(GGrade, E) : FMath::Min(GGrade, E); }
 		if (!S.bWarm && CVarGrade.GetValueOnRenderThread() > 0)      // 最新的那顆排第一：閃光、扭曲都看它
 		{
 			const FVector To(S.PosM.Y - Cam.Y, S.PosM.X - Cam.X, S.PosM.Z - Cam.Z); const double Far = To.Size(); const float Vl = float(azrw::NukeVeil(S.Age, Far)), Ps = float(azrw::NukePass(S.Age, Far));
 			if (Vl > GVeil.Y || Ps > GVeil.Z || GShock.Y <= 0.f)
 			{
 				GVeil = FVector4f(float(S.Age), Vl, FMath::Max(GVeil.Z, Ps), 0); GBurst = FVector4f(FVector3f(To), float(Cam.Z - S.GroundM)); const float Rs = float(azrw::NukeShockR(S.Age));
-				GShock = FVector2f(Rs, Rs < Far * .985 && S.Age < 25 ? .020f * float(FMath::Min(1.0, S.Age / .4) * (1.0 - S.Age / 25)) : 0.f); if (GVeil.Y > 0 || GVeil.Z > 0 || GShock.Y > 0) GGrade = FMath::Min(GGrade, .998f);
+				GShock = FVector2f(Rs, Rs < Far * .985 && S.Age < 25 ? .050f * float(FMath::Min(1.0, S.Age / .4) * (1.0 - S.Age / 25)) : 0.f); if (GVeil.Y > 0 || GVeil.Z > 0 || GShock.Y > 0) GGrade = FMath::Min(GGrade, .998f);
 			}
 		}
 		if (S.bWarm) { GGrade = .998f; GVeil = FVector4f(9, 1e-6f, 0, 0); GShock = FVector2f(1, 1e-9f); }
 		else if (CVarShow.GetValueOnRenderThread() <= 0) continue;
 
-		const float Lift = float(std::pow(1.0 / FMath::Clamp(azrw::NukeExposure(S.Age, FVector::Dist(S.PosM, Cam)), .2, 1.0), 1.0 / 2.2)) * 1.12f;
+		const float Lift = float(std::pow(1.0 / FMath::Clamp(azrw::NukeExposure(S.Age, FVector::Dist(S.PosM, Cam), azrw::NukeDay(G.SunDir.Z)), .1, 1.0), 1.0 / 2.2)) * 1.12f;
 		const auto Draw = [&](EKind Kind, const azrw::NukeShape& Q)
 		{
 			FAzrNukeParams* X = GB.AllocParameters<FAzrNukeParams>();
