@@ -15,7 +15,13 @@ float3 AzrFx_Enc(float3 L) { L = saturate(L); return L <= 0.0031308 ? L * 12.92 
 // 疊光（火焰、火星）：網頁是「螢幕上的背景＋C」。先用調色曲線算出背景在螢幕上多亮，加上 C，再反算 Unreal 該多加多少亮度。背景取飛機四周實景在視線後面那一塊，白天夜裡都用同一條式子
 float3 AzrFx_Add(float3 C, float3 V, float White, TextureCube Env, SamplerState Smp, float4 F0, float4 F1, float4 I0, float4 I1)
 {
-	const float3 b = AzrFx_Enc(AzrTone_Fwd(AzrAir_Env(Env, Smp, -V, 4.0) / max(White, 1e-3), F0, F1)); return max(AzrTone_Inv(min(AzrFx_Lin(b + max(C, 0.0)), AzrTone_Cap(I1)), I0, I1) - AzrTone_Inv(AzrFx_Lin(b), I0, I1), 0.0) * White;
+	// 尾焰在核爆時：背景是很亮的橘，紅色已經滿了，照「螢幕上相加」紅色加不上去，只剩綠和藍，火就發綠。那時加的量照舊（最亮的那一色），紅綠藍的比例改用火自己的顏色。
+	// 核爆蓋住多少由 AzrTone.h AzrFlameToneAt 藏在 F0.x（×64）；沒有核爆時是 0，和以前一模一樣
+	const float n = round(F0.x / 64.0); F0.x -= n * 64.0;
+	const float3 b = AzrFx_Enc(AzrTone_Fwd(AzrAir_Env(Env, Smp, -V, 4.0) / max(White, 1e-3), F0, F1));
+	const float3 d = max(AzrTone_Inv(min(AzrFx_Lin(b + max(C, 0.0)), AzrTone_Cap(I1)), I0, I1) - AzrTone_Inv(AzrFx_Lin(b), I0, I1), 0.0) * White;
+	[branch] if (n < 0.5) return d;
+	const float3 h = AzrFx_Lin(C); return lerp(d, h * (max(d.r, max(d.g, d.b)) / max(max(h.r, max(h.g, h.b)), 1e-5)), saturate(n / 63.0));
 }
 // 網頁的 1＝畫面剛好白。照網頁：白天、晚上都一樣，濃淡只由 Afterburner.ts 的 gain（白天 .62、夜裡 1）決定，不另外加亮
 float AzrFx_FlameNits(float White) { return max(White, 1e-3); }

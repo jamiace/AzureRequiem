@@ -1,0 +1,25 @@
+// AzrCloudMidMap.ush：中層雲「哪裡有雲」的立體圖（azr.CloudPass.MidMap，12-29）。
+// 為什麼：一條視線在中層雲裡約走 40～50 段，真的有雲的只有 3～4 段，其他都是讀了二三十次圖才知道是空的。中層雲固定在世界裡，先算好存著，走到空的地方讀兩次就跨過去。
+// 512×512×16 格，一格 125 m × 125 m × 61 m。水平跟著中層雲分布圖的 64 公里重複鋪，每一格存離鏡頭最近的那一圈（雜訊不會每 64 公里重複，所以鏡頭移動時，換圈的那幾排要重算）。0＝沒有雲、1＝有
+// 只用在鏡頭 AZRQ_FAR 以內、沒有被核彈推開的地方；其他地方照舊
+// 離線核對：tools/ue/cloud_pass/mid_map/mid_map.cpp
+#pragma once
+static const float AZRQ_N = 512.0;
+static const float AZRQ_NZ = 16.0;
+static const float AZRQ_L = 64000.0;      // 同 AzrHi_Mid 的 L、走向
+static const float AZRQ_Z0 = 6500.0;
+static const float AZRQ_H = 970.0;        // 同 AZRH_MID0、AZRH_MID1
+static const float AZRQ_FAR = 27000.0;    // 離鏡頭多遠以內可以用（m）。圖蓋到 32 公里
+float2 AzrQ_Uv(float2 p) { return F2((p.x * 0.9397 - p.y * 0.3420) / AZRQ_L, (p.y * 0.9397 + p.x * 0.3420) / AZRQ_L); }
+float2 AzrQ_At(float2 u) { return F2((u.x * 0.9397 + u.y * 0.3420) * AZRQ_L, (u.y * 0.9397 - u.x * 0.3420) * AZRQ_L); }
+float AzrQ_Z(float z) { return min(max((z - AZRQ_Z0) / AZRQ_H, 0.5 / AZRQ_NZ), 1.0 - 0.5 / AZRQ_NZ); }
+#ifdef AZRQ_TEX
+// 這一點有沒有雲
+bool AzrQ_Pt(float3 m) { const float2 u = AzrQ_Uv(F2(m.x, m.y)); return AZRQ_NEAR(F3(u.x, u.y, AzrQ_Z(m.z))) > 0.5; }
+// 從 a 到 b 這一段（最長 250 m）附近有沒有雲：線性讀會碰到前後左右上下八格，兩點就蓋滿整段
+bool AzrQ_Seg(float3 a, float3 b)
+{
+	const float2 u = AzrQ_Uv(F2(lerp(a.x, b.x, 0.25), lerp(a.y, b.y, 0.25))), v = AzrQ_Uv(F2(lerp(a.x, b.x, 0.75), lerp(a.y, b.y, 0.75)));
+	return AZRQ_TEX(F3(u.x, u.y, AzrQ_Z(lerp(a.z, b.z, 0.25)))) + AZRQ_TEX(F3(v.x, v.y, AzrQ_Z(lerp(a.z, b.z, 0.75)))) > 0.0;
+}
+#endif

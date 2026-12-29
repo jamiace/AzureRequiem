@@ -9,6 +9,7 @@ class UTextureRenderTarget2D;
 struct FAzrCloudPassInput
 {
 	bool bOn = false;
+	int32 SkySerial = 0;      // 第幾次換天空：變了就把照舊雲算的圖全部重算。不能只比貼圖位址，先刪再載時新圖可能剛好拿到同一個位址
 	UTexture* VolS = nullptr;
 	UTexture* VolV = nullptr;
 	UTexture* VolG0 = nullptr;
@@ -39,8 +40,10 @@ struct FAzrCloudPassInput
 	FVector4f DisB[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	FVector3f DisFireAt = FVector3f(0, 0, 0);
 	FVector3f DisFire = FVector3f(0, 0, 0);
+	float DisFireW = 1.f;      // 雲裡的火光是照白天的亮度寫死的：夜裡曝光開很大，要跟著縮小，不然雲和天空整片死白
 	FVector3f BlastAt = FVector3f(0, 0, 0);      // 同一個火光，照天空用：引擎座標（北、東、高，m，沒扣風）、已換成 nits
 	FVector3f BlastRgb = FVector3f(0, 0, 0);
+	float BlastDust = 0.f;      // 塵土把火光散到整片天空多少
 	float Redone = 1.f;      // 1＝這份天空有重做過的那兩處雲（只有第 0 份雲海）
 	float FlowT = 0.f;      // 雲隨時間變形：過了幾秒；0＝不變形，用沒有這個功能的那一份著色器
 	bool bFlowJump = false;      // 時間突然跳了：整份重算
@@ -70,3 +73,6 @@ AZRWEATHERSHADERS_API bool AzrCloudPassWanted();
 AZRWEATHERSHADERS_API bool AzrCloudPassSkyCapture();
 /** 海面映的天空小圖（AzrCloudPass.usf 的 SeaSkyPS）：每格給一次目標圖（128×32 RGBA16F），nullptr＝不畫。回傳這張圖是不是已經畫過、可以讀 */
 AZRWEATHERSHADERS_API bool AzrSetSeaSky(UTextureRenderTarget2D* RT);
+
+/** 這一份著色器是沒打開的功能在用的（雲變形、統計）：讀取時不編。真的打開了，用到時才編 */
+AZRWEATHERSHADERS_API bool AzrCloudPassUnused(const class FShaderType* Type, int32 Permutation);

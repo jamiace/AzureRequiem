@@ -14,11 +14,13 @@ C = {"w30k": dict(at=AT, z=9144, yaw=0, pitch=-20, fov=91.5, d=25000),      # 30
      "ued": dict(at=(-45178, 0), z=6004, yaw=90, pitch=-36, fov=91.5, d=20000),      # 同上，往下 36 度
      "u30": dict(at=(-45178, 0), z=6004, yaw=90, pitch=-6, fov=51, d=20000),      # 導演 12-29 13:13 定案的視角（直向 30 度）
      "u28": dict(at=(-45178, 0), z=6000, yaw=90, pitch=-5, fov=51, d=28000),      # 驗收 12-29 指定的並排機位
+     "far": dict(at=(-45178, 0), z=6000, yaw=105, pitch=-6, fov=16, d=28000, nyaw=90),      # 同 u28，拉近看對面那一側的牆
+     "near": dict(at=(-45178, 0), z=6000, yaw=83, pitch=-13, fov=18, d=28000, nyaw=90),      # 同 u28，拉近看正前方的牆
      "fix": dict(at=AT, z=6000, yaw=0, pitch=-3, fov=62, d=20000),      # 驗收的固定鏡頭
      "top": dict(at=AT, z=26000, yaw=0, pitch=-58, fov=80, d=16000),
      "low": dict(at=AT, z=300, yaw=0, pitch=14, fov=75, d=25000),
      "in": dict(at=AT, z=3600, yaw=0, pitch=-6, fov=80, d=0)}      # 就在爆心上面（看洞壁）
-c = C[a.cam]; y = np.radians(c["yaw"]); c["e"] = c["at"][0] + np.sin(y) * c["d"]; c["n"] = c["at"][1] + np.cos(y) * c["d"]; os.makedirs(a.out, exist_ok=True)
+c = C[a.cam]; y = np.radians(c.get("nyaw", c["yaw"])); c["e"] = c["at"][0] + np.sin(y) * c["d"]; c["n"] = c["at"][1] + np.cos(y) * c["d"]; os.makedirs(a.out, exist_ok=True)
 for t in map(float, a.t.split(",")):
     dis = [c["e"], c["n"], 1500, t, 0] if t >= 0 else []; P = {"at": c["at"], "dis": dis, "nofire": a.nofire}; t0 = time.time()
     if a.light in ("live", "photon") and dis:

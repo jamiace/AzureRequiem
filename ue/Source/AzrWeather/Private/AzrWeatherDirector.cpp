@@ -42,6 +42,10 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UObject/UnrealType.h"
+#include "UObject/UObjectIterator.h"
+#if WITH_EDITOR
+#include "TextureCompiler.h"
+#endif
 #include "HAL/IConsoleManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrWeather, Log, All);
@@ -478,16 +482,12 @@ void AAzrWeatherDirector::FindOrCreateSceneActors()
 		else UE_LOG(LogAzrWeather, Warning, TEXT("找不到雲材質：%s"), *CloudMaterialPath.ToString());
 	}
 	if (CloudComp) WebCloudMat = CloudComp->Material.LoadSynchronous();
-	RealCloudMat = Cast<UMaterialInterface>(RealCloudMaterialPath.TryLoad());
 	RainLensMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrRainLens.M_AzrRainLens"), nullptr, LOAD_NoWarn | LOAD_Quiet);      // 開場就載，第一次下雨才不會停一下
-	KitCloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudKit.M_AzrCloudKit"), nullptr, LOAD_NoWarn | LOAD_Quiet);
-	VolCloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudVol.M_AzrCloudVol"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	VolSunMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudVolSun.M_AzrCloudVolSun"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	if (int32 N = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrSkySet="), N)) ChooseSky(N);
 	SunMPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/AzrWeather/Materials/MPC_AzrTrueSun.MPC_AzrTrueSun"), nullptr, LOAD_NoWarn | LOAD_Quiet);
-	KitDeckMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudKitDeck.M_AzrCloudKitDeck"), nullptr, LOAD_NoWarn | LOAD_Quiet);
-	KitSeaMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Materials/M_AzrCloudKitSea.M_AzrCloudKitSea"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	ArtMPC = Cast<UMaterialParameterCollection>(RealArtMPCPath.TryLoad());
+	if (!VolSunMat || OldCloudWanted()) LoadOldClouds(); else RealCloudMat = KitCloudMat = VolSunMat;      // 後面很多地方只看這兩個是不是空的
 	if (!RealCloudMat || !ArtMPC) UE_LOG(LogAzrWeather, Warning, TEXT("找不到寫實雲的材質或參數（先跑 ue/Scripts/build_real_cloud.py）：畫面用網頁雲"));
 	// 每個取樣點各自算大氣透射（日落時雲塔頂被照紅、雲底已經沒光：網頁每一步都依高度查日光，見 clouds.frag getCloudsSunSkyIrradiance）
 	if (CloudComp) CloudComp->SetbUsePerSampleAtmosphericLightTransmittance(true);
@@ -501,6 +501,18 @@ void AAzrWeatherDirector::FindOrCreateSceneActors()
 	}
 }
 
+// 舊的雲：貼圖約 1.4 GB，全部進顯示卡，玩的時候畫不到（導演 12-29 20:33 問 9 GB 浪費在哪）。只有 azr.CloudVol 0 或 azr.TrueSun 0 的對照才載；安裝檔裡沒有（AzrWeatherModule.cpp）
+bool AAzrWeatherDirector::OldCloudWanted() { return CVarCloudVol.GetValueOnGameThread() <= 0 || CVarTrueSun.GetValueOnGameThread() <= 0; }
+
+void AAzrWeatherDirector::LoadOldClouds()
+{
+	bOldClouds = true; const auto M = [](const TCHAR* N) { return LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Materials/%s.%s"), N, N), nullptr, LOAD_NoWarn | LOAD_Quiet); };
+	RealCloudMat = Cast<UMaterialInterface>(RealCloudMaterialPath.TryLoad()); KitCloudMat = M(TEXT("M_AzrCloudKit")); VolCloudMat = M(TEXT("M_AzrCloudVol")); KitDeckMat = M(TEXT("M_AzrCloudKitDeck")); KitSeaMat = M(TEXT("M_AzrCloudKitSea"));
+	if (!RealCloudMat && VolSunMat) RealCloudMat = VolSunMat;
+	if (!KitCloudMat && VolSunMat) KitCloudMat = VolSunMat;      // 安裝檔裡沒有舊的雲：照用現在的
+	UE_LOG(LogAzrWeather, Display, TEXT("載入舊的雲（對照用）"));
+}
+
 void AAzrWeatherDirector::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -509,6 +521,8 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	Blender.Tick(Dt);
 	AppliedParams = BaseApplied = Blender.Applied(Slots[ActiveSlot]);
 	SkyVar.Tick(AppliedParams, Dt, bCloudClockFrozen);      // 關著的時候完全不改；拍圖（雲的時鐘凍住）直接到位
+	if (!bOldClouds && OldCloudWanted()) { LoadOldClouds(); bHaveLastApplied = false; }
+	if (!bOldClouds) AppliedParams[P::CloudRealKit] = 1;      // 選單換天氣時這個數字會短暫變 0，那幾秒以前會換成舊的雲
 	azrw::GreyDusk(AppliedParams, azrw::DuskSunElevation(AppliedParams));      // 灰雲蓋滿時的日出、日落；拍圖也套
 	if (!bCloudClockFrozen || AppliedParams.B(P::WeatherSkyAuto) || AppliedParams.I(P::WeatherSkyPick) > 0) azrw::NightLook(AppliedParams, azrw::DuskSunElevation(AppliedParams), SkyVar.NightLookWeight());      // 夜晚的海、島；拍照單自己寫光色的不套
 	DuskKeys.enabled = CVarDuskKeys.GetValueOnGameThread() != 0;
@@ -1576,24 +1590,31 @@ bool AAzrWeatherDirector::LoadSky(int32 N, TArray<TObjectPtr<UTexture>>& Out)
 	return true;
 }
 
-void AAzrWeatherDirector::FreeOldSky()
+// 從顯示卡拿掉一份雲圖；還在載入的拿不掉，回 false
+bool AAzrWeatherDirector::DropSky(const TArray<TObjectPtr<UTexture>>& Tex, const TArray<int32>& Set)
 {
-	if (SkyFreeIn <= 0 || --SkyFreeIn > 0) return;
-	for (UTexture* T : SkyOld)      // 還在載入的拿不掉，之後才會自己跑進顯示記憶體，沒人用也沒人放（12-29 ROG 日落起飛）：等它載完
+	FlushRenderingCommands();
+	for (UTexture* T : Tex)      // 還在載入的拿不掉，之後才會自己跑進顯示記憶體，沒人用也沒人放（12-29 ROG 日落起飛）：等它載完
 	{
 		bool bBusy = T && (!T->GetResource() || T->HasPendingInitOrStreaming() || !T->IsFullyStreamedIn());
 #if WITH_EDITOR
 		bBusy |= T && T->IsDefaultTexture();
 #endif
-		if (bBusy) { SkyFreeIn = 1; return; }
+		if (bBusy) return false;
 	}
-	FlushRenderingCommands(); double MB = 0;
-	for (int32 I = 0; I < SkyOld.Num(); I++) if (UTexture* T = SkyOld[I]; T && T->GetResource())
+	double MB = 0;
+	for (int32 I = 0; I < Tex.Num(); I++) if (UTexture* T = Tex[I]; T && T->GetResource())
 	{
 		MB += T->CalcTextureMemorySizeEnum(TMC_AllMips) / 1048576.0; T->ReleaseResource();
-		if (!T->GetPathName().StartsWith(TEXT("/Temp/"))) SkyFreed |= 1u << SkyOldN[I];
+		if (!T->GetPathName().StartsWith(TEXT("/Temp/"))) SkyFreed |= 1u << Set[I];
 	}
-	UE_LOG(LogAzrWeather, Display, TEXT("上一份天空的雲圖已從顯示卡拿掉，約 %.0f MB"), MB);
+	UE_LOG(LogAzrWeather, Display, TEXT("上一份天空的雲圖已從顯示卡拿掉，約 %.0f MB"), MB); return true;
+}
+
+void AAzrWeatherDirector::FreeOldSky()
+{
+	if (SkyFreeIn <= 0 || --SkyFreeIn > 0) return;
+	if (!DropSky(SkyOld, SkyOldN)) { SkyFreeIn = 1; return; }
 	SkyOld.Reset(); SkyOldN.Reset();
 }
 
@@ -1605,11 +1626,30 @@ bool AAzrWeatherDirector::ChooseSky(int32 N)
 	if (!VolSunMat || !VolSunMat->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("AzrVolS")), Old)) { UE_LOG(LogAzrWeather, Error, TEXT("雲的材質還是舊的，換不了天空：重跑 build_cloud_vol_sun.py 和 build_ground_content.py（AZR_GROUND_ONLY=ocean_v2）")); return false; }
 	TArray<TObjectPtr<UTexture>> Next, Was = SkyNow;
 	if (Was.Num() == 0 && !LoadSky(SkySet, Was)) return false;
-	if (!LoadSky(N, Next)) return false;
+	// 先拿掉再載新的，兩份不會同時在顯示卡裡（多 0.9 GB；導演 12-29 20:46：顯存不能超過 6 GB）。還在載入、拿不掉時才走 10 格後再拿掉的路
+	bool bDropped = false; const bool bDrawing = CloudPassTex.Num() > 0;
+	if (CVarSkyFree.GetValueOnGameThread() != 0 && !SkyOld.Num())
+	{
+		// 開場時上一份可能還沒載完，拿不掉：先等它載完，不然兩份會疊在一起（12-29 雲端試開查到，那時走了 10 格後的路）
+#if WITH_EDITOR
+		{ TArray<UTexture*> Busy; for (UTexture* T : Was) if (T && T->IsCompiling()) Busy.Add(T); if (Busy.Num() > 0) FTextureCompilingManager::Get().FinishCompilation(Busy); }
+#endif
+		for (UTexture* T : Was) if (T) T->WaitForPendingInitOrStreaming();
+		TArray<int32> Set; Set.Init(SkySet, Was.Num()); bDropped = DropSky(Was, Set);
+		if (bDropped) { ENQUEUE_RENDER_COMMAND(AzrDropSky)([](FRHICommandListImmediate& R) { R.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources); }); FlushRenderingCommands(); }
+	}
+	bool bOk = LoadSky(N, Next);
+	if (!bOk)      // 原本那份已經拿掉的話要重新載，材質也要跟著下面全部重接
+	{
+		if (!bDropped) return false;
+		UE_LOG(LogAzrWeather, Error, TEXT("天空第 %d 份載不進來，重新載原本的第 %d 份"), N, SkySet); N = SkySet; if (!LoadSky(N, Next)) return false;
+	}
 	for (int32 I = SkyOld.Num() - 1; I >= 0; I--) if (SkyOldN[I] == N) { SkyOld.RemoveAt(I); SkyOldN.RemoveAt(I); }
-	if (CVarSkyFree.GetValueOnGameThread() != 0) { for (UTexture* T : Was) { SkyOld.Add(T); SkyOldN.Add(SkySet); } SkyFreeIn = 10; }      // 海、飛機下一格才換接，等 10 格再拿掉
+	if (!bDropped && CVarSkyFree.GetValueOnGameThread() != 0) { for (UTexture* T : Was) { SkyOld.Add(T); SkyOldN.Add(SkySet); } SkyFreeIn = 10; }      // 海、飛機下一格才換接，等 10 格再拿掉
 	SkyNow = Next; SkySet = N; SkySerial++;
+	const UMaterialInterface* const Drawn = CloudComp ? CloudComp->Material.Get() : nullptr; const bool bSwap = Drawn && (Drawn == VolSunMat || Drawn == SkyMat);
 	SkyMat = N == 0 && (SkyFreed & 1) == 0 ? nullptr : UMaterialInstanceDynamic::Create(VolSunMat, this); BindSky(SkyMat);
+	if (bSwap) CloudComp->SetMaterial(SkyMat ? static_cast<UMaterialInterface*>(SkyMat.Get()) : VolSunMat.Get());      // 引擎的雲也當場換，不等下一次 ApplyToScene
 	CloudPassTex.Reset(); CloudPassSun = nullptr; bCloudPassSunTried = bCloudPassSunCounted = false;
 	// 雲影圖整張重畫：等新的雲形載完才開始，不留舊影子
 	ShVol.Reset(); bShVolReady = false; ShHave = ShTile = 0; ShValid = 0.f; ShLastEl = 1e9; IcHave = IcTile = 0; IcValid = 0.f;
@@ -1618,9 +1658,18 @@ bool AAzrWeatherDirector::ChooseSky(int32 N)
 	if (ShMid.Num() > 0) { ShVol.Add(SkyTexture(SkyVols[0])); ShVol.Add(SkyTexture(SkyVols[1])); }
 	BindSky(SunShadowMid);
 	BindSky(IsleMoonMid);
+	// 海、飛機、海面的陽光圖各有自己的材質，平常下一格才換接；舊的已經拿掉，這裡就一起換，不讓它們有一格讀到空的
+	if (bDropped) for (TObjectIterator<UMaterialInstanceDynamic> It; It; ++It) if (It->GetWorld() == GetWorld()) BindSky(*It);
+	if (bDropped && bDrawing) PushCloudPass();      // 舊的已經拿掉了：這一格就要接上新的
 	UE_LOG(LogAzrWeather, Display, TEXT("這次起飛的天空：第 %d 份"), N);
-	return true;
+	return bOk;
 }
+
+// 飛行中直接換天空，量「換的那一下」顯示記憶體最高多少、雲有沒有空一格用；遊戲裡重新起飛走的是同一段
+static FAutoConsoleCommandWithWorldAndArgs CmdSky(TEXT("azr.Sky"), TEXT("azr.Sky 0 或 1：馬上換成那一份天空（測試用）"), FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& A, UWorld* W)
+{
+	if (AAzrWeatherDirector* D = A.Num() > 0 ? AAzrWeatherDirector::Find(W) : nullptr) D->ChooseSky(FCString::Atoi(*A[0]));
+}));
 
 // 自己的雲繪製步驟（AzrWeatherShaders/AzrCloudPass）：開著時，主畫面的雲不給引擎畫；海面倒影、雲影圖照舊由引擎算
 void AAzrWeatherDirector::PushCloudPass()
@@ -1668,9 +1717,9 @@ void AAzrWeatherDirector::PushCloudPass()
 		if (W) if (TActorIterator<AAzrIslandActor> It(const_cast<UWorld*>(W)); It) { const FVector L = It->GetActorLocation() * .01; In.Isle = FVector4f(F(L.Y), F(L.X), F(It->GetIslandHalfM()), 0.f); }
 		if (In.VolSun) In.SunVol = V(TEXT("SunVol"));
 		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
-		In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisturbSec = bDisturb ? DisturbSec : 0.f; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire); In.BlastAt = FVector3f(BlastAt.R, BlastAt.G, BlastAt.B); In.BlastRgb = FVector3f(BlastRgb.R, BlastRgb.G, BlastRgb.B);
+		In.BlastDust = BlastDust; In.DisFireW = FireWhite(); In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisturbSec = bDisturb ? DisturbSec : 0.f; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire); In.BlastAt = FVector3f(BlastAt.R, BlastAt.G, BlastAt.B); In.BlastRgb = FVector3f(BlastRgb.R, BlastRgb.G, BlastRgb.B);
 		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; }
-		In.Redone = SkySet == 0 ? 1.f : 0.f; In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
+		In.SkySerial = SkySerial; In.Redone = SkySet == 0 ? 1.f : 0.f; In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
 		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }
 		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
 		const FVector4f L = V(TEXT("LimbDir")); In.SunDir = FVector3f(L.X, L.Y, L.Z); In.High = L.W; In.FarNight = F(FMath::SmoothStep(4.0, 9.0, -double(SunState.elevationDeg))); In.SunEl = F(double(SunState.elevationDeg));
@@ -1717,7 +1766,14 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		azrw::SetTrueSunVivid(To(bFirst ? 0.0 : azrw::TrueSunVivid(), CVarVividDay.GetValueOnGameThread() > 0 ? 1.0 : 0.0));
 		SeaMidNow = To(SeaMidNow, Target().I(P::WeatherType) == 0 ? FMath::Clamp(double(CVarSeaMid.GetValueOnGameThread()), 0.0, 1.3) : 0.0);
 	}
-	const azrw::TrueSunLight T = azrw::ComputeTrueSun(SunState.azimuthDeg, SunState.elevationDeg, MoonState.azimuthDeg, MoonState.elevationDeg);
+	azrw::TrueSunLight T = azrw::ComputeTrueSun(SunState.azimuthDeg, SunState.elevationDeg, MoonState.azimuthDeg, MoonState.elevationDeg);
+	if (const FLinearColor Dim = NukeDimNow(); Dim != FLinearColor::White || NukeDimWas != FLinearColor::White)      // 核爆：太陽和天空一起壓低、變暖，曝光不動
+	{
+		const float Top = FMath::Max3(Dim.R, Dim.G, Dim.B); const double D[3] = {Dim.R, Dim.G, Dim.B};
+		T.sunLux *= Top; SunLight->SetLightColor(FLinearColor(Dim.R / Top, Dim.G / Top, Dim.B / Top), false);
+		for (int32 C = 0; C < 3; C++) { for (auto& S : T.sky) S[C] *= D[C]; for (auto& S : T.band) S[C] *= D[C]; for (auto& S : T.lid) S[C] *= D[C]; }
+		NukeDimWas = Dim;
+	}
 	const auto Aim = [bFirst](UDirectionalLightComponent* L, double Az, double El, FRotator& Last)
 	{
 		double Pitch, Yaw;
@@ -1736,11 +1792,12 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	Aim(SunLight, SunState.azimuthDeg, T.sunElevationDeg, LastSunRot);
 	SunLight->SetIntensity(F(T.sunLux));
 	CloudK(SunLight, T.sunElevationDeg, LastSunCloudK);
-	const bool bMoon = T.moonLux > 0.0;
-	Aim(MoonLight, MoonState.azimuthDeg, MoonState.elevationDeg, LastMoonRot);
+	const bool bWarmMoon = WarmNight(); const double WarmLux = bWarmMoon ? .05 : 0.0;      // 再小引擎就當成全黑、整盞跳過（FLinearColor::IsAlmostBlack 約 .003）
+	const bool bMoon = T.moonLux > 0.0 || bWarmMoon;
+	Aim(MoonLight, MoonState.azimuthDeg, bWarmMoon ? FMath::Max(MoonState.elevationDeg, 20.0) : MoonState.elevationDeg, LastMoonRot);
 	if (MoonLight->IsVisible() != bMoon) MoonLight->SetVisibility(bMoon);
 	const double MoonMax = azrw::kTrueSunMoonColor[2];      // 燈的顏色存不下大於 1 的值：除下來乘進照度
-	MoonLight->SetIntensity(F(T.moonLux * MoonMax));
+	MoonLight->SetIntensity(F(FMath::Max(T.moonLux, WarmLux) * MoonMax));
 	CloudK(MoonLight, MoonState.elevationDeg, LastMoonCloudK);
 	// 引擎給海、島、飛機的直射只看海平面的大氣，太陽沉下去以後還會紅好幾分鐘：照太陽盤露出幾成收掉。雲和天空不吃這兩個值
 	const auto Surf = [bFirst](UDirectionalLightComponent* L, double V, float& Last)
@@ -1757,7 +1814,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		// 地面的月光換成另一盞燈：同一個月亮的方向和顏色，不進大氣和雲（引擎把 DiffuseScale 夾在 1，不能直接乘大）
 		const bool bGround = CVarMoonGround.GetValueOnGameThread() > 0;
 		const double Own = bGround ? T.moonGroundK : 0.0;
-		const float K = F(FMath::RoundToDouble(T.moonOnSea * (1.0 - Own) * 256.0) / 256.0), Spec = F(FMath::RoundToDouble(T.moonOnSea * 256.0) / 256.0);
+		const float K = FMath::Max(F(FMath::RoundToDouble(T.moonOnSea * (1.0 - Own) * 256.0) / 256.0), bWarmMoon ? .5f : 0.f), Spec = F(FMath::RoundToDouble(T.moonOnSea * 256.0) / 256.0);
 		if (bFirst || K != LastMoonSurf || Spec != LastMoonSpec)
 		{
 			SetFloatByName(MoonLight, TEXT("DiffuseScale"), K);
@@ -1781,9 +1838,9 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 			MoonGroundLight->SetAbsolute(true, true, true);
 			MoonGroundLight->RegisterComponent();
 		}
-		const bool bShow = bGround && T.moonGroundLux > 1e-4;
+		const bool bShow = bGround && (T.moonGroundLux > 1e-4 || bWarmMoon);
 		if (MoonGroundLight->IsVisible() != bShow) MoonGroundLight->SetVisibility(bShow);
-		if (bShow) { MoonGroundLight->SetWorldRotation(MoonLight->GetComponentRotation()); MoonGroundLight->SetIntensity(F(T.moonGroundLux * MoonMax * FMath::Max(0.f, CVarMoonGroundRatio.GetValueOnGameThread()) / 8.4)); }
+		if (bShow) { MoonGroundLight->SetWorldRotation(MoonLight->GetComponentRotation()); MoonGroundLight->SetIntensity(F(FMath::Max(T.moonGroundLux * FMath::Max(0.f, CVarMoonGroundRatio.GetValueOnGameThread()) / 8.4, WarmLux) * MoonMax)); }
 	}
 	TrueSunOnSea = F(T.sunOnSea);
 	if (const int32 ByH = CVarSunByHeight.GetValueOnGameThread() > 0 ? 1 : 0; bFirst || ByH != LastSunByHeight)
@@ -1899,9 +1956,11 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = F(T.ev100);
 	S.AutoExposureBias = 0.f;
 	S.AutoExposureSpeedUp = S.AutoExposureSpeedDown = 20.f;
-	S.WhiteTemp = F(azrw::TrueSunWhiteTemp(SunState.elevationDeg));
+	const double GradeEl = bWarmNuke ? (WarmNight() ? 3.8 : 60.0)      // 讀取時傍晚、白天的調色輪流用：局部曝光只有傍晚和核爆才開，不先畫，引爆或飛到日落那一格會臨時編
+		: SunState.elevationDeg + (3.8 - SunState.elevationDeg) * (1.0 - NukeDimWas.A);      // 核爆時調色也走到 17:45 那一套（3.8 度），不然白天、夜裡的淡反差會把金橘洗白
+	S.WhiteTemp = F(azrw::TrueSunWhiteTemp(GradeEl));
 	S.WhiteTint = 0.f;
-	const azrw::TrueSunShadowGrade Soft = azrw::TrueSunShadowSoft(SunState.elevationDeg);
+	const azrw::TrueSunShadowGrade Soft = azrw::TrueSunShadowSoft(GradeEl);
 	const float Con = F(Soft.mid), Sat = F(Soft.saturation);
 	S.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
 	S.ColorContrast = FVector4(Con, Con, Con, 1.f);
@@ -1918,7 +1977,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	S.ColorCorrectionHighlightsMin = 0.5f;
 	S.ExpandGamut = 1.f;
 	// 傍晚的局部曝光：引擎內建。三個都是 1 時等於沒開
-	const azrw::TrueSunCam Cam = azrw::TrueSunCamera(SunState.elevationDeg);
+	const azrw::TrueSunCam Cam = azrw::TrueSunCamera(GradeEl);
 	{
 		const float On = FMath::Clamp(CVarLocalExp.GetValueOnGameThread(), 0.f, 1.f), Hi = CVarLocalExpHi.GetValueOnGameThread(), De = CVarLocalExpDetail.GetValueOnGameThread();
 		SetLocalExposure(S, true, FMath::Lerp(1.f, Hi > 0.f ? Hi : F(Cam.highlight), On), FMath::Lerp(1.f, F(Cam.shadow), On), FMath::Lerp(1.f, De > 0.f ? De : F(Cam.detail), On));
@@ -2168,11 +2227,12 @@ void AAzrWeatherDirector::PushMPC()
 	                                                           A[P::SkyHaze], A[P::CloudCoverage], A[P::CloudSkyLight], WebCloudMaxHeightM(A, GetPlanetRadiusKm()));
 	const azrw::WebLook Look = azrw::WebLookInputs(SunState.elevationDeg, A[P::PostWebStorm]);
 	const TPair<FName, FLinearColor> Vecs[] = {
-		{NameSunDirection, FLinearColor(F(Sx), F(Sy), F(Sz), F(SunState.elevationDeg))},
+		// 第四個數只有海在讀（太陽幾度，決定走夜裡還是日落那一套）。夜裡引爆時海也走 17:45 那一套，不然夜裡的海不收天空的倒影，火光照亮的天整片映上去就死白。什麼時候還給夜裡見 NukeSeaK
+		{NameSunDirection, FLinearColor(F(Sx), F(Sy), F(Sz), F(FMath::Lerp(SunState.elevationDeg, FMath::Max(SunState.elevationDeg, 3.8), NukeSea())))},
 		{NameMoonDirection, FLinearColor(F(Mx), F(My), F(Mz), F(MoonState.illumination))},
 		{NameCloudWindDirection, FLinearColor(F(FMath::Cos(To)), F(FMath::Sin(To)), F(A[P::CloudWindKt] * 0.514444), 0.f)},
 		{NameOceanDeepColor, FLinearColor(F(A[P::OceanDeepR]), F(A[P::OceanDeepG]), F(A[P::OceanDeepB]), 1.f)},
-		{NameSunGroundIlluminance, Lin(azrw::SunGroundIlluminance(A[P::SunIntensity], SunState.elevationDeg)) * FLinearColor(1.f, 1.f, 1.f, 0.f) * (bTrueSunWas ? TrueSunOnSea : 1.f)},
+		{NameSunGroundIlluminance, Lin(azrw::SunGroundIlluminance(A[P::SunIntensity], SunState.elevationDeg)) * FLinearColor(1.f, 1.f, 1.f, 0.f) * (bTrueSunWas ? TrueSunOnSea : 1.f) * (bTrueSunWas ? NukeDimWas : FLinearColor::White)},
 		// 遠景薄霧（網頁 DIST_HAZE，海面與島材質；ue/Shaders/AzrHaze.ush）：k＝11.4×haze/0.4（VolumetricSky.ts:1888），關掉＝0。
 		//   光學厚度用和 UE 大氣相同的係數（瑞利顏色是 UE 預設 (0.175287, 0.409607, 1)，這裡沒有改它；米氏同 ApplyToScene）
 		{NameSkyHazeParams, FLinearColor(A.B(P::SkyDistHaze) ? F(11.4 * A[P::SkyHaze] / 0.4) : 0.f, 0.375f, 1.9f, 0.45f)},

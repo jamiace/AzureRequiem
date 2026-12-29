@@ -4,11 +4,11 @@
   1. 找地球半徑、直徑的數字和以前的名稱（FarBend、KitRound…）。只有 ALLOW 列的行可以有，那些都只算天空顏色或引擎內建的球殼
   2. 找「距離平方除以很大的數再加到高度上」這種寫法（數字換個樣子寫也抓得到）
   3. 材質的位移輸出：只有海浪和飛機的可動部位可以有；島、岩石、樹不准有
-  4. 真的把海面著色器編起來：10～1,000 km、海平面～30,000 ft，沒有浪的海一定剛好在 0
+  4. 真的把海面著色器編起來（沒有 g++ 的電腦不能算過：要看 sea_flat.ok 記的是不是同一份海面）：10～1,000 km、海平面～30,000 ft，沒有浪的海一定剛好在 0
   5. 天空怎麼接：0 度剛好是大氣的海平線、越高越高不回頭、頭頂不動、夜空底光兩處相同
   先跑一次自我測試：故意塞進幾種彎曲的寫法，抓不到就算失敗
 """
-import math, os, re, subprocess, sys, tempfile
+import hashlib, math, os, re, shutil, subprocess, sys, tempfile
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 EXT = (".py", ".h", ".cpp", ".ush", ".usf", ".json", ".sh", ".slang", ".ini", ".cs", ".inc", ".hlsl")
 SKIP = ("tools/ue/flat_world_check.py", "ue/Source/AzureRequiem/Sim/AzrSimData.generated.h", "ue/Source/AzureRequiem/Flight/AzrFlightData.generated.h")      # 後兩份是網頁版匯出的飛行數據
@@ -135,16 +135,19 @@ int main() {
 
 def sea():
     print("== 4：海面")
+    ok = os.path.join(ROOT, "tools/ue/sea_flat.ok"); now = hashlib.sha256("\0".join([CPP] + [read(p) for p in ("ue/Shaders/AzrOcean.ush", "ue/Shaders/AzrOceanV2.ush", "tools/ue/ocean_v2_shim.h")]).encode()).hexdigest(); was = open(ok).read().split()[0] if os.path.exists(ok) else ""
+    if not shutil.which(os.environ.get("CXX", "g++")): check(was == now, "這台沒有 g++，看雲端留下的紀錄：" + ("同一份海面在雲端編過、是平的" if was == now else "這份海面沒有在有 g++ 的地方查過，不能算過。在雲端跑一次 python3 -I tools/ue/flat_world_check.py，把 tools/ue/sea_flat.ok 一起 commit")); return
     with tempfile.TemporaryDirectory() as t:
         for n in ("AzrOcean", "AzrOceanV2"):
             s = re.sub(r"^#include.*$", "", read("ue/Shaders/%s.ush" % n), flags=re.M).replace("[branch]", "").replace("[loop]", "")      # 給顯示卡編譯器的提示，C++ 看不懂；算法不變
             for a, b in ((r"\.xyz\b", ".xyz()"), (r"\.xy\b", ".xy()"), (r"\.rgb\b", ".xyz()"), (r"\.a\b", ".w"), (r"\.rg\b", ".xy()"), (r"\.r\b", ".x"), (r"\bout (float[234]?) ", r"\1& ")): s = re.sub(a, b, s)      # 和 ground_run.sh 相同
             open(os.path.join(t, n + "_cpu.h"), "w", encoding="utf-8").write(s)
         open(os.path.join(t, "t.cpp"), "w", encoding="utf-8").write(CPP)
-        r = subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-O1", "-w", "-I" + t, "-I" + ROOT + "/tools/ue", os.path.join(t, "t.cpp"), "-o", os.path.join(t, "t")], capture_output=True, text=True)
+        r = subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-O1", "-w", "-I" + t, "-I" + ROOT + "/tools/ue", os.path.join(t, "t.cpp"), "-o", os.path.join(t, "t")], capture_output=True, text=True, timeout=50)
         if r.returncode: check(False, "編譯不過：" + r.stderr[:1500]); return
-        a2, a1 = map(float, subprocess.run([os.path.join(t, "t")], capture_output=True, text=True, check=True).stdout.split())
+        a2, a1 = map(float, subprocess.run([os.path.join(t, "t")], capture_output=True, text=True, check=True, timeout=30).stdout.split())
     check(a2 == 0 and a1 == 0, "10～1,000 km、0～30,000 ft，沒有浪的海都剛好在高度 0（新海面最多差 %g cm、舊海面 %g cm）" % (a2, a1))
+    if a2 == 0 and a1 == 0 and was != now: open(ok, "w").write(now + "  flat_world_check.py 在有 g++ 的電腦查過這份海面\n"); check(False, "海面改過，查過是平的；紀錄已經更新，把 tools/ue/sea_flat.ok 一起 commit 就會過")
 
 
 def sky():

@@ -12,7 +12,8 @@
 		{ "Name": "PythonScriptPlugin", "Enabled": true },
 		{ "Name": "ProceduralMeshComponent", "Enabled": true },
 		{ "Name": "EditorScriptingUtilities", "Enabled": true },
-		{ "Name": "Interchange", "Enabled": true },
+		{ "Name": "Interchange", "Enabled": true, "TargetAllowList": [ "Editor" ] },
+		{ "Name": "NNEDenoiser", "Enabled": false },
 		{ "Name": "ModelingToolsEditorMode", "Enabled": true, "TargetAllowList": [ "Editor" ] }
 	]
 }

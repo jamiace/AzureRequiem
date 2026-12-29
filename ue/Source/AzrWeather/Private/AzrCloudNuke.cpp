@@ -7,6 +7,7 @@
 #include "Components/PointLightComponent.h"
 #include "Core/AzrCloudDisturb.h"
 #include "Core/AzrNukeShow.h"
+#include "Core/AzrTrueSun.h"
 #include "Core/AzrWebSkyBlend.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
@@ -139,13 +140,13 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 			bDisturb = true;
 		}
 		float Z, Rgb[3], En[2];      // 好幾顆時只算照到鏡頭最亮的那一顆（網頁版 main.ts updateNuke 的 lightScore）
-		if (!azrw::NukeFire(N.Alt, N.Age, Z, Rgb, En, azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg())))) || En[0] + En[1] < 0.001f) continue;
+		if (!azrw::NukeFire(N.Alt, N.Age, Z, Rgb, En, azrw::NukeDayAt(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg())), N.Age)) || En[0] + En[1] < 0.001f) continue;
 		const double Score = (En[0] + En[1]) / (1.0 + (FMath::Square(N.East - Eye.Y) + FMath::Square(N.North - Eye.X) + FMath::Square(N.Alt - Eye.Z)) / 3.8e8);
 		if (Score > Best)
 		{
 			Best = Score; Lit = 1.0;      // 海、島、飛機和雲都照足（導演 12-29 准的第 2 項；之前 .8 秒後壓到兩成，整張地圖看不出被照亮）；遠方的天空另外在 AzrP_BlastSky 壓低
 			DisFireAt = FVector4f(float(N.East - WindOffsetYM), float(N.North - WindOffsetXM), Z, 0.f);
-			const double Far = FVector::Dist(FVector(N.East, N.North, N.Alt), FVector(Eye.Y, Eye.X, Eye.Z)), Up = azrw::NukeExposure(N.Age, Far, 0) / azrw::NukeExposure(N.Age, Far, azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg()))));
+			const double Far = FVector::Dist(FVector(N.East, N.North, N.Alt), FVector(Eye.Y, Eye.X, Eye.Z)), Up = azrw::NukeExposure(N.Age, Far, 0) / azrw::NukeExposure(N.Age, Far, azrw::NukeDayAt(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg())), N.Age));
 			DisFire = FVector4f(FVector3f(Rgb[0], Rgb[1], Rgb[2]) * float(Up), 0.f); BlastEn = FVector2f(En[0], En[1]) * float(Up);
 			bDisturb = true;
 		}
@@ -159,12 +160,37 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	const UWorld* W = GetWorld();
 	UMaterialParameterCollectionInstance* Inst = W && SunMPC ? const_cast<UWorld*>(W)->GetParameterCollectionInstance(SunMPC) : nullptr;
 	if (!Inst) return;
-	const TPair<const TCHAR*, FVector4f> All[] = {{TEXT("DisA0"), DisA[0]}, {TEXT("DisB0"), DisB[0]}, {TEXT("DisA1"), DisA[1]}, {TEXT("DisB1"), DisB[1]}, {TEXT("DisFireAt"), DisFireAt}, {TEXT("DisFire"), FVector4f(DisFire.X, DisFire.Y, DisFire.Z, float(FlowT))}};      // 第四個數：雲隨時間變形到第幾秒，雲影照著變
+	const TPair<const TCHAR*, FVector4f> All[] = {{TEXT("DisA0"), DisA[0]}, {TEXT("DisB0"), DisB[0]}, {TEXT("DisA1"), DisA[1]}, {TEXT("DisB1"), DisB[1]}, {TEXT("DisFireAt"), DisFireAt}, {TEXT("DisFire"), FVector4f(DisFire.X * FireWhite(), DisFire.Y * FireWhite(), DisFire.Z * FireWhite(), float(FlowT))}};      // 第四個數：雲隨時間變形到第幾秒，雲影照著變
 	bool bOk = true;
 	for (const auto& P : All) bOk &= Inst->SetVectorParameterValue(P.Key, FLinearColor(P.Value));
 	if (!bOk && bDisturb && !bWas) UE_LOG(LogAzrDisturb, Warning, TEXT("MPC_AzrTrueSun 沒有核彈的參數：海面和島上的雲影不會有洞。重跑 ue/Scripts/build_cloud_vol_sun.py 和 build_ground_content.py（AZR_GROUND_ONLY=ocean_v2）"));
 	bDisturbSent = !bDisturb;
 	FlowSent = FlowT;
+}
+
+float AAzrWeatherDirector::FireWhite() const
+{
+	static const double Ref = FMath::Pow(2.0, azrw::ComputeTrueSun(250.0, 3.8, 0.0, -30.0).ev100);      // 17:45 那一張的曝光
+	return bTrueSunWas ? float(FMath::Min(1.0, DisplayWhite() / Ref)) : 1.f;
+}
+
+FLinearColor AAzrWeatherDirector::NukeDimNow() const
+{
+	static TAutoConsoleVariable<FString> CVarDim(TEXT("azr.Nuke.DuskLight"), TEXT(".20,.135,.155"), TEXT("白天引爆時，太陽和天空光的紅、綠、藍剩幾成；1,1,1＝不壓"));
+	TArray<FString> V; CVarDim.GetValueOnGameThread().ParseIntoArray(V, TEXT(",")); if (V.Num() < 3 || !CloudNukes.Num()) return FLinearColor::White;
+	const float D[3] = {FCString::Atof(*V[0]), FCString::Atof(*V[1]), FCString::Atof(*V[2])};
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0); const FVector Eye = Cam ? Cam->GetCameraLocation() / 100.0 : FVector::ZeroVector;
+	double K = 0.0; for (const FCloudNuke& N : CloudNukes) K = FMath::Max(K, azrw::NukeDimK(N.Age, FVector::Dist(FVector(N.North, N.East, N.Alt), Eye)));
+	// 日落、夜裡不壓暗，只把天光的藍、紫收掉，天空才是黃橘褐的末日感（導演 12-29 18:39「我就是要天空偏黃偏橘偏褐的感覺，才有末日感」）【提案：三個數】
+	static const float Low[3] = {.90f, .60f, .28f}; const double Day = azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg()))); const auto M = [&](int32 C) { return float(1.0 + (D[C] - 1.0) * K * Day + (Low[C] - 1.0) * K * (1.0 - Day)); };
+	return FLinearColor(M(0), M(1), M(2), float(1.0 - K));
+}
+
+double AAzrWeatherDirector::NukeSea() const
+{
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0); const FVector Eye = Cam ? Cam->GetCameraLocation() / 100.0 : FVector::ZeroVector;
+	double K = 0.0; for (const FCloudNuke& N : CloudNukes) K = FMath::Max(K, azrw::NukeSeaK(N.Age, FVector::Dist(FVector(N.North, N.East, N.Alt), Eye)));
+	return K;
 }
 
 double AAzrWeatherDirector::NukeCover(const FVector& CamM, const FVector& AtM) const
@@ -183,14 +209,14 @@ void AAzrWeatherDirector::UpdateBlastLight(double Lit)
 {
 	const double White = DisplayWhite();
 	BlastRgb = FLinearColor(DisFire.X, DisFire.Y, DisFire.Z, 0.f) * float(White * Lit);
+	{	// 炸起來的塵土飄在空氣裡，被火光照成黃褐色：白天天空本來就亮，不用加；日落、夜裡加一點【提案：多少】
+		double K = 0.0; for (const FCloudNuke& N : CloudNukes) K = FMath::Max(K, azrw::NukeDusk(N.Age)); const double El = SunElevationDeg();
+		BlastDust = float(K * (1.0 - azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(El)))) * FMath::Lerp(.10, .09, FMath::SmoothStep(-8.0, 3.0, El)));
+	}
 	BlastAt = FLinearColor(float(DisFireAt.Y + WindOffsetXM), float(DisFireAt.X + WindOffsetYM), DisFireAt.Z, -1.f);
 	const bool bOn = DisFire.X > 0.f;
 	if (BlastPoint->IsVisible() != (bOn || bWarmNuke)) BlastPoint->SetVisibility(bOn || bWarmNuke);
-	if (!bOn) { if (bWarmNuke) BlastPoint->SetIntensity(1e-3f); return; }      // 讀取時也亮一下（看不出來），第一次引爆才不用臨時編
-	const double Flash = BlastEn.X / 14.0, Glow = BlastEn.Y / 1.1;
-	const FLinearColor Col = FMath::Lerp(FLinearColor(1.f, .56f, .24f), FLinearColor(1.f, .93f, .82f), float(FMath::Min(1.0, Flash * 3.0)));
-	BlastPoint->SetWorldLocation(FVector(BlastAt.R, BlastAt.G, BlastAt.B) * 100.0);
-	BlastPoint->SetLightColor(Col, false);
+	if (!bOn && !bWarmNuke) return;
 	// 山的影子從爆心往外拉長：掛一張會往爆心走高度圖的材質。火球升高時影子跟著縮短、移動
 	if (!BlastShadeMid && IcHeight && !bBlastShadeTried)
 	{
@@ -202,6 +228,11 @@ void AAzrWeatherDirector::UpdateBlastLight(double Lit)
 		}
 		else UE_LOG(LogAzrDisturb, Warning, TEXT("缺 M_AzrBlastShade（AZR_GROUND_ONLY=ocean_v2 跑 build_ground_content.py）：核爆的光沒有山影"));
 	}
+	if (!bOn) { BlastPoint->SetIntensity(1e-3f); return; }      // 讀取時也亮一下（看不出來），第一次引爆才不用臨時編。山影材質要先掛上：掛了走的是另一條畫法，漏掉的話引爆那幾格共卡約 0.2 秒（ROG 12-29）
+	const double Flash = BlastEn.X / 14.0, Glow = BlastEn.Y / 1.1;
+	const FLinearColor Col = FMath::Lerp(FLinearColor(1.f, .56f, .24f), FLinearColor(1.f, .93f, .82f), float(FMath::Min(1.0, Flash * 3.0)));
+	BlastPoint->SetWorldLocation(FVector(BlastAt.R, BlastAt.G, BlastAt.B) * 100.0);
+	BlastPoint->SetLightColor(Col, false);
 	if (BlastShadeMid) BlastShadeMid->SetVectorParameterValue(TEXT("AzrBlastAt"), BlastAt);
 	BlastPoint->SetIntensity(float(5.0 * (FMath::Min(1.6e10 * Flash, 1.5e9) + 2e9 * Glow) * White));      // 閃光那份收在 1.5e9：再亮，爆心下面的水面反光會超過半精度的上限，整片海死白、.7 秒那一格又整片恢復（ROG 12-29）；十幾公里外的島照樣是全白
 }

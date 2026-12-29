@@ -9,6 +9,11 @@ inline azrw::ToneTable AzrToneAt(double SunEl)
 {
 	azrw::ToneTable T = azrw::MakeToneTable(SunEl); const double W = AzrToneNight(SunEl); for (int32 K = 0; K < 8; K++) { T.f[K] *= W; T.i[K] *= W; } return T;
 }
+/** 尾焰專用。核爆時（Nuke＞0）調色走 17:45 那一套，表也跟著走；另外把 Nuke（分 63 級）×64 藏在 F0.x 裡，AzrFx_Add 讀它來保住火的顏色。Nuke＝0 時和 AzrToneAt 一模一樣 */
+inline azrw::ToneTable AzrFlameToneAt(double SunEl, double Nuke)
+{
+	if (Nuke <= 0) return AzrToneAt(SunEl); azrw::ToneTable T = AzrToneAt(FMath::Lerp(SunEl, 3.8, FMath::Min(Nuke, 1.0))); T.f[0] += 64.0 * FMath::RoundToDouble(63.0 * FMath::Min(Nuke, 1.0)); return T;
+}
 inline void AzrSetTone(UMaterialInstanceDynamic* M, const azrw::ToneTable& T)
 {
 	if (!M) return; const auto V = [&](const TCHAR* N, const double* A) { M->SetVectorParameterValue(N, FLinearColor(float(A[0]), float(A[1]), float(A[2]), float(A[3]))); };

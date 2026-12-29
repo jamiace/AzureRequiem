@@ -1,2 +1,7 @@
 #!/bin/sh
-exec sh "$(git rev-parse --show-toplevel)/tools/hooks/guard.sh" pre-commit
+# 檔案類型（guard.sh）＋導演定案的東西（tools/ue/gate.py，動到 ue/ 才全查，約 3 秒）。檢查工具不見、跑不起來都算沒過
+R=$(git rev-parse --show-toplevel); bad=0
+sh "$R/tools/hooks/guard.sh" pre-commit || bad=1
+P=python3; $P -c "" 2>/dev/null || P=python      # Windows 的 python3 可能是商店的空殼
+$P -X utf8 -I "$R/tools/ue/gate.py" staged $1 || bad=1
+exit $bad

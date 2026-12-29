@@ -64,6 +64,10 @@ public:
 	/** 島的影子裡補多少天空光（0～1）：太陽或月亮越平、越直，補得越少，影子越黑 */
 	double IsleShadowFill() const;
 	double SunElevationDeg() const { return SunState.elevationDeg; }
+	/** 核爆的光蓋住整個場景多少（0＝沒有核爆，一切照舊；1＝全是核爆的光） */
+	/** 核爆時海的太陽高度走 17:45 那一套幾成（0＝照舊） */
+	double NukeSea() const;
+	double NukeLook() const { return 1.0 - double(NukeDimWas.A); }
 	/** 現在的曝光下，畫面剛好白的亮度（nits）：2^(EV100 − 曝光補償)。特效的點光源用它把網頁的光強換過來 */
 	double DisplayWhite() const;
 	AAzrWeatherDirector();
@@ -298,7 +302,7 @@ private:
 	int32 SkySet = 0, SkySerial = 0, SkyFreeIn = 0, SkyCopies = 0; uint32 SkyFreed = 0;      // SkyFreed 第 N 位＝第 N 份的原檔已經從顯示卡拿掉，再用要重新載一份
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> SkyNow;      // 現在這份天空的六張雲圖；空的＝還沒換過，用材質原本接的第 0 份
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> SkyOld; TArray<int32> SkyOldN;      // 換下來、等著從顯示卡拿掉的，和各是第幾份
-	bool LoadSky(int32 N, TArray<TObjectPtr<UTexture>>& Out); void FreeOldSky();
+	bool LoadSky(int32 N, TArray<TObjectPtr<UTexture>>& Out); void FreeOldSky(); bool DropSky(const TArray<TObjectPtr<UTexture>>& Tex, const TArray<int32>& Set);
 	bool bWorldPaused = false;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> VolSunMat;      // 固定立體雲接真的太陽光（azr.CloudVol 1 且 azr.TrueSun 1；ue/Scripts/build_cloud_vol_sun.py）
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> SunMPC;      // 六個方向的天空亮度
@@ -313,9 +317,12 @@ private:
 	struct FCloudNuke { double East, North, Alt, Age; };      // 世界座標（m）。洞和蕈狀雲都固定在爆心，雲從旁邊飄過去（同網頁版 cloudBlast.ts 的 worldXZ）
 	TArray<FCloudNuke, TInlineAllocator<3>> CloudNukes;      // [0]＝最新的
 	FVector4f DisA[2], DisB[2], DisFireAt, DisFire;
+	float BlastDust = 0.f;      // 核爆時空氣裡的塵土把火光散到整片天空多少
 	FVector2f BlastEn = FVector2f(0.f, 0.f);      // 火光裡閃光、火球各多少（引擎那盞燈用）
 	float DisturbSec = 2.f;      // 有核彈時：雲影、立體陽光、天空拍攝幾秒更新完一輪（洞擴大得快時短一點）
 	bool bDisturb = false, bDisturbFast = false, bDisturbSent = true, bWarmDisturb = false, bWarmNuke = false;
+	/** 讀取時每 8 格輪流：這 8 格把傍晚的調色和夜裡的兩盞月光也用上（月光暗到看不出來）。白天起飛飛到入夜才第一次用到，不先畫就會臨時編 */
+	bool WarmNight() const { return bWarmNuke && GFrameCounter / 8 % 2; }
 	float NukeHoldWas = -1.f;
 	struct FCloudLamp { FVector Pos; FLinearColor Rgb; double Range; };
 	TArray<FCloudLamp> CloudLamps;      // 這一格亮著的，算完就清空
@@ -335,7 +342,13 @@ private:
 	bool bNukeShown = false;
 	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */
 	bool TrueSun() const;
+	static bool OldCloudWanted();
+	void LoadOldClouds();
+	bool bOldClouds = false;      // 舊的雲載進來了（只有對照用）
 	void ApplyTrueSun(bool bFirst);
+	float FireWhite() const;      // 夜裡曝光開多大，雲裡的火光就縮多小；日落以上＝1
+	FLinearColor NukeDimNow() const;      // 核爆時太陽、天空光每個顏色剩幾成；A＝還剩幾成是原本的時刻
+	FLinearColor NukeDimWas = FLinearColor::White;
 	void EndTrueSun();
 	bool bTrueSunWas = false;
 	float LastSunSurf = -1.f, LastMoonSurf = -1.f, TrueSunOnSea = 1.f;
