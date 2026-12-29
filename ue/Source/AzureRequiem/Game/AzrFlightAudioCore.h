@@ -236,6 +236,17 @@ private:
 	Loop more[7]; double panT = 0, panNow = 0, tlsPos = 0, tlsNow = 0, tlsGo = 0, tlsTo = 0, burstT = 0; bool gunWas = false, tlsWas = false;
 };
 
+/** 最後一道：太大聲（核爆）時先看到 2 毫秒後的峰值，把音量整個平順地拉低再送出去，波形不變、不會破。以前是把超過的部分壓扁，核爆疊到 1.4 倍時整段都是壓扁的波（ROG 12-29 錄到一萬多個頂到上限的取樣）。上限 .89【提案】 */
+struct Limiter
+{
+	static constexpr int N = 96; float d[N][2] = {}; int at = 0; double env = 0, gain = 1;
+	void Run(float& a, float& b)
+	{
+		constexpr double Top = .89; const double p = std::max(std::fabs(a), std::fabs(b)); env = p > env ? p : env + (p - env) * (1 - std::exp(-1.0 / (48000 * .30))); const double want = env > Top ? Top / env : 1;
+		gain += (want - gain) * (want < gain ? 1 - std::exp(-1.0 / 20) : 1 - std::exp(-1.0 / 2400)); std::swap(a, d[at][0]); std::swap(b, d[at][1]); at = (at + 1) % N; a = std::clamp(float(a * gain), -.98f, .98f); b = std::clamp(float(b * gain), -.98f, .98f);
+	}
+};
+
 /** 突破音速的那一刻（Sim.ts updateBooms）：到 340 m/s 觸發一次，降到 .95 倍以下、隔 20 秒才能再來 */
 struct BoomWatch { bool armed = false; double since = 99; bool Step(double speed, double dt) { since += dt; const double m = speed / 340; if (m < .95 && since > 20) armed = true; else if (armed && m >= 1) { armed = false; since = 0; return true; } return false; } };
 }  // namespace azrsnd

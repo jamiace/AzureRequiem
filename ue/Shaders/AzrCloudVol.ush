@@ -225,7 +225,7 @@ float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 		float w3 = 1.0 - smoothstep(1.0, 4.0, pf); if (11.0 * w3 * fr * (1.0 + 0.5 * deep) * lerp(1.0, 1.6, nr) > AZRV_SEE(pix)) { float4 e = AZRV_N(F3(q.z + 14.0 * b.y, q.x + 14.0 * b.z, q.y) / 57.0, 0.0); d += fr * (1.0 + 0.5 * deep) * lerp(1.0, 1.6, nr) * w3 * (16.0 * (e.y - 0.514) + 11.0 * (e.z - 0.523) + 6.0 * (e.w - 0.520)); } }
 	d *= lerp(lerp(1.7, 0.6, smoothstep(3.0, 10.0, pix)), 1.0, smoothstep(0.1, 0.6, AZRV_DEN(m, pix)));      // 薄層遠看少刻，才像紗，不是一格一格的斑；近看多刻，邊緣撕碎，不然是一塊光滑的圓碟
 	// 被核彈推開的雲：往外的方向壓扁約一半、沿著圈拉長約兩倍，原本的凹凸變寬又變淺，剩下一顆顆光滑的氣球（12-29 驗收）。壓扁幾成就把小鼓包加深幾成，再補一層細一半的大鼓包（位置跟著雲走，不會在雲面上滑）【提案】
-	if (AzrDisN > 0) { const float kk = saturate(AzrDis_Sum(m).c); if (kk > 0.05) { const float4 h = AZRV_N(q / 1400.0 + F3(0.37, 0.11, 0.73), 0.0); const float b = kk * (1.0 - 0.6 * up) * AZRD_BUMP * (h.y - 0.514 + 0.5 * (h.z - 0.523)); d = d * (1.0 + kk) + (b > 0.0 ? b * smoothstep(-110.0, 10.0, AZRV_S(AzrVol_Uvw(m), 2.0) * 640.0 - AZRV_OUT) : b); } }      // 薄的地方少挖，才不會挖斷成一顆顆飄著的碎塊
+	if (AzrDisN > 0 && pix < 16.0) { const AzrDisPt o = AzrDis_Sum(m); const float kk = (saturate(o.c) + 0.8 * o.hump / AZRD_HUMP) * (1.0 - smoothstep(9.0, 16.0, pix)); if (kk > 0.05) { const float4 h = AZRV_N(q / 1400.0 + F3(0.37, 0.11, 0.73), 0.0); const float b = kk * (1.0 - 0.6 * up) * AZRD_BUMP * (h.y - 0.514 + 0.5 * (h.z - 0.523)); d = d * (1.0 + kk) + (b > 0.0 ? b * smoothstep(-110.0, 10.0, AZRV_S(AzrVol_Uvw(m), 2.0) * 640.0 - AZRV_OUT) : b); } }      // 薄的地方少挖，才不會挖斷成一顆顆飄著的碎塊
 	// 濃雲的頂和側面：大鼓包之間挖出真的溝（只往內、最深約 100 m），暗縫由太陽自己照出來。一個像素 1.5～6 m 之間平滑淡掉；糊掉後的雲面外側（薄邊、小雲）少挖，才不會挖穿【提案】
 	// 30～100 m 的小溝不要再放寬加深（abb0c12 試過）：平的雲面會變成一塊塊平板中間夾細線，像大理石紋；薄的地方會挖穿，露出後面的深色海，像黑刻痕（爬升 18.4、25.9 秒）
 	float dig = (1.0 - up) * smoothstep(0.3, 0.75, AZRV_DEN(m, pix)) * (1.0 - smoothstep(1.5, 6.0, pf));
@@ -290,8 +290,11 @@ float3 AzrVol_FireK(float3 m, float3 d, int K, AZRV_ARGS)
 	}
 	const float c = dot(L, d); float ms = 0.0, a = 1.0;
 	for (int o = 0; o < 8; o++) { ms += a * exp(-1.65 * od * a) * (0.42 * AzrVol_FireHG(0.84 * a, c) + 0.58 * AzrVol_FireHG(-0.25 * a, c)); a *= 0.5; }
-	const float direct = (0.21 + 0.54 * ms) * exp(-0.53 * od);
-	return AzrDisFire * (AZRD_FIRE_CD * AZRD_FIRE_GAIN * (0.009 + 0.44 * direct) / (1.0 + r2 / 380000000.0) * (1.0 + 2.0 / (1.0 + r2 / 40000000.0)));      // 照多遠同網頁版（約 19 公里減半）；約 6 公里內再加亮，最多 3 倍，爆心附近的雲才會明顯比遠處亮【提案】
+	// 後面那一項：光在厚雲裡一路散射，慢慢才暗，所以靠爆心的邊有一圈寬的金橘光，背面也帶一點暖色，不是灰藍的石頭（12-29 驗收）【提案】
+	const float direct = (0.21 + 0.54 * ms) * exp(-0.53 * od) + 0.28 * exp(-0.10 * od);
+	// 震波前緣掃到的雲：白金色一閃，四面都亮。火光一秒一秒變暗，這一閃不跟著暗：近的雲 10 秒以後才被掃到（12-29 雲端白天看不出來）
+	const float hit = AzrDisN > 0 && K > 0 ? AzrDis_Flash(m) : 0.0; const float3 gold = F3(1.0, 0.72, 0.36) * (min(max(AzrDisFire.x, max(AzrDisFire.y, AzrDisFire.z)), 2.2) * (hit * AZRD_FLASH * AZRD_FIRE_CD * AZRD_FIRE_GAIN / (1.0 + r2 / 380000000.0)));
+	return gold + AzrDisFire * (AZRD_FIRE_CD * AZRD_FIRE_GAIN * (0.009 + 0.44 * direct) / (1.0 + r2 / 380000000.0) * (1.0 + 2.0 / (1.0 + r2 / 40000000.0)));      // 照多遠同網頁版（約 19 公里減半）；約 6 公里內再加亮，最多 3 倍，爆心附近的雲才會明顯比遠處亮【提案】
 }
 float3 AzrVol_Fire(float3 m, float3 d, AZRV_ARGS) { return AzrVol_FireK(m, d, 3, AZRV_PASS); }
 // 爆炸、飛彈尾焰照亮附近的雲：照網頁版 VolumetricSky.ts 的 uCloudPLGain 那一段（45.20）。只算距離，不算被雲擋住；單位和用法同 AzrVol_Fire

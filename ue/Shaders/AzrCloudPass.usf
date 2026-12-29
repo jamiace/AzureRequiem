@@ -634,6 +634,9 @@ static float AzrPNear = 1.0;      // AzrP_LitAt 剛剛那一點離雲面多近�
 AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel, float3 d, float th)
 {
 	const float3 fc = AzrP_Facing(q); AzrPNear = fc.y; AzrVolSunPt o = AzrVolSun_At(q, pl, pit, Six, fc.xy, SunDir.z, VolG0, VolG1, Smp);
+#if AZR_DISTURB
+	if (AzrDisN > 0) o.Sky *= 1.0 + saturate(AzrDis_Sum(q).c) * AzrVolSun_Detail(pit, fc.y);      // 被推開的雲凹凸變寬，背光面只剩天光，看起來一整片平：壓扁幾成，小鼓包的明暗就加深幾成（最多 ±2 成）【提案】
+#endif
 	if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0); o.Sky += AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc)); }
 	return o;
 }
@@ -1075,18 +1078,20 @@ float4 AzrP_Hist(float2 p)
 // 核彈把雲往外推：這一點的雲上一格不在同一個地方。引爆後 10 秒洞邊一格走幾十公尺，不跟著搬，沿用到的是隔壁的天空，雲邊就一格一格亂閃（12-29 ROG）
 //   式子同 AzrDis_One 的 back、抬高：現在的位置先換回推開以前，再用上一格的洞推出去（差很小，走一步就夠）
 float3 PushAt;      // 爆心離鏡頭（東、北，m）、鏡頭離海面多高
-float3 PushNow;      // 這一格：低雲洞半徑、上層雲洞半徑、還剩幾成推開（x＝0：沒有核彈，或剛引爆）
-float3 PushWas;      // 上一格
-float3 AzrP_PushOne(float r, float R, float s)
+float4 PushNow;      // 這一格：低雲洞半徑、上層雲洞半徑、還剩幾成推開、震波還多強（x＝0：沒有核彈，或剛引爆）
+float4 PushWas;      // 上一格
+static const float AZRP_KICK = 320.0;      // 同 AzrCloudDisturb.ush 的 AZRD_KICK
+float AzrP_Hit(float r, float R, float k) { const float y = (r - 0.96 * R) / min(1200.0, 0.3 * R); return k * smoothstep(0.0, 0.3, y) * (1.0 - smoothstep(0.4, 1.0, y)); }
+float3 AzrP_PushOne(float r, float R, float s, float k, bool hi)      // k＝震波還多強（只有低雲往上掀，同 AzrDis_One 的 kick）
 {
-	if (R <= 1.0) return 0.0; const float lim = 1.8 * R + 1500.0, W = lim - R, x = (lim - r) / W, xc = clamp(x, 0.0, 1.0), c1 = R / W;
-	return float3(min(s * (0.5 * R * xc * xc + max(R - r, 0.0) * c1), r), min(850.0, 0.075 * R) * s * smoothstep(0.3, 1.0, x), s * c1 * xc);
+	if (R <= 1.0) return 0.0; const float n = hi ? 0.0 : smoothstep(0.2, 0.45, k), lim = (1.8 - 0.35 * n) * R + 1500.0 - 700.0 * n, P = 0.5 - 0.25 * n, W = lim - R, x = (lim - r) / W, xc = clamp(x, 0.0, 1.0), c1 = 2.0 * P * R / W;      // lim、P 同 AzrDis_Reach
+	return float3(min(s * (P * R * xc * xc + max(R - r, 0.0) * c1), r), min(850.0, 0.075 * R) * s * smoothstep(0.3, 1.0, x) + (k > 0.05 && !hi ? AZRP_KICK * AzrP_Hit(r, R, k) : 0.0), s * c1 * xc);
 }
 // v＝離鏡頭（引擎座標：北、東、高，m）。傳回上一格的位置減這一格的
 float3 AzrP_Pushed(float3 v)
 {
 	const bool hi = v.z + PushAt.z > 5320.0; const float2 p = v.yx - PushAt.xy; const float r = max(length(p), 1.0);
-	const float3 a = AzrP_PushOne(r, hi ? PushNow.y : PushNow.x, PushNow.z), b = AzrP_PushOne(r, hi ? PushWas.y : PushWas.x, PushWas.z); const float2 o = p * ((b.x - a.x) / ((1.0 + b.z) * r)); return float3(o.y, o.x, b.y - a.y);
+	const float3 a = AzrP_PushOne(r, hi ? PushNow.y : PushNow.x, PushNow.z, PushNow.w, hi), b = AzrP_PushOne(r, hi ? PushWas.y : PushWas.x, PushWas.z, PushWas.w, hi); const float2 o = p * ((b.x - a.x) / ((1.0 + b.z) * r)); return float3(o.y, o.x, b.y - a.y);
 }
 // 這一點的雲上一格在哪個像素（離鏡頭 m 公尺）；跑出畫面傳回 false
 bool AzrP_Was(int2 px, float m, out float2 p)

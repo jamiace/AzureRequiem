@@ -46,11 +46,11 @@ inline NukeVol NukeVolume(double t, double altM)
 // 閃光蓋住整張畫面幾成：45 公里內都是全白，更遠變弱【提案】
 inline double NukeVeil(double t, double distM) { return t < 0.0 || t > 4.5 ? 0.0 : std::min(1.0, t / .03) * std::clamp((90000.0 - distM) / 45000.0, 0.0, 1.0); }
 // 震波掃過鏡頭那一下：畫面白一下（前 .15 秒漸亮、後 .7 秒退，不會一格就變白），走得越遠越弱【提案】
-inline double NukePass(double t, double distM) { const double tp = std::pow(std::max(1.0, distM) / 2400.0, 1.0 / .72), x = t - tp; return x < -.15 || x > 1.2 ? 0.0 : .92 * (x < 0.0 ? DisturbSmooth((x + .15) / .15) : std::exp(-x / .34)) * std::clamp(30000.0 / std::max(1.0, distM), .15, 1.0); }
-// day：太陽多高（NukeDay）。白天的太陽把火光洗成粉白，光圈多縮一些、照在雲海島上的火光照比例補回去：火光一樣亮，太陽變暗，雲才會是金黃（驗收第 3 版）
+inline double NukePass(double t, double distM) { const double tp = std::pow(std::max(1.0, distM) / 2400.0, 1.0 / .72), x = t - tp; return x < -.15 || x > 1.2 ? 0.0 : .92 * (x < 0.0 ? DisturbSmooth((x + .15) / .15) : std::exp(-x / .34) * (1.0 - DisturbSmooth((x - .5) / .7))) * std::clamp(30000.0 / std::max(1.0, distM), .15, 1.0); }
+// day：太陽多高（NukeDay）。白天的太陽把火光洗成粉白，光圈多縮一些、照在雲海島上的火光照比例補回去：火光一樣亮，太陽變暗，雲才會是金黃（驗收第 3 版）。原本縮到 .14，飛機全黑、整張像入夜（ROG 第 5 版），改 .24、張開快六秒【提案】
 inline double NukeDay(double sunZ) { return DisturbSmooth((sunZ - .07) / .27); }
 inline double NukeExposure(double t, double distM, double day)
 {
-	const double k = DisturbSmooth((t - 3.0) / 24.0), in = DisturbSmooth((t - .05) / .25), f = std::clamp(30000.0 / std::max(1.0, distM), 0.0, 1.0); return 1.0 - in * f * (.72 + .14 * day) * (1.0 - k);
+	const double k = DisturbSmooth((t - 3.0) / 18.0), in = DisturbSmooth((t - .05) / .25), f = std::clamp(30000.0 / std::max(1.0, distM), 0.0, 1.0); return 1.0 - in * f * (.72 + .04 * day) * (1.0 - k);
 }
 }

@@ -43,7 +43,7 @@ private:
 	std::vector<azrsnd::Cue> Cues;
 	azrsnd::State Now;      // 遊戲執行緒寫
 	azrsnd::State Heard;      // 聲音執行緒讀
-	azrsnd::Mixer Mix;
+	azrsnd::Mixer Mix; azrsnd::Limiter Limit;
 	azrmus::Want Song, SongHeard; azrmus::Player Songs; int32 Rate = 48000;
 	std::atomic<float> PeakFly{0}, PeakSong{0}; double NextLog = 0;      // -AzrSoundLog 用：這段時間真正送到音效卡的最大音量
 };
