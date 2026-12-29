@@ -221,6 +221,6 @@ void AAzrWeatherDirector::PushNukeShow()
 	const azrw::WebSmokeLook L = azrw::WebSkyBlendSmoke(Look(Blender.Active() ? BlendFromType : To), Look(To), Blender.Active() ? azrw::Ease(Blender.Progress()) : 1.0, El);
 	const auto V = [](const azrw::Rgb& C) { return FVector3f(float(C.r), float(C.g), float(C.b)); };
 	In.HazeCol = V(L.fog); In.HazeM = FVector2f(float(L.fogNear), float(L.fogFar)); In.Humidity = L.humidity;
-	{ const double Way = FMath::DegreesToRadians(Applied()[azrw::P::CloudWindDir] + 180.0); In.Wind = FVector2D(FMath::Sin(Way), FMath::Cos(Way)); }
+	{ const double Way = FMath::DegreesToRadians(Applied()[azrw::P::CloudWindDir] + 180.0 + 60.0); In.Wind = FVector2D(FMath::Sin(Way), FMath::Cos(Way)); }
 	AzrSetNukes(In);
 }

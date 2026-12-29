@@ -98,7 +98,8 @@ FNvOut NvMarch(FNv N, FNvLight L, float3 e, float3 d, float tmax, inout int n)
 	{
 		n++; float3 p = e + d * t; p.x -= N.lean * p.z * N.windE; p.y -= N.lean * p.z * N.windN; const FNvHit H = NvMap(N, p, oc); if (H.d > soft) { if (bBack && last > 0.03) last *= 0.5; else { last = clamp(H.d * 0.6, 0.012, 0.6 + 0.1 * t); bBack = false; } t += last; continue; }
 		if (H.d < -0.3 * soft && last > 0.015) { last *= 0.5; t -= last; bBack = true; continue; } last = 0.0; bBack = false;
-		const float st = max(0.02, N.a * (0.055 + 0.035 * old)), den = saturate(0.5 - H.d / soft * 0.5) * (H.ground > 0.5 ? (7.5 * NvS(40.0, 18.0, N.t) + 1.5 * NvS(85.0, 45.0, N.t)) : lerp(16.0, 8.0, old)) / (0.4 + N.a), keep = N.gone > 0.0 ? (1.0 - NvS(0.0, 1.0, N.gone * 1.45 - 0.35 * p.z / (N.H + N.a) + ((NvNoise(p * 0.052) - 0.5) * 2.1 + (NvNoise(p * 0.15) - 0.5) * 0.7) * NvS(0.0, 0.45, N.gone))) * NvS(0.98, 0.80, N.gone) : 1.0, al = 1.0 - exp(-den * keep * st);
+		const float3 pw = p - float3(N.windE, N.windN, 0.0) * ((p.x * N.windE + p.y * N.windN) * 0.65);      // 散掉的破口順著風拉長，拖成絲，不是一塊塊圓洞
+		const float st = max(0.02, N.a * (0.055 + 0.035 * old)), den = saturate(0.5 - H.d / soft * 0.5) * (H.ground > 0.5 ? (7.5 * NvS(40.0, 18.0, N.t) + 1.5 * NvS(85.0, 45.0, N.t)) : lerp(16.0, 8.0, old)) / (0.4 + N.a), keep = N.gone > 0.0 ? (1.0 - NvS(0.0, 1.0, N.gone * 1.45 - 0.35 * p.z / (N.H + N.a) + ((NvNoise(pw * 0.052) - 0.5) * 1.7 + (NvNoise(pw * 0.15) - 0.5) * 0.8) * NvS(0.0, 0.45, N.gone))) * NvS(0.98, 0.80, N.gone) : 1.0, al = 1.0 - exp(-den * keep * st);
 		const float sh = lerp(1.0, NvShadow(N, p, L.sunDir, H.d), (0.4 + 0.6 * keep) * (1.0 - 0.08 * old)), up = saturate(0.5 + 0.35 * (p.z - N.H) / N.a), ao = lerp(1.0, exp(H.d / (N.a * 0.12)) * 0.75 + 0.25, keep);
 		// 冷掉的煙比較稀，光在裡面多彈幾次：背光面多收天光（偏藍灰），不會全黑；補陽光的話日落整朵同一種土黃、像泥巴塑的（ROG 第 6 版 45～90 秒）【提案】
 		const float3 alb = lerp(float3(0.17, 0.10, 0.065), float3(0.325, 0.30, 0.275), saturate((N.t - 26.0) / 34.0));      // 剛燒完的煙是深的，冷了變灰褐

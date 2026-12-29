@@ -40,7 +40,7 @@ inline NukeVol NukeVolume(double t, double altM)
 	const double top = (H - a * .3) * sv, rs = (.17 + .33 * (1 - std::exp(-t / 10))) * 1.15 * std::max(.05, sv) * (1 + .75 * sm((t - 14) / 40)), surgeR = 7.0 * (1 - std::exp(-e / 9)), surgeH = (.30 + .50 * std::min(1.0, t / 10)) * sm(e / 1.6) * (1 - .45 * sm((t - 26) / 40));
 	// 熱度：3～20 秒中心白熱，20 秒起慢慢冷，60 秒全暗（導演 12-29 准的第 6 項）；火牆亮到 28 秒；翻騰：前 16 秒每秒 .82 弧度（一團煙從頂端翻到底部不到 4 秒，驗收第 3 版），到 40 秒慢成 .16，不停（第 5 項）
 	const double heat = 3.6 * std::exp(-t / 2.5) + 2.4 * (1 - sm((t - 16) / 50)), wave = 2.4 * (1 - sm((t - 12) / 18)), x = std::clamp((t - 16) / 24, 0.0, 1.0), roll = .16 * t + .66 * (t - 24 * x * x * x * (1 - x / 2) - std::max(0.0, t - 40));
-	return {{{float(t), float(alt), float(H), float(A)}, {float(a), float(Rb), float(rs), float(top)}, {float(surgeR), float(surgeH), float(heat), 0.f}, {0.f, 0.f, float(roll), float(.35 * t)}}, float(std::clamp((t - 55) / (kNukeSmoke - 55), 0.0, 1.0)), float(.5 * sm((t - 20) / 110)), float(wave)};
+	return {{{float(t), float(alt), float(H), float(A)}, {float(a), float(Rb), float(rs), float(top)}, {float(surgeR), float(surgeH), float(heat), 0.f}, {0.f, 0.f, float(roll), float(.35 * t)}}, float(std::clamp((t - 55) / (kNukeSmoke - 55), 0.0, 1.0)), float(.75 * sm((t - 28) / 82)), float(wave)};
 }
 // 縮光圈：閃光退開時整個畫面縮到不到三成，3 秒起慢慢張開、27 秒全開；這段時間火光比太陽亮，朝爆心的一面是金橘、背面是暗的（導演 12-29 准的第 2 項；幾成、幾秒是【提案】）
 // 閃光蓋住整張畫面幾成：45 公里內都是全白，更遠變弱【提案】

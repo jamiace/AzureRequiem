@@ -45,17 +45,15 @@ inline bool NukeOver(double t) { return t > kNukeBack; }      // 洞和火光都
 // 火光：z＝多高（m）、rgb＝網頁版的 blastRadiance()。傳回 false＝沒有火光。en：閃光、餘光各自的亮度（BlastLight.ts 的 uBlastEnergy.x、.y）
 inline bool NukeFire(double alt, double t, float& z, float rgb[3], float en[2] = nullptr)
 {
-	if (t < 0.0 || t >= kNukeEnd + kNukeCapTail) return false;
+	if (t < 0.0 || t >= 62.0) return false;
 	const double H = alt + 300.0 * std::min(1.0, t / 2.0) + 8000.0 * (1.0 - std::exp(-std::max(0.0, t - 0.8) / 10.0)), a = 300.0 + 900.0 * (1.0 - std::exp(-t / 8.0)), grow = std::min(1.0, t / 1.8);      // 雲帽中心高度、雲帽厚度
 	const double fl = t < 0.04 ? t / 0.04 : 0.88 * std::exp(-(t - 0.04) / 0.76) + 0.12 * std::exp(-(t - 0.04) / 2.0), ball = std::min(1.0, t / 0.12) * std::exp(-t / 4.0);
-	const double cap = std::min(1.0, t) * (0.4 + 0.6 * std::exp(-std::max(0.0, t - 6.0) / 12.0)) * (1.0 - DisturbSmooth((t - 22.0) / 30.0));      // 前 22 秒同網頁版；之後跟著立體煙的熱度，52 秒全暗【提案】
-	// 雲帽由下往上淡出，火光跟著最後還看得到的那團煙。網頁版的煙團位置是亂數，這裡用最高那團的上限（雲帽中心往上 .8625 個厚度）
-	const double prog = DisturbSmooth((t - (kNukeEnd - 17.0)) / (17.0 + kNukeCapTail)), hf = alt - 1500.0 + (H + a * 1.6 - alt + 3000.0) * prog, vis = prog <= 0.0 ? 1.0 : DisturbSmooth((H + 0.8625 * a * grow - hf) / 2400.0);
-	const double glow = std::max(ball > 0.01 ? ball : 0.0, cap * DisturbSmooth((vis - 0.013) / 0.987));
+	const double cap = std::min(1.0, t) * (0.4 + 0.6 * std::exp(-std::max(0.0, t - 6.0) / 12.0)) * (1.0 - DisturbSmooth((t - 22.0) / 40.0));      // 前 22 秒同網頁版；之後跟著立體煙的熱度，62 秒全暗：煙裡還透著火，海面、雲上的橘光不可以先沒了（驗收 12-29 第 10 項）【提案】
+	const double glow = std::max(ball > 0.01 ? ball : 0.0, cap);
 	z = float(std::max(alt + 140.0, H - 150.0) + a * 0.48 * DisturbSmooth((t - 0.4) / 4.6));
 	// 前幾秒加亮：火球在雲層底下時，雲要從裡面亮起來。退得比網頁版慢（3 → 5 秒）：白天 8 秒後雲就只剩太陽的白，金橘色不見了【提案】
 	const double f = fl * 2.8 * 5.0, g = glow * (0.28 + 1.1 * std::exp(-t / 5.0)) * 5.0; if (en) { en[0] = float(f); en[1] = float(g); }
 	const double warm = DisturbSmooth((t - 0.5) / 1.5);      // 閃光的尾巴從白轉金橘，火光的藍收小；7 秒後火光變弱，綠要多一點，不然淡淡的紅加在偏藍的雲上就是粉白。前面亮的時候綠多了會變檸檬黃（ROG 12-29 爆後 1.5～15 秒）【提案】
-	rgb[0] = float(f + g); rgb[1] = float(f * (0.95 - 0.47 * warm) + g * (0.37 + 0.14 * DisturbSmooth((t - 7.0) / 7.0))); rgb[2] = float(f * (0.87 - 0.77 * warm) + g * 0.05); return true;
+	rgb[0] = float(f + g); rgb[1] = float(f * (0.95 - 0.47 * warm) + g * (0.29 + 0.19 * DisturbSmooth((t - 7.0) / 7.0))); rgb[2] = float(f * (0.87 - 0.77 * warm) + g * 0.05); return true;
 }
 }
