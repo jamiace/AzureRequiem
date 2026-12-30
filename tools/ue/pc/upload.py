@@ -2,8 +2,9 @@
 """把電腦版放上 R2（azure-requiem/pc/…）。用法：python -I upload.py <make_package.py 的輸出> <啟動程式.exe> [--wrangler <wrangler.js>] [--go]
 沒加 --go 只列出要做的事。順序：先傳所有片（檔名是內容雜湊，不會蓋掉舊版）→ 從正式網址逐片讀回來比對 → 最後才換啟動程式、下載頁、清單，線上不會新舊混合。
 給 --wrangler＝在 ROG 上用已登入的 wrangler 傳；沒給＝用 Cloudflare API（雲端環境已接好憑證，或環境變數 CLOUDFLARE_API_TOKEN，不要寫進檔案）。舊版的片等新版確認後再清。"""
-import concurrent.futures as cf, hashlib, json, os, subprocess, sys, time, urllib.error, urllib.request
-SITE = "https://acehighlander.com/azure_requiem/pc/"; API = "https://api.cloudflare.com/client/v4/accounts"
+import concurrent.futures as cf, hashlib, json, os, sys, time, urllib.error, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import r2_room
+SITE = "https://acehighlander.com/azure_requiem/pc/"
 HERE = os.path.dirname(os.path.abspath(__file__)); CACHE = "public, max-age=31536000, immutable"
 sha = lambda b: hashlib.sha256(b).hexdigest()
 
@@ -28,21 +29,12 @@ def main():
     html = open(HERE + "/install.html", encoding="utf-8").read().replace("{{EXE}}", name).replace("{{VER}}", ver).replace("{{DOWN_GB}}", "%.1f" % (sum(p["size"] for p in parts.values()) / 1e9)).replace("{{DISK_GB}}", "%.1f" % (sum(p["bytes"] for p in ps) / 1e9))
     first = [(u, os.path.join(src, u), "application/octet-stream", CACHE) for u in sorted(parts)] + [(name, exe, "application/octet-stream", CACHE)]
     last = [("manifest.json", os.path.join(src, "manifest.json"), "application/json", "no-cache"), ("index.html", put("index.html", html), "text/html; charset=utf-8", "no-cache")]
-    api = None
-    if go and not wr:
-        h = {"Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"]} if os.environ.get("CLOUDFLARE_API_TOKEN") else {}
-        api = "%s/%s/r2/buckets/azure-requiem/objects/pc/" % (API, json.load(urllib.request.urlopen(urllib.request.Request(API, headers=h), timeout=60))["result"][0]["id"])
+    room = None
+    if go: room = r2_room.Room(wr); room.need([("azure-requiem/pc/" + j[0], os.path.getsize(j[1])) for j in first + last])      # 整個 R2 放不下 10 GB 就一個都不傳
     def send(job, always=False):
         key, path, ct, cc = job; d = open(path, "rb").read()
         if not always and (lambda o: o is not None and sha(o) == sha(d))(web(key)): return key, len(d), "已經在線上"
-        for i in range(4):
-            if wr: r = subprocess.run(["node", wr, "r2", "object", "put", "azure-requiem/pc/" + key, "--file", path, "--remote", "--content-type", ct, "--cache-control", cc], capture_output=True, text=True, encoding="utf-8", errors="replace"); ok = r.returncode == 0; why = r.stderr[-300:]
-            else:
-                try: urllib.request.urlopen(urllib.request.Request(api + key, data=d, headers=dict(h, **{"Content-Type": ct, "Cache-Control": cc}), method="PUT"), timeout=600).read(); ok = True
-                except urllib.error.URLError as e: ok, why = False, str(e)
-            if ok: break
-            time.sleep(2 << i)
-        if not ok: raise SystemExit("傳不上去：%s %s" % (key, why))
+        room.put("azure-requiem/pc/" + key, path, ct, cc)
         o = web(key)
         if o is None or sha(o) != sha(d): raise SystemExit("讀回來不一樣，停在這裡（清單還沒換）：" + key)
         return key, len(d), "傳好、比對過"

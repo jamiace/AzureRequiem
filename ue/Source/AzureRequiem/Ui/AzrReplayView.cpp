@@ -45,7 +45,13 @@ void FAzrReplayView::Begin(TSharedPtr<const Recorder> InRec)
 	Rec = InRec; T = Age = 0; Speed = 6; bPlaying = bAuto = true; bFull = bSliding = false; Cells.Reset(); if (!Rec) return;
 	// 全部島嶼共用一張對齊世界座標的 300 公尺網格，由遠（東北）到近（西南）排好
 	double X0 = 1e9, X1 = -1e9, Z0 = 1e9, Z1 = -1e9; for (const Island& I : ISLANDS()) { const double B = I.r * ISLAND_EXTENT; X0 = FMath::Min(X0, I.x - B); X1 = FMath::Max(X1, I.x + B); Z0 = FMath::Min(Z0, I.z - B); Z1 = FMath::Max(Z1, I.z + B); }
-	constexpr double S = 300; const int32 I0 = FMath::FloorToInt32(X0 / S), I1 = FMath::CeilToInt32(X1 / S), J0 = FMath::FloorToInt32(Z0 / S), J1 = FMath::CeilToInt32(Z1 / S), Nx = I1 - I0 + 1;
+	double S = 300;
+	if (terrainMap() == "D03")      // 第三關是整片陸地，沒有島的名單：畫這一場飛過的範圍再往外 10 公里；太大就放粗格子，畫得動
+	{
+		constexpr double Edge = 57600; for (const RecUnit& U : Rec->units) for (size_t I = 0; I < U.x.size() && I < U.z.size(); I++) { X0 = FMath::Min(X0, double(U.x[I])); X1 = FMath::Max(X1, double(U.x[I])); Z0 = FMath::Min(Z0, double(U.z[I])); Z1 = FMath::Max(Z1, double(U.z[I])); }
+		X0 = FMath::Max(X0 - 10000, -Edge); X1 = FMath::Min(X1 + 10000, Edge); Z0 = FMath::Max(Z0 - 10000, -Edge); Z1 = FMath::Min(Z1 + 10000, Edge); if (X1 > X0 && Z1 > Z0) while ((X1 - X0) * (Z1 - Z0) / (S * S) > 40000) S *= 1.25;
+	}
+	const int32 I0 = FMath::FloorToInt32(X0 / S), I1 = FMath::CeilToInt32(X1 / S), J0 = FMath::FloorToInt32(Z0 / S), J1 = FMath::CeilToInt32(Z1 / S), Nx = I1 - I0 + 1;
 	if (I1 > I0 && J1 > J0 && double(Nx) * (J1 - J0 + 1) < 4e6)
 	{
 		TArray<float> Hs; Hs.SetNumUninitialized(Nx * (J1 - J0 + 1)); for (int32 J = J0; J <= J1; J++) for (int32 I = I0; I <= I1; I++) { const double H = terrainHeight(I * S, J * S); Hs[(J - J0) * Nx + I - I0] = H > 0 ? float(H) : -30.f; }      // 和畫面、碰撞同一份山；海算 30 公尺深，海岸線才內插得出來

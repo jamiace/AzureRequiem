@@ -2,17 +2,19 @@
 """ROG 上出一版，一個指令做完一段，少用人盯。順序：pack → first → nuke → 雲端 r2_ue.py check --go → update。
   python -I release.py pack   <版本> <下載頁網址> <wrangler.js> [--wt=Unreal專案] [--repo=git工作樹] [--no-test]
       --no-test：導演說不用試時用。不裝舊版、不開遊戲，只查檔案有沒有帶齊就上傳；回報要寫明沒試過
-      查導演沒在玩 → 裝一份線上舊版當更新起點 → 打包切片 → 開打包版拍畫面 → 上傳分片和畫面。不換上線
+      查導演沒在玩 → 裝一份線上舊版當更新起點 → 打包切片 → 開打包版拍畫面（留在本機）→ 上傳分片。不換上線
   python -I release.py first  <版本> <下載頁網址> <wrangler.js>
       上線一定要有：用沒開過的執行檔名稱（硬連結分身，快取對不到）像第一次玩那樣開這一包，編完、飛滿一分鐘、正常離開，寫紀錄上傳。--no-test 也不能省這步
   python -I release.py nuke   <版本> <下載頁網址> <wrangler.js>
       上線一定要有：同一包在白天、日落、夜裡各引爆一次，連續存圖到火光退完，量有沒有整片死白，寫紀錄上傳
+  python -I release.py heat   <版本> <下載頁網址> <wrangler.js> --pc-free=導演說電腦空著的原話
+      掉幀修好了沒：平飛、空戰各 10 分鐘蓋滿主螢幕，判最後 5 分鐘的張數、溫度、供電煞車。約 22 分鐘，寫紀錄上傳。沒過不可以說修好
   python -I release.py update <版本> <下載頁網址>
       舊版更新到新版 → 和打包的逐檔比 → 別人的檔、設定還在 → 移除 → 收乾淨
 守 ROG 的規矩：視窗在第二畫面、不搶焦點、不送按鍵、正常退出、不強關
-下載頁網址裡有密碼，只從參數來，不寫進檔案、不印出來。測試的安裝都不建捷徑、不登記，不會動到導演自己那份。畫面傳到私人 bucket 的 ue/shots/<版本>/，雲端看。"""
-import ctypes, glob, hashlib, json, os, shutil, subprocess, sys, time
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import first_run as fr      # -I 不會自己找隔壁的檔
+下載頁網址裡有密碼，只從參數來，不寫進檔案、不印出來。測試的安裝都不建捷徑、不登記，不會動到導演自己那份。畫面留在本機，不傳 R2；要看就放共用資料夾，看完刪。"""
+import ctypes, glob, hashlib, json, os, shutil, subprocess, sys, threading, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import first_run as fr, r2_room      # -I 不會自己找隔壁的檔
 sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 if os.name == "nt": os.environ["TEMP"] = os.environ["TMP"] = r"D:\Azure_Unreal\_work\tmp"; os.makedirs(os.environ["TEMP"], exist_ok=True)      # 暫存也只准放指定的資料夾（gate.py R33）
 OUT, HERE = r"D:\Azure_Unreal\_work\pc_jet_out", os.path.dirname(os.path.abspath(__file__))
@@ -42,14 +44,39 @@ def listed():
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\AzureRequiemUnreal") as k: return tuple(winreg.QueryValueEx(k, n)[0] for n in ("InstallLocation", "DisplayVersion"))
     except OSError: return None
 
+class Smi:
+    """每秒讀一次顯示卡：[時刻, 溫度, 供電煞車累計（微秒）, 瓦數]。讀不到的欄位是 None，判定會擋"""
+    def __init__(self):
+        self.rows = []; self.p = subprocess.Popen(["nvidia-smi", "--query-gpu=temperature.gpu,clocks_event_reasons_counters.hw_power_brake_slowdown,power.draw", "--format=csv,noheader,nounits", "-l", "1"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", creationflags=0x08000000); threading.Thread(target=self.read, daemon=True).start()
+    def read(self):
+        def n(s):
+            try: return float(s)
+            except ValueError: return None
+        for l in self.p.stdout:
+            v = [n(x.strip()) for x in l.split(",")]
+            if len(v) == 3: self.rows.append([round(time.time(), 1), *v])
+            else: say("nvidia-smi：" + l.strip()[:200])
+    def close(self): self.p.terminate(); self.p.wait(10)      # 自己開的，自己收
+def quiet_sec(u):
+    """滑鼠鍵盤多久沒動了"""
+    class L(ctypes.Structure): _fields_ = [("size", ctypes.c_uint), ("tick", ctypes.c_uint)]
+    l = L(ctypes.sizeof(L), 0); u.GetLastInputInfo(ctypes.byref(l)); return ((ctypes.windll.kernel32.GetTickCount() - l.tick) & 0xFFFFFFFF) / 1000
+def free(u):
+    """first 照玩家的開法蓋滿主螢幕 2560×1600（第二螢幕是直的，放不下）。只在導演說電腦空著時跑：--pc-free=他的原話；另外機器自己看滑鼠鍵盤是不是真的 5 分鐘沒動"""
+    if not O.get("pc-free", "").strip(): raise SystemExit("會蓋滿主螢幕，要導演說電腦空著才能跑：加 --pc-free=他的原話")
+    size = "%dx%d" % (u.GetSystemMetrics(0), u.GetSystemMetrics(1))
+    if size != fr.VIEW: raise SystemExit("主螢幕是 %s，不是 %s，量了也不算數" % (size, fr.VIEW))
+    if quiet_sec(u) < 300: raise SystemExit(fr.BACK)
 class Game:
     """開打包好的遊戲：小視窗放第二畫面下半部，不搶焦點、不送按鍵，用傳關閉訊息的方式正常退出。等不到就回報，不強關"""
     def __init__(self, root, *args, quiet=True, wide=1280, exe=None, full=False):
-        self.u = u = ctypes.windll.user32; u.SetProcessDPIAware(); u.GetForegroundWindow.restype = ctypes.c_void_p; idle(); self.root = os.path.abspath(root).lower(); self.pid = self.h = 0; r = second(u)
+        self.u = u = ctypes.windll.user32; u.SetProcessDPIAware(); u.GetForegroundWindow.restype = ctypes.c_void_p; idle(); self.root = os.path.abspath(root).lower(); self.pid = self.h = 0; r = second(u) or full and (0, 0, 0, 0)
         if not r: raise NoScreen()
-        w = min(wide, r[2] - r[0]); h = w * 9 // 16; x, y = r[0], max(r[1], r[3] - h - 60); w, h, x, y = (1920, 1080, r[0], r[1]) if full else (w, h, x, y); was = u.GetForegroundWindow(); self.t = time.time()
+        if full: free(u)      # 蓋滿主螢幕，要他說電腦空著
+        self.full = full
+        w = min(wide, r[2] - r[0]); h = w * 9 // 16; x, y = r[0], max(r[1], r[3] - h - 60); was = u.GetForegroundWindow(); self.t = time.time()
         si = subprocess.STARTUPINFO(); si.dwFlags = subprocess.STARTF_USESHOWWINDOW; self.exe = exe; si.wShowWindow = 4      # 4＝顯示但不啟用
-        self.p = subprocess.Popen([exe or os.path.join(root, "AzureRequiem.exe"), "-NotInstalled", *(["-nosound"] if quiet else []), "-windowed", *(["-ForceRes"] if full else []), "-ResX=%d" % w, "-ResY=%d" % h, "-WinX=%d" % x, "-WinY=%d" % y, *args], cwd=os.path.dirname(exe) if exe else root, startupinfo=si)
+        self.p = subprocess.Popen([exe or os.path.join(root, "AzureRequiem.exe"), "-NotInstalled", *(["-nosound"] if quiet else []), *([] if full else ["-windowed", "-ResX=%d" % w, "-ResY=%d" % h, "-WinX=%d" % x, "-WinY=%d" % y]), *args], cwd=os.path.dirname(exe) if exe else root, startupinfo=si)
         while not self.h:
             if self.p.poll() is not None and (exe or not self.pid): raise SystemExit("遊戲一開就不見了，結束碼 %s" % self.p.returncode)
             if time.time() - self.t > 90: raise SystemExit("90 秒沒有出現遊戲視窗，請看一下，我沒有強關")
@@ -59,7 +86,7 @@ class Game:
                 i, q = g.split("|", 1)
                 if q.lower().startswith(self.root) and "shipping" in q.lower(): self.pid = int(i); self.h = self.find()
         time.sleep(1); now = u.GetForegroundWindow(); took = now == self.h
-        if took and was: u.SetForegroundWindow(ctypes.c_void_p(was))
+        if took and was and not full: u.SetForegroundWindow(ctypes.c_void_p(was))
         say("%.1f 秒出現視窗%s" % (time.time() - self.t, "，它自己跳到最前面，已經把原本的視窗還回去：%s" % (u.GetForegroundWindow() == was) if took else "，沒有搶焦點"))
     def find(self):
         got = []; F = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
@@ -78,6 +105,7 @@ class Game:
         exe = os.path.join(TEST, "Hear.exe"); csc = os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
         if not os.path.exists(exe): run([csc, "/nologo", "/codepage:65001", "/out:" + exe, os.path.join(HERE, "Hear.cs")], "編聽聲音的小程式")
         v = float(run([exe, str(self.pid), "8"], "聽聲音").strip()); say("%s最大音量 %.4f：%s" % (what, v, "有聲音" if v > .001 else "沒有聲音")); return v > .001
+    def back(self): return self.full and quiet_sec(self.u) < 5 and time.time() - self.t > 20      # 他動了滑鼠或鍵盤；遊戲測試自己不送按鍵
     def vram(self):
         """這個程序現在用多少顯示記憶體（專用，MB）。讀 Windows 的計數器，英文名稱，中文 Windows 也能讀；讀不到回 None"""
         if not hasattr(self, "q"):
@@ -113,17 +141,24 @@ def gate(kind):
     wr = A[3]; idle(); dst = os.path.join(OUT, VER); root, man, tmp = os.path.join(dst, "Windows"), os.path.join(dst, "download", "manifest.json"), os.path.join(TEST, kind); os.makedirs(tmp, exist_ok=True)
     p = os.path.join(dst, kind + ".json"); pack = fr.man_sha(man); was = fr.failed(p, kind, pack)
     with open(p, "w", encoding="utf-8") as f: json.dump({"kind": kind, "manifest_sha256": pack, "error": "跑到一半，檢查程式自己被停掉", "failed_before": was}, f, ensure_ascii=False)      # 先寫，中途被停掉也留得下
-    if kind == "first": rec = fr.first(lambda exe, *a: Game(root, *a, exe=exe, full=True), man, root, tmp, say, others=busy); say("貼在下載連結旁：" + fr.line(rec)); fr.near(rec) and say(fr.near(rec)); say("上限還沒定，要拿給協調者看：" + "；".join(fr.undecided(rec)))
+    if kind != "nuke":      # 先花一兩分鐘確認都量得到，不要跑完半小時才發現。過了才開始
+        u = ctypes.windll.user32; q0, t0 = quiet_sec(u), time.time(); time.sleep(3); q1 = quiet_sec(u); no = [] if abs(q1 - q0 - (time.time() - t0)) < 1 else ["滑鼠鍵盤多久沒動算不出來（%.1f 秒變 %.1f 秒），或他剛好回來" % (q0, q1)]
+        no = no or fr.probe(lambda exe, *a: Game(root, *a, exe=exe, full=True), root, tmp, Smi, say)
+        if no: json.dump({"kind": kind, "manifest_sha256": pack, "error": "試量沒過，沒有開始：" + "；".join(no), "failed_before": was}, open(p, "w", encoding="utf-8"), ensure_ascii=False); say("試量沒過，沒有開始正式量：\n  " + "\n  ".join(no)); sys.exit(2)
+        say("試量過了：畫面大小、比例、溫度、煞車、顯示記憶體都讀得到")
+    if kind == "first": rec = fr.first(lambda exe, *a: Game(root, *a, exe=exe, full=True), man, root, tmp, say, others=busy, watch=Smi); rec["pc_free"] = O.get("pc-free", ""); say(fr.warm_line(rec)); say("貼在下載連結旁：" + fr.line(rec)); fr.near(rec) and say(fr.near(rec)); say("上限還沒定，要拿給協調者看：" + "；".join(fr.undecided(rec)))
+    elif kind == "heat":
+        rec = fr.heat(lambda exe, *a: Game(root, *a, exe=exe, full=True), man, root, tmp, Smi, say, others=busy); rec["pc_free"] = O.get("pc-free", ""); say(fr.heat_line(rec, pack))
     else:
         exe = os.path.join(TEST, "White.exe"); run([os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"), "/nologo", "/codepage:65001", "/r:System.Drawing.dll", "/out:" + exe, os.path.join(HERE, "White.cs")], "編量死白的小程式")
         rec = fr.nuke(lambda *a: Game(root, *a, wide=640), man, root, tmp, [exe], say); keep = os.path.join(TEST, "畫面"); os.makedirs(keep, exist_ok=True)
         for t, r in rec["runs"].items():      # 每個時刻留最白的一張和爆後 32 秒，其他是自己拍的，刪掉
             late = [x for x in r["frames"] if x[0] > fr.LIMITS["white_after_sec"]]
             for n, s in (("最白", max(late, key=lambda x: x[1])[0]), ("32秒", 32.0)) if late else ():
-                p = os.path.join(tmp, t, "jet_%05.2f.png" % (s + 1)); os.path.exists(p) and shutil.copy(p, os.path.join(keep, "核爆_%s_%s.png" % (fr.ZH[t], n)))
+                q = os.path.join(tmp, t, "jet_%05.2f.png" % (s + 1)); os.path.exists(q) and shutil.copy(q, os.path.join(keep, "核爆_%s_%s.png" % (fr.ZH[t], n)))
         for t in ("warm", *fr.TIMES): shutil.rmtree(os.path.join(tmp, t), ignore_errors=True)
-    rec["failed_before"] = was; json.dump(rec, open(p, "w", encoding="utf-8"), ensure_ascii=False); no = fr.judge(rec, kind, fr.man_sha(man)); soft = [] if no else fr.prove(rec, kind, fr.man_sha(man)); no += ["故意改壞的紀錄沒擋住：" + x for x in soft]; no or say("故意把這份紀錄改壞 %d 種，全部擋住" % len(fr.WRECK[kind])); say("%s：%s" % (kind, "過" if not no else "沒過\n  " + "\n  ".join(no)))
-    run(["node", wr, "r2", "object", "put", "azr-private/" + fr.key(kind, fr.man_sha(man)), "--file", p, "--remote", "--content-type", "application/json"], "傳紀錄"); say("紀錄傳好了"); sys.exit(2 if no else 0)
+    rec["failed_before"] = was; json.dump(rec, open(p, "w", encoding="utf-8"), ensure_ascii=False); no = fr.judge_heat(rec, pack) if kind == "heat" else fr.judge(rec, kind, fr.man_sha(man)); soft = [] if no or kind == "heat" else fr.prove(rec, kind, fr.man_sha(man)); no += ["故意改壞的紀錄沒擋住：" + x for x in soft]; no or kind == "heat" or say("故意把這份紀錄改壞 %d 種，全部擋住" % len(fr.WRECK[kind])); say("%s：%s" % (kind, "過" if not no else "沒過\n  " + "\n  ".join(no)))
+    up(wr, [("azr-private/" + fr.key(kind, fr.man_sha(man)), p, "application/json")]); say("紀錄傳好了"); sys.exit(2 if no else 0)
 
 def second(u):
     """第二畫面能用的範圍；沒有就回 None"""
@@ -159,7 +194,7 @@ def pack():
     if o: have = {p["url"] for f in o["files"] for p in f["parts"]}; new = {p["url"]: p["size"] for f in m["files"] for p in f["parts"] if p["url"] not in have}; say("更新要抓 %d 片，%.1f MB" % (len(new), sum(new.values()) / 1e6))
     if test: look(os.path.join(dst, "Windows"))
     else: say("照導演說的不試裝、不開遊戲，畫面和聲音都沒確認")
-    run([sys.executable, "-I", os.path.join(HERE, "r2_ue.py"), "send", os.path.join(dst, "download"), wr], "上傳"); say("分片傳完，還沒上線"); test and shots(wr)
+    run([sys.executable, "-I", os.path.join(HERE, "r2_ue.py"), "send", os.path.join(dst, "download"), wr], "上傳"); say("分片傳完，還沒上線"); test and shots()
     say("他的登記沒變：%s" % (listed() == before)); say("PACK 好了。接著要跑 first 和 nuke，沒有這兩份紀錄雲端不會換上線")
 
 def look(root):
@@ -173,10 +208,13 @@ def look(root):
     except NoScreen: say("沒有接第二畫面，不開遊戲視窗，打包版的畫面和聲音都還沒確認"); return
     if not ok and "--no-sound-ok" not in sys.argv: say("有一段沒有聲音，不上傳。確定不是電腦靜音或沒接喇叭，才加 --no-sound-ok 重跑"); sys.exit(1)
 
-def shots(wr):
-    for p in sorted(glob.glob(os.path.join(TEST, "畫面", "*.*"))):
-        n = os.path.basename(p); k = n[0] + "_" + n[-5] + n[-4:] if n.endswith(".png") else n[0] + n[-4:]; run(["node", wr, "r2", "object", "put", "azr-private/ue/shots/%s/%s" % (VER, k), "--file", p, "--remote", "--content-type", "image/png" if n.endswith(".png") else "image/jpeg"], "傳畫面")
-    say("畫面傳好了")
+def up(wr, jobs):
+    """先算整個 R2 放不放得下再傳（r2_room.py），超過 10 GB 就停，檔案還在本機"""
+    room = r2_room.Room(wr); room.need([(k, os.path.getsize(p)) for k, p, _ in jobs])
+    for k, p, ct in jobs: room.put(k, p, ct)
+def shots():
+    """截圖不傳 R2（只放遊戲安裝檔）。留在本機，拿到共用資料夾看，看完刪"""
+    d = os.path.join(TEST, "畫面"); say("畫面 %d 張留在 %s，不傳 R2；要看就拿到共用資料夾，看完刪" % (len(glob.glob(os.path.join(d, "*.*"))), d))
 
 def update():
     win = os.name == "nt"; before = win and listed(); win and idle(); exe = os.path.join(OLD, "蒼藍鎮魂曲.exe"); keep = os.path.join(OLD, "game", "AzureRequiem", "Saved", "azr_settings.json"); old = open(keep, "rb").read() if os.path.exists(keep) else None; mono = [] if win else ["mono"]
@@ -188,4 +226,4 @@ def update():
     say("他的登記沒變：%s" % (listed() == before if win else "只有 Windows 查")); say("UPDATE " + ("過" if ok else "沒過"))
     if ok: shutil.rmtree(OLD); s = os.path.join(TEST, "Setup.exe"); os.path.exists(s) and os.remove(s); say("測試安裝收掉了，畫面留在 " + TEST)
     sys.exit(0 if ok else 1)
-{"pack": pack, "first": lambda: gate("first"), "nuke": lambda: gate("nuke"), "update": update}[STEP]()
+{"pack": pack, "first": lambda: gate("first"), "nuke": lambda: gate("nuke"), "heat": lambda: gate("heat"), "update": update}[STEP]()

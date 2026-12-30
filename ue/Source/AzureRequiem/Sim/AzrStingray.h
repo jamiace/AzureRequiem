@@ -178,7 +178,9 @@ private:
   double rippleNext = 0; std::vector<Ripple> pend;
   int doubleRipples = 0;
   bool resync = false;
+public:
   int decloaks = 0;
+private:
   bool bossHit = false;
   double searchT = 0;
   double confirmT = 0;
