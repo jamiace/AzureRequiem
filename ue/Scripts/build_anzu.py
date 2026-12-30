@@ -71,7 +71,7 @@ const float Near = exp(min(o, 0.0) * 16.0) * saturate(Cloak.z);
 """
     g.prop(g.custom("折射", pre + "return AzrCloak_Bend(GetViewportUV(Parameters), normalize(mul(N, (float3x3)ResolvedView.TranslatedWorldToView)) * float3(1, 1, -1), ResolvedView.ViewSizeAndInvSize.x * ResolvedView.ViewSizeAndInvSize.w, Time, Gate * Keep, H, Near);", ins(), F2, include=USH), P.MP_REFRACTION)
     env = g.node(U.MaterialExpressionTextureObjectParameter, -1900); bw.setp(env, "parameter_name", "Env"); bw.setp(env, "texture", U.load_asset("/Engine/EngineResources/DefaultTextureCube")); bw.setp(env, "sampler_type", ST.SAMPLERTYPE_LINEAR_COLOR)
-    c = g.custom("反光", "Cover = 0.0;\n" + pre + "const float4 c = AzrCloak_Sheen(normalize(N), Vw, AzrAnzu_S(P, Span), Time, Gate * Keep, H, Near, Env, EnvSampler, View.OneOverPreExposure); Cover = c.a; return c.rgb;", ins() + [("Vw", cam(g)), ("Env", env)], F3, include=USH, outputs=[("Cover", F1)])
+    c = g.custom("反光", "Cover = 0.0;\n" + pre + "const float4 c = AzrCloak_Sheen(normalize(N), Vw, AzrAnzu_S(P, Span), Time, Gate * Keep, H, Near, Env, EnvSampler, View.OneOverPreExposure); const float Far = lerp(0.25, 1.0, smoothstep(40000.0, 130000.0, Parameters.SvPosition.w)) * Gate * Keep; const float4 d = AzrCloak_Far(normalize(N), Vw, AzrAnzu_S(P, Span), Time, AzrCloak_Hex(AzrAnzu_Flat(P) / 32.0), AzrAir_Env(Env, EnvSampler, float3(0.0, 0.0, 1.0), 4.0), View.OneOverPreExposure, Far, Glass, Lit); Cover = 1.0 - (1.0 - c.a) * (1.0 - d.a); return c.rgb + d.rgb;", ins() + [("Vw", cam(g)), ("Env", env), S(g, "Glass", 1), S(g, "Lit", 1)], F3, include=USH, outputs=[("Cover", F1)])
     g.prop(c, P.MP_EMISSIVE_COLOR); g.prop(c, P.MP_OPACITY, "Cover"); f.finish(m)
 
 
@@ -79,7 +79,7 @@ def fx():
     m, g = new("M_AzrAnzuFx", shading_model=U.MaterialShadingModel.MSM_UNLIT, blend_mode=U.BlendMode.BLEND_ALPHA_COMPOSITE, apply_cloud_fogging=True, two_sided=True)
     raw = "const float3 P = float3(T1.y, T2.x, -T1.x) * 0.01;"; kp = f.keep(g)
     ins = [S(g, "Kind"), ("Uv", uv(g, 0)), ("T1", uv(g, 1)), ("T2", uv(g, 2)), ("N", g.node(U.MaterialExpressionVertexNormalWS, -1900)), ("Vw", cam(g)), V(g, "A"), V(g, "AxisX", (1, 0, 0, 0)), V(g, "AxisY", (0, 1, 0, 0)), V(g, "AxisZ", (0, 0, 1, 0)), S(g, "Cap", .01), S(g, "Fat", .01), ("Keep", kp)]
-    call = raw + " const float4 c = Keep * AzrAnzu_Fx(Kind, P, Uv.y, normalize(N), Vw, A, AxisX.xyz, AxisY.xyz, AxisZ.xyz, Cap, Fat);"
+    call = raw + " const float4 c = Keep * (Kind > 6.5 ? smoothstep(600.0, 5000.0, Parameters.SvPosition.w) : 1.0) * AzrAnzu_Fx(Kind, P, Uv.y, normalize(N), Vw, A, AxisX.xyz, AxisY.xyz, AxisZ.xyz, Cap, Fat);"
     c = g.custom("發光的東西", call + " Cover = c.a; return c.rgb * AzrFx_FlameNits(View.OneOverPreExposure);", ins, F3, include=USH, outputs=[("Cover", F1)]); g.prop(c, P.MP_EMISSIVE_COLOR); g.prop(c, P.MP_OPACITY, "Cover")
     f.finish(m)
 
