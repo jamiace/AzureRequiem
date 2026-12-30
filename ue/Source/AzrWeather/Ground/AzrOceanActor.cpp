@@ -30,6 +30,8 @@ namespace
 	const TCHAR* DefaultOceanMaterial = TEXT("/Game/AzrWeather/Materials/M_AzrOcean.M_AzrOcean");
 	const TCHAR* DefaultMPC = TEXT("/Game/AzrWeather/MPC_AzrWeather.MPC_AzrWeather");
 	const TCHAR* DefaultOceanMaterialV2 = TEXT("/Game/AzrWeather/Materials/M_AzrOceanV2.M_AzrOceanV2");
+	/** 第三關：同一片海，淡水河染成深濁綠（build_ground_content.py 的 build_ocean_v2(river)） */
+	const TCHAR* Stage3OceanMaterialV2 = TEXT("/Game/AzrWeather/Materials/M_AzrOceanV2_S3.M_AzrOceanV2_S3");
 	// 新海面（OceanV2）的 MPC 名稱
 	const FName NV2(TEXT("OceanV2")), NV2Swell(TEXT("OceanV2Swell")), NV2Fetch(TEXT("OceanV2FetchKm")), NV2Cap(TEXT("OceanV2Whitecap")), NV2Surf(TEXT("OceanV2Surf")),
 		NV2ShoreFoam(TEXT("OceanV2ShoreFoam")), NV2Shallow(TEXT("OceanV2ShallowM")), NV2Deep(TEXT("OceanV2DeepM")), NV2Sss(TEXT("OceanV2CrestSSS")), NV2MinRough(TEXT("OceanV2MinRough")),
@@ -144,13 +146,21 @@ void AAzrOceanActor::RebuildOcean()
 		Mat = UMaterial::GetDefaultMaterial(MD_Surface);
 	}
 	MaterialV1 = Mat;
-	UMaterialInterface* Mat2 = OceanMaterialV2;
+	MakeV2Material();
+	for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Mat);
+	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：%s、%d 頂點、%d 三角形，分 %d 塊"), M.nx > 0 ? TEXT("格線拉直") : TEXT("外圈一圈圈減半"), NV, NT, Tiles.Num());
+}
+
+void AAzrOceanActor::MakeV2Material()
+{
+	bStage3Sea = AAzrStage3Actor::Find(GetWorld()) != nullptr;
+	UMaterialInterface* Mat2 = bStage3Sea ? LoadObject<UMaterialInterface>(nullptr, Stage3OceanMaterialV2, nullptr, LOAD_Quiet | LOAD_NoWarn) : nullptr;
+	if (bStage3Sea && !Mat2) UE_LOG(LogAzrOcean, Warning, TEXT("找不到第三關的海面材質 %s（先跑 build_ground_content.py，AZR_GROUND_ONLY=ocean_s3）；河和海同色"), Stage3OceanMaterialV2);
+	if (!Mat2) Mat2 = OceanMaterialV2;
 	if (!Mat2) Mat2 = LoadObject<UMaterialInterface>(nullptr, DefaultOceanMaterialV2);
 	MaterialV2 = Mat2 ? UMaterialInstanceDynamic::Create(Mat2, this) : nullptr;
 	if (!MaterialV2) UE_LOG(LogAzrOcean, Warning, TEXT("找不到新海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；OceanV2 開著也只會用舊海面"), DefaultOceanMaterialV2);
-	SkyTabRT = nullptr; NoiseTab = nullptr; WaveRT.Reset(); bShoreBound = bIsleTab = false; ShoreRetry = 0; AppliedV2 = -1; SkyBound = -1; bSunVisOn = false;      // 新的材質還接著白圖（＝太陽沒被擋），下一格要重接，不然重建以後倒影不看雲（ROG 12-27 查到）
-	for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Mat);
-	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：%s、%d 頂點、%d 三角形，分 %d 塊"), M.nx > 0 ? TEXT("格線拉直") : TEXT("外圈一圈圈減半"), NV, NT, Tiles.Num());
+	SkyTabRT = nullptr; NoiseTab = nullptr; WaveRT.Reset(); bShoreBound = bIsleTab = false; ShoreRetry = 0; AppliedV2 = -1; SkyBound = -1; bSunVisOn = false; bBlastShade = false;      // 新的材質還接著白圖（＝太陽沒被擋），下一格要重接，不然重建以後倒影不看雲（ROG 12-27 查到）
 }
 
 void AAzrOceanActor::FollowCamera()
@@ -280,6 +290,7 @@ void AAzrOceanActor::UpdateWave()
 void AAzrOceanActor::UpdateV2()
 {
 	if (!WeatherMPC) return;
+	if ((AAzrStage3Actor::Find(GetWorld()) != nullptr) != bStage3Sea) MakeV2Material();      // 進出第三關：換一份材質，貼圖、開關全部重接（在讀取畫面後面）
 	// 1. 換材質（兩個材質讀取時都載入了；換的那一格只換指標）
 	const int32 Want = (GetScalar(NV2, 1.f) > 0.5f && MaterialV2) ? 1 : 0;
 	if (Want != AppliedV2)

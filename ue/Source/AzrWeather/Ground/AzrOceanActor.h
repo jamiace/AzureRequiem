@@ -126,6 +126,9 @@ private:
 	void UpdateSunVis(float DeltaSeconds);
 	bool bIsleTab = false;      // 島倒影的山高表交給材質了沒
 	bool bBlastShade = false;      // 島的高度圖交給材質了沒（核爆的山影）
+	bool bStage3Sea = false;      // 現在接的是第三關那份（有河）
+	/** 建新海面的動態材質，所有貼圖和開關從頭接 */
+	void MakeV2Material();
 	bool bShoreBound = false;      // 岸邊距離場交給材質了沒
 	int32 ShoreRetry = 0;
 	FVector4 ShoreBox = FVector4(0, 0, 0, 0), IsleDisc = FVector4(0, 0, 1e9, 1e9);
