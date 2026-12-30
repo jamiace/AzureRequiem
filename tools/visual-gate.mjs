@@ -2,12 +2,12 @@
 // 逐張檢查（接縫、斷層、空白帶、疏密不一、虛線斷點、黑色或全白、新舊混雜…），有一張不對就不准上線。
 //
 // 用法：node tools/visual-gate.mjs <建置輸出資料夾 dist> [線上前綴=本機資料夾 ...] [--modes cloud,game] [--profile <資料夾>] [--x 740 --y 460]
-//   例：node tools/visual-gate.mjs D:/azr_wt/v4689/dist D:/Azure_Requiem
+//   例：node tools/visual-gate.mjs D:/Azure_Unreal/_wt/v4689/dist D:/Azure_Requiem
 //   1. 用內建的小伺服器在 127.0.0.1:8124 提供 dist（加上給的素材資料夾；同一路徑前面的優先，和 deploy-check 一樣）。
 //   2. 開一個一般可見的前景 Chrome 小視窗（960×600，預設全新的暫存設定檔，結束後刪掉），
 //      預覽器（?cloudview=1）等雲換上；一般遊戲（不帶參數）從主選單出擊第一關（D01）、等雲畫出來。
 //   3. 每個模式拍 6 張：低空 1,000 ft／中空 10,000 ft／高空 30,000 ft × 近景（往下 35°）／遠景（平視地平線）。每個姿勢等 8 秒讓雲收斂。
-//   4. 輸出到 D:\azr_store\visual_gate\<版號>\：PNG、checklist.md（逐張檢查表，要人填）、run.json（版號、時間、錯誤、context lost）。
+//   4. 輸出到 D:\Azure_Unreal\_work\visual_gate\<版號>\：PNG、checklist.md（逐張檢查表，要人填）、run.json（版號、時間、錯誤、context lost）。
 //   檢查表填完後跑 python -I tools/visual-gate-check.py <版號>；沒有每張都「通過」就擋下上線（tools/predeploy-gate.py 會呼叫）。
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,7 +29,7 @@ const PORT = 8124, DBG = 9335;
 const [dist, ...rootArgs] = argv;
 if (!dist || !fs.existsSync(path.join(dist, 'index.html'))) { console.error('用法：node tools/visual-gate.mjs <dist> [前綴=資料夾 ...]'); process.exit(2); }
 const VER = (fs.readFileSync(path.join(dist, 'index.html'), 'utf8').match(/"(4\d\.\d\d)"/) || [])[1] || 'unknown';
-const OUT = path.join('D:/azr_store/visual_gate', VER + (TAG ? '_' + TAG : ''));
+const OUT = path.join('D:/Azure_Unreal/_work/visual_gate', VER + (TAG ? '_' + TAG : ''));
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const T0 = Date.now(); const tt = () => ((Date.now() - T0) / 1000).toFixed(1);
@@ -52,7 +52,7 @@ const srv = http.createServer((q, s) => {
 await new Promise((r) => srv.listen(PORT, '127.0.0.1', r));
 
 // ---- Chrome
-const prof = PROFILE || fs.mkdtempSync(path.join(os.tmpdir(), 'azr_vgate_'));
+const prof = PROFILE || fs.mkdtempSync(path.join((fs.mkdirSync('D:/Azure_Unreal/_work/tmp', { recursive: true }), 'D:/Azure_Unreal/_work/tmp'), 'azr_vgate_'));
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 let chrome = null;
 // 用 PowerShell Start-Process 開，視窗才會是前景（node 直接 spawn 的視窗在別的視窗後面；ROG 實測背景視窗的預覽器冷開，

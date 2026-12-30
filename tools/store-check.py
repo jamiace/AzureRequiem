@@ -5,14 +5,14 @@
      （.git 內部不看；不限大小）。
   2. 要推的 commit（本機分支比 origin 多出的部分）沒有上述檔案。
   3. D:\\Dropbox 底下沒有素材／二進位副檔名的檔（只查 Azure_Requiem_handover，導演自己的資料夾不碰）。
-違規項目用 --fix 時搬到 D:\\azr_store\\quarantine\\<日期>\\（保持原本的路徑結構，搬，不刪）。
+違規項目用 --fix 時搬到 D:\\Azure_Unreal\\_work\\quarantine\\<日期>\\（保持原本的路徑結構，搬，不刪）。
 用法：python -I tools/store-check.py [--fix]
 """
 import os, sys, re, shutil, subprocess, datetime
 
 REPO = r'D:\GitHub\AzureRequiem'
 DROP = r'D:\Dropbox\Azure_Requiem_handover'
-STORE = r'D:\azr_store'
+STORE = r'D:\Azure_Unreal\_work'
 EXT = re.compile(r'\.(ktx|ktx2|glb|gltf|bin|zip|7z|rar|exe|msi|npy|tif|tiff|mp4|webm|mov|wav|blend|fbx|psd)$', re.I)
 DIRS = {'dist', 'deploy', 'assets', 'assets_local', 'release', 'node_modules', 'photo_tiers', 'photo17o', '_from_dropbox'}
 fix = '--fix' in sys.argv

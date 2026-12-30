@@ -6,7 +6,7 @@ import unreal as U
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_f14, build_weather_content as bw
 
-SRC = os.environ.get("AZR_PLANES_DIR", "D:/azr_store/planes_ue"); DIR = bw.ROOT + "/Planes"
+SRC = os.environ.get("AZR_PLANES_DIR", "D:/Azure_Unreal/ue_import/planes_ue"); DIR = bw.ROOT + "/Planes"
 if os.environ.get("AZR_PLANES_STEP") != "mat":
     bins = sorted(glob.glob(SRC + "/*.bin")); bw.TEX_DIR = DIR
     if len(bins) < 6: raise RuntimeError("模型沒有齊：%s 只有 %d 個" % (SRC, len(bins)))
