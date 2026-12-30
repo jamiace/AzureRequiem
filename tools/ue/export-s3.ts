@@ -20,6 +20,7 @@ import { AIController } from '../../src/ai/AIController';
 import { terrainHeightAt, groundDanger, terrainHeight } from '../../src/world/terrain';
 import { DESTRUCT } from '../../src/world/destruct';
 import { M3_TUNNEL, M3_CENTER, m3CenterTop } from '../../src/game/m3Geo';
+import { portalGrade, portalLines, archAt, abovePortal } from '../../src/world/guanyinPortals';
 import { D03_TUNNELS } from '../../src/world/d03Tunnels';
 import { IX, SLOT, keep, at } from './s3-synth';
 
@@ -67,6 +68,9 @@ if (!part[0]) {
     q.push([x, y, z, ...v, terrainHeightAt(x, y, z), terrainHeight(x, z), groundDanger({ x, y, z }, { x: v[0], y: v[1], z: v[2] }) ? 1 : 0, inf(m3CenterTop(x, z, 37))]);
   }
   w({ geo: q });
+  const G: number[][] = [];      // 洞口的山坡、圓拱、坡面
+  for (let i = 0; i < 20000; i++) { const l = portalLines()[i % 4], k = Math.floor(Math.random() * l.n), x = l.x[k] + r(260), z = l.z[k] + r(260), y = l.y[k] + r(160), o = r(37), s = Math.random() * 5000; G.push([x, z, y, portalGrade(x, z, y), o, archAt(o), i % 2, s, y, abovePortal(i % 2, s, 5000, y)]); }
+  w({ grade: G });
 }
 const name = (a: any) => (a ? a.callsign : '');
 const v3 = (v: any) => (typeof v === 'string' ? v : v ? [v.x, v.y, v.z].map((x: number) => x.toFixed(4)).join(' ') : '');

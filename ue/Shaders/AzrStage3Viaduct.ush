@@ -37,12 +37,8 @@ const float3 diffuse = 1.0; float4 diffuseColor = 1.0; vLampE = 0.0; vWinE = 0.0
               float alO = (frac(v / 64.0 - (1.0 - sd) * 0.5 + 0.5) - 0.5) * 64.0, acO = hw + abs(u) - 1.5;
               float wS = hw < 6.0 ? sd : 1.0, wO = hw < 6.0 ? 1.0 - sd : 1.0; float bl = al - sign(al) * 64.0, blO = alO - sign(alO) * 64.0;
               float fp = fwidth(v), k = smoothstep(18.0, 60.0, fp);
-              float near = wS * (exp(-(al * al + ac * ac) / 882.0) + exp(-(bl * bl + ac * ac) / 882.0)) + wO * (exp(-(alO * alO + acO * acO) / 882.0) + exp(-(blO * blO + acO * acO) / 882.0));
-              float pool = lerp(near, 0.66 * (wS * exp(-(ac * ac) / 882.0) + wO * exp(-(acO * acO) / 882.0)), k);
-              pool *= 0.5; pool = pool / (1.0 + 0.45 * max(pool - 1.0, 0.0));
-              float head = clamp(1.0 - (sqrt(al * al + ac * ac) - 0.6) / max(fwU, 0.3), 0.0, 1.0) * (1.0 - smoothstep(6.0, 20.0, fp)) * wS;
-              vLampE = float4(float3(1.0, 0.6, 0.28) * pool * 1.2 * uD3Lamp, head * uD3Lamp);
-            }
+              vLampE = float4(((float3)(wS * AzrS3_LampSide(al, ac, 64.0, 11.0, fp) + wO * AzrS3_LampSide(alO, acO, 64.0, 11.0, fp))), 0.0) * uD3Lamp;
+}
           } else if (p == 4.0) {
             if (u < 8.2) { c = asphalt * float3(1.55, 1.0, 0.9); c = lerp(c, paint, max(AzrV3_vCov(u, 7.8, 0.3), AzrV3_vCov(u, 0.7, 0.3))); }
             else { c = float3(0.33, 0.33, 0.32) * (0.9 + 0.2 * n1 + 0.1 * (nf - 0.5)); c *= 1.0 - 0.3 * max(AzrV3_vGrid(u - 8.2, 9.0, 0.12), AzrV3_vGrid(v, 9.0, 0.12)); }
@@ -263,12 +259,8 @@ const float3 diffuse = 1.0; float4 diffuseColor = 1.0, vLampE = 0.0; float vWinE
               float alO = (frac(v / 64.0 - (1.0 - sd) * 0.5 + 0.5) - 0.5) * 64.0, acO = hw + abs(u) - 1.5;
               float wS = hw < 6.0 ? sd : 1.0, wO = hw < 6.0 ? 1.0 - sd : 1.0; float bl = al - sign(al) * 64.0, blO = alO - sign(alO) * 64.0;
               float fp = fwidth(v), k = smoothstep(18.0, 60.0, fp);
-              float near = wS * (exp(-(al * al + ac * ac) / 882.0) + exp(-(bl * bl + ac * ac) / 882.0)) + wO * (exp(-(alO * alO + acO * acO) / 882.0) + exp(-(blO * blO + acO * acO) / 882.0));
-              float pool = lerp(near, 0.66 * (wS * exp(-(ac * ac) / 882.0) + wO * exp(-(acO * acO) / 882.0)), k);
-              pool *= 0.5; pool = pool / (1.0 + 0.45 * max(pool - 1.0, 0.0));
-              float head = clamp(1.0 - (sqrt(al * al + ac * ac) - 0.6) / max(fwU, 0.3), 0.0, 1.0) * (1.0 - smoothstep(6.0, 20.0, fp)) * wS;
-              vLampE = float4(float3(1.0, 0.6, 0.28) * pool * 1.2 * uD3Lamp, head * uD3Lamp);
-            }
+              vLampE = float4(((float3)(wS * AzrS3_LampSide(al, ac, 64.0, 11.0, fp) + wO * AzrS3_LampSide(alO, acO, 64.0, 11.0, fp))), 0.0) * uD3Lamp;
+}
           } else if (p == 4.0) {
             if (u < 8.2) { c = asphalt * float3(1.55, 1.0, 0.9); c = lerp(c, paint, max(AzrV3_vCov(u, 7.8, 0.3), AzrV3_vCov(u, 0.7, 0.3))); }
             else { c = float3(0.33, 0.33, 0.32) * (0.9 + 0.2 * n1 + 0.1 * (nf - 0.5)); c *= 1.0 - 0.3 * max(AzrV3_vGrid(u - 8.2, 9.0, 0.12), AzrV3_vGrid(v, 9.0, 0.12)); }
