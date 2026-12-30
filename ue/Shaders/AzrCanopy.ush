@@ -21,6 +21,7 @@ static const float AZR_CARD_ON = 1.0;      // 0＝不用樹的圖片（azr 開�
 static const float2 AZR_CARD_DIST = float2(7000.0, 9000.0);      // 從幾公尺開始換、換完
 static const float2 AZR_CARD_FAR = float2(7000.0, 9000.0);      // 稜線上的樹（AzrIslandActor.cpp 種樹時挑出來）看到這麼遠：山的輪廓要有樹形，不能變光滑土丘
 static const float2 AZR_CARD_STEEP = float2(0.93, 0.80);      // 看下去和坡面的夾角（正弦）：68 度以上全用地面、53 度以下全用圖片
+static const float2 AZR_CARD_STEEP_G = float2(0.86, 0.76);      // 地面那份晚一段才收（59 度開始、49 度收完；再晚會把樹間的影子填平）：圖片長滿以後再收，兩邊的坡面法線又差幾度，同時收會剩下有影子沒有樹的空檔（12-30）【提案】
 static const float AZR_CARD_M = 32.0;      // 一張圖幾公尺（canopy_bake.py 的 CARD_M）
 static const float AZR_CARD_Z = 6.0;      // 圖的中心離地幾公尺（CARD_Z）
 static const float AZR_CARD_SOFT = 0.2;      // 圖片的葉子比地面少收一點（幾成），不然一棵棵變成光滑的圓團
@@ -56,6 +57,12 @@ float AzrCanopy_CardK(float3 Pm, float3 Cm, float3 Nm, float Ridge)
 {
 	float3 e = Pm - Cm; float d = length(e);
 	return smoothstep(lerp(AZR_CARD_DIST.y, AZR_CARD_FAR.y, Ridge), lerp(AZR_CARD_DIST.x, AZR_CARD_FAR.x, Ridge), d) * smoothstep(AZR_CARD_STEEP.x, AZR_CARD_STEEP.y, -dot(e, Nm) / max(d, 1.0));
+}
+/** 地面畫的樹冠收掉幾成（Nm＝地面自己的法線） */
+float AzrCanopy_GroundK(float3 Pm, float3 Cm, float3 Nm)
+{
+	float3 e = Pm - Cm; float d = length(e);
+	return smoothstep(AZR_CARD_DIST.y, AZR_CARD_DIST.x, d) * smoothstep(AZR_CARD_STEEP_G.x, AZR_CARD_STEEP_G.y, -dot(e, Nm) / max(d, 1.0));
 }
 
 static const float AZR_ISL_RIM = 0.0;      // 逆光斜看時坡面的反光剩幾成
@@ -188,14 +195,14 @@ AzrIslandOut AzrCanopy_Apply(AzrIslandOut O, Texture2D Cells, Texture2D Cov, Sam
 		a = lerp(a, cg, far); sh = lerp(sh, saturate(cv.x * (0.35 + 1.1 * low * low)), far); op = lerp(op, 1.0 - 0.25 * cv.x, far); v = lerp(v, 0.85, far); t = lerp(t, cv.z, far); tn = normalize(lerp(tn, nn, far));
 	}
 #if !LUMEN_CARD_CAPTURE
-	a *= 1.0 - AZR_CARD_ON * AzrCanopy_CardK(Wcm * 0.01, Cam * 0.01, nn, 0.0);      // 這裡已經有樹的圖片：地面只留影子
+	a *= 1.0 - AZR_CARD_ON * AzrCanopy_GroundK(Wcm * 0.01, Cam * 0.01, nn);      // 這裡已經有樹的圖片：地面只留影子
 #endif
 	sh = max(sh, lg * (1.0 - a));      // 長影子是從地面往上找的，樹的正下方一定在影子裡：這裡畫的是樹冠頂就不能算進去，不然正對著坡看，整棵樹是一塊黑（12-30）
 	float3 tb = AzrGrove_Tint(AzrGrove_Ground(Map, MS, m, Wcm.z * 0.01), t, AzrGrove_FarV(v, Wcm, Cam)) * (AZR_CAN_GAIN * lump);
 #if !LUMEN_CARD_CAPTURE
 	// 斜著看樹林，看到的是樹冠朝著鏡頭的那一面，不是頂面；太陽在背後時影子大半藏在樹後面【提案】
 	float back = saturate(-dot(e, S));
-	tn = normalize(tn - e * (AZR_CAN_SIDE * graze)); sh *= 1.0 - 0.45 * back * back * (1.0 - AZR_CARD_ON * AzrCanopy_CardK(Wcm * 0.01, Cam * 0.01, nn, 0.0));      // 有立起來的樹圖片時，圖片自己會擋住影子，不必再淡
+	tn = normalize(tn - e * (AZR_CAN_SIDE * graze)); sh *= 1.0 - 0.45 * back * back * (1.0 - AZR_CARD_ON * AzrCanopy_GroundK(Wcm * 0.01, Cam * 0.01, nn));      // 有立起來的樹圖片時，圖片自己會擋住影子，不必再淡
 #endif
 	sh *= lerp(1.0, saturate(AzrCanopy_ShadeD(tn, nn, S) * 6.0), a);      // 本來就背著太陽的那一面，引擎已經沒有給陽光，不再暗一次
 	c = lerp(c, AzrCanopy_BackLeaf(tb, AzrCanopy_ShadeD(tn, nn, S), op, S.z, 1.0, max(AzrCanopy_Back(nn, S), Shut)), a);
@@ -206,7 +213,7 @@ AzrIslandOut AzrCanopy_Apply(AzrIslandOut O, Texture2D Cells, Texture2D Cov, Sam
 }
 
 // ---- 樹的圖片（貼近低飛）：每叢一片面向鏡頭的四邊形，圖是 16 個方位 × 4 個仰角拍好的（T_AzrGroveCard_*）。遠處、從高處往下看就淡掉，換成上面畫在地面的樹冠；
-//   兩邊用同一個 AzrCanopy_CardK，一邊淡出多少、另一邊就淡入多少，位置又是同一叢，所以不會忽然跳出來。
+//   位置是同一叢，圖片先長滿（AzrCanopy_CardK），地面那份再收（AzrCanopy_GroundK），重疊著換，所以不會忽然跳出來，也不會兩邊都沒有。
 struct AzrCardHit { float cov; float v; float t; float open; float3 n; };
 /** 圖片上的一點。q＝圖上的位置（−0.5～0.5，右、上）；To＝從樹往鏡頭（樹叢自己的座標、單位長）；n＝法線在（畫面右、畫面上、朝鏡頭）三個方向的分量 */
 AzrCardHit AzrCard_At(Texture2D TC, SamplerState CS, Texture2D TT, SamplerState TS, float2 q, float2 qx, float2 qy, float3 To)
