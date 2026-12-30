@@ -150,7 +150,7 @@ public:
 	double Land3(double NorthM, double EastM) const { return azr::sim::groundHeight(EastM, -NorthM); }
 	bool HitStage3(azr::AircraftState& Air, double Dt, double& Floor) { return Sim && Stage3.Hit(*Sim, Air, Dt, Floor); }
 	bool PullUp(const azr::AircraftState& S) const { return azr::sim::groundDanger({S.pos.x, S.pos.y, S.pos.z}, {S.vel.x, S.vel.y, S.vel.z}); }
-	bool HasturDrawn(FVector& AtM, FVector& Fwd) const;      // 上一格 Hastur 畫在哪、朝哪（測試鏡頭用）
+	bool HasturDrawn(FVector& AtM, FVector& Fwd) const;      // Hastur 這一格在哪、上一格朝哪（測試鏡頭用）
 	/** 儀表被改掉（第三關）：抬頭顯示上的速度多幾公尺/秒、高度多幾公尺 */
 	void Gauge(double& SpeedOff, double& AltOff) const { if (Sim) azr::Stage3Gauge(*Sim, SpeedOff, AltOff); }
 private:
