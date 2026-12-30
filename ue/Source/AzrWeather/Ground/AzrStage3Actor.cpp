@@ -311,6 +311,14 @@ double AAzrStage3Actor::StructTopM(double NorthM, double UpM, double EastM, int3
 	return Best;
 }
 
+bool AAzrStage3Actor::InRegion(int32 Region, double NorthM, double EastM) const
+{
+	const double X = (EastM - SolidX0) / SolidStep, Z = (-NorthM - SolidZ0) / SolidStep; if (SolidH <= 0 || !(X >= 0 && Z >= 0 && X < SolidW && Z < SolidH)) return false;
+	const int32 J = int32(Z), Lo = SpanRow[J], Hi = SpanRow[J + 1]; const uint16 I = uint16(X);
+	for (int32 K = Lo + Algo::LowerBoundBy(MakeArrayView(Spans.GetData() + Lo, Hi - Lo), I, &FSpan::Col); K < Hi && Spans[K].Col == I; K++) if (int32(Spans[K].Region) - 1 == Region) return true;
+	return false;
+}
+
 void AAzrStage3Actor::SetState(int32 Slot, float Fallen, float Scorch, UStaticMeshComponent* Part, int32 Base)
 {
 	if (State.Num() == 0) State.SetNumZeroed(StateW * StateH * 2);

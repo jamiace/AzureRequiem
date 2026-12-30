@@ -15,7 +15,10 @@
 沒有另外的 Begin／Step：ANZU 只有一架，煙火照每格的秒數補，跟網頁版一樣在畫的時候算。部件被打掉時的爆炸由這裡出，`destroyed` 那段看到 `bossPart` 就跳過（網頁版 GameView.ts:523 也是）。
 第二關開始前要先備好無人機和 RAVEN 1：`Q->Reserve(TEXT("UAV"), 22)`、`Reserve(TEXT("SF37"), 1)`（一次最多 20 架，多 2 架給還在往下掉的）。這行等選關接好再加。
 
-測試用的主控台變數：`azr.AnzuStage`（search、reveal、1～4、end：第 1 秒跳段）、`azr.AnzuKill 3+7`（那幾個部件當作已經打掉）、`azr.AnzuEye 前,右,上`（公尺，鏡頭掛在 ANZU 旁邊）。
+測試用的主控台變數：`azr.AnzuStage`（search、reveal、1～4、end：第 6 秒跳段）、`azr.AnzuKill 3+7`（那幾個部件當作已經打掉）、`azr.AnzuEye 前,右,上`（公尺，鏡頭掛在 ANZU 旁邊）。
+
+`azr.AnzuStage` 前面加 `nocine+` 就不看 15 秒的現身演出（演出中機身照全新的畫，不拖煙）；`nocine+4+end`＝第四階段打下來，看墜落。清掉變數要寫 `azr.AnzuEye ""`，不寫引號只會印出現在的值。
+雲端連拍（`-AzrTestCmd`）：`run` 前面加一行 `skip 秒 [beam／aim／fire／sink]`，先不畫、直接走到那一刻。一定要加 `-AzrTestStep=0.4`，不然每輪開頭的黑幕要好幾十格才退。一格走超過 0.1 秒時，帶著機身速度的煙會跑到機身前面，那是拍法造成的。
 
 ## 素材（不進 repo）
 `/mnt/project-files/Azure_Requiem/UE_第二關/`

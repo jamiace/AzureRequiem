@@ -12,7 +12,7 @@
 | 倒數、誤擊、追丟、兩條耐久、任務標記、全黑、假回波、雷達雜訊、速度高度造假 | `Hud/AzrStage3Hud` | `CombatHUD.ts` drawM3、m3Gauge、drawRadar、drawWarnings |
 | 抬頭顯示歪掉、無線電雜訊 | `FAzrHasturView::Jam` → 核爆用的那一套 | `main.ts` m3Emp |
 | 聲音全部變小、音效變悶 | `AzrFlightAudioCore.h` 的 deaf、damp | `Audio.ts` setDeaf、setDampen |
-| 會議中心、情人橋的樣子，倒塌的碎片和粉塵 | `AzrWeather/Ground/AzrStage3Detail`（地標那一組，還沒併進來時自動略過） | `ConferenceView.ts`、`CollapseFx.ts` |
+| 會議中心、情人橋的樣子，倒塌的碎片和粉塵 | `AzrWeather/Ground/AzrStage3Detail`（地標那一組） | `ConferenceView.ts`、`CollapseFx.ts` |
 | 地圖接到規則（地面、建築、橋段、隧道） | `Game/AzrStage3World` | `Buildings.ts`、`Viaducts.ts` |
 
 模型沒有可動的部位：無人機那個檔裡沒有關節節點，網頁版也沒有動它，所以這裡也不動（不自做關節）。
@@ -25,6 +25,9 @@
 - `-AzrHasturPhase=ys1|tunnel|city|final`：第 1 秒跳到那一段。
 - `-AzrHasturFx=hud+radar+gauge+visual+blind+sensor+cloak+laser+pulse`：第 3 秒起每 5 秒換一種強制打開。
 - `-AzrHasturEye=前,右,上`（公尺）：鏡頭掛在 Hastur 旁邊。
+- `-AzrHasturFollow`：電腦代飛鑽不了隧道，這個開關讓玩家在追擊和隧道兩段沿著 Hastur 2 秒前的位置飛（只給測試用）。
+- `-AzrHasturWeak=15`：一進城市段就把 Hastur 的血改成 15%，從起飛走到成功用（電腦代飛打太慢，會議中心會先垮）。
+- `-AzrStage3Test`：第一秒自己試撞樓、進隧道、打垮大樓、橋段和情人橋，結果寫在記錄裡。
 
 ## 素材（不進 repo）
 1. `AZR_ASSETS=<放 uav.glb、sf37.glb、stingray.glb 的資料夾> node tools/ue/run-ts.mjs tools/ue/planes/export-hastur-shell.ts <輸出>`；成品在 `/mnt/project-files/Azure_Requiem/UE_第三關_Hastur/hastur_shell.bin`。
@@ -32,7 +35,6 @@
 3. `AZR_HASTUR_DIR=<放 hastur_shell.bin 的資料夾>` 跑 `ue/Scripts/build_hastur.py`。
 
 ## 和網頁版不一樣的地方
-- 【我們訂的】Hastur 的 Mach 6 脈衝不往地底衝，離地不低於 120 m（`HasturDirector::keepAbove`，遊戲裡開、和網頁版比對時關）。網頁版沒有擋：代飛 8 場每場都鑽進地底 37～138 秒，最深 16,461 m；打開以後 8 場都是 0 秒。會不會變難還不知道：代飛各 12 場，原本贏 7 場、改後贏 4 場，場數太少。
-- 情人橋一發飛彈會倒，但飛機撞不到（還沒有碰撞面）。
+- 【我們訂的】Hastur 不鑽地（`HasturDirector::keepAbove`，遊戲裡開、和網頁版比對時關）：Mach 6 脈衝時離地不低於 120 m；往觀音山隧道飛、還沒到洞口前 1.5 km 時不低於 40 m。網頁版都沒有擋：脈衝最深鑽到地下 16,461 m，往隧道那段 32 場有 18 場在洞外鑽地或入海、最深 7,612 m。打開以後各跑 8 場、32 場，都沒有再鑽，32 場也都照樣進得了隧道。會不會變難還不知道：城市段代飛各 12 場，原本贏 7 場、改後贏 4 場，場數太少。
 - 第三關玩家自己的飛行仍由 `AAzrJetPawn` 算；撞建築、橋、隧道反彈照網頁版的規則，在 `FAzrStage3World::Hit`。
 - 台北 101 在地圖範圍外（導演 12-21：淡水到三重、板橋），101 相關的不做。

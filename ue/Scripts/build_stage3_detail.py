@@ -114,6 +114,6 @@ for k, v in (("conference", conf_m), ("lovers", lov), ("pole", mesh("Lamp_Pole",
              ("lovers_cm", ue(l["x"], l["y"], l["z"])), ("lovers_boxes", [U.Vector4(-b[1], b[0], b[2], b[3]) for b in l["boxes"]]), ("lovers_bottom", [b[4] for b in l["boxes"]]), ("lovers_axis", U.Vector(-l["ax"][2], l["ax"][0], 0.0)), ("params", mpc)):
     A.set_editor_property(k, v)
 EAL.save_loaded_asset(A, False)
-dst = U.Paths.convert_relative_path_to_full(U.Paths.project_content_dir()) + "AzrWeather/Stage3"; os.makedirs(dst, exist_ok=True); shutil.copy(SRC + "/stage3_lamps.bin", dst)
+dst = U.Paths.convert_relative_path_to_full(U.Paths.project_content_dir()) + "AzrWeather/Stage3Data"; os.makedirs(dst, exist_ok=True); shutil.copy(SRC + "/stage3_lamps.bin", dst)
 F = getattr(bw, "FAILS", [])
 bw.log("第三關細部完成，失敗 %d 項：%s" % (len(F), F))

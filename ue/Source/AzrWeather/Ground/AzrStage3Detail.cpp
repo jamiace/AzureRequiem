@@ -29,7 +29,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrStage3Detail, Log, All);
 namespace
 {
 	const TCHAR* DetailPath = TEXT("/Game/AzrWeather/Stage3/Detail/DA_AzrStage3Detail.DA_AzrStage3Detail");
-	const TCHAR* LampFile = TEXT("AzrWeather/Stage3/stage3_lamps.bin");
+	const TCHAR* LampFile = TEXT("AzrWeather/Stage3Data/stage3_lamps.bin");
 	const TCHAR* const WarmLamp = TEXT("第三關路燈");
 	const TCHAR* const WarmChunk = TEXT("第三關倒塌的碎片");
 	constexpr double PoleCm = 1800, PoleCullCm = 400000, LampCellM = 1000;      // 燈桿 18 m；4 km 外燈桿不到一個像素，不畫【提案】
@@ -281,6 +281,7 @@ void AAzrStage3Detail::Tick(float DeltaSeconds)
 void UAzrStage3DetailSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
-	if (bTried || !AAzrStage3Actor::Find(GetWorld())) return;
+	if (!AAzrStage3Actor::Find(GetWorld())) { bTried = false; return; }      // 離開第三關會整張收掉，再進來要重放
+	if (bTried) return;
 	bTried = true; if (AAzrStage3Detail* A = GetWorld()->SpawnActor<AAzrStage3Detail>(); A && !A->Build()) A->Destroy();
 }
