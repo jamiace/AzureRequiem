@@ -723,9 +723,9 @@ IslePack PackIsles(const std::vector<int>& sizes, int step, int maxDim) {
 ShoreAtlas PackShore(const std::vector<ShoreField>& fields, int tabN) {
   ShoreAtlas A; const int count = int(fields.size());
   if (count == 0 || fields[0].n <= 0) return A;
-  std::vector<int> sz, tz;
-  for (int k = 0; k < count; k++) { sz.push_back(fields[size_t(k)].n); tz.push_back(IsleTileN(k, tabN, IsleTabSizeM(fields[size_t(k)].discR), kIsleTabCellM, 8)); }
-  const IslePack P = PackIsles(sz, 8); A.tab = PackIsles(tz, 8, 2048); const int rows = P.h;
+  std::vector<int> dim, tz;
+  for (int k = 0; k < count; k++) { dim.push_back(fields[size_t(k)].n); tz.push_back(IsleTileN(k, tabN, IsleTabSizeM(fields[size_t(k)].discR), kIsleTabCellM, 8)); }
+  const IslePack P = PackIsles(dim, 8); A.tab = PackIsles(tz, 8, 2048); const int rows = P.h;
   A.w = P.w; A.h = count > 1 ? rows + kShoreTable : rows; A.rgba.assign(size_t(A.w) * A.h * 4, 0.f);
   auto put = [&](int x, int y, double r, double g, double b, double a) { float* o = &A.rgba[(size_t(y) * A.w + x) * 4]; o[0] = float(r); o[1] = float(g); o[2] = float(b); o[3] = float(a); };
   for (int k = 0; k < count; k++) {

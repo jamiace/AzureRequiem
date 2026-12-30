@@ -74,9 +74,9 @@ int main(int argc, char** argv) {
     for (int k = 0; k < C; k++) {      // 圖縮成四分之一，每格的公尺數放大四倍
       const IslandInfo& I = hf.List()[size_t(k)]; azrw::IsleHeights& h = Hs[size_t(k)]; h.n = 300; h.cell = 2 * I.b / 299; h.x0 = -I.z - I.b; h.y0 = I.x - I.b; h.h.resize(90000);
       for (int i = 0; i < 300; i++) for (int j = 0; j < 300; j++) h.h[size_t(i) * 300 + j] = float(Heightfield::VisualHeight(hf.SignedHeight(h.y0 + j * h.cell, -(h.x0 + i * h.cell), k)));
-      Ar[size_t(k)] = azrw::FitIsleShadow(h, true); most = std::max(most, float(Ar[size_t(k)].sizeM)); Z.push_back(IsleTileN(k, 512, Ar[size_t(k)].sizeM, kIsleShadowCellM * 4, 16));
+      Ar[size_t(k)] = azrw::FitIsleShadow(h, true); most = std::max(most, float(Ar[size_t(k)].sizeM)); Z.push_back(IsleTileN(k, 512, Ar[size_t(k)].sizeM, kIsleShadowCellM * 4, kIsleShadowStep / 4));
     }
-    const IslePack K = PackIsles(Z, 16); const int W = K.w, R = K.h;
+    const IslePack K = PackIsles(Z, kIsleShadowStep / 4); const int W = K.w, R = K.h;
     for (auto& q : t) { q.n = W; q.v.assign(size_t(W) * (R + 1), float4(0, 0, 0, 0)); }
     for (int k = 0; k < C; k++) {
       const azrw::IsleHeights& h = Hs[size_t(k)]; const AtlasTile T = K.t[size_t(k)];

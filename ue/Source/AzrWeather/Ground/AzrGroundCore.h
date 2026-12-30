@@ -266,12 +266,15 @@ void BuildIsleTabDir(const ShoreField& sf, int a, float* out, int n = kIsleTabN)
 
 // ------------------------------------------------------------------ 好幾座島拼在同一張圖
 /**
- * 好幾座島拼一張：每座島多大由「一格幾公尺」決定，不比主島（El Hierro，導演認可的那座）粗；位置由 PackIsles 排，寫進圖裡，著色器照圖上寫的找。
+ * 好幾座島拼一張：每座島多大由「一格最多幾公尺」決定，讓誤差和主島（El Hierro，導演認可的那座）差不多；位置由 PackIsles 排，寫進圖裡，著色器照圖上寫的找。
  *   主島固定 N×N；別的島最少 N/2（原本的大小，不因此變粗）、最多 N。影子圖、岸邊距離場、倒影山高表各排各的
  */
 struct AtlasTile { int x = 0, y = 0, n = 0; };
 struct IslePack { int w = 0, h = 0; std::vector<AtlasTile> t; };
-constexpr double kIsleShadowCellM = 15.3, kIsleShoreCellM = 38.5, kIsleTabCellM = 190;      // El Hierro 一格：影子 15.2、岸邊 38.3、倒影 188 m
+// El Hierro 一格：影子 15.2、岸邊 38.3、倒影 188 m。影子：和 4096 的正解比，Fogo 1024 差 .0035、1536 差 .0018，主島 .0019（仰角 25°，平均差幾成陽光）；
+// 倒影：Fogo 每邊 128 和 240 對正解都差 .005（isle_tab_check），所以倒影不用跟主島一樣細
+constexpr double kIsleShadowCellM = 18.5, kIsleShoreCellM = 38.5, kIsleTabCellM = 350;
+constexpr int kIsleShadowStep = 512;
 /** 第 slot 座島的邊長（像素）：sizeM＝範圍的邊長、cellM＝一格最多幾公尺、step＝對齊到幾的倍數 */
 int IsleTileN(int slot, int N, double sizeM, double cellM, int step);
 /** 排位置：第 0 座在左上角，其他由大到小放進最低的空位；試幾種寬度，取總面積最小的。寬、高不超過 maxDim */

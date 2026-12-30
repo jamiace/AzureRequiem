@@ -101,9 +101,9 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 		{
 			FAzrIsleShadowState::FIsle One; One.H = All[I]->GetRockHeights();
 			if (One.H) One.Area = azrw::FitIsleShadow(*One.H, All.Num() > 1);
-			bOk &= One.Area.ok; Sizes.push_back(azr::ground::IsleTileN(I, kN, One.Area.sizeM, azr::ground::kIsleShadowCellM, 64)); S->Total += Sizes.back() * Sizes.back() * 4; S->Isles.Add(MoveTemp(One));
+			bOk &= One.Area.ok; Sizes.push_back(azr::ground::IsleTileN(I, kN, One.Area.sizeM, azr::ground::kIsleShadowCellM, azr::ground::kIsleShadowStep)); S->Total += Sizes.back() * Sizes.back() * 4; S->Isles.Add(MoveTemp(One));
 		}
-		const azr::ground::IslePack Pack = azr::ground::PackIsles(Sizes, 64);
+		const azr::ground::IslePack Pack = azr::ground::PackIsles(Sizes, azr::ground::kIsleShadowStep);
 		for (int32 I = 0; I < All.Num(); I++) S->Isles[I].At = Pack.t[size_t(I)];
 		if (All.Num() == 0) return;      // 這一關沒有島
 		if (!bOk || !IsleMoonMat)

@@ -604,10 +604,10 @@ UMaterialInstanceDynamic* AAzrIslandActor::WithCanopy(UMaterialInterface* M, boo
 
 namespace
 {
-	/** 開場時在記憶體裡建一張 RGBA 圖（線性）。bMips＝遠看要平均的 */
+	/** 開場時在記憶體裡建一張 RGBA 圖（線性）。bMips＝遠看要平均的，存成 R5G6B5（一半大；A 沒有用到，G 是 0 才跳過，所以不是 0 的不能捨成 0） */
 	UTexture2D* MakeTexture(const TCHAR* Name, const std::vector<uint8_t>& Rgba, int32 N, bool bMips)
 	{
-		UTexture2D* T = UTexture2D::CreateTransient(N, N, PF_R8G8B8A8, Name);
+		UTexture2D* T = UTexture2D::CreateTransient(N, N, bMips ? PF_R5G6B5_UNORM : PF_R8G8B8A8, Name);
 		if (!T || !T->GetPlatformData() || T->GetPlatformData()->Mips.Num() == 0 || Rgba.size() != size_t(N) * N * 4) return nullptr;
 		T->SRGB = false; T->Filter = bMips ? TF_Trilinear : TF_Nearest; T->AddressX = TA_Clamp; T->AddressY = TA_Clamp; T->CompressionSettings = TC_VectorDisplacementmap; T->NeverStream = true;
 		std::vector<uint8_t> Lv = Rgba;
@@ -615,8 +615,10 @@ namespace
 		{
 			FTexture2DMipMap* Mip = L == 0 ? &T->GetPlatformData()->Mips[0] : new FTexture2DMipMap(S, S, 1);
 			if (L > 0) T->GetPlatformData()->Mips.Add(Mip);
-			void* P = L == 0 ? Mip->BulkData.Lock(LOCK_READ_WRITE) : (Mip->BulkData.Lock(LOCK_READ_WRITE), Mip->BulkData.Realloc(int64(Lv.size())));
-			FMemory::Memcpy(P, Lv.data(), Lv.size()); Mip->BulkData.Unlock();
+			std::vector<uint16_t> Pk; if (bMips) { Pk.resize(Lv.size() / 4); for (size_t k = 0; k < Pk.size(); k++) { const uint8_t* q = &Lv[k * 4]; Pk[k] = uint16_t((q[0] * 31 + 127) / 255 << 11 | (q[1] ? std::max(1, (q[1] * 63 + 127) / 255) : 0) << 5 | (q[2] * 31 + 127) / 255); } }
+			const void* Src = bMips ? static_cast<const void*>(Pk.data()) : Lv.data(); const int64 Bytes = bMips ? int64(Pk.size()) * 2 : int64(Lv.size());
+			void* P = L == 0 ? Mip->BulkData.Lock(LOCK_READ_WRITE) : (Mip->BulkData.Lock(LOCK_READ_WRITE), Mip->BulkData.Realloc(Bytes));
+			FMemory::Memcpy(P, Src, Bytes); Mip->BulkData.Unlock();
 			if (!bMips || S <= 1) break;
 			const int32 H = S / 2; std::vector<uint8_t> Q(size_t(H) * H * 4);
 			for (int32 y = 0; y < H; y++) for (int32 x = 0; x < H; x++) for (int32 c = 0; c < 4; c++)
