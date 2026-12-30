@@ -196,11 +196,12 @@ double FAzrCombat::White() const { AAzrWeatherDirector* W = AAzrWeatherDirector:
 static TAutoConsoleVariable<FString> CVarHasturFx(TEXT("azr.HasturFx"), TEXT(""), TEXT("測試用：和 -AzrHasturFx= 一樣，遊戲開著也能換（none＝都不開）"));
 static TAutoConsoleVariable<FString> CVarAnzuStage(TEXT("azr.AnzuStage"), TEXT(""), TEXT("測試用：第二關開始 6 秒後跳到哪一段：search、reveal、1～4、end；nocine+3＝不看現身演出，nocine+4+end＝第四階段打下來"));
 static TAutoConsoleVariable<FString> CVarAnzuKill(TEXT("azr.AnzuKill"), TEXT(""), TEXT("測試用：這幾個部件當作已經打掉，例：3+7"));
+static TAutoConsoleVariable<int32> CVarAnzuSeed(TEXT("azr.AnzuSeed"), 0, TEXT("測試拍攝用：大於 0＝azr.AnzuStage 跳段那一刻把戰況的亂數固定成這個，ANZU 每次都在同一個地方；前後對照才會是同一個畫面"));
 static TAutoConsoleVariable<FString> CVarAnzuPut(TEXT("azr.AnzuPut"), TEXT(""), TEXT("測試拍攝用：第幾秒,往北,往東,往上（離 ANZU 幾公尺）,機頭方位幾度[,鎖定後往左挪幾公尺]：那一刻把玩家搬過去，ANZU 馬上開始充能（要先跳到第三階段）。寫在 -ExecCmds 時逗號改用冒號。不用等戰況走到"));
 void FAzrCombat::AnzuTest()
 {
 	if (!Sim->s2) return; StingrayDirector& S = *Sim->s2; const FString Go = CVarAnzuStage.GetValueOnGameThread(), Kill = CVarAnzuKill.GetValueOnGameThread();
-	if (!bAnzuJump && Sim->time > 6) { bAnzuJump = true; TArray<FString> To; Go.ParseIntoArray(To, TEXT("+")); if (To.Num() && To[0] == TEXT("nocine")) { S.decloaks = 1; To.RemoveAt(0); } for (const FString& Q : To) S.debugStage(TCHAR_TO_UTF8(*Q)); TArray<FString> K; Kill.ParseIntoArray(K, TEXT("+")); for (const FString& Q : K) { const int32 N = FCString::Atoi(*Q); if (N > 0 && N < int32(S.parts.size())) { S.parts[N]->alive = false; S.parts[N]->hp = 0; } } }
+	if (!bAnzuJump && Sim->time > 6) { bAnzuJump = true; if (const int32 Seed = CVarAnzuSeed.GetValueOnGameThread(); Seed > 0) azr3::Random::seed(uint32(Seed)); TArray<FString> To; Go.ParseIntoArray(To, TEXT("+")); if (To.Num() && To[0] == TEXT("nocine")) { S.decloaks = 1; To.RemoveAt(0); } for (const FString& Q : To) S.debugStage(TCHAR_TO_UTF8(*Q)); TArray<FString> K; Kill.ParseIntoArray(K, TEXT("+")); for (const FString& Q : K) { const int32 N = FCString::Atoi(*Q); if (N > 0 && N < int32(S.parts.size())) { S.parts[N]->alive = false; S.parts[N]->hp = 0; } } }
 	TArray<FString> Put; CVarAnzuPut.GetValueOnGameThread().Replace(TEXT(":"), TEXT(",")).ParseIntoArray(Put, TEXT(","));
 	if (Put.Num() >= 5 && bAnzuJump && AnzuPut < 2 && Sim->time > FCString::Atod(*Put[0]))
 	{
