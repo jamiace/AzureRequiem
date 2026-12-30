@@ -286,7 +286,7 @@ bool FAzrAnzuView::OwnsBlast(const SimEvent& E, const Sim& Sim) const { return C
 void FAzrAnzuView::Sinking(Sim& Sim, double Dt)
 {
 	StingrayDirector& S = *Sim.s2; FX& X = Boom->Sim; TArray<const BossPart*> Hots; for (const BossPart* B : S.parts) if (Hot(*B)) Hots.Add(B); const bool bLive = Pos.Z > 25 && S.seaT < 0;
-	const auto Bang = [&X](const azrw::fx::P3& O, double Size) { if (CVarWater->GetInt() != 0) { X.seaSpray = .08; X.sparkK = .12; } X.Explosion(O, Size); X.seaSpray = X.sparkK = 1; X.flashS *= CVarSeaFlash->GetFloat(); };      // 炸的是機身不是海面：海面爆炸自帶的那圈白霧疊幾十次會把機身整條蓋掉
+	const auto Bang = [&X](const azrw::fx::P3& O, double Size) { if (CVarWater->GetInt() != 0) { X.seaSpray = .08; X.sparkK = .12; } X.Explosion(O, Size); X.seaSpray = X.sparkK = 1; X.flashS *= CVarSeaFlash->GetFloat(); X.flashI *= CVarSeaFlash->GetFloat(); };      // 炸的是機身不是海面：海面爆炸自帶的那圈白霧疊幾十次會把機身整條蓋掉
 	// 大爆炸【提案，和網頁版不同】：網頁版用廣域爆炸彈的一整顆火球，遠看像一顆黃色氣球。改成中間一團、旁邊六團錯開不到一秒接連炸，再往上湧一柱黑煙。Rad＝整團大約多寬（公尺）
 	const auto Blast = [&](const FVector& O, double Rad)
 	{
@@ -374,7 +374,7 @@ void FAzrAnzuView::Draw(Sim& Sim, double Back, double Dt, const FVector& EyeM, d
 			for (int32 I = 0; I < Wk.Num(); I++) { if (I) { Wk[I].Age = Wk[I - 1].Age + FVector2D::Distance(Wk[I].At, Wk[I - 1].At); if (Wk[I].Age > kWakeLen) Wk.SetNum(I + 1); } Wk[I].Z = kWakeY + (Tip.Z - kWakeY) * FMath::Exp(-Wk[I].Age / 2500); bAny |= Wk[I].K > .01; }
 			if (!bAny) Wk.Reset();
 		}
-		if (bNear) Trail(Sim, Dt); if (S.sinking) Sinking(Sim, Dt); if (S.sinking && CVarWater->GetInt() != 0) { Boom->Sim.flashI = FMath::Min(Boom->Sim.flashI, 2.5e5); Boom->Sim.flashS = FMath::Min(Boom->Sim.flashS, .2); } Boom->Sim.sparkK = S.sinking && CVarWater->GetInt() != 0 ? .12 : 1; Spots(Sim, Dt); Engines(Sim, Dt); Beam(Sim);
+		if (bNear) Trail(Sim, Dt); if (S.sinking) Sinking(Sim, Dt); if (S.sinking && CVarWater->GetInt() != 0) { Boom->Sim.flashI = FMath::Min(Boom->Sim.flashI, FMath::Lerp(1.0e4, 2.5e5, FMath::Clamp((Pos.Z - 200) / 500, 0.0, 1.0))); Boom->Sim.flashS = FMath::Min(Boom->Sim.flashS, .2); } Boom->Sim.sparkK = S.sinking && CVarWater->GetInt() != 0 ? .12 : 1; Spots(Sim, Dt); Engines(Sim, Dt); Beam(Sim);
 		for (int32 I = Bits.Num() - 1; I >= 0; I--)
 		{
 			FBit& B = Bits[I]; if ((B.T += Dt) >= B.Life) { Bits.RemoveAt(I); continue; } const double K = FMath::Exp(-1.2 * Dt); B.V.X *= K; B.V.Y *= K; B.V.Z = B.V.Z * K + (-5 - B.S * .5) * (1 - K); B.P += B.V * Dt; B.R += FRotator(B.Spin.X, B.Spin.Z, B.Spin.Y) * Dt;
