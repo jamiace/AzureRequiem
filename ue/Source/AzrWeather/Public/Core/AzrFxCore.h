@@ -25,7 +25,7 @@ enum Kind : uint8_t { Smoke, Wisp, ExA, ExB, ExBig, Skirt, Fire, FireBall, Flame
 struct PoolDef { int cap, frames; double loopFps, maxPx; bool add; };      // maxPx：畫面高 1080 時一顆最大幾點，再大就改成變淡（網頁 uMax）
 inline const PoolDef& Def(int K) { static const PoolDef D[KindCount] = {{18000, 0, 0, 320, false}, {900, 64, 20, 1100, false}, {160, 25, 0, 1100, false}, {160, 25, 0, 1100, false}, {80, 25, 0, 1100, false}, {4000, 0, 0, 1100, false}, {3000, 0, 0, 400, true}, {120, 64, 0, 1100, true}, {260, 64, 30, 1100, true}}; return D[K]; }
 
-struct Puff { P3 p, v, ax; float r0, g0, b0, a0, r, g, b, a = 0; double life, maxLife, s0, s1, size, drag, rise, rot, spin, cell; uint32_t serial; double pull = 0; };      // ax：飛彈尾煙的走向（單位向量），其他是 0；pull：水花沿速度拉長幾倍，其他是 0
+struct Puff { P3 p, v, ax; float r0, g0, b0, a0, r, g, b, a = 0; double life, maxLife, s0, s1, size, drag, rise, rot, spin, cell; uint32_t serial; double pull = 0, grow = 0; };      // ax：飛彈尾煙的走向（單位向量），其他是 0；pull：水花沿速度拉長幾倍，其他是 0。grow：火球花幾秒從小長到原本的大小，跳過逐格圖開頭的純白球，0＝照網頁版
 struct Spark { P3 p, v; double life, maxLife; P3 base{0, 0, 0}; };      // base：跟著哪個速度走，不受阻力（網頁版 sparksMoving）
 struct Wave { P3 p; double t = 0, life = 1, size = 1, r0 = 0, rv = 0, amp = 1; bool follow = false, full = false; int tag = 0; };      // full：不是爆炸（音爆），強度不打對折。tag：圓心由外面每格搬（Hastur 的脈衝跟著它走）
 
@@ -63,6 +63,7 @@ public:
 	void Clear() { for (auto& p : pool) p.clear(); sparks.clear(); waves.clear(); debris.clear(); fallers.clear(); tracers.clear(); jets.clear(); lamps.clear(); slugs.clear(); beams.clear(); bursts.clear(); burns.clear(); flashT = 1; }
 
 	double pull = 0;      // 接下來冒出來的水花沿速度拉長幾倍
+	double grow = 0;      // 接下來炸的火球花幾秒長大（只有 ANZU 墜機用）【提案】
 	P3 axis;      // 接下來冒出來的煙的走向
 	void Emit(Kind K, P3 p, P3 v, double life, double s0, double s1, double r, double g, double b, double a, double drag = 1.5, double rise = 0, double delay = 0)
 	{
@@ -71,7 +72,7 @@ public:
 			if (K >= ExA && K <= ExBig) r = 3;
 			else { const P3 c = BldSmoke(R01(), R01()); r = K == Wisp ? 3 + c.y : c.x; g = c.y; b = c.z; if (K == Wisp && soft) { if (R01() < .2) return; a *= .6; } }
 		}
-		const PoolDef& D = Def(K); Puff q; q.p = p; q.v = v; q.ax = axis; q.pull = pull; q.maxLife = life; q.life = life + delay; q.s0 = q.size = s0; q.s1 = s1; q.r0 = q.r = float(r); q.g0 = q.g = float(g); q.b0 = q.b = float(b); q.a0 = float(a); q.a = K == Fire && delay <= 0 ? float(a) : 0; q.drag = drag; q.rise = rise; q.serial = serial++;
+		const PoolDef& D = Def(K); Puff q; q.p = p; q.v = v; q.ax = axis; q.pull = pull; q.grow = (K >= ExA && K <= ExBig) || K == FireBall ? grow : 0; q.maxLife = life; q.life = life + delay; q.s0 = q.size = s0; q.s1 = s1; q.r0 = q.r = float(r); q.g0 = q.g = float(g); q.b0 = q.b = float(b); q.a0 = float(a); q.a = K == Fire && delay <= 0 ? float(a) : 0; q.drag = drag; q.rise = rise; q.serial = serial++;
 		if (D.frames) { q.rot = K == Flame ? 0 : (R01() - .5) * .6; q.spin = D.loopFps > 0 ? R01() * D.frames : 0; q.cell = q.spin; }
 		else { q.rot = R01() * 6.283185307; q.spin = (R01() - .5) * (D.add ? 2.4 : .5); q.cell = std::floor(R01() * 4); }
 		auto& A = pool[K]; if (int(A.size()) < D.cap) { A.push_back(q); return; }
@@ -120,7 +121,7 @@ public:
 		Sparks(pos, Round((55 + 45 * S) * sparkK), 150 + 90 * S, 1.7, Gr ? .6 : .15);
 		if (S >= .25) { Wave w; w.p = pos; w.size = S; w.life = (S >= .8 ? .55 : .45) + .12 * S; AddWave(w); }
 		if (S >= .8) SetFlash(pos, S, Gr && !Sea);
-		for (int i = 0; i < 8; i++) { const P3 V = Dir(-.3, 1) * (R(60, 140) * S); Emit(Fire, pos, V, R(.25, .6), 2.2 * S, .6, 1, .8, .45, 1, 1.2, -9.8); }
+		if (sparkK > 0) for (int i = 0; i < 8; i++) { const P3 V = Dir(-.3, 1) * (R(60, 140) * S); Emit(Fire, pos, V, R(.25, .6), 2.2 * S, .6, 1, .8, .45, 1, 1.2, -9.8); }
 		if (Gr)
 		{
 			const double Wk = Sea ? seaSpray : 1; for (int i = 0, N = Round((10 + 8 * S) * Wk); i < N; i++)      // 塵土（海面：水花）貼地往外推
@@ -148,7 +149,7 @@ public:
 				Emit(Wisp, P, V, L, 26 * S, B, c, c, c, .7, .6, 2.5, Dl);
 			}
 		}
-		if (!Gr) for (int i = 0, N = size >= 1.5 ? 16 : size >= .8 ? 9 : 0; i < N; i++)      // 碎片
+		if (!Gr) for (int i = 0, N = sparkK <= 0 ? 0 : size >= 1.5 ? 16 : size >= .8 ? 9 : 0; i < N; i++)      // 碎片（拖著煙往外飛，沒有火花時一起不噴，不然會像蒲公英）
 		{
 			if (debris.size() >= 120) debris.erase(debris.begin());
 			Bit d; d.bld = bld; d.p = pos; d.v = Dir(-.2, 1) * R(40, 110); d.life = R(2.2, 4.5); d.burn = R01() < .75; debris.push_back(d);
@@ -326,10 +327,11 @@ private:
 		{
 			Puff& q = A[i]; q.life -= dt; if (q.life <= 0) { q = A.back(); A.pop_back(); continue; }
 			i++; if (q.life > q.maxLife) { q.a = 0; continue; }      // 延後出現的，時間還沒到
+			const double Top = D.frames ? q.maxLife * .84 : q.maxLife, Grown = q.grow > 0 ? FadeIn(((q.life > Top ? q.life = Top : Top) - q.life + dt) / q.grow) : 1;
 			const double t = 1 - q.life / q.maxLife, k = std::exp(-q.drag * dt); q.v = {q.v.x * k, q.v.y * k, q.v.z * k + q.rise * dt}; q.p = q.p + q.v * dt;
-			q.size = q.s0 + (q.s1 - q.s0) * (1 - (1 - t) * (1 - t));      // 一開始長得快、之後變慢
+			q.size = q.s0 + (q.s1 - q.s0) * (1 - (1 - t) * (1 - t)); q.size *= .22 + .78 * Grown;      // 一開始長得快、之後變慢
 			if (D.loopFps > 0) { q.cell = std::fmod(q.spin + (q.maxLife - q.life) * D.loopFps, double(D.frames)); q.a = float(q.a0 * std::min(1.0, t * 8) * std::min(1.0, (1 - t) * 2.5)); continue; }
-			if (D.frames) { q.cell = std::min(double(D.frames - 1), t * D.frames); q.a = float(q.a0 * FadeIn(t * 30) * std::min(1.0, (1 - t) / .45)); continue; }
+			if (D.frames) { q.cell = std::min(double(D.frames - 1), t * D.frames); q.a = float(q.a0 * FadeIn(t * 30) * std::min(1.0, Grown * 2.5) * std::min(1.0, (1 - t) / .45)); continue; }
 			q.rot += q.spin * dt;
 			if (K == Fire) { const double c = std::min(1.0, t * 1.4); q.r = float(q.r0 * (1 - c * .35)); q.g = float(q.g0 * (1 - c * .75)); q.b = float(q.b0 * (1 - c * .92)); q.a = float(q.a0 * (1 - t) * (1 - t)); }      // 冷卻：白熱 → 橘 → 暗紅
 			else q.a = float(q.a0 * (1 - t) * (1 - t * .3) * FadeIn(t * 12));
