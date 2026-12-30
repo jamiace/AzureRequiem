@@ -122,7 +122,9 @@ private:
     if (leg < 3) { for (double t = .5; t < 5; t += .5) { Vector3 q(p); q.addScaledVector(ac->state.vel, t); const double need = terrainHeight(q.x, q.z) + 60 - q.y; if (need > 0) dir.y = std::max(dir.y, clamp(need / (ac->state.speed * t) + .05, 0, .7)); } dir.normalize(); }
     // 用速度方向修，不用機頭：攻角會讓路線偏
     Vector3 slip(ac->state.vel); slip.normalize().sub(ac->state.fwd); dir.addScaledVector(slip, leg < 4 ? -.8 : -1).normalize();
-    if (leg >= 4) { Vector3 a = ahead(v * .1), b = ahead(v * .6), c = ahead(v * 1.1), w, x; w.subVectors(c, b).normalize(); x.subVectors(b, a).normalize(); w.sub(x).multiplyScalar(2); Rate(w, dir); }      // 隧道裡：連彎道的轉彎率一起帶
+    if (leg >= 4) { Vector3 a = ahead(v * .1), b = ahead(v * .6), c = ahead(v * 1.1), w, x; w.subVectors(c, b).normalize(); x.subVectors(b, a).normalize(); w.sub(x).multiplyScalar(2); Rate(w, dir);
+      const FlightState& s = ac->state; Vector3 rt; rt.crossVectors(s.fwd, Vector3(0, 1, 0)).normalize(); const double lean = clamp(jsm::atan2(v * w.dot(rt), 9.81), -1, 1);      // 人會照彎道傾斜、直線放平，不會側著過去
+      sR = clamp((2.5 * jsm::atan2(jsm::sin(lean - s.bank()), jsm::cos(lean - s.bank())) - .8 * s.rollRate) / std::max(1e-3, ac->def->rollRate * DEG * COMMON().rollMul), -1, 1); Set(); }      // 隧道裡：連彎道的轉彎率一起帶
     else Steer(dir, true);
     const double far = p.distanceTo(T[0]);      // 算好時間：他到洞口時自己在洞口外 600 m；他進去之後 345（彎道半徑 1,800 m，再快 F-14 轉不過）
     const double in = clamp(real + (R - 800) / 8, 170, 345);      // 隧道裡離他約 800 m：貼到一百多公尺，王牌難度會被他打下來；1,200 m 會被彎道擋住視線超過 15 秒，算跟丟
