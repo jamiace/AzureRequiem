@@ -140,7 +140,8 @@ void FAzrCombat::Step(double Dt, const azr::AircraftState& Air, const azr::Contr
 		const double K = FMath::Clamp(30000 / FMath::Max(1., Far), .25, 1.); Cam->AddShake(1.6 * K); NukeQuake = 1.6 * K; Shake->Pulse(1, 1, 1.6, false, FPlatformTime::Seconds()); if (Sound.IsValid()) { Sound->Play(azrsnd::Play::Nuke, 0, 0, K); Sound->Play(azrsnd::Play::NukeRumble, 0, 0, K); }
 	}
 	if (NukeQuake > .02) { Cam->HoldShake(NukeQuake); NukeQuake *= FMath::Exp(-Dt / 1.8); }      // 震動拖 4、5 秒慢慢退（網頁版半秒就停）
-	Sim->step(Dt); if (Range) Range->update(Dt); else StepBgm(); Events(); if (InBattle()) Planes(Dt);
+	Sim->step(Dt); if (Range) Range->update(Dt); else StepBgm(); Events(); static const bool bNoPlanes = FParse::Param(FCommandLine::Get(), TEXT("AzrTestNoPlanes"));      // 測試用：空戰照跑，僚機、敵機和尾煙不畫，拍核爆時畫面中央才不會有小黑點、小亮點
+	if (InBattle() && !bNoPlanes) Planes(Dt);
 }
 
 void FAzrCombat::SetAuto(bool bOn) { if (Sim && InBattle()) { if (!bOn) Sim->player->ai.reset(); else if (!Auto()) Sim->player->ai = std::make_unique<AIController>(Sim->player, Sim.Get(), 0, true); } }
