@@ -99,6 +99,19 @@ bool FAzrStage3World::Hit(Sim& Sim, azr::AircraftState& Air, double Dt, double& 
 	Me.state.toCore(Air); return true;
 }
 
+double FAzrStage3World::KeepCamera(azr::V3& P, const azr::V3& Plane, double Ground)      // 逐行照 src/render/CameraController.ts 45.28、46.04；ground 已含離地 3 m
+{
+	if (terrainMap() != "D03" || Ground <= 60) return Ground;
+	const auto C = tunnelAt(P.x, P.z, true, 40, 3); if (!C) return Ground;
+	if (C->open) { if (std::fabs(C->lat) < C->hw - 2 && P.y < C->ceil + 4 && P.y > C->deck - 30) Ground = C->deck + 1.5; return Ground; }      // 露天段（沒有拱頂）：地面就是路面
+	if (P.y < C->ceil + 4 && P.y > C->deck - 30 && (P.y < Ground || (Plane.y < C->ceil && tunnelAt(Plane.x, Plane.z, true, 0, 3))))
+	{
+		const double Lim = C->hw - 2, Lat = FMath::Clamp(C->lat, -Lim, Lim), D = C->lat - Lat; P.x -= -C->dz * D; P.z -= C->dx * D;
+		P.y = FMath::Max(C->deck + 1.5, FMath::Min(tunnelCeil(*C, Lat) - 1.5, P.y)); Ground = C->deck + 1.5;
+	}
+	return Ground;
+}
+
 void FAzrStage3World::Test(Sim& Sim, double Dt)
 {
 	const double T = Sim.time; DestructState& D = DESTRUCT(); const DestructState& Read = D; if (!IsOpen()) return;
