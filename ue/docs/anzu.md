@@ -40,3 +40,5 @@
 - 墜機演出的聲音照 `src/main.ts` `crashSound()` 和 `Audio.ts` `crashAudio()`／`crashOneShot()`：引擎轟鳴、小爆炸、落海、機翼拍水、滑行水聲都是程式算的（`AzrFlightAudioCore.h` `SynthCrash()`），開機時算好。12-30 把網頁版的三段程式拿來在 node 跑，各頻段的能量比相差 1 dB 以內。
 - 測聲音不用喇叭：`-nullrhi -AzrSoundLog` 加環境變數 `SDL_AUDIODRIVER=dummy`、不要 `-nosound`，記錄會寫每種播了幾次。12-30 看過：震盪束鎖定、開火、自己被打中、近防雷射、匿蹤、落海水花都有放出來。
 - 和網頁版不同：恢復時的紅青錯開墊在字下面（網頁是加上去的光）。
+
+迷彩只算最前面那層：引擎不讓半透明材質寫自訂深度（不報錯，直接略過），所以每個部件另放一份不透明的 `Front`，只寫自訂深度，不畫、也不寫一般深度。

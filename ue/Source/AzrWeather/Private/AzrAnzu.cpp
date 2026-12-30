@@ -7,6 +7,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTargetCube.h"
+#include "MaterialDomain.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 
@@ -65,6 +67,8 @@ bool AAzrAnzu::Build(UTextureRenderTargetCube* Env)
 	{
 		UStaticMeshComponent* C = Piece(Mesh, RootComponent, false); C->SetRelativeLocationAndRotation(Pos * 100, Rest); for (int32 K = 0; K < C->GetNumMaterials(); K++) if (UMaterialInstanceDynamic** M = BySlot.Find(Meshes[Mesh]->GetStaticMaterials()[K].MaterialSlotName)) C->SetMaterial(K, *M); Solid.Add(C);
 		UStaticMeshComponent* G = Piece(Mesh, C, false); G->SetCastShadow(false); for (int32 K = 0; K < G->GetNumMaterials(); K++) G->SetMaterial(K, VeilMat); Veil.Add(G);
+		// 迷彩要知道「最前面那層」有多遠。引擎不讓半透明材質寫自訂深度（也不報錯），所以另放一份不透明的，只寫自訂深度，不畫、也不擋後面的東西
+		UStaticMeshComponent* D = Piece(Mesh, C, false); D->SetCastShadow(false); for (int32 K = 0; K < D->GetNumMaterials(); K++) D->SetMaterial(K, UMaterial::GetDefaultMaterial(MD_Surface)); D->SetRenderInMainPass(false); D->SetRenderInDepthPass(false); D->SetRenderCustomDepth(true); D->SetVisibility(false); Front.Add(D);
 	};
 	// 模型的產生器沒有搬位置（網頁也只搬防空武器），網格自己就在機體座標裡
 	Add(0, FVector::ZeroVector, FQuat::Identity); int32 N = 0; for (const FPartInfo& P : Parts()) { const int32 M = GAnzuParts[N++].Mesh; PartMesh.Add(M < 0 ? -1 : Solid.Num()); if (P.Kind == TEXT("engine") || P.Kind == TEXT("mainEngine")) Engines.Add(N - 1); if (M >= 0) Add(M, P.Kind == TEXT("core") ? FVector::ZeroVector : P.Pos, P.Rest); }
@@ -137,7 +141,7 @@ void AAzrAnzu::Draw(const FAnzuLook& L, double White)
 	if (Solid.IsEmpty()) return;
 	const FVector At = L.Body.GetLocation(); const FQuat Q = L.Body.GetRotation(); RootComponent->SetWorldLocationAndRotation(At * 100, Q);
 	const bool bBody = L.bShow && L.Show > .03, bVeil = L.Cloak > .02; const float T = float(FMath::Fmod(L.Time, 1000.0));
-	const auto Part = [&](int32 S, bool bOn) { Solid[S]->SetVisibility(bBody && bOn); Veil[S]->SetVisibility(bVeil && bOn); if (Veil[S]->bRenderCustomDepth != (bVeil && bOn)) Veil[S]->SetRenderCustomDepth(bVeil && bOn); };
+	const auto Part = [&](int32 S, bool bOn) { Solid[S]->SetVisibility(bBody && bOn); Veil[S]->SetVisibility(bVeil && bOn); Front[S]->SetVisibility(bVeil && bOn); };
 	Part(0, true);
 	for (int32 I = 0; I < PartMesh.Num(); I++) if (const int32 S = PartMesh[I]; S >= 0)
 	{
