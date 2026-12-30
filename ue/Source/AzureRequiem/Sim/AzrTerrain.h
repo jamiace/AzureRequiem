@@ -2,7 +2,7 @@
 //   - 戰場與地形是純函式（模擬與繪圖共用同一份高度資料），全域狀態照網頁版：目前的地圖、島嶼表、快取
 //   - 高度圖資料檔（assets/terrain/islands.bin、islands_d02.bin）不在原始碼裡：UE 版在 setTerrainMap 之前用
 //     TerrainLoadBinFile（或 TerrainSetBin）讀進來；沒讀就取樣會丟出 std::runtime_error
-//   - 省略（第三關專用）：D03 方塊與港口細格、外圈與 8 m 細部區、d03Cover、隧道（tunnel.ts）、機場與水庫整平、
+//   - 省略（第三關專用）：D03 方塊與港口細格、外圈與 8 m 細部區、d03Cover、機場與水庫整平、
 //     mapContours、loadLazyBin／prefetchLazyBin；TERRAIN_EXTRA（第三關建築）保留成可掛的函式，第一、二關是空的
 #pragma once
 #include "AzrIslandData.generated.h"
@@ -33,7 +33,7 @@ inline double arenaDist(double x, double z) { const double ax = x < 0 ? -x : x, 
 struct Island { double x, z, r, h; int seed; };
 /** 目前這張地圖的島嶼表（換地圖時換掉內容；碰撞、AI、雷達、畫面全部照它） */
 std::vector<Island>& ISLANDS();
-using MapId = std::string;            // 'D01' | 'D02'（'D03' 省略，傳進來會丟出 std::invalid_argument）
+using MapId = std::string;            // 'D01' | 'D02' | 'D03'（第三關沒有島嶼資料檔：高度一定要由外面掛 TERRAIN().height）
 const MapId& terrainMap();
 void setTerrainMap(const MapId& id);
 
@@ -68,7 +68,7 @@ TerrainExtra& TERRAIN_EXTRA();
 
 double terrainHeight(double x, double z);
 double staticTopHeight(double x, double z);
-/** (x, y, z) 這一點的碰撞用地表高度（第一、二關沒有隧道與橋，等於 terrainHeight，但走 fn3） */
+/** (x, y, z) 這一點的碰撞用地表高度：第三關的隧道挖空、橋下穿得過（fn3）；第一、二關等於 terrainHeight */
 double terrainHeightAt(double x, double y, double z);
 /** 只有地形、不含建築的地表高度 */
 double groundHeight(double x, double z);
@@ -76,7 +76,7 @@ double surfaceBelow(double x, double y, double z);
 /** 兩點之間的視線是否被地形擋住（沿線取樣） */
 bool lineOfSight(double ax, double ay, double az, double bx, double by, double bz);
 struct XYZ { double x, y, z; };
-/** PULL UP 警告（HUD 用；第一、二關的版本，沒有隧道判斷） */
+/** PULL UP 警告（HUD 用） */
 bool groundDanger(const XYZ& p, const XYZ& v);
 
 // ---- 雷達、畫面用的輪廓（Float32Array → std::vector<float>，[x0, z0, x1, z1, …] 世界座標）

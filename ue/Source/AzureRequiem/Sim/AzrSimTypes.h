@@ -67,7 +67,7 @@ struct SimEvent {
   std::optional<Vector3> pos, vel, dir, from, to, origin, out;
   // ---- 數值（沒寫 = 空，對應網頁版的 `e.x ?? 預設`）
   std::optional<double> amount, size, mpbm, r, sec, dur, amt, side, pr, delay, fade;
-  int cue = 0, wave = 0, count = 0;
+  int cue = 0, wave = 0, count = 0, slot = -1;      // slot：bldCollapse（第三關）
   // ---- 字串
   std::string cause, part, reason, order, en, zh, name, phase, dirName, mute;
   // ---- 旗標
