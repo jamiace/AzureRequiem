@@ -236,7 +236,7 @@ void Sim::bump(Aircraft& ac, double amount, Aircraft& other) {
 }
 /** 擊墜分數。地面單位：防空飛彈 150、防空砲 100 */
 double Sim::valueOf(const Aircraft& ac) const {
-  if (ac.ground) { const auto* g = dynamic_cast<const GroundUnit*>(&ac); return !g ? 0 : g->kind == "sam" ? 150 : g->kind == "aagun" ? 100 : 0; }
+  if (ac.ground) { const auto* g = const_cast<Aircraft&>(ac).asGround(); return !g ? 0 : g->kind == "sam" ? 150 : g->kind == "aagun" ? 100 : 0; }
   return jsRound((ac.def->maxSpeed * 0.6 + ac.def->pitchRate * 4) / 10) * 10 * (ac.ace ? 2 : 1);
 }
 int Sim::missilesOn(const Aircraft& t) const { int n = 0; for (auto* m : missiles) if (m->target == &t) n++; return n; }

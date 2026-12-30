@@ -44,8 +44,8 @@ std::vector<GroundUnit*> islandDefenses(Sim& sim, int startIndex) {
   std::vector<GroundUnit*> out; int idx = startIndex;
   for (const Island& isl : ISLANDS()) {
     auto rnd = rng(double(isl.seed) * 7919 + 13);
-    const GroundParams& G = GROUND();
-    const double n = G.perIslandMin + std::floor(rnd() * (G.perIslandMax - G.perIslandMin + 1));
+    const GroundParams& GP = GROUND();
+    const double n = GP.perIslandMin + std::floor(rnd() * (GP.perIslandMax - GP.perIslandMin + 1));
     std::vector<Vector3> pts;
     for (int tries = 0; tries < 900 && double(pts.size()) < n; tries++) {
       const double a = rnd() * kPi * 2, d = std::sqrt(rnd()) * isl.r * 1.3;
@@ -101,12 +101,12 @@ void updateGround(Sim& sim, double dt) {
   for (size_t gi = 0; gi < sim.ground.size(); gi++) {
     GroundUnit* gp = sim.ground[gi]->asGround();
     if (!gp || !gp->active() || gp->kind == "boss" || gp->bossPart) continue;      // Stingray 的砲與飛彈由關卡導演統一排程；打靶場的標靶不是 GroundUnit
-    GroundUnit& g = *gp; const bool ship = g.kind == "ship"; const GroundParams& G = GROUND();
+    GroundUnit& g = *gp; const bool ship = g.kind == "ship"; const GroundParams& GP = GROUND();
     if (ship) placeShip(g, dt);
     g.gunCd -= dt; g.samCd -= dt; g.reactT -= dt;
     const GroundWeaponParams& P = g.P();
     // 目標：射程內最近、看得到的敵機（艦艇的飛彈射程較遠）
-    Aircraft* best = nullptr; double bd = ship ? std::max(G.ship.samRange, P.range) : P.range;
+    Aircraft* best = nullptr; double bd = ship ? std::max(GP.ship.samRange, P.range) : P.range;
     for (Aircraft* a : sim.aircraft) {
       if (!a->active() || a->faction == g.faction) continue;
       const double d = a->pos().distanceTo(g.pos());
@@ -121,7 +121,7 @@ void updateGround(Sim& sim, double dt) {
     if (!ship) { g.yaw = jsm::atan2(d.x, -d.z); g.pitch = jsm::atan2(d.y, hypot2(d.x, d.z)); }
     if (g.reactT > 0) continue;
     // ---- 防空砲：點放，砲彈射向前置點；命中率決定散布
-    if ((ship || g.kind == "aagun") && dist < (ship ? G.ship.range : G.aagun.range)) {
+    if ((ship || g.kind == "aagun") && dist < (ship ? GP.ship.range : GP.aagun.range)) {
       if (g.burst > 0) {
         g.burst -= dt;
         const bool clear = firePathClear(g.pos(), t, clamp(dist / GUN().bulletSpeed, 0, 3));      // 砲彈會打進山坡就不開火（冷卻照走）
@@ -132,7 +132,7 @@ void updateGround(Sim& sim, double dt) {
       } else g.gunCd = std::min(g.gunCd, 0.0);
     }
     // ---- 地對空飛彈（發射車、艦艇）：一次只有一枚在空中；間隔依積極度
-    const double samRange = ship ? G.ship.samRange : g.kind == "sam" ? G.sam.range : 0;
+    const double samRange = ship ? GP.ship.samRange : g.kind == "sam" ? GP.sam.range : 0;
     if (samRange > 0 && dist < samRange && dist > 600 && g.samCd <= 0 && !(g.samOut && g.samOut->alive)) {
       if ((!t.isPlayer || sim.missilesOn(t) < sim.missileCapOnPlayer) && samPathClear(g, t)) {      // 路線會撞到山就不發射
         g.samOut = launchSam(sim, g, t);
@@ -162,7 +162,7 @@ void fireShell(Sim& sim, GroundUnit& g, Aircraft& t, double acc) {
 }
 
 bool firePathClear(const Vector3& from, const Aircraft& t, double lead) {
-  auto check = [&](const Vector3& to) {
+  auto clear = [&](const Vector3& to) {
     const double d = from.distanceTo(to); if (d < 1) return true;
     for (double s = 60; s < d; s += 30) {
       Vector3 p(from); p.lerp(to, s / d);
@@ -171,10 +171,10 @@ bool firePathClear(const Vector3& from, const Aircraft& t, double lead) {
     }
     return true;
   };
-  if (!check(t.pos())) return false;
+  if (!clear(t.pos())) return false;
   if (lead <= 0) return true;
   Vector3 q(t.state.vel); q.multiplyScalar(lead).add(t.pos());
-  return check(q);
+  return clear(q);
 }
 bool samPathClear(const GroundUnit& g, const Aircraft& t) { return firePathClear(g.pos(), t, 3); }
 

@@ -709,9 +709,9 @@ void StingrayDirector::startGlass() {
   std::map<std::string, double> task; if (king) task[king->slot] = 0; if (bishop) task[bishop->slot] = -1;
   trailTask = task;
   const auto gone = [](Missile* m) { return RunStep([m] { return !m || !m->alive; }); };
-  say(Steps{ "glass", RunStep([this, king] { return !king || atStation(*king); }), "07023" }, Opt().End([=] {
+  say(Steps{ "glass", RunStep([this, king] { return !king || atStation(*king); }), "07023" }, Opt().End([=, this] {
     Missile* m1 = scriptShot(king);
-    say(Steps{ gone(m1), "shot1", RunStep([this, bishop] { return !bishop || atStation(*bishop); }), "07025" }, Opt().End([=] {
+    say(Steps{ gone(m1), "shot1", RunStep([this, bishop] { return !bishop || atStation(*bishop); }), "07025" }, Opt().End([=, this] {
       Missile* m2 = scriptShot(bishop, -1);
       say(Steps{ gone(m2), "shot2" }, Opt().End([this] {
         trailTask.reset(); sub = "approach"; f["g3"] = true;

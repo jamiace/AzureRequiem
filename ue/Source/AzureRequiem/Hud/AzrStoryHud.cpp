@@ -39,16 +39,16 @@ void CombatHud::Objective(const std::string& en, const std::string& zh, double n
 /** 頭像：切成 44 條左右微微擺動，偶爾一條干擾帶掃過，疊雜訊和掃描線。G＝干擾幾倍，平常 1、訊號很差 5 以上 */
 void CombatHud::Portrait(Painter& p, const std::string& who, double px, double py, double sz, double G) {
   const char* name = Face(who); if (!name) return; const double t = clock, k = p.k; constexpr int N = 44;
-  const double band = Frac(t / 4.2) * 1.3 - .15, burst = G > 1 ? (Frac(t * 7.3) < .35 ? 1 : 0) : std::fmod(t, 6.1) < .15 ? 1 : 0;
+  const double sweep = Frac(t / 4.2) * 1.3 - .15, burst = G > 1 ? (Frac(t * 7.3) < .35 ? 1 : 0) : std::fmod(t, 6.1) < .15 ? 1 : 0;
   for (int i = 0; i < N; i++) {
-    const double y = double(i) / N, in = std::max(0., 1 - std::abs(y - band) / .05), dx = (std::sin(t * 1.9 + i * .37) * .7 + in * std::sin(t * 47 + i * 2.1) * 2.6 + burst * std::sin(t * 90 + i * 5.3) * 3.2) * k * G, u = Lim(dx / sz, -1, 1);
+    const double y = double(i) / N, in = std::max(0., 1 - std::abs(y - sweep) / .05), dx = (std::sin(t * 1.9 + i * .37) * .7 + in * std::sin(t * 47 + i * 2.1) * 2.6 + burst * std::sin(t * 90 + i * 5.3) * 3.2) * k * G, u = Lim(dx / sz, -1, 1);
     HudImage q; q.name = name; q.x = px + std::max(0., dx); q.w = sz - std::abs(u) * sz; q.y = py + sz * i / N; q.h = sz / N; q.u0 = std::max(0., -u); q.u1 = 1 - std::max(0., u); q.v0 = y; q.v1 = double(i + 1) / N; q.alpha = .75; p.out.images.push_back(q);
   }
   static const char* const kNoise[] = {"noise0", "noise1", "noise2", "noise3"}; const long tick = long(std::floor(t / .06));
   HudImage z; z.name = kNoise[tick % 4]; z.x = px; z.y = py; z.w = z.h = sz; z.u0 = (tick * 37 % 48) / 96.; z.v0 = (tick * 23 % 48) / 96.; z.u1 = z.u0 + .5; z.v1 = z.v0 + .5; z.alpha = std::min(.8, (.05 + burst * .05) * G); p.out.images.push_back(z);
   auto box = [&](double y0, double y1, double a0, double a1, HudColor c) { y0 = Lim(y0, py, py + sz); y1 = Lim(y1, py, py + sz); if (y1 > y0) p.out.quads.push_back({{px, y0, px + sz, y0, px + sz, y1, px, y1}, {a0, a0}, c, {a1, a1}}); };
   if (G > 1 && Frac(t * 11) < .12) box(py, py + sz, .55, .55, HudColor::Black);      // 偶爾整個畫面斷訊一下
-  const double b = std::min(.5, .07 * G), m = py + band * sz; box(m - .05 * sz, m, 0, b, HudColor::List); box(m, m + .05 * sz, b, 0, HudColor::List);
+  const double b = std::min(.5, .07 * G), m = py + sweep * sz; box(m - .05 * sz, m, 0, b, HudColor::List); box(m, m + .05 * sz, b, 0, HudColor::List);
   for (double y = py; y < py + sz; y += 3 * k) box(y, y + std::max(1., k), .1, .1, HudColor::Black);
 }
 
