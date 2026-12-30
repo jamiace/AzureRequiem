@@ -74,7 +74,7 @@ float AzrPl_Cabin(float3 P) { return saturate((abs(P.y) - 0.56) * 12.0) + satura
 float3 AzrPl_Edge(float3 P AZRPL_ARGS)
 {
 	const float h = 0.30, y = P.y < 0.0 ? -h : h; const float fr = AzrPl_At(P + float3(h, 0.0, 0.0) AZRPL_PASS).x - AzrPl_At(P - float3(h, 0.0, 0.0) AZRPL_PASS).x, sd = AzrPl_At(P + float3(0.0, y, 0.0) AZRPL_PASS).x - AzrPl_At(P - float3(0.0, y, 0.0) AZRPL_PASS).x;
-	const float cab = saturate(AzrPl_Cabin(P)), wing = saturate((abs(P.y) - 1.9) * 3.0) * saturate((0.95 - P.z) * 5.0);      // 尾翼只有邊緣的光，不裝放電條（會碰到紅星和編號）
+	const float cab = saturate(AzrPl_Cabin(P)), wing = saturate((abs(P.y) - 1.9) * 3.0) * saturate((0.22 - P.z) * 10.0);      // 尾翼只有邊緣的光，不裝放電條（會碰到紅星和編號）
 	return float3(smoothstep(0.05, 0.22, fr) * cab, smoothstep(0.10, 0.24, sd) * smoothstep(5.0, 6.6, abs(P.y)), wing <= 0.0 ? 0.0 : wing * smoothstep(0.18, 0.55, AzrPl_At(P + float3(1.35, 0.0, 0.0) AZRPL_PASS).x));
 }
 // 空氣裡的一點：貼著機身不到十公分的一層，只有迎風的邊緣和翼尖看得出來；後面拖一點很淡的絲
