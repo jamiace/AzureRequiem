@@ -250,7 +250,7 @@ void AAzrStage3Detail::StepLamps(bool bWarm)
 		if (Halo.IsValidIndex(I)) Halo[I]->SetVisibility((bOn && Near < HaloFarM) || (bWarm && I == 0));
 		Glow[I]->SetVisibility(bShow); if (!bShow || (bOwn ? C.SizeM > 0 && C.bOwn && !bJump && (I + GFrameCounter) % 8 != 0 : C.SizeM > 0 && !C.bOwn && FMath::Abs(Size - C.SizeM) < .12 * C.SizeM)) continue;
 		TArray<FTransform> X; X.Reserve(C.Lamps.Num()); C.SizeM = Size; C.bOwn = bOwn;
-		for (int32 J : C.Lamps) { const bool bOut = RegionLamps.ContainsByPredicate([&](const TArray<int32>& Q) { return RegionK[int32(&Q - RegionLamps.GetData())] > 0 && Q.Contains(J); }); X.Add(FTransform(FQuat::Identity, LampHead[J], FVector(bOut ? .001 : bOwn ? OwnSize(LampHead[J], Eye, PerM, .35) : Size))); }
+		for (int32 J : C.Lamps) { const bool bOut = RegionLamps.ContainsByPredicate([&](const TArray<int32>& Q) { return RegionK[int32(&Q - RegionLamps.GetData())] > 0 && Q.Contains(J); }); X.Add(FTransform(FQuat::Identity, LampHead[J], FVector(bOut ? .001 : bOwn ? OwnSize(LampHead[J], Eye, PerM, .22) : Size))); }
 		Glow[I]->BatchUpdateInstancesTransforms(0, X, true, true, true);
 	}
 	StepStreet(Eye, bOn, PerM); if (bWarm) FAzrPrewarm::Get().Mark(WarmLamp);
@@ -298,7 +298,7 @@ void AAzrStage3Detail::StepStreet(const FVector& Eye, bool bOn, double PerM)
 		}
 		const double Px = FMath::Max(Near, FVector::Dist(Eye, C.Box.GetCenter()) * .01) * PerM, Size = FMath::Max(Near < 300 ? .3 : .5, Px) * (1 - FMath::SmoothStep(StreetFarM * .7, StreetFarM, Near)); const bool bShow = bOn && Size > .05;
 		StreetPole[C.Slot]->SetVisibility(Near < StreetPoleM); if (Data->Halo) StreetHalo[C.Slot]->SetVisibility(bOn && Near < HaloFarM); StreetGlow[C.Slot]->SetVisibility(bShow); const bool bOwn = Near < OwnSizeM; if (!bShow || (bOwn ? C.bOwn && !bJump && (C.Slot + GFrameCounter) % 8 != 0 : !C.bOwn && FMath::Abs(Size - C.SizeM) < .12 * C.SizeM)) continue;
-		C.SizeM = Size; C.bOwn = bOwn; TArray<FTransform> X; X.SetNum(C.Num); for (int32 J = 0; J < C.Num; J++) { StreetGlow[C.Slot]->GetInstanceTransform(J, X[J], true); X[J].SetScale3D(FVector(bOwn ? OwnSize(X[J].GetLocation(), Eye, PerM, .3) : Size)); }
+		C.SizeM = Size; C.bOwn = bOwn; TArray<FTransform> X; X.SetNum(C.Num); for (int32 J = 0; J < C.Num; J++) { StreetGlow[C.Slot]->GetInstanceTransform(J, X[J], true); X[J].SetScale3D(FVector(bOwn ? OwnSize(X[J].GetLocation(), Eye, PerM, .2) : Size)); }
 		StreetGlow[C.Slot]->BatchUpdateInstancesTransforms(0, X, true, true, true);
 	}
 	if (!UE_LOG_ACTIVE(LogAzrStage3Detail, Verbose)) return;      // -LogCmds="LogAzrStage3Detail Verbose"：看同時放著幾盞、這一格花多久
