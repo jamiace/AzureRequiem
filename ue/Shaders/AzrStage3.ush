@@ -247,7 +247,7 @@ float3 AzrS3_Broken(float3 c, float2 St, float3 Rubble, float3 WCm)
 }
 
 /** 觀音山隧道洞口的白邊、護欄、標線（零件 50，顏色編號在 B.y）和牌子（51，圖在 T_S3_Signs）。編號見 tools/ue/stage3/portals.ts。夜裡牌子有照明【提案】 */
-float3 AzrS3_PortalPaint(float2 A, float2 B, float3 Sign, float Night, out float3 Screen)
+float3 AzrS3_PortalPaint(float2 A, float2 B, float3 Sign, float Night, float Up, out float3 Screen)
 {
 	Screen = 0.0; if (B.x > 50.5) { Screen = Sign * Night * 0.35; return Sign * 0.8; }
 	float k = floor(B.y + 0.5); float3 c = float3(0.64, 0.64, 0.62);
@@ -256,6 +256,7 @@ float3 AzrS3_PortalPaint(float2 A, float2 B, float3 Sign, float Night, out float
 	if (k == 3.0) c = float3(0.60, 0.59, 0.56);
 	if (k == 4.0) c = float3(0.36, 0.35, 0.32);
 	if (k == 5.0) c = float3(0.22, 0.23, 0.24);
+	Screen = c * float3(1.0, 0.6, 0.28) * Night * smoothstep(0.7, 0.95, Up);      // 朝上的標線、護欄頂：被路燈照到，和旁邊高架路面的光圈平均一樣亮
 	return c;
 }
 

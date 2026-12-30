@@ -188,7 +188,7 @@ def step_materials():
 
     def tunnel(g):
         v = g.node(U.MaterialExpressionVertexColor, -1900); n = g.node(U.MaterialExpressionVertexNormalWS, -1800)
-        c = g.custom("隧道", "if (B.x > 49.5) { Keep = 1.0; Screen = 0.0; return AzrS3_PortalPaint(A, B, Texture2DSample(Sg, SgSampler, A).rgb, S3L.z, Screen); } float3 Te; float2 Sp; float On = step(0.5, VC.b); float3 L = float3(D, B.y); float3 C = AzrV3_TunnelColor(A, B.x, AzrS3_Web(W), float4(L, On), 0.0, Te, Sp); Keep = 1.0; Screen = 0.0; if (On > 0.5) { float K; Screen = AzrS3_TunnelLight(C, N, normalize(Cam - W), (Cam - W) * 0.01, L, AzrS3_Lin(VC.rgb).rg * 2.0 - 1.0, VA * 64.0, Sp, %s, K) + Te; Keep = K; } return C;" % NIGHT,
+        c = g.custom("隧道", "if (B.x > 49.5) { Keep = 1.0; Screen = 0.0; return AzrS3_PortalPaint(A, B, Texture2DSample(Sg, SgSampler, A).rgb, S3L.z, N.z, Screen); } float3 Te; float2 Sp; float On = step(0.5, VC.b); float3 L = float3(D, B.y); float3 C = AzrV3_TunnelColor(A, B.x, AzrS3_Web(W), float4(L, On), 0.0, Te, Sp); Keep = 1.0; Screen = 0.0; if (On > 0.5) { float K; Screen = AzrS3_TunnelLight(C, N, normalize(Cam - W), (Cam - W) * 0.01, L, AzrS3_Lin(VC.rgb).rg * 2.0 - 1.0, VA * 64.0, Sp, %s, K) + Te; Keep = K; } return C;" % NIGHT,
                      [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("W", wp(g)), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("N", n), ("SunD", g.param("SunDirection")), ("VC", (v, "")), ("VA", (v, "A")), ("S3L", (lights(g, mpc3), "")), ("Sg", g.texobj(EAL.load_asset(ROOT + "/City/T_S3_Signs")))], F3, include=[S3, V3], outputs=[("Keep", F1), ("Screen", F3)])
         finish(g, c, 0.7, 0.2, keep=pick(g, c, "Keep", F1), screen=pick(g, c, "Screen", F3))
 
