@@ -55,7 +55,7 @@ struct StoryRef {
   double assistChance() const;
   std::set<int>& muteKill();
   int music() const;
-  double damageMul(Aircraft& target);
+  double damageMul(const Aircraft& target);
   Aircraft* preferTarget(Aircraft& ac);
   bool assist(Aircraft& member);
   void onDestroyed(Aircraft& victim, Aircraft* killer);
@@ -65,13 +65,6 @@ struct StoryRef {
   void afterFlight(double dt);
   void update(double dt);
   std::optional<PilotGoal> pilotGoal();
-  // ---- 沒有導演時（一般模式：settings.story = false）Tyrant 那一波的規則，對照 Director.ts 的 restrainTyrant、releaseTyrant、damageMul、onDestroyed。
-  //      Director 接好以後由它負責，這幾個欄位拿掉
-  Sim* sim = nullptr;
-  int cerbWave = -1;
-  bool released = false, nsCerb = false;
-  Aircraft* tyrant() const;
-  void releaseTyrant(Aircraft& ty);
   int cerberusAlive();                       // 第二關：0
   bool ravenOffLimits(const Aircraft& h);    // 第一關：false
 };
@@ -146,6 +139,9 @@ public:
   double missileCapOnPlayer = 2;
   double score = 0;
 
+  /** 只有 UE 版有：劇情把玩家搬到別的地方了（地獄犬登場演出最後一格），外面飛的飛機要跟著搬；搬完自己清掉 */
+  bool playerMoved = false;
+
   explicit Sim(const MissionRoster& roster);
   ~Sim();
   void formUpWingmen();
@@ -214,7 +210,7 @@ private:
   void updateContact();
 public:
   void place(Aircraft& ac, double x, double y, double z, double headingDeg);
-  void spawnWave(int index, const Vector3& center, double headingDeg);
+  std::vector<Aircraft*> spawnWave(int index, const Vector3& center, double headingDeg);
   struct WaveEntry { Vector3 c; double heading; std::string dir; };
   WaveEntry waveEntry(int index, double alt);
 private:

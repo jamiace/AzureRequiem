@@ -1,6 +1,6 @@
 // UE5 移植：整場空戰的逐步比對（網頁版 enemies_golden.jsonl vs C++ 的 Sim、AIController）
 //   場景見 tools/ue/export-enemies.ts。敵機、僚機由兩邊各自算，任何一個判斷或亂數次序不同，後面就會整個不一樣
-// 用法：enemy_parity_test <參考值資料夾>
+// 用法：enemy_parity_test <參考值資料夾> [repo 根目錄]
 #include "../../ue/Source/AzureRequiem/Sim/AzrAIController.h"
 #include "../../ue/Source/AzureRequiem/Sim/AzrSim.h"
 #include "../../ue/Source/AzureRequiem/Sim/AzrTerrain.h"
@@ -19,9 +19,10 @@ static void str(const Value& g, const std::string& c, const std::string& w) { ch
 static std::string name(const Aircraft* a) { return a ? a->callsign : std::string(); }
 
 int main(int argc, char** argv) {
-  if (argc < 2) { std::printf("用法：enemy_parity_test <參考值資料夾>\n"); return 2; }
+  if (argc < 2) { std::printf("用法：enemy_parity_test <參考值資料夾> [repo 根目錄]\n"); return 2; }
   const std::string dir = argv[1];
   InitSimData();
+  if (argc > 2) MissionStore::load(std::string(argv[2]) + "/data/mission-script.json", std::string(argv[2]) + "/data/radio-lines.json");
   if (!TerrainLoadBinFile("D01", dir + "/islands.bin")) { std::printf("讀不到 islands.bin\n"); return 2; }
   std::ifstream f(dir + "/enemies_golden.jsonl"); std::string line;
   std::unique_ptr<Sim> sim; Value c; int i = 0, total = 0, cases = 0; bool skip = false;
@@ -30,9 +31,9 @@ int main(int argc, char** argv) {
     if (g["case"].size()) {
       c = g["case"]; i = 0; cases++; skip = false;
       const uint32_t seed = uint32_t(c["seed"].asNumber());
-      MissionRoster r = defaultRoster(); r.settings.story = false; r.settings.mission = "D01"; r.settings.difficulty = c["difficulty"].asString(); r.settings.waveInterval = c["every"].asNumber();
+      MissionRoster r = defaultRoster(); r.settings.story = false; r.settings.groundDefenses = false; r.settings.mission = "D01"; r.settings.difficulty = c["difficulty"].asString(); r.settings.waveInterval = c["every"].asNumber();
       r.allies[0].aircraft = "F-14"; if (!c["wings"].asBool()) r.allies.resize(1); const bool sp = c["sp"].size() > 0; if (sp) { r.allies[0].sp1 = c["sp"][0].asString(); r.allies[0].sp2 = c["sp"][1].asString(); }
-      azr3::Random::seed(seed); sim = std::make_unique<Sim>(r); sim->godMode = c["god"].asBool(); azr3::Random::seed(seed + 1000);
+      azr3::Random::seed(seed); sim = std::make_unique<Sim>(r); sim->ground.clear(); sim->godMode = c["god"].asBool(); azr3::Random::seed(seed + 1000);
       sim->player->state.pos.set(c["at"][0].asNumber(), c["at"][1].asNumber(), c["at"][2].asNumber()); sim->formUpWingmen();
       if (sp) { for (auto& q : sim->player->weapons->slots) q.ammo = q.maxAmmo = c["ammo"].asNumber(); sim->player->weapons->cycle(); sim->retargetForWeapon(*sim->player); }
       if (c["auto"].asBool()) sim->player->ai = std::make_unique<AIController>(sim->player, sim.get(), 0, true);
@@ -51,7 +52,7 @@ int main(int argc, char** argv) {
     if (orders && i == 3000) sim->toggleWingSpecial();
     sim->step(1.0 / 60);
     std::string a, b; for (size_t k = 0; k < g["ev"].size(); k++) a += g["ev"][k].asString() + " ";
-    for (const auto& e : sim->events) if (e.type != "gun") {
+    for (const auto& e : sim->events) if (e.type != "gun" && e.type != "music") {
       const Aircraft* w = e.target ? e.target : e.victim ? e.victim : e.ac ? e.ac : e.aircraft; char q[40]; std::snprintf(q, sizeof q, "%.6f", e.amount ? *e.amount : e.size.value_or(0));
       b += e.type + "/" + name(w) + "/" + (e.type == "result" ? e.name : !e.reason.empty() ? e.reason : e.cause) + "/" + q + " ";
     }

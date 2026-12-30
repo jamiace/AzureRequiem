@@ -9,27 +9,28 @@ mkdir -p "$OUT"
 S=ue/Source/AzureRequiem/Sim
 CXX="${CXX:-g++} -std=c++17 -Wall -Wextra -O2"
 echo "== 匯出參考值（資料表會重新產生 $S/*.generated.h）"
-node tools/ue/run-ts.mjs tools/ue/export-sim-data.ts "$OUT"
-node tools/ue/run-ts.mjs tools/ue/export-terrain.ts "$OUT"
-node tools/ue/run-ts.mjs tools/ue/export-aircraft.ts "$OUT"
-node tools/ue/run-ts.mjs tools/ue/export-mission-script.ts "$OUT"
-node tools/ue/run-ts.mjs tools/ue/export-weapons.ts "$OUT"
-AZR_ROUND_MATH=1 node tools/ue/run-ts.mjs tools/ue/export-enemies.ts "$OUT"
+run() { node tools/ue/run-ts.mjs "tools/ue/$1.ts" "$OUT" > "$OUT/$1.log" 2>&1 || { cat "$OUT/$1.log"; return 1; }; }
+run export-sim-data      # 先跑：後面的編譯要用它產生的標頭
+for t in export-terrain export-aircraft export-mission-script export-weapons; do run $t & P="$P $!"; done
+for t in export-enemies export-story; do AZR_ROUND_MATH=1 run $t & P="$P $!"; done
+for p in $P; do wait $p; done
+cat "$OUT/export-enemies.log" "$OUT/export-story.log"
 echo "== 編譯"
-$CXX tools/ue/sim_data_parity_test.cpp $S/AzrSimData.cpp $S/AzrJson.cpp -o "$OUT/dataparity"
-$CXX tools/ue/terrain_parity_test.cpp $S/AzrTerrain.cpp $S/AzrSimData.cpp $S/AzrJson.cpp -o "$OUT/terrparity"
-$CXX tools/ue/aircraft_parity_test.cpp $S/AzrAircraft.cpp $S/AzrWeaponSystem.cpp $S/AzrTerrain.cpp $S/AzrSimData.cpp $S/AzrJson.cpp $S/AzrFlightBridge.cpp $S/AzrSim.cpp $S/AzrSimNuke.cpp $S/AzrAIController.cpp $S/AzrAIDemo.cpp ue/Source/AzureRequiem/Flight/AzrFlightCore.cpp -o "$OUT/acparity"
-$CXX tools/ue/weapon_parity_test.cpp $S/AzrSim.cpp $S/AzrSimNuke.cpp $S/AzrAIController.cpp $S/AzrAIDemo.cpp $S/AzrRange.cpp $S/AzrAircraft.cpp $S/AzrWeaponSystem.cpp $S/AzrTerrain.cpp $S/AzrSimData.cpp $S/AzrJson.cpp $S/AzrFlightBridge.cpp ue/Source/AzureRequiem/Flight/AzrFlightCore.cpp -o "$OUT/wpnparity"
+CORE="AzrSim AzrSimNuke AzrAIController AzrAIDemo AzrDirector AzrGround AzrMissionScript AzrHudRange AzrAircraft AzrWeaponSystem AzrTerrain AzrSimData AzrJson AzrFlightBridge AzrRange"
+mkdir -p "$OUT/o" "$OUT/r"      # o = 一般；r = 超越函式換成 round_math（要 -fno-builtin）
+{ for f in $CORE; do echo "-c $S/$f.cpp -o $OUT/o/$f.o"; echo "-fno-builtin -c $S/$f.cpp -o $OUT/r/$f.o"; done
+  echo "-c ue/Source/AzureRequiem/Flight/AzrFlightCore.cpp -o $OUT/o/AzrFlightCore.o"; echo "-fno-builtin -c ue/Source/AzureRequiem/Flight/AzrFlightCore.cpp -o $OUT/r/AzrFlightCore.o"
+  for t in sim_data terrain aircraft mission_script weapon; do echo "-c tools/ue/${t}_parity_test.cpp -o $OUT/$t.o"; done
+  for t in enemy story; do echo "-fno-builtin -c tools/ue/${t}_parity_test.cpp -o $OUT/$t.o"; done
+  echo "-fno-builtin -c tools/ue/round_math.cpp -o $OUT/round_math.o"
+} | xargs -P "$(nproc)" -I{} sh -c "$CXX {}"
 WRAP=-Wl; for f in sin cos tan asin acos atan atan2 exp log pow; do WRAP="$WRAP,--wrap=$f"; done
-$CXX -fno-builtin tools/ue/enemy_parity_test.cpp tools/ue/round_math.cpp $S/AzrSim.cpp $S/AzrSimNuke.cpp $S/AzrAIController.cpp $S/AzrAIDemo.cpp $S/AzrAircraft.cpp $S/AzrWeaponSystem.cpp $S/AzrTerrain.cpp $S/AzrSimData.cpp $S/AzrJson.cpp $S/AzrFlightBridge.cpp ue/Source/AzureRequiem/Flight/AzrFlightCore.cpp "$WRAP" -o "$OUT/enemyparity"
-$CXX tools/ue/mission_script_parity_test.cpp $S/AzrMissionScript.cpp $S/AzrJson.cpp -o "$OUT/msparity"
+for t in sim_data terrain aircraft mission_script weapon; do $CXX "$OUT/$t.o" "$OUT"/o/*.o -o "$OUT/$t"; done
+for t in enemy story; do $CXX "$OUT/$t.o" "$OUT/round_math.o" "$OUT"/r/*.o "$WRAP" -o "$OUT/$t"; done
 echo "== 每個標頭檔單獨編譯"
-for h in $S/*.h; do printf '#include "%s"\n' "$PWD/$h" > "$OUT/hdr.cpp"; $CXX -fsyntax-only "$OUT/hdr.cpp"; done
+ls $S/*.h | xargs -P "$(nproc)" -I{} sh -c "$CXX -fsyntax-only -x c++ {} 2>&1 | grep -v 'pragma once in main file' | grep -E 'error|warning' && exit 1 || true"
 echo "== 比對"
-"$OUT/dataparity" "$OUT"
-"$OUT/terrparity" "$OUT"
-"$OUT/acparity" "$OUT"
-"$OUT/msparity" "$OUT" .
-"$OUT/wpnparity" "$OUT"
-"$OUT/enemyparity" "$OUT"
+P=""; for t in sim_data terrain aircraft mission_script weapon enemy story; do "$OUT/$t" "$OUT" . > "$OUT/$t.txt" 2>&1 & P="$P $t:$!"; done
+bad=0; for q in $P; do wait "${q#*:}" || bad=1; cat "$OUT/${q%%:*}.txt"; done
+[ $bad = 0 ] || { echo "== 有不符"; exit 1; }
 echo "== 全部通過"

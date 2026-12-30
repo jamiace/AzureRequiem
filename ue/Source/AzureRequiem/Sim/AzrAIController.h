@@ -109,6 +109,8 @@ private:
 public:
   WingOrder order() const;      // sim.wingOrderOf(ac)
   void onOrder();               // thinkTimer = rand(0.1, 0.4)
+  /** 被直接搬到新位置：編隊位置重新算起（網頁版 formUpWingmen 的 ai.formPrevT = 0） */
+  void resetFormation() { formPrevT = 0; }
   void setState(const AIState& s) { if (state != s) { state = s; stateTimer = 0; } }
 private:
   double pilotMissileTime(const Missile& m, double distance, double closing);
@@ -157,7 +159,7 @@ private:
   double losRate(const Aircraft& t);
   void demoTLS(Aircraft& t, double R, double ATA);
   struct Gnd { std::string phase = "approach"; double since = -99, side = 1; } gnd;      // 'approach' | 'dive' | 'egress'
-  SpeedCmd demoGround(double dt, Aircraft& t, double corner);      // brake 不用
+  SpeedCmd demoGround(double dt, Aircraft& t, double corner, Vector3& aim);      // brake 不用
   struct BossRun { std::string phase = "in"; double since = 0, side = 1; } bossRun;    // 'in' | 'out'
   SpeedCmd demoBoss(double dt, Aircraft& t, double corner);
   bool s2BeamAvoid();
