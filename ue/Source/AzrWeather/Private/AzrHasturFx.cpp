@@ -8,6 +8,10 @@
 #include "Materials/MaterialInstanceDynamic.h"
 
 static TAutoConsoleVariable<int32> CVarHasturShellWeb(TEXT("azr.HasturShellWeb"), 0, TEXT("Hastur 的電漿殼：0＝補平、沒有裂口（預設）；1＝網頁版原樣，翼尖和前緣會裂開（只供比對，隨時可換）"));
+namespace body
+{
+#include "AzrHasturBody.inc"
+}
 namespace { const TCHAR* const WarmHastur = TEXT("Hastur（電漿殼、金光、畫面偏黃）"); }
 
 AAzrHasturFx::AAzrHasturFx()
@@ -20,7 +24,7 @@ bool AAzrHasturFx::Build()
 {
 	const auto Mat = [this](const TCHAR* N) { UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Hastur/%s.%s"), N, N)); return M ? UMaterialInstanceDynamic::Create(M, this) : nullptr; };
 	SkinMat = Mat(TEXT("M_AzrHasturShell")); HullMat = Mat(TEXT("M_AzrHasturGlow")); PostMat = Mat(TEXT("M_AzrHasturGrade"));
-	UStaticMesh *Shell = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/AzrWeather/Hastur/SM_HasturSkin_00.SM_HasturSkin_00")), *Uav = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/AzrWeather/Planes/SM_uav_00.SM_uav_00")); if (!SkinMat || !HullMat || !PostMat || !Shell || !Uav) return false;
+	UStaticMesh *Shell = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/AzrWeather/Hastur/SM_HasturSkin_00.SM_HasturSkin_00")), *Uav = LoadObject<UStaticMesh>(nullptr, body::bOwnBody ? TEXT("/Game/AzrWeather/Hastur/SM_HasturHull_00.SM_HasturHull_00") : TEXT("/Game/AzrWeather/Planes/SM_uav_00.SM_uav_00")); if (!SkinMat || !HullMat || !PostMat || !Shell || !Uav) return false;
 	const auto Piece = [this](UStaticMesh* M, UMaterialInterface* With, int32 Order)
 	{
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this); C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(RootComponent); C->SetStaticMesh(M); for (int32 I = 0; I < C->GetNumMaterials(); I++) C->SetMaterial(I, With); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(false);

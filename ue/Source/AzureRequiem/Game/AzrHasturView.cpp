@@ -10,30 +10,32 @@ using FX = azrw::fx::Sim;
 
 namespace
 {
+namespace body
+{
+#include "AzrHasturBody.inc"
+}
 FVector U(const Vector3& V) { return FVector(-V.z, V.x, V.y); }
 azrw::fx::P3 P(const FVector& V) { return {V.X, V.Y, V.Z}; }
 double R(double A, double B) { return FMath::FRandRange(A, B); }
 constexpr double Tau = 2 * UE_DOUBLE_PI;
 const TCHAR* const Kind = TEXT("UFO-NULL"); constexpr int PulseTag = 3;
-/** Effects.ts sonicBoom()：一圈白色水氣垂直於航向炸開、跟著飛機走一小段，加上跟著機身往外擴的空氣扭曲 */
+/** Effects.ts sonicBoom()：垂直於航向炸開的一圈白色水氣，加上往外擴的空氣扭曲（大小、速度照網頁版）。
+	水氣和網頁版不同【提案】：網頁版 66 顆從同一點疊起來，一格就蓋成一片實心圓；這裡從翼尖外面開始，前緣一圈薄而快，後面拖著往外、往後拉開的薄霧，看得到機身、看得出厚薄 */
 void Pulse(FX& X, const FVector& Pos, const FVector& Dir, const FVector& Vel, double S)
 {
 	azrw::fx::Wave Q; Q.p = P(Pos); Q.life = 2.55; Q.size = 0; Q.r0 = 3 * S; Q.rv = 47.5 * S; Q.amp = 1.5; Q.full = true; Q.tag = PulseTag; X.AddWave(Q);
-	const FVector Ax = FMath::Abs(Dir.Z) < .9 ? FVector::UpVector : FVector::RightVector, A1 = (Dir ^ Ax).GetSafeNormal(), A2 = (Dir ^ A1).GetSafeNormal(); constexpr int32 N = 44;
-	for (int32 I = 0; I < N; I++)
-	{
-		const double A = double(I) / N * Tau + R(-.05, .05), Sp = R(32, 52) * S; const FVector Out = A1 * FMath::Cos(A) + A2 * FMath::Sin(A), At = Pos + Dir * (R(-1.5, 1.5) * S) + Out * (2.5 * S);
-		X.Emit(azrw::fx::Smoke, P(At), P(Vel * .94 + Out * (Sp * .5)), R(2.1, 3.45), 2.6 * S, 12 * S, .97, .98, 1, .8, 1.2);
-		if (I % 2 == 0) X.Emit(azrw::fx::Smoke, P(At), P(Vel * .9 + Out * (Sp * .28)), R(2.7, 4.2), 3.5 * S, 15 * S, .93, .95, .98, .45, 1);
-	}
-	X.Emit(azrw::fx::Fire, P(Pos), P(Vel), .12, 10 * S, 22 * S, .85, .92, 1, .55, 0);
+	const FVector Ax = FMath::Abs(Dir.Z) < .9 ? FVector::UpVector : FVector::RightVector, A1 = (Dir ^ Ax).GetSafeNormal(), A2 = (Dir ^ A1).GetSafeNormal(); const double Ph = R(0, Tau);
+	const auto Lump = [Ph](double A) { return .55 + .45 * FMath::Sin(A * 3 + Ph) * FMath::Sin(A * 7 + Ph * 2); };      // 一圈裡有濃有淡
+	const auto Ring = [&](int32 N, double Jit, auto&& Put) { for (int32 I = 0; I < N; I++) { const double A = double(I) / N * Tau + R(-Jit, Jit); Put(A, A1 * FMath::Cos(A) + A2 * FMath::Sin(A)); } };
+	Ring(84, .04, [&](double A, const FVector& Out) { X.Emit(azrw::fx::Smoke, P(Pos + Dir * (R(-.3, .3) * S) + Out * (4.6 * S)), P(Vel * .94 + Out * (R(23, 25.5) * S)), R(1.1, 1.7), 1.1 * S, 5 * S, .97, .98, 1, .6 * (.65 + .35 * Lump(A)), 1.2, 0, R(0, .03)); });
+	Ring(72, .08, [&](double A, const FVector& Out) { const double K = R(0, 1); X.Emit(azrw::fx::Smoke, P(Pos - Dir * ((.6 + 2.2 * K) * S) + Out * ((4.2 + .4 * K) * S)), P(Vel * .94 + Out * ((8 + 15 * K) * S) - Dir * (3 * S * (1 - K))), R(1.8, 3.2), 1.8 * S, 10 * S, .93, .95, .98, .3 * (.4 + Lump(A)), 1.2, 0, R(0, .16)); });
 }
 }
 
 void FAzrHasturView::Init(UWorld* World, AAzrBoom* InBoom, AAzrPlanes* InSky)
 {
-	Boom = InBoom; Sky = InSky; bType = InSky && InSky->Scaled(Kind, TEXT("UAV"), 2.1, .5);      // def.scale、噴口半徑：網頁 src/game/D03Mission.ts 的 HASTUR_DEF
-	if (InSky && !bType) UE_LOG(LogTemp, Warning, TEXT("沒有無人機的模型，第三關看不到 Hastur，其他照常"));
+	Boom = InBoom; Sky = InSky; bType = InSky && InSky->Scaled(Kind, body::bOwnBody ? Kind : TEXT("UAV"), body::BodyScale, body::NozR);      // 無人機時 2.1 倍、噴口半徑 .5：網頁 src/game/D03Mission.ts 的 HASTUR_DEF
+	if (InSky && !bType) UE_LOG(LogTemp, Warning, TEXT("沒有 Hastur 機身的模型，第三關看不到 Hastur，其他照常"));
 	AAzrHasturFx* A = World->SpawnActor<AAzrHasturFx>(); if (A && !A->Build()) { UE_LOG(LogTemp, Warning, TEXT("找不到 Hastur 的電漿殼（要先跑 build_hastur.py），看不到那層光，其他照常")); A->Destroy(); A = nullptr; } Fx = A;
 }
 
@@ -97,11 +99,12 @@ void FAzrHasturView::Draw(Sim& Sim, const FTransform* Body, double Back, double 
 	HasturDirector* M = Sim.m3.get(); if (!M || Sim.freeFlight) return; const double Now = Sim.time + Back; T += Dt;
 	if (M->laser && M->laser->until > Now)      // Hastur 的戰術雷射：同一套光束，落點當空中
 	{
-		const azrw::fx::Sim::Beam B{P(U(M->laser->s)), P(U(M->laser->e)), 1, 0}; if (Dt > 0) Boom->Sim.BeamStep(7, B, FX::Air, Dt); Boom->Sim.beams.push_back(B);
+		const FVector Off = Body ? Body->GetRotation().RotateVector(body::LaserAt * body::BodyScale) : FVector::ZeroVector;      // 規則從機身中心算起，畫面從模型的雷射口射出
+		const azrw::fx::Sim::Beam B{P(U(M->laser->s) + Off), P(U(M->laser->e)), 1, 0}; if (Dt > 0) Boom->Sim.BeamStep(7, B, FX::Air, Dt); Boom->Sim.beams.push_back(B);
 	}
 	if (Body) for (azrw::fx::Wave& Q : Boom->Sim.waves) if (Q.tag == PulseTag) Q.p = P(Body->GetLocation());
 	if (!Fx.IsValid()) return; const bool bWant = M->hastur && M->hastur->active() && M->hastur->cloakT > 0; K += (bWant - K) * FMath::Min(1.0, Dt / (bWant ? .5 : .7));      // stepPlasma：半秒開、.7 秒關
 	const auto Ease = [Now](double End, double Dur) { return End > Now ? FMath::Clamp(FMath::Min((End - Now) / 1.2, (Dur - (End - Now)) / 1.2 + .001), 0.0, 1.0) : 0; };
 	const double Yellow = bNuke ? 0 : Ease(M->fx.visual, 10) * .55; if (!Body) { Fx->Draw(FTransform::Identity, 0, T, 0, Yellow); return; }
-	Fx->Draw(FTransform(Body->GetRotation(), Body->GetLocation(), FVector(2.1)), K, T, 2.4 * K * (.9 + .1 * FMath::Sin(T * 30)), Yellow);
+	Fx->Draw(FTransform(Body->GetRotation(), Body->GetLocation(), FVector(body::BodyScale)), K, T, 2.4 * K * (.9 + .1 * FMath::Sin(T * 30)), Yellow);
 }

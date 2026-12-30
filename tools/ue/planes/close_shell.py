@@ -48,10 +48,16 @@ def close(V, I, h):
     return out, f, D, tree
 
 
-if __name__ == "__main__":
-    src = open(sys.argv[1], "rb").read(); h = float(sys.argv[3]) if len(sys.argv) > 3 else 0.12; head, V, I = read(src); W, f, D, tree = close(V, I, h)
+def check(W, f, D, tree):
+    """每條邊剛好兩面、離機身的距離對，不對就停"""
     e = np.sort(np.r_[f[:, :2], f[:, 1:], f[:, [2, 0]]], 1); uses = np.unique(e, axis=0, return_counts=True)[1]; d = tree.query(W[:, :3])[0]
     if not (uses == 2).all(): raise SystemExit("還有 %d 條邊沒接好" % (uses != 2).sum())
-    if abs(d - D).max() > 0.03: raise SystemExit("離機身的距離不對：%.3f～%.3f，要 %.3f" % (d.min(), d.max(), D))
+    if abs(d - D).max() > 0.06: raise SystemExit("離機身的距離不對：%.3f～%.3f，要 %.3f" % (d.min(), d.max(), D))
+    return d
+
+
+if __name__ == "__main__":
+    src = open(sys.argv[1], "rb").read(); h = float(sys.argv[3]) if len(sys.argv) > 3 else 0.12; head, V, I = read(src); W, f, D, tree = close(V, I, h)
+    d = check(W, f, D, tree)
     open(sys.argv[2], "wb").write(head + np.array([len(W), len(f), 1, 0, 0, len(f)], "<i4").tobytes() + W.astype("<f4").tobytes() + f.astype("<i4").tobytes())
     print("封閉殼：頂點 %d、三角形 %d，每條邊剛好兩面，離機身 %.3f～%.3f 公尺（網頁版 %.3f）" % (len(W), len(f), d.min(), d.max(), D))

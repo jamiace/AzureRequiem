@@ -41,7 +41,8 @@ def grade():
 
 if __name__ == "__main__":
     if os.environ.get("AZR_HASTUR_STEP") != "mat":
-        for bin_, to in (("hastur_shell_closed.bin", "SM_HasturSkin_"), ("hastur_shell.bin", "SM_HasturShell_")):      # 補平的（遊戲用）、網頁版原樣的（azr.HasturShellWeb 1 比對用）
+        for bin_, to in (("hastur_shell_closed.bin", "SM_HasturSkin_"), ("hastur_shell.bin", "SM_HasturShell_"), ("hastur_hull.bin", "SM_HasturHull_")):      # 換了模型就有 hastur_hull.bin（機身發光用），沒有 hastur_shell.bin；現在相反。 補平的（遊戲用）、網頁版原樣的（azr.HasturShellWeb 1 比對用）
+            if bin_ != "hastur_shell_closed.bin" and not os.path.isfile(SRC + "/" + bin_): print("[build_hastur] 沒有 %s，跳過" % bin_); continue
             n = U.AzrF14.save_meshes(SRC + "/" + bin_, DIR + "/" + to); print("[build_hastur] %s 網格 %d 個" % (bin_, n))
             if n != 1: raise RuntimeError("電漿殼沒有存成：%s %d" % (bin_, n))
     shell(); glow(); grade()

@@ -35,7 +35,22 @@
 3. 補平：`python3 -I tools/ue/planes/close_shell.py <hastur_shell.bin> <hastur_shell_closed.bin>`（成品放同一個地方）。
 4. `AZR_HASTUR_DIR=<放這兩個檔的資料夾>` 跑 `ue/Scripts/build_hastur.py`。
 
+## 換模型（導演 12-30：「我自有別的模型給Hastur」，檔案還沒給）
+無人機只是暫代。模型一到照這裡做，程式不用改：
+1. `python3 -I tools/ue/planes/hastur_model.py <模型.glb> <輸出> [設定.json]`。先看 `檢查圖.png`（上、側、前；紅點＝雷射起點，藍＝噴口，灰圈＝碰撞球，黃邊＝電漿殼）和 `報告.txt`。機頭方向是猜的就要對圖確認。設定怎麼寫在那個檔的開頭。
+2. `python3 -I tools/ue/planes/make_planes.py <輸出> <輸出> <輸出2> ue/Source/AzrWeather/Private/AzrPlaneRig.inc --add`。
+3. 把 `AzrHasturBody.inc` 蓋到 `ue/Source/AzrWeather/Public/`，編譯。
+4. `AZR_PLANES_ONLY=hastur AZR_PLANES_DIR=<輸出2>` 跑 `build_planes.py`；`AZR_HASTUR_DIR=<輸出>` 跑 `build_hastur.py`。
+5. 拍前、後、側、上四個方向，轉彎看關節，射雷射看起點。
+
+- 大小：預設最長邊和現在一樣 62 ft（18.9 公尺）【我們訂的】，要改寫 `length`。
+- 碰撞球半徑 9 公尺、血量、速度、時間都在 `Sim/AzrHastur`，不跟著模型改。報告會寫機身超出碰撞球多少，先給協調者。
+- 關節：只收模型動畫裡繞單一軸轉的節點，角度超過模型的範圍會停下來。哪個節點對應拉桿、滾轉、偏航要在設定的 `move` 寫，不猜。蒙皮骨架、壓縮過的 glb 會停下來說明。
+- 規則裡雷射從機身中心算起，換模型後只有畫面從雷射口射出，傷害和時間不變。
+- 試過：無人機的 glb 轉出來和遊戲裡那份形狀一樣（差不到 0.001 公釐）；F-14 的 glb 加一段測試動畫，關節的樞紐、軸、角度都讀得對，超出範圍會擋。沒試過：在 Unreal 裡換上別的模型。
+
 ## 和網頁版不一樣的地方
+- 【提案】脈衝的水氣：網頁版 66 顆從同一點疊起來，一格就變成一片實心圓；這裡改成從翼尖外面開始的一圈薄水氣，加上往外、往後拉開的薄霧，也拿掉中間那一下白閃。空氣扭曲的大小、速度不變。
 - 【導演 12-30「修正好」】Hastur 每一步只移動一次（`HasturDirector::stepOnce`，遊戲裡開、和網頁版比對時關），飛的就是設定的速度：巡航 255、追擊 330、隧道 250 公尺／秒。網頁版每步多跑一次 `stepFlight`，實際快一倍（設定 330 走 659），F-14 追不上，他定的「隧道段保留在 6,000 ft 內」做不到。
 - 【我們訂的】Hastur 不鑽地（`HasturDirector::keepAbove`，遊戲裡開、和網頁版比對時關）：Mach 6 脈衝時離地不低於 120 m；往觀音山隧道飛、還沒到洞口前 1.5 km 時不低於 40 m。網頁版都沒有擋：脈衝最深鑽到地下 16,461 m，往隧道那段 32 場有 18 場在洞外鑽地或入海、最深 7,612 m。打開以後各跑 8 場、32 場，都沒有再鑽，32 場也都照樣進得了隧道。難度：衝刺快鑽地時只把機頭壓平，它會飛得比網頁版遠，代飛最後一段（Hastur 剩 15%）的勝率 48%（200 場），網頁版 53%（177 場）；改成機頭拉起約 17 度以後 53%（333 場）。整場不改血，代飛兩邊都是 0 勝（`tools/ue/playthrough/hastur_duel.ts`、`.cpp`，同一個亂數打出來每個數字都一樣，24 場）。
 - 第三關玩家自己的飛行仍由 `AAzrJetPawn` 算；撞建築、橋、隧道反彈照網頁版的規則，在 `FAzrStage3World::Hit`。
