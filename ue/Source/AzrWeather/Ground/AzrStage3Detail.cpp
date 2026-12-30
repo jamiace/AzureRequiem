@@ -270,6 +270,7 @@ void AAzrStage3Detail::Tick(float DeltaSeconds)
 void UAzrStage3DetailSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
-	if (bTried || !AAzrStage3Actor::Find(GetWorld())) return;
+	if (!AAzrStage3Actor::Find(GetWorld())) { bTried = false; return; }      // 離開第三關會整張收掉，再進來要重放
+	if (bTried) return;
 	bTried = true; if (AAzrStage3Detail* A = GetWorld()->SpawnActor<AAzrStage3Detail>(); A && !A->Build()) A->Destroy();
 }
