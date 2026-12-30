@@ -1,6 +1,6 @@
 """把 55 公尺一格的島，離線算成有真立體岩壁的網格（2026-12-24【提案】）。
 原本的岩壁像布幕，是因為底下只有光滑的大面；這裡依序做：雨水沖溝 → 有稜角的大岩塊（沿法線推出去），陡的地方自動切細。
-輸出在 D:/azr_store/island_rock（不進 GitHub）：tile_*.bin（位置、法線、三角形）、height.bin（種樹用的高度）、preview.png。
+輸出在 D:/Azure_Unreal/ue_import/island_rock（不進 GitHub）：tile_*.bin（位置、法線、三角形）、height.bin（種樹用的高度）、preview.png。
 12/25（導演：峭壁修緩、加綠化）：高度先經過 soften_islands.py 削緩；岩塊只留在還很陡的地方和少數新崩塌的疤（Scar，和 AzrIslandReal.ush 的 AzrIsland_Scar 同一條式子），其餘是長得住草木的坡。
 12/25 晚（導演看到岩面有黑色裂口、兩層殼）：岩塊往旁邊推的時候，窄溝兩側會互相穿過去、三角形翻面。改成：太窄的溝先墊寬；推完逐個三角形檢查，翻面或太陡的地方把推出量收小，直到一個都沒有
 （從正上方看每個三角形都沒翻面，地表就不會重疊）；整座島存成一塊，沒有接縫也就不用裙邊；height.bin 直接從成品網格量，樹才貼地。要切塊就設環境變數 AZR_ROCK_TILES=8。
@@ -10,8 +10,8 @@ import numpy as np
 from numba import njit, prange
 from scipy import ndimage as nd
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else "D:/azr_store/island_rock"
-SRC = sys.argv[2] if len(sys.argv) > 2 else "D:/azr_store/assets_source/terrain/islands_soft.bin"
+OUT = sys.argv[1] if len(sys.argv) > 1 else "D:/Azure_Unreal/ue_import/island_rock"
+SRC = sys.argv[2] if len(sys.argv) > 2 else "D:/Azure_Unreal/ue_import/terrain/islands_soft.bin"
 N0, B, OFF, Z0 = 606, 16625.0, 0, -100.0            # El Hierro（AzrIslandData.generated.h）
 CX, CY = 4000.0, -6000.0                             # 島中心：UE X（北）、Y（東），公尺
 K = 4                                                # 底網格：每格切幾份（13.7 m）

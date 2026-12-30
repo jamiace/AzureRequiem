@@ -2,9 +2,9 @@
 # 用法：python -I tools/predeploy-gate.py <版號> --cold <冷開紀錄資料夾> <冷開紀錄資料夾> [--regress <比對輸出資料夾>] [--no-visual-change]
 #   1. store-check（GitHub 只放原始碼）
 #   2. 冷快取首開關卡：tools/cold-gate-check.py（預覽器與一般遊戲各一份紀錄）
-#   3. 畫面關卡：tools/visual-gate-check.py <版號>（D:\azr_store\visual_gate\<版號>\checklist.md 全部通過）
+#   3. 畫面關卡：tools/visual-gate-check.py <版號>（D:\Azure_Unreal\_work\visual_gate\<版號>\checklist.md 全部通過）
 #      這版完全沒改到畫面上看得到的東西時才可加 --no-visual-change 跳過，並在回報裡寫明。
-#   4. 回歸對照：tools/regress-check.py（預設 D:\azr_store\regress\<版號>\cmp）
+#   4. 回歸對照：tools/regress-check.py（預設 D:\Azure_Unreal\_work\regress\<版號>\cmp）
 import os, sys, subprocess
 
 T = os.path.dirname(os.path.abspath(__file__))
@@ -19,7 +19,7 @@ reg = take('--regress', 1)
 cold = []
 if '--cold' in args:
     i = args.index('--cold'); cold = [a for a in args[i + 1:] if not a.startswith('--')]
-reg = reg[0] if reg else os.path.join(r'D:\azr_store\regress', ver, 'cmp')
+reg = reg[0] if reg else os.path.join(r'D:\Azure_Unreal\_work\regress', ver, 'cmp')
 steps = [('store-check', [sys.executable, '-I', os.path.join(T, 'store-check.py')]),
          ('冷開關卡 3.5', [sys.executable, '-I', os.path.join(T, 'cold-gate-check.py')] + cold),
          ('回歸對照 3.7', [sys.executable, '-I', os.path.join(T, 'regress-check.py'), reg])]
