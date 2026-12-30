@@ -278,7 +278,7 @@ float AzrVol_Soft(float pix) { return pix + min(6.0 * max(pix - 1.5, 0.0), 110.0
 // soft：1＝照舊（遠處、薄層），0＝變實。鏡頭前約 50 m 內全部放軟、到 130 m 才全實（1080p），進出雲時才不會一格就換掉（只放軟一半時，爬升 16.7 秒實拍有一格跳動）【提案】
 float AzrVol_Ext(float s, float pix, float z, float den, float pit)
 {
-	if (AzrVolRedoneOn < 0.0) { const float tp = smoothstep(1170.0, 1260.0, z); return AZRV_EXT * den * smoothstep(-12.0 - 33.0 * tp - 0.35 * pix, 45.0 + 15.0 * tp + pix, s); }      // 照原樣：存的就是當時的消光；雲邊慢慢變濃，寬度照當時的濃度量的（抽 300 萬點）：雲底 −12～45 m，1,170～1,260 m 以上的雲頂更軟，−45～60 m
+	if (AzrVolRedoneOn < 0.0) { const float tp = smoothstep(1170.0, 1260.0, z), sk = smoothstep(1400.0, 1500.0, z) * (1.0 - smoothstep(1900.0, 2400.0, z)); return AZRV_EXT * den * smoothstep(-12.0 - 33.0 * tp - 45.0 * sk - 0.35 * pix, 45.0 + 15.0 * tp + 60.0 * sk + pix, s); }      // 照原樣：存的就是當時的消光；雲邊慢慢變濃，寬度照當時的濃度量的（抽 300 萬點）：雲底 −12～45 m，1,170～1,260 m 以上的雲頂更軟，−45～60 m；雲塔腳下那圈（1,500～1,900 m）再軟一倍，−90～120 m，不然每個雲堆都多一條亮邊、像摺痕（同機位跟當時的陽光比：起伏 .177 → .150，當時 .148）
 	float soft = max(smoothstep(0.6, 2.0, pix), 1.0 - smoothstep(0.3, 0.75, den)); soft = max(soft, 1.0 - smoothstep(47.0, 131.0, AzrVol_NearM(pix))); float w = 5.0 + pix, hard = smoothstep(0.3, 0.75, den) * (1.0 - smoothstep(-4.0, 22.0, pit)) * (1.0 - smoothstep(1.0, 2.5, pix));
 	float body = smoothstep(-0.35 * w, w, s) * lerp(lerp(0.5, 0.35, soft), 0.985, smoothstep(0.0, lerp(18.0, 50.0, soft), s)) + 0.015 * smoothstep(-40.0, 0.0, s) * (1.0 - smoothstep(0.8, 1.6, pix));
 	// 有飛機時：飛機一格飛 7～8 m，雲邊幾公尺就變濃，飛機兩格就從全白變全清楚（第二十份、27.9 秒連續拍）。鏡頭前的雲邊改成從外 70 m 到內 60 m 慢慢變濃，進出雲約八格。47～131 m 之間慢慢換回原來的雲邊，沒有飛機的錄影完全不變【提案】
