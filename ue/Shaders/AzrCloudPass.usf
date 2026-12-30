@@ -1578,6 +1578,11 @@ float3 AzrP_SeaFar(float3 dir, float3 cam, float3 H)
 	const float3 lo = H * (1.0 - c * k) + (r.rgb / AZRP_STORE * ap.a + (ap.rgb + AZR_FLATSKY_FLOOR * (1.0 - ap.a)) * c) * (k * View.PreExposure);
 	return lerp(H, lerp(lo, lerp(lo, lerp((r.rgb / AZRP_STORE * ap.a / max(c, 1e-3) + ap.rgb + AZR_FLATSKY_FLOOR * (1.0 - ap.a)) * View.PreExposure, H, AzrP_HighHaze(1.0e6)), saturate(c * 5.0)), hi), RingV.x);
 }
+// 下面兩個函式只拿和這一點差不多情況的點來平均：NearRef＝這一點被近雲（25～60 km 內）擋住幾成，-1＝全部都算。
+//   雲的尖端剛好冒出海平線時，左右的點都是亮的天，拿來算上下差會把尖端染成藍黑色（12-30 雲端 14,000 ft 日落）
+static float NearRef = -1.0;
+float AzrP_NearOf(float T, float t) { return t < 1.0e8 ? (1.0 - T) * (1.0 - smoothstep(25000.0, 60000.0, t)) : 0.0; }
+float AzrP_NearSame(float T, float t) { return NearRef < 0.0 ? 1.0 : saturate(1.0 - 2.0 * abs(AzrP_NearOf(T, t) - NearRef)); }
 // 雲後面的空氣最多扣到天空剩一成五：空氣表和天空表是兩張，剛日落時對不起來，照扣會扣成黑的【提案】
 float3 AzrP_BgMost(float3 Sky, float T) { return 0.85 * T * Sky; }
 // 這個方位、海平線正上方 0.06 和 0.2 度（假雲貼著海平線，再高就會看到雲後面偏黃的天；12-30 前是 0.15 和 0.35 度，剛日落時那裡比海平線亮，海平線下就多一條亮帶），畫面上看得到的樣子（近雲、圈雲、天、扣光都算進去），左右 1.6 度平均。a＝有幾成點看得到天空那一邊（被島、飛機擋住或在畫面外的不算）
@@ -1595,25 +1600,25 @@ float4 AzrP_Above(float3 dir, float3 cam, float3 H)
 		const float4 c = CloudTex.Load(int3(p, 0)); const float t1 = DistTex.Load(int3(p, 0)); const float k1 = t1 < 1.0e8 ? AzrFlatSky_Veil(t1 * CloudVeil) * (1.0 - FarNight) : 0.0;
 		// 扣光每一點各扣各的，和畫面上那一點同一個算法。以前十點平均完只扣正中間那一點的份：朝太陽時那裡扣最多，扣過頭，太陽正下方的海平線變成一條黑線（12-27 17:50、400 ft ROG）
 		const float3 S = AzrP_SkyAt(normalize(SvPositionToTranslatedWorld(float4(float2(p + ViewMin) + 0.5 + AaJit, 0.5, 1.0)) - cam));      // 那一點自己的天色。以前拿正 0 度的：剛日落時那裡暗，扣完空氣只剩一半，海平線下多一條暗紫的帶子（12-30）
-		float3 bg = 0.0, f = 0.0; [branch] if (UnderK.x > 0.0) f = AzrP_AirShade(p, float2(p + ViewMin) + 0.5 + AaJit, c.a, t1 < 1.0e8 ? lerp(t1, AzrP_RingAir(CamZ, SunZ, t1, e), RingV.x) : t1, bg);
-		sum += max(lerp(c.rgb * (View.PreExposure / AZRP_STORE), S * (1.0 - c.a), k1) + S * c.a - (f + min(bg, AzrP_BgMost(S, c.a) / View.PreExposure)) * View.PreExposure, 0.0); n += 1.0;
+		const float ks = AzrP_NearSame(c.a, t1); float3 bg = 0.0, f = 0.0; [branch] if (UnderK.x > 0.0) f = AzrP_AirShade(p, float2(p + ViewMin) + 0.5 + AaJit, c.a, t1 < 1.0e8 ? lerp(t1, AzrP_RingAir(CamZ, SunZ, t1, e), RingV.x) : t1, bg);
+		sum += max(lerp(c.rgb * (View.PreExposure / AZRP_STORE), S * (1.0 - c.a), k1) + S * c.a - (f + min(bg, AzrP_BgMost(S, c.a) / View.PreExposure)) * View.PreExposure, 0.0) * ks; n += ks;
 	}
 	return n < 0.5 ? 0.0 : float4(sum / n, saturate(n * 0.25));
 }
-// 從雲上面看：這個方位、海平線正下方 0.1 和 0.3 度，畫面上那排遠雲的顏色（遠霧、扣光都算進去），左右 1.6 度平均。a＝有幾成是雲（被飛機、近的山擋住或在畫面外的不算）
+// 從雲上面看：這個方位、海平線正下方 0.05 和 0.11 度（12-30 前是 0.1 和 0.3 度，那裡比海平線暗，3,200 m 日落時上下差 8 階，一條淡線橫過畫面），畫面上那排遠雲的顏色（遠霧、扣光都算進去），左右 1.6 度平均。a＝有幾成是雲（被飛機、近的山擋住或在畫面外的不算）
 float4 AzrP_BelowEdge(float3 dir, float3 cam, float3 H)
 {
 	const float2 h = normalize(dir.xy); const float SunZ = ResolvedView.AtmosphereLightDirection[0].z, up = smoothstep(1500.0, 3000.0, CamZ) * RingV.x; float3 sum = 0.0; float n = 0.0, all = 0.0;
 	UNROLL for (int i = 0; i < 10; i++)
 	{
-		const float a = float(i / 2 - 2) * 0.014, e = (i & 1) ? -0.0050 : -0.0018; const float2 g = float2(h.x - h.y * a, h.y + h.x * a);
+		const float a = float(i / 2 - 2) * 0.014, e = (i & 1) ? -0.0020 : -0.0008; const float2 g = float2(h.x - h.y * a, h.y + h.x * a);
 		const float4 clip = mul(float4(cam + float3(g, e) * 1.0e7, 1.0), ResolvedView.TranslatedWorldToClip); if (clip.w <= 0.0) continue;
 		const float2 uv = clip.xy / clip.w * float2(0.5, -0.5) + 0.5; if (any(uv <= 0.0) || any(uv >= 1.0)) continue;
 		const int2 p = int2(clamp(uv * ResolvedView.ViewSizeAndInvSize.xy - AaJit, 0.0, ResolvedView.ViewSizeAndInvSize.xy - 1.0)); if (SceneDepth.Load(int3(p + ViewMin, 0)).r > 1.0e-6) continue;      // 100 km 內有東西擋住。右邊也要夾住：以前剛好落在最後半個像素時讀到畫面外，拿到全黑，整條直線暗兩成、每 8 格閃一次（12-30）
 		const float4 c = CloudTex.Load(int3(p, 0)); const float t1 = DistTex.Load(int3(p, 0)); const float w = t1 < 1.0e8 ? 1.0 - c.a : 0.0; all += 1.0; if (w < 0.05) continue;
 		const float3 k1 = lerp(AzrFlatSky_Veil(t1 * CloudVeil).xxx, AzrP_HighHaze(t1), up) * (1.0 - FarNight * (1.0 - smoothstep(1500.0, 4000.0, CamZ)));
 		float3 bg = 0.0, f = 0.0; [branch] if (UnderK.x > 0.0) f = AzrP_AirShade(p, float2(p + ViewMin) + 0.5 + AaJit, c.a, lerp(t1, AzrP_RingAir(CamZ, SunZ, t1, e), RingV.x), bg);
-		sum += max(lerp(c.rgb * (View.PreExposure / AZRP_STORE), H * w, k1) - f * View.PreExposure, 0.0); n += w;
+		const float ks = AzrP_NearSame(c.a, t1); sum += max(lerp(c.rgb * (View.PreExposure / AZRP_STORE), H * w, k1) - f * View.PreExposure, 0.0) * ks; n += w * ks;
 	}
 	return n < 0.5 ? 0.0 : float4(sum / n, saturate(2.0 * n / all));
 }
@@ -1668,7 +1673,7 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	[branch] if (RingV.x > 0.0 && tc < 1.0e8) kc = lerp(kc, AzrP_HighHaze(tc) * night, smoothstep(1500.0, 3000.0, CamZ) * RingV.x);
 	// 雲洞裡的海先和同樣遠的雲化一樣多、化進同一個天色，再照 kb 接到遠雲，才不會雲變暖了、洞裡還是紫的（12-27 第三版 17:50）。海只有一個透明度，用綠的那條；加上去的天色三色各自算，不然近處的海會變紅（第四版）
 	const float3 kh = RingV.x > 0.0 && far < 1.6e7 ? AzrP_HighHaze(far) * ((1.0 - FarNight) * smoothstep(1500.0, 3000.0, CamZ) * smoothstep(0.05, 0.20, ResolvedView.AtmosphereLightDirection[0].z) * RingV.x) : 0.0;
-	const float w = RingV.x > 0.0 && far < 1.6e7 && dir.z < 0.0 ? (1.0 - smoothstep(2500.0, 4000.0, CamZ)) * RingV.x : 0.0; if (w > 0.0) kb = lerp(kb, AzrFlatSky_Veil(far * 1.6), w);      // 低空的遠海早一點化進正上方的雲：照原本 300 km，海平線下第 2～4 排還留一條比雲亮的淡色邊（12-27 白天 3,000 ft 雲端）。只照距離，整圈一樣高【提案】
+	const float w = RingV.x > 0.0 && far < 1.6e7 && (bSea || dir.z < 0.0) ? (1.0 - smoothstep(2500.0, 4000.0, CamZ)) * RingV.x : 0.0; if (w > 0.0) kb = lerp(kb, AzrFlatSky_Veil(far * 1.6), w);      // 低空的遠海早一點化進正上方的雲：照原本 300 km，海平線下第 2～4 排還留一條比雲亮的淡色邊（12-27 白天 3,000 ft 雲端）。只照距離，整圈一樣高【提案】。海一律算：深度圖是偏過的鏡頭畫的，海平線剛好落在像素正中間時，那一排是海、視線卻在 0 度上，以前沒算到，整排暗 10 階、閃一格（12-30 雲端 500 ft 日落、鏡頭上下看）
 	[branch] if (w * RingV.w > 0.0 && far > 25000.0) kb += (1.0 - kb) * w * RingV.w * AzrP_SeaHaze(dir, far, cam);
 	[branch] if (max(max(kb, kc.b), kh.b) > 0.001)
 	{
@@ -1696,14 +1701,14 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	// 太陽低、從雲上面看：海平線上最後 .55 度漸漸換成下面那排遠雲現在的顏色，再往上回到貼的那層和天自己的顏色。不換的話，貼的那層是橘紅、下面的雲海是藍白，一條直線切開，像貼了一條帶子（12-28 13,000 和 30,000 ft ROG，上下差 30～52 階）。
 	//   貼的那層還是五成（導演 12-28 定的）；換的是這一條的底色。白天只差 4～14 階，不動【提案】
 	// 前面有近的雲（人在中層雲裡、雲塔擋在前面，nw＝佔幾成）時不能整片換：.55 度內硬轉，畫面正中間會多一條橫線（12-30，7,000 m 雲裡 17:45 差 15～20 階）。改成把上下差的那一點加上去，2.9 度內慢慢收完，雲自己的明暗留著【提案】
-	const float low = RingV.x > 0.0 && far >= 1.6e7 ? smoothstep(2000.0, 3500.0, CamZ) * (1.0 - smoothstep(0.10, 0.25, ResolvedView.AtmosphereLightDirection[0].z)) * RingV.x : 0.0, nw = tc < 1.0e8 ? (1.0 - a0) * (1.0 - smoothstep(25000.0, 60000.0, tc)) : 0.0;
+	const float low = RingV.x > 0.0 && far >= 1.6e7 ? smoothstep(2000.0, 3500.0, CamZ) * (1.0 - smoothstep(0.10, 0.25, ResolvedView.AtmosphereLightDirection[0].z)) * RingV.x : 0.0, nw = AzrP_NearOf(a0, tc);
 	const float seam = low * (1.0 - nw) * (1.0 - smoothstep(0.0, 0.0096, dir.z)), soft = low * nw * (1.0 - smoothstep(0.0, 0.05, dir.z)) * saturate(dir.z * ResolvedView.ViewSizeAndInvSize.y / (2.0 * ResolvedView.ClipToView[1][1]) + 0.5);      // 最後那個：深度圖是鏡頭偏過的，海平線下第一排有時也算成天空；上面第一排全加、下面第一排不加，不然多一條亮線（+10）
 	[branch] if (max(seam, soft) > 0.002)
 	{
 		// 太陽正下方左右 8 度只換四成（18 度外全換）：那裡貼著雲海的金光要留著
 		const float3 L = ResolvedView.AtmosphereLightDirection[0].xyz; const float gold = smoothstep(0.951, 0.990, dot(normalize(dir.xy), L.xy / max(length(L.xy), 1e-4))) * smoothstep(-0.05, 0.0, L.z);
 		const float3 H = AzrP_Horizon(dir); const float4 b = AzrP_BelowEdge(dir, cam, H);
-		[branch] if (soft > 0.002) { const float4 c = AzrP_Above(dir, cam, H); Out.rgb = max(Out.rgb + (b.rgb - c.rgb) * (soft * b.a * c.a), 0.0); }
+		[branch] if (soft > 0.002) { NearRef = nw; const float4 c = AzrP_Above(dir, cam, H), b1 = AzrP_BelowEdge(dir, cam, H); NearRef = -1.0; Out.rgb = max(Out.rgb + (b1.rgb - c.rgb) * (soft * b1.a * c.a), 0.0); }
 		const float g = seam * b.a * (1.0 - 0.6 * gold); Out.rgb = lerp(Out.rgb, b.rgb, g); Out.a *= 1.0 - g;
 	}
 	// 網頁版只加在天空、島和海前面；這裡貼海平線的遠雲（25～60 km 漸入）也加同一份空氣的亮：不加的話天全白，那一排雲還是黑的，海平線上會多一條黑線【提案】
