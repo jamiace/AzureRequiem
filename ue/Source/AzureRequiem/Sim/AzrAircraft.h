@@ -72,7 +72,7 @@ public:
   double lastHitTime = -99;
   double bumpCd = 0;
   double invulUntil = 0;
-  /** 第三關隧道用（保留欄位） */
+  /** 第三關：玩家上一刻在哪一管隧道裡、時間 */
   int tunBore = -1;
   double tunT = -99;
   Aircraft* lastHitBy = nullptr;
@@ -89,12 +89,17 @@ public:
   bool leftRaven = false;         // Stingray：放掉 RAVEN 1 的那一批
   bool swUnit = false;            // SpecialWeapons：特殊兵裝放出來的單元（SERAPH、SIREN）
   Missile* swM = nullptr;         // SpecialWeapons.w_SERAPH：這個單元正在攔截的敵彈
-  bool noTerrain = false;         // 關卡導演自己避地形（第三關 Hastur；第一、二關不用）
+  bool noTerrain = false;         // 關卡導演自己避地形（第三關 Hastur）
   Sim* __sim = nullptr;           // 玩家：HUD 讀特殊兵裝的狀態用
   std::optional<Vector3> frozenVel; std::optional<double> frozenSpeed;      // Sim.step：作弊凍結時保存的速度
   std::vector<std::function<void(double)>> swAfter;                       // SpecialWeapons.afterFlight 的掛鉤
   bool s2Guard = false; double s2GuardUntil = 0, s2GuardF = 0, s2GuardNext = 0; Vector3 s2GuardOff;   // Stingray.updateUavGuard
-  // （第三關：ysTrueAlly、ysReach、m3Home、m3Center、cityDef 省略）
+  // ---- 第三關
+  bool ysTrueAlly = false;        // Yellow Sigh 控制中的友軍
+  Aircraft* forceTarget = nullptr; double ysReach = 1;      // 被控制時只打這個目標；偵測／飛彈射程倍率
+  std::string m3Home;             // 原本的呼號
+  bool m3Center = false;          // 國際會議中心
+  bool cityDef = false;           // 屋頂上的城市防空（跟著倒塌的建築落下）
   /** 打靶場的標靶（RangeTarget）：不扣血、不會被擊墜，打到只呼叫 onHit */
   bool rangeTarget = false;
   std::function<void(double amount, Aircraft* source, const std::string& cause)> onHit;

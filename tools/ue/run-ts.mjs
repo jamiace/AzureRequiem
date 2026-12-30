@@ -20,10 +20,31 @@ const p = Math.pow; Math.pow = (a, b) => b === 2 ? a * a : b === 0.5 ? Math.sqrt
 const round = process.env.AZR_ROUND_MATH ? { banner: { js: roundMath }, supported: { 'exponent-operator': false } } : {};
 const synth = fs.readFileSync(path.resolve('tools/ue/synthBin.js'), 'utf8');
 try {
+// AZR_S3=1（第三關的比對，export-s3.ts）：真的地形、建築不進 repo，換成用算式做的山坡、合成的城市和匯出好的單位表。遊戲規則的程式一行都不改
+const S3 = { 'terrain.ts': (s) => s.replaceAll('visualHeight(terrainHeightSigned(x, z))', 's3Height(x, z)') + `
+function s3Height(x, z) { return (globalThis as any).__s3Height(x, z); }`,
+  'd03Geo.ts': (s) => s.replace('export function d03Struct(): D03Struct {', 'export function d03Struct(): D03Struct {\n  return (globalThis as any).__s3Struct();'),
+  'Buildings.ts': (s) => s + '\nexport const s3Index = () => ({ S: index().S, skip: TUN_SKIP });',
+  'D03.ts': (s) => {
+    const rows = JSON.parse('[' + [...fs.readFileSync('ue/Source/AzureRequiem/Sim/AzrD03Data.generated.h', 'utf8').matchAll(/^    \{ ("(?:ship|aagun|sam)".*) \},$/gm)].map((m) => '[' + m[1] + ']').join(',') + ']');
+    if (rows.length < 200) throw new Error('讀不到 AzrD03Data.generated.h 的單位表');
+    return s.replace('export function d03Ground(startIndex: number): GroundUnit[] {', `export function d03Ground(startIndex: number): GroundUnit[] {
+  return (${JSON.stringify(rows)} as any[]).map(([kind, cs, x, , z, yaw, city, r, a, dir], i) => {
+    const g = new GroundUnit(kind, 'ally', startIndex + i); g.callsign = cs; if (city) (g as any).cityDef = true;
+    if (dir) g.path = { cx: x, cz: z, r, a, dir }; else { g.state.pos.set(x, topHeight(x, z) + (kind === 'sam' ? 3 : 2.5), z); g.yaw = yaw; }
+    return g;
+  });`);
+  } };
+const s3Plugin = { name: 's3', setup(b) {
+  b.onLoad({ filter: /[\\/]src[\\/](world[\\/](terrain|d03Geo)|render[\\/]Buildings|game[\\/]D03)\.ts$/ }, (a) => {
+    const s = fs.readFileSync(a.path, 'utf8'), o = S3[path.basename(a.path)](s); if (o === s) throw new Error('換不掉 ' + a.path);
+    return { contents: o, loader: 'ts', resolveDir: path.dirname(a.path) };
+  });
+} };
 await build({
   entryPoints: [path.resolve(entry)], bundle: true, platform: 'node', format: 'cjs', outfile: out, logLevel: 'warning',
   loader: { '.json': 'json' }, ...round,
-  plugins: [{
+  plugins: [...(process.env.AZR_S3 ? [s3Plugin] : []), {
     name: 'stub-assets', setup(b) {
       b.onResolve({ filter: /assets\// }, (a) => ({ path: path.basename(a.path), namespace: 'azr-stub' }));
       b.onLoad({ filter: /.*/, namespace: 'azr-stub' }, (a) => {
