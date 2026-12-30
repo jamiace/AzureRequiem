@@ -120,6 +120,7 @@ struct Play {
     static const double Every = std::getenv("AZR_TRACE") ? std::atof(std::getenv("AZR_TRACE")) : 5; if (!human || !std::getenv("AZR_TRACE") || sim->time - traced < Every) return; traced = sim->time; const Aircraft& p = *sim->player; std::string s = human->note + "｜" + p.ai->note + " 血" + f1(p.hp) + " 速" + f1(p.state.speed) + " 高" + f1(p.pos().y) + " 砲" + f1(p.weapons->gunAmmo);
     for (const auto& w : p.weapons->slots) s += " " + w.def->id + f1(w.ammo);
     if (sim->m3 && sim->m3->hastur) { const auto& h = *sim->m3->hastur; s += " H" + f1(100 * sim->m3->hasturFrac()) + "% C" + f1(100 * sim->m3->centerFrac()) + "% " + sim->m3->flyMode() + f1(sim->m3->pathIndex()) + "速" + f1(h.state.speed) + "實" + f1(h.pos().distanceTo(hWas) * 60) + (h.plasmaOn() ? "漿" : "") + " 距" + f1(h.pos().distanceTo(p.pos())) + " 誤擊" + f1(sim->m3->ffCount) + " 丟" + f1(sim->m3->lostT); }
+    if (sim->s2) { const auto& b = *sim->s2; s += " " + b.stage + " 第" + f1(b.phase) + "段"; if (b.hull) s += " 本體" + f1(100 * b.hull->hp / b.hull->maxHp) + "% 距" + f1(b.hull->pos().distanceTo(p.pos())); int n = 0; for (const auto* q : b.parts) if (!q->isHull() && q->active() && b.partAllowed(*q)) n++; s += " 可打" + f1(n) + " 架" + f1(sim->enemiesOnField()); if (p.target) s += " 打" + p.target->label(); }
     Log("代飛", s);
   }
   bool follow = false; std::deque<FlightState> trail;
@@ -137,7 +138,7 @@ struct Play {
       if (t == "music") Log("配樂", std::to_string(e.cue) + (e.hold ? "（先不換）" : "")); else if (t == "objective") { Log("任務目標", e.zh); if (e.zh.empty() || e.en.empty()) Bad("任務目標缺中文或英文", e.en + e.zh); }
       else if (t == "wave") { Log("波次", std::to_string(e.wave) + "，" + std::to_string(e.count) + " 架，從 " + e.dirName); last = sim->time; }
       else if (t == "destroyed" && e.victim) { Log("擊墜", (e.killer ? e.killer->label() : std::string("（沒有人）")) + " → " + e.victim->label() + "（" + e.cause + "）"); last = sim->time; }
-      else if (t == "damage") last = sim->time; else if (t == "resupply") { Log("補給", "飛出戰場"); if (sim->s2) { sim->s2->resupplyDone(std::nullopt, std::nullopt); Log("補給", "回來"); } } else if (t == "result") Log("結果", sim->result + " " + sim->resultReason);
+      else if (t == "damage") last = sim->time; else if (t == "resupply") { Log("補給", "飛出戰場"); if (sim->s2) { if (human) { const auto L = sim->player->loadout; const char* B = std::getenv("AZR_LOAD2"); const std::string l = B ? B : ""; const size_t c = l.find(','); if (B) sim->s2->resupplyDone(l.substr(0, c), l.substr(c + 1)); else sim->s2->resupplyDone(L.sp1, L.sp2); } else sim->s2->resupplyDone(std::nullopt, std::nullopt); Log("補給", "回來"); } } else if (t == "result") Log("結果", sim->result + " " + sim->resultReason);
       else if (t == "scene") { std::string s; for (auto& x : e.ids) { s += x + " "; std::string id = x.substr(0, x.find('#')); if (LINES()[id].isNull() && id.find('{') == std::string::npos) Bad("腳本指到不存在的台詞", x); } Log("台詞組", s); last = sim->time; }
       else if (t.rfind("m3", 0) == 0 && t != "m3Laser") Log("HASTUR", t + (e.on ? " 開" : ""));
       else if (t.rfind("s2", 0) == 0 && t != "s2lockTone" && t != "s2jam" && t != "s2splash" && t != "s2ripple" && t != "s2beamHit") Log("ANZU", t + " " + e.phase + (e.partUnit ? " " + e.partUnit->label() : ""));

@@ -2,6 +2,7 @@
 //   只碰玩家自己的操縱桿、扳機、選兵裝、選目標，做的事都是人用手把做得到的；敵人、武器、規則一個都不改。
 //   掛在 Sim::playerManual（自動飛行算完之後、飛行之前）。平常照內建自動飛行，下面這幾段才接手：
 //   第三關 往隧道、隧道裡：照 Hastur 走的那條線飛，跟在 700～1,000 m 後面，順便打；城市段：咬後面、近距離才射、省彈
+//   第二關 ANZU 段：機體剩不到一半、或飛彈快沒了就飛出戰場補給（內建自動飛行要等全部打光才走，常常拖到被打下來）
 //   工具：tools/ue/playthrough（模式 human）；Unreal：-AzrBattleAI -AzrHuman
 #pragma once
 #include "../Sim/AzrAIController.h"
@@ -9,17 +10,19 @@
 #include "../Sim/AzrHastur.h"
 #include "../Sim/AzrM3Geo.h"
 #include "../Sim/AzrSim.h"
+#include "../Sim/AzrStingray.h"
 #include "../Sim/AzrTerrain.h"
 
 namespace azr { namespace sim {
 
 class TestPilot {
 public:
+  double LeaveHp = .5, LeaveAmmo = .12;      // 第二關什麼時候回去補給
   std::string note;                      // 現在在做什麼（紀錄用）
   void Step(Sim& s, Aircraft& a) {
     dt = clamp(s.time - was, 1e-3, 0.1); was = s.time; sim = &s; ac = &a; note.clear();
     if (!s.result.empty() || s.cine()) return;
-    if (s.m3) Stage3(*s.m3);
+    if (s.m3) Stage3(*s.m3); else if (s.s2) Stage2(*s.s2);
   }
 
 private:
@@ -60,6 +63,20 @@ private:
   void Gun(const Aircraft& t, double R) {
     if (R > 1300) return; Vector3 lead; gunSolution(*ac, t, lead); lead.sub(ac->pos()); const double d = std::max(1., lead.length()); lead.divideScalar(d);
     if (Off(lead) < std::max(.008, (t.radius() * .7) / d)) ac->cmdGun = true;
+  }
+
+  // ------------------------------------------------------------ 第二關
+  bool leaving = false;
+  void Stage2(StingrayDirector& b) {
+    if (b.stage != "boss" || !ac->active()) { leaving = false; return; }
+    double left = 0, full = 0; for (const auto& w : ac->weapons->slots) { left += w.ammo * w.def->damage; full += w.maxAmmo * w.def->damage; }
+    const double hp = ac->hp / ac->maxHp, k = full > 0 ? left / full : 0;
+    if (!leaving && (hp < LeaveHp || k < LeaveAmmo)) leaving = true; else if (leaving && hp > .95 && k > .95) leaving = false;
+    if (!leaving) return;
+    note = "回去補給"; if (Danger() || ac->ai->note.rfind("BEAM", 0) == 0 || ac->ai->note == "PULL UP" || ac->ai->note == "HULL AVOID") return;
+    const Vector3& p = ac->pos(); Vector3 d; if (std::fabs(p.x) > std::fabs(p.z)) d.set(p.x > 0 ? 1 : -1, 0, 0); else d.set(0, 0, p.z > 0 ? 1 : -1);      // 最近的邊
+    if (b.hull) { Vector3 r; r.subVectors(b.hull->pos(), p); r.y = 0; if (r.length() < 6000 && r.normalize().dot(d) > .3) { Vector3 e(-d.z, 0, d.x); if (e.dot(r) > 0) e.multiplyScalar(-1); d.copy(e); } }      // ANZU 擋在那個方向就先繞開
+    d.y = clamp((9000 - p.y) / 9000, -.25, .25); d.normalize(); Steer(d, true); Speed(900); ac->cmdFire = ac->cmdGun = false;
   }
 
   // ------------------------------------------------------------ 第三關
