@@ -184,7 +184,7 @@ function aside(l: { p: Float32Array; hw?: number }, B: (typeof L)[0], sd = 1, cl
 /** 北側洞口外的山路：原本貼地橫過台64，新的引道和填土把它切成兩截（路端斜斜斷在草地上）。改成往北 110 m，從兩座高架底下穿過去（離橋墩 26 m 以上），再接回西邊原來的路。
     from、to＝原本那條路上換掉的那一段的兩端；ERASED＝原本畫在地面上的那一段，roads.py 把它從道路圖裡擦掉（<輸出>/roads_erase.json） */
 const REROUTE = [{ from: [-1403, 11037], to: [-1600, 11088], via: [-1427, 11034, -1455, 11040, -1492, 11064, -1530, 11085, -1566, 11091] }];
-export const ERASED: { p: number[]; r: number }[] = [];
+export const ERASED: { p: number[]; r: number; all?: number }[] = [];
 function reroute(lines: { p: Float32Array; hw?: number }[]): number {
   let n = 0;
   for (const R of REROUTE) for (const l of lines) {
@@ -204,6 +204,12 @@ export function detour(lines: { p: Float32Array }[]): string {
     for (let k = 0; k < o.length; k += 2) { const c = loc(o[k], o[k + 1]); if (!c) continue; const t = Math.min(1, Math.max(0, (135 - Math.abs(c[1])) / 70)), w = t * t * (3 - 2 * t) * UP; o[k] += ux * w; o[k + 1] += uz * w; }
     for (let i = 0; i < 24; i++) { const q = o.slice(); for (let k = 2; k + 3 < o.length; k += 2) if (loc(q[k], q[k + 1])) { o[k] = (q[k - 2] + 2 * q[k] + q[k + 2]) / 4; o[k + 1] = (q[k - 1] + 2 * q[k + 1] + q[k + 3]) / 4; } }      // 轉角磨圓
     l.p = Float32Array.from(o); MOVED.push(l); aside(l, B); aside(l, A, -1, HW + 62, HW + 90);
+    // 讓開之後會留下折角：再磨圓；原本畫在地面上、離新路 8 m 以上的那一段擦掉（不然山坡上還有一條被台64 切斷的舊路）
+    const v: number[] = [], Z = l.p; let left = 0; for (let k = 0; k + 3 < Z.length; k += 2) { const d = Math.hypot(Z[k + 2] - Z[k], Z[k + 3] - Z[k + 1]); if (!loc(Z[k], Z[k + 1])) { v.push(Z[k], Z[k + 1]); left = 0; continue; } for (; left < d; left += 6) v.push(Z[k] + (Z[k + 2] - Z[k]) * left / d, Z[k + 1] + (Z[k + 3] - Z[k + 1]) * left / d); left -= d; } v.push(Z[Z.length - 2], Z[Z.length - 1]);
+    for (let i = 0; i < 24; i++) { const q = v.slice(); for (let k = 2; k + 3 < v.length; k += 2) if (loc(q[k], q[k + 1])) { v[k] = (q[k - 2] + 2 * q[k] + q[k + 2]) / 4; v[k + 1] = (q[k - 1] + 2 * q[k + 1] + q[k + 3]) / 4; } } l.p = Float32Array.from(v);
+    const far = (x: number, z: number) => { let b = 1e9; for (let k = 0; k + 3 < v.length; k += 2) { const dx = v[k + 2] - v[k], dz = v[k + 3] - v[k + 1], t = Math.max(0, Math.min(1, ((x - v[k]) * dx + (z - v[k + 1]) * dz) / (dx * dx + dz * dz || 1))); b = Math.min(b, Math.hypot(x - v[k] - dx * t, z - v[k + 1] - dz * t)); } return b; }, gone: number[] = [];
+    for (let k = 0; k + 3 < P.length; k += 2) { const n = Math.max(1, Math.ceil(Math.hypot(P[k + 2] - P[k], P[k + 3] - P[k + 1]) / 2)); for (let i = 0; i < n; i++) { const x = P[k] + (P[k + 2] - P[k]) * i / n, z = P[k + 1] + (P[k + 3] - P[k + 1]) * i / n; if (far(x, z) > 8) gone.push(x, z); } }
+    if (gone.length > 4) ERASED.push({ p: gone, r: ((l as any).hw ?? 10) + 8, all: 1 });
   }
   return `南側橫過洞口的小路改道 ${n} 條；北側從高架底下穿過去 ${nr} 條`;
 }
