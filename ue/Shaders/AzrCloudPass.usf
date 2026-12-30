@@ -1516,7 +1516,10 @@ float2 AaJit;      // 引擎這一格把鏡頭偏了幾個像素（同 CloudCS �
 float AzrP_End(int2 px, float2 svJ, float3 dir, out bool bSea)
 {
 	const float3 rel = SvPositionToTranslatedWorld(float4(svJ, max(SceneDepth.Load(int3(px + ViewMin, 0)).r, 1e-12), 1.0)) - ResolvedView.TranslatedWorldCameraOrigin; const float far = length(rel) * 0.01;
-	bSea = far < 1.6e7 && CamZ + rel.z * 0.01 < 5.0 + far * 2.0e-5; return bSea ? (dir.z < -6.0e-8 ? min(CamZ / -dir.z, 1.4e7) : 1.4e7) : far;
+	bSea = far < 1.6e7 && CamZ + rel.z * 0.01 < 5.0 + far * 2.0e-5;
+	// 海平線那一排：深度圖是偏過的，同一排有時讀到天、有時讀到海，每 19 格暗一格（12-30 雲端 1,401 ft 日落後，-3 階）。照沒偏的視線決定：0 度以上是天、以下是海
+	[branch] if (any(AaJit != 0.0)) { if (bSea && dir.z >= -6.0e-8) { bSea = false; return 2.0e7; } bSea = bSea || (far >= 1.6e7 && dir.z < -6.0e-8); }
+	return bSea ? (dir.z < -6.0e-8 ? min(CamZ / -dir.z, 1.4e7) : 1.4e7) : far;
 }
 // 傳回雲前面那份，Bg＝背後透過來那份（海換成海平線上方的樣子時，那幾成不用再扣）。兩份加起來＝整條視線要扣的
 float3 AzrP_AirShade(int2 px, float2 sv, float T, float tCloud, out float3 Bg)
@@ -1663,8 +1666,9 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	const float a0 = Out.a;      // 雲後面透過去幾成（後面遠霧會再改 Out.a）
 	// 引擎每一格把鏡頭偏不到一個像素（給 TSR 用）。雲和海不套 TSR（NoAaPS 直接拿這一格），這裡的遠霧、扣光也要照沒偏的視線算，不然整排海平線每格一起變亮變暗（導演 12-30：「海平線會不斷閃動」；雲端量到第 791 排每 8 格重複一次、差 3 階）。
 	//   雲後面透出來的天空 NoAaPS 會移回去，所以照雲佔幾成來挪；海全挪
-	const float3 cam = ResolvedView.TranslatedWorldCameraOrigin; bool bSea; AzrP_End(px, SvPos.xy, 0.0, bSea); const float2 sv = SvPos.xy + AaJit * (bSea ? 1.0 : 1.0 - Out.a);
-	const float3 dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam); bool bSea1; const float far = AzrP_End(px, SvPos.xy, dir, bSea1); const float3 relJ = SvPositionToTranslatedWorld(float4(SvPos.xy, max(SceneDepth.Load(int3(px + ViewMin, 0)).r, 1e-12), 1.0)) - cam;
+	const float3 cam = ResolvedView.TranslatedWorldCameraOrigin, relJ = SvPositionToTranslatedWorld(float4(SvPos.xy, max(SceneDepth.Load(int3(px + ViewMin, 0)).r, 1e-12), 1.0)) - cam;
+	bool bSea; const float far = AzrP_End(px, SvPos.xy, normalize(SvPositionToTranslatedWorld(float4(SvPos.xy + AaJit, 0.5, 1.0)) - cam), bSea); const bool bFill = far >= 1.6e7 && length(relJ) < 1.6e9;      // bFill＝該是天，畫面上卻畫到海：後面補上那裡的天色
+	const float2 sv = SvPos.xy + AaJit * (bSea || bFill ? 1.0 : 1.0 - Out.a); const float3 dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam);
 	float3 shade = 0.0, bg = 0.0; [branch] if (UnderK.x > 0.0) { shade = AzrP_AirShade(px, sv, Out.a, tc < 1.0e8 ? lerp(tc, AzrP_RingAir(CamZ, ResolvedView.AtmosphereLightDirection[0].z, tc, dir.z), RingV.x) : tc, bg) * View.PreExposure; bg *= View.PreExposure; [branch] if (!bSea && abs(dir.z) < 0.1 && far > 100000.0) bg = min(bg, AzrP_BgMost(AzrP_SkyAt(dir), Out.a)); }
 	// 遠霧：海、島和雲越遠越換成海平線的天空色，平的海和天空之間沒有線
 	float kb = far < 1.6e7 ? AzrFlatSky_Veil(far) * lerp(1.0 - FarNight, 1.0, RingV.x) : 0.0; float3 kc = tc < 1.0e8 ? AzrFlatSky_Veil(tc * CloudVeil) * (1.0 - FarNight * (1.0 - smoothstep(1500.0, 4000.0, CamZ))) : 0.0;      // 天空球在 20,000 km、海最遠 14,000 km：比 16,000 km 遠的就是天空
@@ -1697,6 +1701,7 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 		const float4 A = AzrP_AirRead(cam, bSea ? dir * (far * 100.0) : relJ); const float tr = clamp(A.a, 0.05, 0.9999), k = pow(tr, lerp(AirThin, 1.0, smoothstep(20000.0, 60000.0, far)) - 1.0), air = (1.0 - tr * k) / (1.0 - tr);
 		shade *= lerp(1.0, air, Out.a); Out.rgb += A.rgb * (Out.a * (air - k) * View.PreExposure); Out.a *= k;      // 空氣薄了，雲底下要扣的光也照樣少；雲擋住幾成，那幾成照舊扣
 	}
+	[branch] if (bFill) { Out.rgb += AzrP_SkyAt(dir) * Out.a; Out.a = 0.0; }
 	Out.rgb -= shade;      // 最後才扣：扣的是整條視線的空氣（雲、海、天空都一樣扣），先扣再換成霧，雲邊會少扣一圈，變成一條細亮線（12-27 3,000 ft 雲端 Unreal）
 	// 太陽低、從雲上面看：海平線上最後 .55 度漸漸換成下面那排遠雲現在的顏色，再往上回到貼的那層和天自己的顏色。不換的話，貼的那層是橘紅、下面的雲海是藍白，一條直線切開，像貼了一條帶子（12-28 13,000 和 30,000 ft ROG，上下差 30～52 階）。
 	//   貼的那層還是五成（導演 12-28 定的）；換的是這一條的底色。白天只差 4～14 階，不動【提案】
