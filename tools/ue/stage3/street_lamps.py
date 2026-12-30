@@ -82,10 +82,14 @@ def under_decks(L, src, room=1.0, least=5.0):
 
 
 def in_main(L, src, assets, depth=4.0):
-    """站在主要道路裡面（離路緣 depth 公尺以上）的燈整盞拿掉：街道從主要道路底下穿過、兩條主要道路併在一起時，桿子會站在車道上"""
+    """站在主要道路裡面（離標線的路緣 depth 公尺以上）的燈整盞拿掉：街道從主要道路底下穿過、兩條主要道路併在一起時，桿子會站在車道上。
+    路緣照著色器 AzrS3_MainRoad 的算法：有標線的照半寬（單向的柏油比標線寬約 5 公尺，照柏油算會把路邊好好的整排燈拿掉），沒標線的照柏油邊"""
     import main_lamps as M; from PIL import Image; from scipy.ndimage import map_coordinates
-    rd = (np.asarray(Image.open(assets + "/roads.png").convert("RGB"))[..., 0].astype(np.float32) - 128) / 8; d = map_coordinates(rd, [(-L[:, 0] - M.Z0) / M.G - .5, (L[:, 1] - M.X0) / M.G - .5], order=1, mode="constant", cval=99)
-    dz = np.abs(L[:, 2] - M.height(src + "/stage3_height.bin")(L[:, 0], L[:, 1])); bad = (d < -depth) & (dz < 4) & (L[:, 4] > 0); print("站在主要道路裡面：拿掉 %d 盞" % bad.sum()); return L[~bad]
+    a = np.asarray(Image.open(assets + "/roadmark.png").convert("RGB")).astype(np.float32); rd = (np.asarray(Image.open(assets + "/roads.png").convert("RGB"))[..., 0].astype(np.float32) - 128) / 8; hw = (a[..., 2] - 128 * (a[..., 2] > 127.5)) / 4; off = a[..., 0] / 4 - 32
+    y, x = (-L[:, 0] - M.Z0) / M.G - .5, (L[:, 1] - M.X0) / M.G - .5; at = lambda q: map_coordinates(q, [y, x], order=1, mode="constant", cval=99); i, j = np.floor(y).astype(int).clip(0, rd.shape[0] - 2), np.floor(x).astype(int).clip(0, rd.shape[1] - 2)
+    C = [(i + u, j + v) for u in (0, 1) for v in (0, 1)]; h, o = np.stack([hw[c] for c in C]), np.stack([off[c] for c in C]); one = (np.ptp(h, axis=0) < 0.6) & (h.min(0) >= 1) & (np.ptp(o, axis=0) < 14)      # 四格是同一條路：內插；不是：取離路緣最近的
+    cd = np.where(one, h.mean(0) - np.abs(at(off)), np.where((h >= 1).any(0), np.where(h >= 1, h - np.abs(o), 99).min(0), -at(rd)))
+    dz = np.abs(L[:, 2] - M.height(src + "/stage3_height.bin")(L[:, 0], L[:, 1])); bad = (cd > depth) & (-at(rd) > depth) & (dz < 4) & (L[:, 4] > 0); print("站在主要道路裡面：拿掉 %d 盞" % bad.sum()); return L[~bad]
 
 
 def main(src, dst, extra=None, assets=None):
