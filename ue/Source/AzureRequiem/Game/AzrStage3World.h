@@ -26,5 +26,5 @@ public:
 
 private:
 	int32 Aim[3] = {-1, -1, -1};
-	TWeakObjectPtr<AAzrStage3Actor> Map; TMap<int32, int32> Region; int32 Center = -1, Lovers = -1; class AAzrStage3Detail* Detail() const; mutable TWeakObjectPtr<AActor> Look;      // Look＝會議中心、情人橋那一個 TFunction<double(double, double)> Was; bool bTook = false;
+	TWeakObjectPtr<AAzrStage3Actor> Map; TMap<int32, int32> Region; int32 Center = -1, Lovers = -1; class AAzrStage3Detail* Detail() const; mutable TWeakObjectPtr<AActor> Look; TFunction<double(double, double)> Was; bool bTook = false;      // Look＝會議中心、情人橋那一個
 };
