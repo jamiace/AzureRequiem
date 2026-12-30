@@ -60,7 +60,7 @@ namespace
 	{
 		FString File, LateFirst; TStaticArray<int32, 2000> Hist{InPlace, 0}; double FrameMax = -1;      // 飛的時候每一張花幾毫秒（半毫秒一格）：平均張數看不出頓
 		TArray<FString> Old; TFuture<void> Writing; FString Ver; double FlyAt = -1, NextPlay = 0; int32 Step = 0, Skies = 0; int64 VramPeak = -1, SharedPeak = -1;      // Old＝之前幾次開的那幾行
-		FIntPoint View{0, 0}; TArray<float> Secs; double SecAt = 0, Warm = 0; WarmAt = 0; int32 SecFrames = 0;      // Secs＝起飛後每一秒的張數（只寫進 -AzrRunRecord 的檔）；Warm＝飛這麼多秒以後，最慢 1% 和最慢一張才開始算
+		FIntPoint View{0, 0}; TArray<float> Secs; double SecAt = 0, Warm = 0, WarmAt = 0; int32 SecFrames = 0;      // Secs＝起飛後每一秒的張數（只寫進 -AzrRunRecord 的檔）；Warm＝飛這麼多秒以後，最慢 1% 和最慢一張才開始算
 		int64 LateAt = 0; int32 Late = 0; double Last = 0, Wrote = 0, Stall = 0, CompileSec = -1, FlySec = 0, CompilePeak = -1, FlyLow = -1; int32 Most = 0, Left = 0, Frames = 0; uint64 Made = 0, MadeWhenFlying = 0; bool bFlying = false, bClean = false; FVector Eye = FVector::ZeroVector, From = FVector::ZeroVector;
 
 		// 修當機那組寫的：玩的時候真的漏編，一次一行（AzrPsoPlan.cpp）。檔案會一直接下去，只算這一趟多出來的
