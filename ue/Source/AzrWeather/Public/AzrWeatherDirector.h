@@ -44,6 +44,9 @@ public:
 	/** 核彈在這裡引爆（引擎座標，cm）：推開固定立體雲、火光照亮雲。同時最多兩顆，再多時最舊的拿掉（同網頁版） */
 	void AddCloudNuke(const FVector& PosCm);
 	void ClearCloudNukes();
+	/** ANZU 的震盪束把雲打穿、往兩側震開（引擎座標，cm；Dir 單位長）。光束亮著的每一格都要叫一次，起點給「現在」的；停止呼叫以後洞留著，約 34 秒慢慢合回來。K＝還剩幾成亮 */
+	void CloudBeam(const FVector& FromCm, const FVector& Dir, double LengthM, double K);
+	void ClearCloudBeams();
 	/** 爆炸、飛彈尾焰照亮附近的雲。亮著的每一格都要呼叫一次（不呼叫＝熄了）；同時很多盞時取離鏡頭最顯眼的 4 盞（同網頁版 SeaLights.ts）
 	 *  Rgb＝網頁版的顏色直接除 255（網頁版沒有轉線性）× PointLight 的 intensity（一般爆炸：0xffb060、最亮 2.5e6×大小、.35 秒內照 (1−t)² 熄掉）；RangeM＝網頁版的 distance（0＝沒有上限） */
 	void AddCloudLamp(const FVector& PosCm, const FLinearColor& Rgb, double RangeM = 0.0);
@@ -350,6 +353,10 @@ private:
 	int32 LampN = 0;
 	void UpdateCloudLamps();
 	void UpdateCloudDisturb(double Dt);
+	struct FCloudBeam { FVector P0, P1, Dir; double Len = 0, Age = 0, Held = 0, K = 0; int32 Miss = 0; bool bLive = true; };      // 雲的座標（東、北、高，m）
+	TArray<FCloudBeam, TInlineAllocator<2>> CloudBeams;      // [0]＝最新的
+	int32 BeamN = 0; bool bBeamFast = false; FVector4f BeamA[2], BeamB[2], BeamC[2], BeamD[2];
+	void UpdateCloudBeams(double Dt);
 	void PushNukeShow();
 	void UpdateCloudFlow(double Dt);
 	double FlowT = 0;      // 雲隨時間變形過了幾秒

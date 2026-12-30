@@ -128,7 +128,17 @@ float3 DisFireAt;
 float3 DisFire;
 float DisFireW;      // 夜裡把雲裡的火光照曝光縮小（1＝白天、日落）
 static int AzrPDisAll = 0;      // 真的有幾顆。AzrDisN 在碰不到事件的那一段會暫時設成 0，那裡就跟沒有核彈時一樣省
-void AzrP_Dis() { AzrDis_Set(DisA0, DisB0, DisA1, DisB1); AzrPDisAll = AzrDisN; AzrDis_SetFire(DisFireAt, DisFire * DisFireW); AzrP_SetLamps(); }
+#if AZRD_BEAM
+int BeamN;      // ANZU 的光束打穿雲（AzrCloudBeam.ush）
+float4 BeamA[2];
+float4 BeamB[2];
+float4 BeamC[2];
+float4 BeamD[2];
+#define AZRP_BEAMSET AzrBm_Set(BeamN, BeamA[0], BeamB[0], BeamC[0], BeamD[0], BeamA[1], BeamB[1], BeamC[1], BeamD[1]);
+#else
+#define AZRP_BEAMSET
+#endif
+void AzrP_Dis() { AZRP_BEAMSET AzrDis_Set(DisA0, DisB0, DisA1, DisB1); AzrPDisAll = AzrDisN; AzrDis_SetFire(DisFireAt, DisFire * DisFireW); AzrP_SetLamps(); }
 // 要看到很遠的地方（往太陽一路走出去）：暫時全部打開，算完放回去
 #define AZRP_DISALL(K) const int DisWas = AzrDisN; if (K) AzrDisN = AzrPDisAll;
 #define AZRP_DISBACK AzrDisN = DisWas;
@@ -708,6 +718,9 @@ float3 AzrP_Facing(float3 q)
 		if (o.rest > 0.0)
 		{
 			const float l = length(o.d.xy); if (o.cut > 0.0 || o.cut < -15.0 || AzrDisN > 1 || AzrVolT > 0.0) bTab = false;
+#if AZRD_BEAM
+			else if (o.hole > -1e5) bTab = false;      // 光束往四面推，不是從爆心往外：現場算
+#endif
 			else if (l > 1.0) { const float2 v = q.xy - AzrDisA[0].xy; const float r = max(length(v), 1.0); out2 = v / r; c = o.c; e = l / r; }
 			w = AzrVol_Keep(q + o.d);
 		}
@@ -1123,6 +1136,9 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #if AZR_DISTURB
 			// 核爆火光。遠到最多也不到天光千分之四的地方看不出來，不算
 			if (DisFire.x > 0.0) { const float3 v = DisFireAt - q; if (max(DisFire.x, max(DisFire.y, DisFire.z)) * DisFireW * AZRD_FIRE_CD * (0.7 * 3.0 * AZRD_FIRE_GAIN) / (1.0 + dot(v, v) / 380000000.0) > 0.004 * max(o.Sky.x, max(o.Sky.y, o.Sky.z))) o.Sky += AzrVol_Fire(q, d, pl, P_VOL) * max(1.0 + AZRD_FIRE_RELIEF * AzrVolSun_Detail(pit, AzrPNear), 0.0); }      // 火光讀的是糊掉的雲形，小鼓包亮、凹處暗照天光、陽光同一條補上；不補的話，火光一蓋上去，近處的雲就變成一顆顆光滑的氣球（12-29 驗收）
+#if AZRD_BEAM
+			if (AzrDisN > 0) o.Sky += AzrBm_Light(q);      // 光束自己照亮旁邊的雲
+#endif
 #endif
 #if AZRP_LAMPON
 			if (LampN > 0) o.Sky += AzrVol_Lamps(q);      // 爆炸、飛彈尾焰

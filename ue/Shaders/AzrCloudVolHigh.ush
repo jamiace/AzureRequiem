@@ -128,7 +128,10 @@ float AzrHi_Vp(float pix) { return max(pix - 8.0, 0.0); }
 #define AZRH_SHARE 0.0
 #endif
 AZRV_STATIC float2 AzrHiSegB = F2(0.0, 0.0); AZRV_STATIC bool AzrHiSegOn = false;      // x＝有多少、y＝高低；On＝這一點用這份
-float AzrHi_MidExt(float3 m, float pix, float vp, AZRH_ARGS)
+#if !(AZRD_BEAM)
+#define AzrHi_MidExt0 AzrHi_MidExt      // 沒有光束時就是它自己；有光束時外面包一層（在這個函式後面）
+#endif
+float AzrHi_MidExt0(float3 m, float pix, float vp, AZRH_ARGS)
 {
 	if (HiKind > 1.5) return AzrHi_DeckExt(m, pix, vp, AZRH_PASS);
 	if (m.z < AZRH_MID0 || m.z > AZRH_MID1) return 0.0;
@@ -179,6 +182,20 @@ float AzrHi_MidExt(float3 m, float pix, float vp, AZRH_ARGS)
 	}
 	return th * e0;
 }
+#if AZRD_BEAM
+float AzrHi_MidExt(float3 m, float pix, float vp, AZRH_ARGS)
+{
+	const float2 was = m.xy; float rag = 0.0;
+	if (AzrDisN > 0 && AzrBm_RagNear(m))      // 只有洞邊那一圈才多讀兩次雜訊
+	{
+		const float l = log2(max(pix, 0.1) * 128.0); const float4 n1 = AZRH_N(F3(m.x + 0.3 * m.z, m.y - 0.2 * m.x, 1.3 * m.z + 0.3 * m.y) / 900.0, max(l - 9.8, 0.0)), n2 = AZRH_N(F3(m.y + 0.4 * m.z, m.z - 0.3 * m.y, m.x + 0.2 * m.z) / 330.0, max(l - 8.4, 0.0));
+		rag = AzrBm_RagAmp() * ((n1.x - 0.5) + 0.45 * (n2.x - 0.5));
+	}
+	const float k = AzrDisN > 0 ? AzrBm_Hi(m, rag) : 1.0; if (k <= 0.0) return 0.0;
+	const bool on = AzrHiSegOn; if (any(was != m.xy)) AzrHiSegOn = false;      // 段頭尾讀好的糊圖是推開以前的位置，不能用
+	const float e = k * AzrHi_MidExt0(m, pix, vp, AZRH_PASS); AzrHiSegOn = on; return e;
+}
+#endif
 // 中層雲垂直方向總共多厚（光學厚度）。上面那條的積分近似
 float AzrHi_MidTau(float x, float y, float pix, AZRH_ARGS)
 {
@@ -264,7 +281,10 @@ float AzrHi_Leaf(float kind, float2 p, float c, float s, float o, float pix, AZR
 #endif
 // 冰晶往下掉、被風拖著走：同一條雲絲低處偏向一邊，飛穿過去才是立體的，不是一張紙
 // d、s＝視線方向、這一點的實際斜率（離地面高度每公尺變多少）
-float3 AzrHi_CiExt(float3 m, float3 d, float s, float dz, float pix, AZRH_ARGS)
+#if !(AZRD_BEAM)
+#define AzrHi_CiExt0 AzrHi_CiExt      // 沒有光束時就是它自己；有光束時外面包一層（在這個函式後面）
+#endif
+float3 AzrHi_CiExt0(float3 m, float3 d, float s, float dz, float pix, AZRH_ARGS)
 {
 	if (m.z < AZRH_CI0 - 100.0 || m.z > AZRH_CI1 + 100.0) return F3(0.0, 0.0, 0.0);
 	float r = AZRH_T(F2(m.x / 118000.0 + 0.4, m.y / 118000.0 + 0.1), 5.0).w - 0.5; float z1 = 10650.0 + 700.0 * r, z2 = 12250.0 + 800.0 * r;
@@ -302,6 +322,9 @@ float3 AzrHi_CiExt(float3 m, float3 d, float s, float dz, float pix, AZRH_ARGS)
 	if (b1) g = lerp(g, G, leaf); if (b2) f = lerp(f, Y, leaf);
 	return AzrHi_Slab(m.z, dz, z1, 170.0, AZRH_TAU1 * g) + AzrHi_Slab(m.z, dz, z2, 210.0, AZRH_TAU2 * f);
 }
+#if AZRD_BEAM
+float3 AzrHi_CiExt(float3 m, float3 d, float s, float dz, float pix, AZRH_ARGS) { const float k = AzrDisN > 0 ? AzrBm_Hi(m, 0.0) : 1.0; if (k <= 0.0) return F3(0.0, 0.0, 0.0); return AzrHi_CiExt0(m, d, s, dz, pix, AZRH_PASS) * F3(k, 1.0, 1.0); }
+#endif
 // 太陽、月亮的光穿過上面幾層以後剩幾成（用在低雲、中層雲的直射，和 AzrVolSun_Limb 一樣乘在反照率上）
 //   雲滴、冰晶主要往前散，穿過去的光大多還是往下走：平板雲的雙流近似 1 ÷ (1 + .1125 × 斜著穿過的光學厚度)
 //   光穿過雲會往前散開約 7 度，所以影子離雲越遠越糊（0.12 × 光走的距離）。沒有這一項時，太陽低的時候小塊雲的影子在低雲頂上排成一條條橫紋

@@ -33,7 +33,7 @@ private:
 	void Trail(azr::sim::Sim& Sim, double Dt);
 	void DamageTrail(int32 I, bool bCore, bool bBig, const FVector& Cur, double Dt, bool bHeavy, double Severity, bool bBurst, const FVector* Heading);
 	void Engines(azr::sim::Sim& Sim, double Dt);
-	void Beam(azr::sim::Sim& Sim);
+	void Beam(azr::sim::Sim& Sim, double Dt);
 	void Sinking(azr::sim::Sim& Sim, double Dt);
 	void Spray(azr::sim::Sim& Sim, double Dt, double SinceCrash);
 	void Unveil(azr::sim::Sim& Sim, double Dt);
@@ -46,6 +46,6 @@ private:
 	TArray<int32> Variant; TArray<double> Burnt; TMap<int32, FVector> Last; TArray<FBit> Bits;
 	double Open = -1, Sweep = 1, Rush = 0; TArray<FAnzuLook::FLaser> Shots; TMap<const void*, double> Hits; struct FBeamOn { FAnzuLook::FLaser Beam; double Born; }; TMap<const void*, FBeamOn> Live;      // 現形；雷射收掉的那一下、正在照的那幾道
 	struct FLater { double At; FVector O; double Size; }; TArray<FLater> Later; bool bBoomed = false;      // 墜海大爆炸：排在後面的幾團
-	double Char = 0, Charge = 0, Glow = 0, FlameK = 0, SmokeFade = 1, RepAcc = 0, ChgAcc = 0, SinkAcc = 0, TrailAcc = 0, BitAcc = 0, BurnAcc = 0, BurnSmoke = 0, BurnMp = 0, LocalAcc = 0; bool bSmokeHid = false;
+	double Char = 0, Charge = 0, Glow = 0, FlameK = 0, SmokeFade = 1, RepAcc = 0, ChgAcc = 0, SeaAcc = 0, SinkAcc = 0, TrailAcc = 0, BitAcc = 0, BurnAcc = 0, BurnSmoke = 0, BurnMp = 0, LocalAcc = 0; bool bSmokeHid = false;
 	struct { bool bOn = false; FVector From, Dir; double FireAt = 0, EndAt = -1; } Shot; double LastTime = 0;
 };

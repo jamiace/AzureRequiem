@@ -5,7 +5,7 @@
 ## 檔案
 | 檔案 | 做什麼 |
 |---|---|
-| `Source/AzrWeather/Public/AzrAnzu.h`、`Private/AzrAnzu.cpp` | 模型、部件、受損、匿蹤、震盪束、雷射、尾流、碎片。只看 `FAnzuLook`，不認識 Sim |
+| `Source/AzrWeather/Public/AzrAnzu.h`、`Private/AzrAnzu.cpp` | 模型、部件、受損、匿蹤、震盪束（樣子、打穿雲：[shock-beam.md](shock-beam.md)）、雷射、尾流、碎片。只看 `FAnzuLook`，不認識 Sim |
 | `Source/AzureRequiem/Game/AzrAnzuView.h/.cpp` | 戰況 → `FAnzuLook`，煙火爆炸浪花交給 `AAzrBoom` |
 | `Shaders/AzrAnzu.ush`、`Scripts/build_anzu.py` | 材質；貼圖和網格匯入到 `/Game/AzrWeather/Anzu` |
 | `tools/ue/anzu/make_anzu.py` | `stingray.glb` → `anzu.bin`、7 張貼圖、`AzrAnzuRig.inc` |
@@ -51,7 +51,7 @@
 | `azr.CrashCam` 1 | 墜機前 27 秒的三個新鏡頭加震動；0＝網頁版。落海以後一律照導演存的 6 個關鍵點 |
 | `azr.AnzuRevealAt` .4、`azr.AnzuRevealSec` 3 | 登場演出第幾秒開始現形、掃幾秒。改了要跟登場運鏡（`AzrCineCore.h`）對 |
 | `azr.AnzuVeilGlass` 1、`azr.AnzuVeilLit` 1 | 隱身在空戰距離（400～1,300 m 起漸強）：玻璃多深、冷光輪廓和六角格多亮。導演 12-30「空戰的距離你覺得能看見那個特效嗎?」 |
-| `azr.AnzuSeaFlash` .005 | 機身上小爆炸照海面的光是網頁版的幾倍 |
+| `azr.AnzuSeaFlash` .005 | 機身上小爆炸照海面的光是網頁版的幾倍。照海面的是照雲那盞（`flashS`，AzrCloudNuke 的 `SeaRgb`），不是 `flashI`；`Draw()` 另外照離海高度平方收 |
 
 - 隱身共用的函式在 `Shaders/AzrCloakFx.ush`（六角片、從哪裡開始現形、折射、薄膜色）。
 - `skip` 可以停的地方多了 `laser`、`repair`、`crash`、`veil`、`cine`。
