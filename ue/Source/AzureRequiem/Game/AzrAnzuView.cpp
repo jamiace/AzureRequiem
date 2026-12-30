@@ -63,7 +63,7 @@ bool FAzrAnzuView::Stock(bool bWant)
 
 void FAzrAnzuView::Reset()
 {
-	L = FAnzuLook(); Open = -1; Sweep = 1; Rush = 0; if (Boom.IsValid()) Boom->Sim.sparkK = 1; Shots.Reset(); Live.Reset(); Later.Reset(); bBoomed = false; Hits.Reset(); Variant.Reset(); Burnt.Reset(); Lit.Reset(); Last.Reset(); Bits.Reset(); Char = Charge = Glow = FlameK = RepAcc = ChgAcc = SinkAcc = TrailAcc = BitAcc = BurnAcc = BurnSmoke = BurnMp = LocalAcc = LastTime = 0; SmokeFade = 1; bSmokeHid = false; Shot.bOn = false; Shot.EndAt = -1; if (Body.IsValid()) { Body->Draw(L, 1); if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(Body->GetWorld())) Dir->ClearCloudBeams(); }
+	L = FAnzuLook(); Open = -1; Sweep = 1; Rush = 0; if (Boom.IsValid()) Boom->Sim.sparkK = 1; Shots.Reset(); Live.Reset(); Later.Reset(); bBoomed = false; Hits.Reset(); Variant.Reset(); Burnt.Reset(); Lit.Reset(); Last.Reset(); Bits.Reset(); Char = Charge = Glow = FlameK = RepAcc = ChgAcc = SeaAcc = SinkAcc = TrailAcc = BitAcc = BurnAcc = BurnSmoke = BurnMp = LocalAcc = LastTime = 0; SmokeFade = 1; bSmokeHid = false; Shot.bOn = false; Shot.EndAt = -1; if (Body.IsValid()) { Body->Draw(L, 1); if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(Body->GetWorld())) Dir->ClearCloudBeams(); }
 }
 
 void FAzrAnzuView::Event(const SimEvent& E, Sim& Sim)
@@ -192,7 +192,7 @@ void FAzrAnzuView::Engines(Sim& Sim, double Dt)
 	}
 }
 
-void FAzrAnzuView::Beam(Sim& Sim)
+void FAzrAnzuView::Beam(Sim& Sim, double Dt)
 {
 	L.Beam.K = L.Beam.Charge = 0; L.Lights.Reset(); StingrayDirector& S = *Sim.s2; const auto& B = STINGRAY().beam;
 	if (!Shot.bOn)      // 充能：出口的光球和它照在機身上的光。位置就是等一下射出來的地方
@@ -203,6 +203,20 @@ void FAzrAnzuView::Beam(Sim& Sim)
 	const double K = Shot.EndAt < 0 ? 1 : FMath::Max(0.0, 1 - (Sim.time - Shot.EndAt) / B.fadeSec), Age = Sim.time - Shot.FireAt; if (K <= 0) { Shot.bOn = false; return; }
 	auto& Q = L.Beam; Q.From = Shot.From; Q.Dir = Shot.Dir.GetSafeNormal(); Q.K = K; Q.Radius = B.radius; Q.Length = B.range; Q.Age = Age;
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(Body->GetWorld())) Dir->CloudBeam(Q.From * 100, Q.Dir, B.range, K);      // 把雲打穿、往兩側震開；洞在光束收掉以後慢慢合
+	// 打到海面【提案，網頁版沒有】：一團藍白光，海水瞬間燒成一大柱蒸氣。沒有這個的話，光束看起來是憑空停在半路。光束每秒往旁邊掃約 280 公尺，蒸氣就沿著掃過的地方排開
+	if (const double T = Q.Dir.Z < -.02 ? Q.From.Z / -Q.Dir.Z : B.range; T < B.range * .97 && Age > .2 && Boom.IsValid())
+	{
+		FX& X = Boom->Sim; const FVector O = Q.From + Q.Dir * T; const bool bSea = X.ground(O.X, O.Y) <= .5; const double Fade = FMath::Clamp(1.5 * K - .4, 0., 1.);
+		if (bSea && Fade > 0 && Dt > 0)
+		{
+			for (SeaAcc += Dt * 110 * Fade; SeaAcc >= 1; SeaAcc -= 1)      // 顆數多、每顆淡、一出來就大：疊起來是一片霧，不是一顆顆棉花球
+			{
+				const double A = R(0, 2 * UE_DOUBLE_PI), H = R01() * R01(), C = R(.84, .97); const FVector Dn(FMath::Cos(A), FMath::Sin(A), 0);
+				X.Emit(azrw::fx::Smoke, P(O + Dn * (170 * FMath::Sqrt(R01())) + FVector(0, 0, 20)), P(Dn * R(12, 70) * (1.1 - H) + FVector(0, 0, 12 + 230 * H)), R(6, 13), R(120, 200), R(320, 560), C * .97, C, C * 1.02, R(.16, .30), .40, 5);
+				if (R01() < .3) X.Emit(azrw::fx::Smoke, P(O + Dn * R(0, 110) + FVector(0, 0, 30)), P(FVector(0, 0, 40)), R(.25, .5), 220, 330, .8, 1.5, 2.2, .35 * Fade, .5, 0);      // 根部被光束照成藍白色
+			}
+		}
+	}
 	// 光：發射口一盞，另外三盞放在光束上離最近三架飛機最近的地方，至少離機身 80 公尺
 	const double Surge = K * (1 + 1.2 * FMath::Exp(-Age * 6)); L.Lights.Add({Q.From + Q.Dir * (B.radius * 3), 5e6 * Surge, 8000});
 	struct FNear { FVector P; double D, T; }; TArray<FNear> Near; for (const Aircraft* A : Sim.aircraft) if (A->active() && !A->bossPart) { const FVector O = U(A->pos()); const double T = FMath::Clamp((O - Q.From) | Q.Dir, 0.0, B.range), D = FVector::Dist(O, Q.From + Q.Dir * T); if (D < 2500) Near.Add({O, D, T}); }
@@ -374,7 +388,7 @@ void FAzrAnzuView::Draw(Sim& Sim, double Back, double Dt, const FVector& EyeM, d
 			for (int32 I = 0; I < Wk.Num(); I++) { if (I) { Wk[I].Age = Wk[I - 1].Age + FVector2D::Distance(Wk[I].At, Wk[I - 1].At); if (Wk[I].Age > kWakeLen) Wk.SetNum(I + 1); } Wk[I].Z = kWakeY + (Tip.Z - kWakeY) * FMath::Exp(-Wk[I].Age / 2500); bAny |= Wk[I].K > .01; }
 			if (!bAny) Wk.Reset();
 		}
-		if (bNear) Trail(Sim, Dt); if (S.sinking) Sinking(Sim, Dt); if (S.sinking && CVarWater->GetInt() != 0) { Boom->Sim.flashI = FMath::Min(Boom->Sim.flashI, FMath::Lerp(1.0e4, 2.5e5, FMath::Clamp((Pos.Z - 200) / 500, 0.0, 1.0))); Boom->Sim.flashS = FMath::Min(Boom->Sim.flashS, .2); } Boom->Sim.sparkK = S.sinking && CVarWater->GetInt() != 0 ? .12 : 1; Spots(Sim, Dt); Engines(Sim, Dt); Beam(Sim);
+		if (bNear) Trail(Sim, Dt); if (S.sinking) Sinking(Sim, Dt); if (S.sinking && CVarWater->GetInt() != 0) { Boom->Sim.flashI = FMath::Min(Boom->Sim.flashI, FMath::Lerp(1.0e4, 2.5e5, FMath::Clamp((Pos.Z - 200) / 500, 0.0, 1.0))); Boom->Sim.flashS = FMath::Min(Boom->Sim.flashS, .2); } Boom->Sim.sparkK = S.sinking && CVarWater->GetInt() != 0 ? .12 : 1; Spots(Sim, Dt); Engines(Sim, Dt); Beam(Sim, Dt);
 		for (int32 I = Bits.Num() - 1; I >= 0; I--)
 		{
 			FBit& B = Bits[I]; if ((B.T += Dt) >= B.Life) { Bits.RemoveAt(I); continue; } const double K = FMath::Exp(-1.2 * Dt); B.V.X *= K; B.V.Y *= K; B.V.Z = B.V.Z * K + (-5 - B.S * .5) * (1 - K); B.P += B.V * Dt; B.R += FRotator(B.Spin.X, B.Spin.Z, B.Spin.Y) * Dt;

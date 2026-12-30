@@ -49,7 +49,9 @@ float4 AzrShock_Beam(float3 O, float3 D, float3 X, float3 Y, float3 Z, float Rad
 	const float oa = dot(O, X), da = dot(D, X); const float3 op = O - X * oa, dp = D - X * da; const float a = max(dot(dp, dp), 1.0e-6), b = dot(op, dp) / a, h = b * b - (dot(op, op) - W * W) / a; if (h <= 0.0) return 0.0;
 	const float tip = min(Len, 150.0 + Age * 120000.0), e = abs(da) > 1.0e-4 ? da : 1.0e-4, s0 = (-R - oa) / e, s1 = (tip - oa) / e;      // 前端 0.25 秒跑完全長
 	const float t0 = max(max(-b - sqrt(h), min(s0, s1)), 0.0), t1 = min(min(sqrt(h) - b, max(s0, s1)), Far); if (t1 <= t0) return 0.0;
-	const float tm = clamp(-b, t0, t1), near = length(op + dp * tm), al = oa + da * tm, sl = 1.0 / sqrt(a); At = tm;
+	// 順著光束看時，視線最靠近軸心的地方常常落在兩端淡掉的那一截，那裡會破一個圓洞；改取中段還亮著的地方裡最近的一點
+	const float m0 = (1.5 * R - oa) / e, m1 = (0.86 * Len - oa) / e, lo = max(t0, min(m0, m1)), hi = min(t1, max(m0, m1));
+	const float tm = hi > lo ? clamp(-b, lo, hi) : clamp(-b, t0, t1), near = length(op + dp * tm), al = oa + da * tm, sl = 1.0 / sqrt(a); At = tm;
 	// 兩端：出口 1.5 個半徑內從尖的長出來；最遠一成淡掉
 	const float ends = smoothstep(-0.6 * R, 1.5 * R, al) * (1.0 - smoothstep(0.86, 1.0, al / Len)), wane = 1.0 - K;
 	// 收尾：沿著光束一段一段斷開，斷口先變細再不見，不是一截一截切開
@@ -78,7 +80,8 @@ float4 AzrShock_Beam(float3 O, float3 D, float3 X, float3 Y, float3 Z, float Rad
 		fil = lerp(0.17 * mid, sum, detail);
 	}
 	else fil *= mid;
-	const float on = ends * alive * flick * shut;
+	const float within = (1.0 - smoothstep(0.5, 1.6, length(op) / R)) * smoothstep(-R, R, oa);      // 鏡頭自己在光束裡面：淡到還看得見前面，不然被打中的 3 秒整個畫面全白【提案】
+	const float on = ends * alive * flick * shut * (1.0 - 0.85 * within);
 	const float hot = core * kick * lerp(1.0, 0.25, smoothstep(0.0, 0.5, wane)), sheath = (mid * 0.42 + fil * 1.9) * (0.75 + 0.6 * wave) * (0.4 + 0.6 * K);
 	float3 c = AZRSK_CORE * (2.6 * (1.0 - exp(-1.7 * hot))) + AZRSK_BLUE * (1.5 * (1.0 - exp(-sheath * 1.5)) + 0.3 * halo * K * kick) + AZRSK_CORE * 0.7 * (1.0 - exp(-fil * 1.3 * K));
 	return float4(c * on, saturate((1.0 - exp(-1.5 * (core + 0.6 * mid))) * 0.75 * on));      // 芯夠濃，後面的雲透不過來；外層只加光

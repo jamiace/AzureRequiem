@@ -36,8 +36,8 @@ public:
       if (s.time < seeUntil && s.time > seeUntil - 13) {
         if (Beam > 0) { aim.subVectors(z.pos, a.pos()).addScaledVector(z.beam.dir, Beam); aim.y -= .06 * aim.length(); }
         else { if (s.time < firedAt) firedAt = -99; if (z.beam.firing && s.time > firedAt + 6) firedAt = s.time;
-          // 開火前偏左 |Beam| 度，開火後留八成、機頭壓低 9 度：洞就在畫面中間偏右，不會被自己的飛機擋住
-          const bool Shot = s.time - firedAt < 14; aim.subVectors(a.pos(), z.pos); if (Shot) aim.copy(z.beam.dir); aim.y = 0; aim.normalize(); const double q = (Shot ? -.8 * Beam : -Beam) * DEG, c = std::cos(q), d = std::sin(q), x = aim.x; aim.x = x * c + aim.z * d; aim.z = -x * d + aim.z * c; aim.y = Shot ? -.16 : -.05; }
+          // 開火前偏左 |Beam| 度，開火後機頭壓低 9 度，偏的角度慢慢轉到另一邊：飛近時洞一直留在畫面右半，不會被自己的飛機擋住
+          const bool Shot = s.time - firedAt < 14; aim.subVectors(a.pos(), z.pos); if (Shot) aim.copy(z.beam.dir); aim.y = 0; aim.normalize(); const double q = (Shot ? -Beam * std::max(-.9, .8 - .17 * (s.time - firedAt)) : -Beam) * DEG, c = std::cos(q), d = std::sin(q), x = aim.x; aim.x = x * c + aim.z * d; aim.z = -x * d + aim.z * c; aim.y = Shot ? -.16 : -.05; }
         aim.normalize(); const double off = Off(aim), most = Beam < 0 ? (s.time - firedAt < 14 ? .07 : 9) : .05, k = off > most ? most / off : 1; Vector3 f(a.state.fwd); f.multiplyScalar(1 - k).addScaledVector(aim, k); aim.copy(f); } }      // 慢慢轉過去，不側翻
     Steer(aim.normalize(), true); Speed(Beam < 0 && s.time < seeUntil ? 235 : z.vel.length() + clamp(ahead / 8, -60, 200));      // 放慢：到音速時機身會包一團白霧，擋住要看的雲
   }
