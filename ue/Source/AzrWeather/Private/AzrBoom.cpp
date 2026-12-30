@@ -85,9 +85,9 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 		for (const int32 K : {int32(ExBig), int32(ExA), int32(ExB), int32(FireBall)}) for (const Puff& Q : Sim.pool[K]) if (FVector::DistSquared(FVector(Q.p.x, Q.p.y, Q.p.z), Fl) < 9e4) Now += Q.a * Q.size * Q.size * FireIn(K, Q.cell);
 		if (Sim.flashT <= Dt / Sim.flashLife + 1e-6) FireTop = 0;
 		FireTop = FMath::Max(FireTop, Now);
-		// 閃光那盞比火球亮幾百倍，照它等比給，海面一直頂在上限，火都沒了才突然暗。火最大時給它的兩成，再取 6 次方：
-		// 夜裡退到 850 公尺、整顆火球在畫面裡，逐格量火的面積和海面亮度湊出來的，火剩幾成海就亮幾成，照到的範圍也跟著縮（12-30）【提案】
-		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); Dir && Now > .01) Dir->SetSeaFire(Fl * 100, FLinearColor(1.f, .69f, .376f) * float(2.5e6 * Sim.flashS * SeaK * .2 * FMath::Pow(Now / FireTop, 6.0)));
+		// 閃光那盞比火球亮幾百倍，照它等比給，海面一直頂在上限，火都沒了才突然暗。海面看起來多亮和燈多強不成正比，
+		// 所以從兩次試拍（夜裡、1,200 公尺外、整顆火球在畫面裡）量出的對應反推：火剩幾成，海就亮幾成，範圍也跟著縮（12-30）【提案】
+		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); Dir && Now > .01) Dir->SetSeaFire(Fl * 100, FLinearColor(1.f, .69f, .376f) * float(2.5e6 * Sim.flashS * SeaK * (.04 * FMath::Square(Now / FireTop) + .16 * FMath::Pow(Now / FireTop, 8.0))));
 	}
 	int32 NMotor = 0;
 	for (const FxSim::Lamp& L : Sim.lamps)
