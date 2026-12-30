@@ -68,8 +68,7 @@ def pole(g):      # 頂點色 a＝燈罩底下發光的那一面
 def glow(g):
     L = lights(g, mpc)
     e = g.custom("燈頭光點", "return float3(1.0, 0.86, 0.66) * 3.0 * S3L.z * ResolvedView.OneOverPreExposure;", [("S3L", (L, ""))], F3)
-    o = g.custom("面向鏡頭", "return AzrS3D_LampWpo(P, A, W, Cam);", [("P", g.node(U.MaterialExpressionObjectPositionWS, -1800)), ("A", uv(g, 0)), ("W", wp(g)), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800))], F3, include=INC)
-    g.prop(e, MP.MP_EMISSIVE_COLOR); g.prop(o, MP.MP_WORLD_POSITION_OFFSET)
+    g.prop(e, MP.MP_EMISSIVE_COLOR)
 
 
 def chunk(g):      # 碎片：每一塊的顏色在自訂資料 0～2

@@ -58,13 +58,17 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 private:
 	void DrawChunks();
+	void StepLamps(bool bWarm);
+	/** 路燈：每一盞的燈桿、燈頭位置（公分）；1 公里一批的光點現在多大；每一段橋有哪幾盞、那一段現在倒幾成 */
+	struct FLampCell { TArray<int32> Lamps; FBox Box = FBox(ForceInit); double SizeM = 0; };
+	TArray<FTransform> LampAt; TArray<FVector> LampHead; TArray<FLampCell> Cells; TArray<TArray<int32>> RegionLamps; TArray<double> RegionK;
 	UPROPERTY(Transient) TObjectPtr<UAzrStage3DetailData> Data;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Conf;
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> ConfMat;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Lovers;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> LoversMat;
 	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Pole;
-	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Glow;
+	UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> Glow;
 	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Chunk;
 	UPROPERTY(Transient) TObjectPtr<class AAzrBoom> OwnBoom;      // 只有測試錄影用
 	azrw::fx::Collapse Fall;

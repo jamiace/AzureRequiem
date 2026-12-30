@@ -141,8 +141,7 @@ function parts() {
   const head = box(0.7, 0.24, 1.3, 0, 18, -0.4), P = head.geometry.getAttribute('normal');
   put(L, head, I, 0, -1, () => [0, 0, 0, 0], (i) => P.getY(i) < -0.5 ? [0.8, 0.8, 0.8, 1] : [0.2, 0.21, 0.21, 0]);      // 底面發光
   save('Lamp_Pole', 'Pole', L, 0);
-  const Q = new Mesh(0, 0), c = Q.vert(0, 0, 0, 0, 1, 0, [0, 0]), r = [0, 1, 2, 3, 4, 5].map((k) => { const a = k * Math.PI / 3, x = Math.cos(a), z = Math.sin(a); return Q.vert(x * 0.6, 0, z * 0.6, 0, 1, 0, [x, z]); });
-  r.forEach((v, k) => Q.face(c, v, r[(k + 1) % 6])); save('Lamp_Glow', 'Glow', Q, 0);
+  const Q = new Mesh(0, 0); put(Q, new THREE.Mesh(new THREE.OctahedronGeometry(1, 0)), I, 0, -1, () => [0, 0, 0, 0], () => [1, 1, 1, 1]); save('Lamp_Glow', 'Glow', Q, 0);      // 遠景光點：半徑 1 m 的八面體，大小由 AzrStage3Detail 照距離放大
   // CollapseFx.ts 的石塊：二十面體的頂點各自亂推，平面著色
   const g0 = new THREE.IcosahedronGeometry(0.5, 0), pa = g0.getAttribute('position'), moved = new Map<string, number[]>(); let sd = 7; const rn = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
   for (let i = 0; i < pa.count; i++) { const key = [pa.getX(i), pa.getY(i), pa.getZ(i)].map((v) => v.toFixed(3)).join(); let d = moved.get(key); if (!d) moved.set(key, (d = [0.65 + 0.55 * rn(), 0.65 + 0.55 * rn(), 0.65 + 0.55 * rn()])); pa.setXYZ(i, pa.getX(i) * d[0], pa.getY(i) * d[1], pa.getZ(i) * d[2]); }

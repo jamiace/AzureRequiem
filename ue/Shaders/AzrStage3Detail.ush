@@ -34,12 +34,3 @@ float3 AzrS3D_Lovers(float3 C, float3 W, float Off, float Lamp)
 	const float h = max(W.z * 0.01 - 6.0, 0.0);
 	return C * float3(1.0, 0.84, 0.98) * (0.35 + 0.65 * exp(-h / 40.0) + 0.5 * exp(-h / 8.0)) * 1.5 * Lamp * (1.0 - Off);
 }
-// ---- 路燈燈頭的遠景光點：面向鏡頭的小六角形，畫面上至少約兩個像素寬；一個像素大到 6～20 m 時縮掉（網頁同一個距離，之後只剩路面的光圈）
-//   Pivot＝這一盞的位置（公分）、Uv＝角落（−1～1）、W＝頂點現在的位置。近處用燈桿上真的燈頭，光點收掉
-float3 AzrS3D_LampWpo(float3 Pivot, float2 Uv, float3 W, float3 Cam)
-{
-	const float3 D = Pivot - Cam; const float L = max(length(D), 1.0), Px = 2.0 * L * ResolvedView.ViewSizeAndInvSize.w / ResolvedView.ViewToClip[1][1];      // 這個距離一個像素幾公分
-	const float R = max(60.0, Px) * (1.0 - smoothstep(600.0, 2000.0, Px)) * smoothstep(30000.0, 45000.0, L);
-	const float3 F = D / L, X = normalize(cross(float3(0, 0, 1), F + float3(1e-4, 0, 0))), Y = cross(F, X);
-	return Pivot + (X * Uv.x + Y * Uv.y) * R - F * 150.0 - W;
-}
