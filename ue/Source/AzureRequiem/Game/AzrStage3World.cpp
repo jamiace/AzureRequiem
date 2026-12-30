@@ -2,7 +2,7 @@
 #include "Game/AzrStage3World.h"
 
 #include "Flight/AzrFlightCore.h"
-#include "Ground/AzrStage3Actor.h"
+#include "AzrStage3Actor.h"
 #include "Sim/AzrDestruct.h"
 #include "Sim/AzrSim.h"
 #include "Sim/AzrTerrain.h"

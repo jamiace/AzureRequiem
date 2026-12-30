@@ -1,0 +1,35 @@
+# 第三關：Hastur 和淡水河口保衛戰（Unreal）
+
+規則從網頁版逐行搬來（`Sim/AzrHastur`、`AzrDestruct`、`AzrM3Geo`、`AzrSimS3`），18 場、178,599 步和網頁版比對 0 不符：`sh tools/ue/run-sim-parity.sh <暫存資料夾>`。
+
+## 誰畫什麼
+| 東西 | 檔案 | 網頁版出處 |
+|---|---|---|
+| 機身：無人機模型 × 2.1（種類 `UFO-NULL`） | `AzrPlanes::Scaled`，由 `Game/AzrHasturView` 登記 | `D03Mission.ts` HASTUR_DEF（網頁版自己註明是暫代造型） |
+| 電漿殼、機身金光、畫面偏黃 | `AzrWeather/AzrHasturFx`、`Shaders/AzrHastur.ush` | `GameView.ts` stepPlasma、`main.ts` m3Emp、`PostFX.ts` setGrade |
+| 脈衝音爆、護盾火花、Yellow Sigh 的震波、戰術雷射 | `Game/AzrHasturView` | `Effects.ts` sonicBoom、shock；`GameView.ts` |
+| 建築倒塌的爆炸、塵土、14 秒灰煙；打在建築上的爆炸煙是灰的 | `Game/AzrHasturView`、`AzrFxCore.h` Explosion(bld) | `GameView.ts` bldCollapse、`bldSmoke.ts` |
+| 倒數、誤擊、追丟、兩條耐久、任務標記、全黑、假回波、雷達雜訊、速度高度造假 | `Hud/AzrStage3Hud` | `CombatHUD.ts` drawM3、m3Gauge、drawRadar、drawWarnings |
+| 抬頭顯示歪掉、無線電雜訊 | `FAzrHasturView::Jam` → 核爆用的那一套 | `main.ts` m3Emp |
+| 聲音全部變小、音效變悶 | `AzrFlightAudioCore.h` 的 deaf、damp | `Audio.ts` setDeaf、setDampen |
+| 地圖接到規則（地面、建築、橋段、隧道） | `Game/AzrStage3World` | `Buildings.ts`、`Viaducts.ts` |
+
+模型沒有可動的部位：無人機那個檔裡沒有關節節點，網頁版也沒有動它，所以這裡也不動（不自做關節）。
+
+## 換到第三關
+`FAzrCombat::Reset` 在建 Sim 之前看 `settings.mission`：是 `D03` 就叫 `Stage3.Open(World)`，其他關叫 `Stage3.Close()`。選關接好以後，只要把 `mission` 設成 `D03`、`d03Mission` 設成 true。
+
+## 測試開關
+- `-AzrMission=D03`：空戰直接打第三關。
+- `-AzrHasturPhase=ys1|tunnel|city|final`：第 1 秒跳到那一段。
+- `-AzrHasturFx=hud+radar+gauge+visual+blind+sensor+cloak+laser+pulse`：第 3 秒起每 5 秒換一種強制打開。
+- `-AzrHasturEye=前,右,上`（公尺）：鏡頭掛在 Hastur 旁邊。
+
+## 素材（不進 repo）
+1. `AZR_ASSETS=<放 uav.glb、sf37.glb、stingray.glb 的資料夾> node tools/ue/run-ts.mjs tools/ue/planes/export-hastur-shell.ts <輸出>`；成品在 `/mnt/project-files/Azure_Requiem/UE_第三關_Hastur/hastur_shell.bin`。
+2. 無人機：`build_planes.py`（`AZR_PLANES_DIR` 要有 `uav.bin`、`T_Plane_uav.png`）。
+3. `AZR_HASTUR_DIR=<放 hastur_shell.bin 的資料夾>` 跑 `ue/Scripts/build_hastur.py`。
+
+## 和網頁版不一樣的地方
+- 第三關玩家自己的飛行仍由 `AAzrJetPawn` 算；撞建築、橋、隧道反彈照網頁版的規則，在 `FAzrStage3World::Hit`。
+- 台北 101 在地圖範圍外（導演 12-21：淡水到三重、板橋），101 相關的不做。

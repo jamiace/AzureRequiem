@@ -181,6 +181,7 @@ void FAzrCombat::AnzuTest()      // 測試：-AzrAnzuStage=1～4／end／reveal�
 	if (FMath::Fmod(Sim->time, 2) < 1 / 60.) UE_LOG(LogTemp, Display, TEXT("ANZU %.1f 秒：%s %s 位置 %.0f %.0f %.0f 匿蹤 %.2f 充能 %.2f 開火 %d 墜落 %.1f"), Sim->time, UTF8_TO_TCHAR(Sim->s2->stage.c_str()), UTF8_TO_TCHAR(Sim->s2->sub.c_str()), Sim->s2->pos.x, Sim->s2->pos.y, Sim->s2->pos.z, Sim->s2->cloakK, Sim->s2->beam.charge, int32(Sim->s2->beam.firing), Sim->s2->crashT);
 }
 
+bool FAzrCombat::HasturDrawn(FVector& AtM, FVector& Fwd) const { if (!HasturBody) return false; AtM = HasturBody->GetLocation(); Fwd = HasturBody->GetRotation().GetForwardVector(); return true; }
 double FAzrCombat::Interference() const { return FMath::Max(Sim->nukeInterference(*Sim->player), FAzrHasturView::Jam(*Sim)); }
 void FAzrCombat::HasturTest()      // 測試：-AzrHasturPhase=ys1／tunnel／city／final：第 1 秒跳段；-AzrHasturFx=hud+radar+gauge+visual+blind+sensor+audio+laser+cloak+pulse：第 3 秒起輪流強制打開
 {
@@ -395,7 +396,7 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 		Sky->End();
 	}
 	{
-		TOptional<FTransform> Body; if (const HasturDirector* M = Sim->m3.get(); M && M->hastur) if (const auto* W = Paths.Find(M->hastur->id)) { const azrw::plane::PlaneState S = (*W)->At((*W)->End() + Back); Body = FTransform(Facing(S), FVector(S.pos.x, S.pos.y, S.pos.z)); }
+		TOptional<FTransform>& Body = HasturBody; Body.Reset(); if (const HasturDirector* M = Sim->m3.get(); M && M->hastur) if (const auto* W = Paths.Find(M->hastur->id)) { const azrw::plane::PlaneState S = (*W)->At((*W)->End() + Back); Body = FTransform(Facing(S), FVector(S.pos.x, S.pos.y, S.pos.z)); }
 		Hastur.Draw(*Sim, Body.GetPtrOrNull(), Back, Dt, !Sim->nukeWaves.empty());
 	}
 	if (!Arms.IsValid()) return;
