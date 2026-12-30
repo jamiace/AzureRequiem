@@ -213,6 +213,7 @@ void FAzrAnzuView::Beam(Sim& Sim, double Dt)
 			{
 				const double A = R(0, 2 * UE_DOUBLE_PI), H = R01() * R01(), C = R(.84, .97); const FVector Dn(FMath::Cos(A), FMath::Sin(A), 0);
 				X.Emit(azrw::fx::Smoke, P(O + Dn * (170 * FMath::Sqrt(R01())) + FVector(0, 0, 20)), P(Dn * R(12, 70) * (1.1 - H) + FVector(0, 0, 12 + 230 * H)), R(6, 13), R(120, 200), R(320, 560), C * .97, C, C * 1.02, R(.16, .30), .40, 5);
+				if (R01() < .6) { const double E = R(120, 210); X.Emit(azrw::fx::Smoke, P(O + Dn * R(60, 190) + FVector(0, 0, 6)), P(Dn * E + FVector(0, 0, R(2, 14))), R(5, 9), R(50, 80), R(150, 260), .86, .91, .96, R(.22, .38), .55, 0); }      // 貼著海面往外滾的一圈水霧：看得出是打在海上，不是黏在光束頭上的一團煙
 				if (R01() < .3) X.Emit(azrw::fx::Smoke, P(O + Dn * R(0, 110) + FVector(0, 0, 30)), P(FVector(0, 0, 40)), R(.25, .5), 220, 330, .8, 1.5, 2.2, .35 * Fade, .5, 0);      // 根部被光束照成藍白色
 			}
 		}
