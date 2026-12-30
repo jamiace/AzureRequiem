@@ -326,7 +326,7 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 	if (TestAt >= 0 && bReady)      // -AzrStickTest：餵一份 DualSense 的 USB 原始報告（R2 到底，第 4 秒右滾、第 7 秒拉桿、第 10 秒方向舵），沒接手把也能驗證從解讀到飛機動的整條路；真的打開裝置那一步驗不到
 	{
 		TestAt += Dt; uint8 B[64] = {0x01, 128, 128, 128, 128, 0, 255, 0, 0x08}; if (Combat.Auto() && !FParse::Param(FCommandLine::Get(), TEXT("AzrTestHand"))) B[6] = 0;      // 代飛：手放開（-AzrTestHand：同一套動作蓋在代飛上）
-		else if (GunMode) { B[6] = 0; GunTestTick(Dt, B); } else if (static const bool bStraight = FParse::Param(FCommandLine::Get(), TEXT("AzrTestStraight")); !bStraight) { if (TestAt > 4 && TestAt < 6) B[1] = 255; if (TestAt > 7 && TestAt < 9) B[2] = 255; if (TestAt > 10 && TestAt < 13) B[9] = 2; }
+		else if (GunMode) { B[6] = 0; GunTestTick(Dt, B); } else if (static const bool bStraight = FParse::Param(FCommandLine::Get(), TEXT("AzrTestStraight")); !bStraight) { if (TestAt > 4 && TestAt < 6) B[1] = 255; if (TestAt > 7 && TestAt < 9) { B[2] = 255; if (static const bool bHg = FParse::Param(FCommandLine::Get(), TEXT("AzrTestHighG")); bHg) B[5] = 255; } if (TestAt > 10 && TestAt < 13) B[9] = 2; }
 		azr::StickState T; bool bSimple = false; T.id = "TEST"; T.name = "模擬的 DualSense"; azr::ParseDualSense(B, 64, false, T, bSimple); if (GunMode != 2) Sticks = {T};
 		static double ShotFps = [] { double V = 2; FParse::Value(FCommandLine::Get(), TEXT("AzrTestShotFps="), V); return V; }(); static FString Dir = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrTestShots="), V); return V; }();
 		// -AzrTestCmd=檔案：雲端載入一次要十幾分鐘，所以開著不關。一輪拍到 -AzrTestSecs= 秒就停著等這個檔出現；裡面每行一個主控台指令，「run 時刻 每秒幾張 秒數 資料夾 [eye]」＝從頭再拍一輪，「quit」＝關掉
@@ -691,6 +691,18 @@ void AAzrJetPawn::SkipAhead()
 	if (Boom) Boom->Sim.Clear(); UE_LOG(LogTemp, Display, TEXT("空戰測試：先走了 %.1f 秒（亂數 %d）。%s"), T, Seed, *Combat.Report());
 }
 
+/** -AzrFeelLog=檔案：每格記一行，從手把原始值、飛行計算到畫面上的機身和鏡頭。tools/ue/export-replay.ts 拿同一串原始值跑網頁版來比 */
+void AAzrJetPawn::FeelLog(double Real, double Dt, const azrw::plane::PlaneState& S, const azr::CameraOut& C)
+{
+	static const FString File = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrFeelLog="), V); return V; }(); if (File.IsEmpty() || !bReady || bPaused || DeadFor >= 0) return;
+	static FString Buf = TEXT("real,dt,lx,ly,l2,r2,l1,r1,inPitch,inRoll,inThr,inBrk,highG,px,py,pz,qx,qy,qz,qw,speed,pitchRate,rollRate,g,visPitch,acc,fx,fy,fz,ux,uy,uz,cx,cy,cz,cqx,cqy,cqz,cqw,fov,steps,ms\n"); static int32 Rows = 0;
+	const azr::Q4 &Q = Air.quat, &K = C.quat; const azr::V3 F = azrjet::W(S.fwd), U = azrjet::W(S.up);
+	Buf += FString::Printf(TEXT("%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%d,%d,%.6f,%.6f,%.6f,%.6f,%d,"), Real, Dt, PadNow.roll, PadNow.pitch, PadNow.brake, PadNow.throttle, int32(PadNow.l1), int32(PadNow.r1), LastInput.pitch, LastInput.roll, LastInput.throttle, LastInput.brake, int32(LastInput.highG));
+	Buf += FString::Printf(TEXT("%.4f,%.4f,%.4f,%.8f,%.8f,%.8f,%.8f,%.5f,%.6f,%.6f,%.5f,%.6f,%.6f,"), Air.pos.x, Air.pos.y, Air.pos.z, Q.x, Q.y, Q.z, Q.w, Air.speed, Air.pitchRate, Air.rollRate, Air.g, Air.visPitch, Acc);
+	Buf += FString::Printf(TEXT("%.7f,%.7f,%.7f,%.7f,%.7f,%.7f,%.4f,%.4f,%.4f,%.8f,%.8f,%.8f,%.8f,%.5f,%d,%.3f\n"), F.x, F.y, F.z, U.x, U.y, U.z, C.pos.x, C.pos.y, C.pos.z, K.x, K.y, K.z, K.w, C.fovDeg, StepsRun, StepsMs);
+	if (++Rows % 60 == 0) { FFileHelper::SaveStringToFile(Buf, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append); Buf.Reset(); }
+}
+
 void AAzrJetPawn::Tick(float DeltaSeconds)
 {
 	APawn::Tick(DeltaSeconds);      // 不走空拍機那一套移動
@@ -703,7 +715,8 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	static const double Every = [] { double V = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrBoomEvery="), V); return V; }();      // 測試用：每隔幾秒在正前方 900 m 的地面再炸一次（大小照 -AzrBoomTest，沒寫就 2.7），量連續爆炸的負擔
 	if (Every > 0 && bReady && !bPaused && Boom && (BoomClock += FMath::Min(double(DeltaSeconds), 0.05)) >= Every) { BoomClock = 0; double Size = 2.7; FParse::Value(FCommandLine::Get(), TEXT("AzrBoomTest="), Size); Boom->Sim.Explosion(AheadOnGround(), Size); }
 	if (bReady && !bWas) SkipAhead(); if (bScout && bReady) Revive = FMath::Max(Revive, .6);
-	static const double Most = [] { double V = 0.05; FParse::Value(FCommandLine::Get(), TEXT("AzrTestStep="), V); return V; }();      // 測試用：雲端一格算好幾秒，要快轉看整朵蕈狀雲就讓一格跨大一點
+	static const double Most = [] { double V = 0.1; FParse::Value(FCommandLine::Get(), TEXT("AzrTestStep="), V); return V; }();      // 一格最多走 0.1 秒（10 張以上都是正常速度），裡面照樣拆成 1/60 秒一步一步算；停頓更久的不補【提案，協調者 12-30 選的；網頁版是 .05，20 張以下會變慢動作】
+	// -AzrTestStep：雲端一格算好幾秒，要快轉看整朵蕈狀雲就讓一格跨大一點
 	const double Dt = FMath::Min(double(DeltaSeconds), Most) * (bHold ? 1.0 : Combat.Slow(DeltaSeconds));      // 卡頓後不往前跳（網頁版 main.ts:2226）
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->SetWorldPaused(bPaused);
 	if (const double Rate = bHold || !bAutoHour ? 0.0 : ClockRate; Rate != ClockNow) if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { Dir->SetParam(azrw::P::TimeRate, Rate); ClockNow = Rate; }      // 等開場、暫停時時間也停
@@ -712,7 +725,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	{
 		if (DeadFor >= 0) { DeadFor += Dt; if (DeadFor >= DeadWait()) Respawn(false); } else Acc += Dt;      // 停 5 秒看爆炸，最後 1 秒變黑【提案】：網頁版墜毀後也是先安靜 5 秒，再變黑進結算，沒有重飛可以照抄
 		if (DeadFor >= 0) for (DeadAcc += Dt; DeadAcc >= SimStep; DeadAcc -= SimStep) Combat.Step(SimStep, Air, LastInput, 0, true);      // 墜毀後飛彈和標靶照走
-		while (Acc > SimStep + 1e-9) { Acc -= SimStep; if (!SimOnce()) break; }
+		{ const double At0 = FPlatformTime::Seconds(); int32 N = 0; while (Acc > SimStep + 5e-4) { Acc -= SimStep; N++; if (!SimOnce()) break; } StepsRun = N; StepsMs = (FPlatformTime::Seconds() - At0) * 1000; }      // 留 0.5 毫秒的餘地：固定 60 張時每格時間有極小誤差，不留就會多算一步，又變回晚 1/60 秒
 	}
 	if (Combat.InBattle() && Combat.Over()) { MissionOver(); return; }
 	// 測試用（-AzrTestAgain=次數）：戰果報告看 -AzrTestAgainSee= 秒（預設 5）後按「再次出擊」，打滿次數就關掉；每次印記憶體，看重打會不會越吃越多
@@ -724,10 +737,10 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		return;
 	}
 	Rumble(!bHold && !Combat.InCine()); FadeIn(DeltaSeconds); FadeDead(bHold ? 0.0 : Dt); WatchFrames(DeltaSeconds);
-	const double T = Path.End() - SimStep + Acc; const azrw::plane::PlaneState S = Path.At(T); azr::AircraftState Now = Air; Now.pos = azrjet::W(S.pos); Now.fwd = azrjet::W(S.camFwd); Now.up = azrjet::W(S.camUp);
+	const double T = FMath::Min(Path.End(), Path.End() - SimStep + Acc); const azrw::plane::PlaneState S = Path.At(T); azr::AircraftState Now = Air; Now.pos = azrjet::W(S.pos); Now.fwd = azrjet::W(S.camFwd); Now.up = azrjet::W(S.camUp);
 	static TAutoConsoleVariable<float> CVarView(TEXT("azr.ViewFov"), 30.f, TEXT("平飛的直向視角（度）。30＝導演 12-29 定的；62＝網頁版，並排比較用")); Chase.viewFov = FMath::Clamp(double(CVarView.GetValueOnGameThread()), 15.0, 90.0);
 	azr::CameraOut C = Chase.Update(bHold ? 0.0 : Dt, Now, Def, Common, CamDef, LookX, LookY, [this](double X, double Z) { return GroundAt(-Z, X); }, Combat.TrackPoint(), Combat.Tracking());
-	const double Frac = DeadFor >= 0 ? DeadAcc / SimStep : Acc / SimStep; const bool bCine = Combat.CineCamera(Frac, LastView.Y > 0 ? double(LastView.X) / LastView.Y : 16 / 9., C);      // 演出：換成演出的鏡頭
+	const double Frac = FMath::Min(1.0, (DeadFor >= 0 ? DeadAcc : Acc) / SimStep); const bool bCine = Combat.CineCamera(Frac, LastView.Y > 0 ? double(LastView.X) / LastView.Y : 16 / 9., C);      // 演出：換成演出的鏡頭
 	if (bCine != bWasCine) { bWasCine = bCine; if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame(); if (Overlay.IsValid()) Overlay->SetVisibility(bCine ? EVisibility::Collapsed : EVisibility::HitTestInvisible); }
 	const bool bNose = Chase.noseView && !bCine; const azr::Q4& Q = C.quat; auto Rot = [&Q](double X, double Y, double Z) {      // 四元數轉向量
 		const double Tx = 2 * (Q.y * Z - Q.z * Y), Ty = 2 * (Q.z * X - Q.x * Z), Tz = 2 * (Q.x * Y - Q.y * X);
@@ -750,7 +763,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	VerticalFovDeg = bTestEye || bAnzuEye || bLook ? TestFov : float(C.fovDeg);      // 導演 12-29：「直向30度，橫向照著換算」。加速、後燃器、High-G 時變寬，幅度照 30/62 縮小
 	Now.vel = Air.vel; Now.right = azr::V3(Now.fwd.y * Now.up.z - Now.fwd.z * Now.up.y, Now.fwd.z * Now.up.x - Now.fwd.x * Now.up.z, Now.fwd.x * Now.up.y - Now.fwd.y * Now.up.x); DrawFlightHud(Now, C, bHold ? 0.0 : Dt);
 	Combat.Hear(!bHold && DeadFor < 0); if (Sound) Sound->Fly(Air, Def, !bHold, bPullUp);
-	RollDeg = R.Roll; Teleport(P.x, P.y, P.z, R.Yaw, R.Pitch);
+	RollDeg = R.Roll; Teleport(P.x, P.y, P.z, R.Yaw, R.Pitch); FeelLog(DeltaSeconds, Dt, S, C);
 	if (Overlay.IsValid()) { const FVector Vel(-Air.vel.z, Air.vel.x, Air.vel.y), Fw(F.x, F.y, F.z), Up(U.x, U.y, U.z); Overlay->Fly(Air, Def, FVector(Vel | (Up ^ Fw), Vel | Up, Vel | Fw), FMath::Tan(FMath::DegreesToRadians(VerticalFovDeg / 2)), bHold ? 0.0 : Dt); }
 	Drone.vx = -Air.vel.z; Drone.vy = Air.vel.x; Drone.vz = Air.vel.y;      // 左上角的速度顯示用
 	if (Jet)
