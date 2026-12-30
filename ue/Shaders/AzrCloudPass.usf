@@ -383,6 +383,8 @@ float AzrP_TauAge(float done, float v) { return frac(done - v); }      // 這一
 SamplerState TauSmp;
 Texture2D SceneDepth;
 RWTexture2D<float4> OutCloud;
+RWStructuredBuffer<uint> OutNear;      // 每 16×16 點裡，最近的雲從幾公尺開始（azr.CloudPass.Rest 用；NearW＝一排幾塊，0＝不記）
+uint NearW;
 RWTexture2D<float> OutDist;
 #if AZR_DISTURB && !AZRP_CUBE && !AZRP_RING
 // 蕈狀雲前面的雲另外交一份（AzrRenderNukes 的 CloudFront）：核爆的煙要夾在兩份中間，雲才不會整片蓋在雲帽上、或整片被雲帽蓋掉
@@ -835,7 +837,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #if AZR_DISTURB
 	float disGrow = 1.0; AzrDisDir = normalize(d);
 #endif
-	float t = AZRP_T0, gTau = 0.0, gT = 0.0, gPit = 0.0, gLen = 0.0, hiPhase = xi, gk = 1.0; bool bStart = true;      // gk＝薄的地方取樣間隔放寬幾倍（最多 2 倍）；一碰到濃的馬上收回來
+	float gNear = 1e9; float t = AZRP_T0, gTau = 0.0, gT = 0.0, gPit = 0.0, gLen = 0.0, hiPhase = xi, gk = 1.0; bool bStart = true;      // gk＝薄的地方取樣間隔放寬幾倍（最多 2 倍）；一碰到濃的馬上收回來
 	// 雲的背後：前面的雲已經擋掉 98% 就不往後算，剩下 2% 用前面的顏色補滿（原本算到 99.5%）
 	// Core＞0：剩 Core 就停。朝太陽的方向留到四分之一以下才停，透亮的雲邊不會被當成不透明
 	//   視線經過火球、爆炸燈附近時漸漸退回半透明：火光比太陽亮很多，剩下的那 2% 也看得到
@@ -1090,7 +1092,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #if AZR_DISTURB
 			if (AzrDisN > 0) AzrDisKeep = AzrDis_FindAt(q, false);      // 這一點被推到哪：下面到往太陽取樣以前都用這一次的答案
 #endif
-			const float part = A.T * (1.0 - exp(-gTau)); const bool co = (Fast > 1.5 && (pl > 3.0 || A.T < 0.4)) || (bLay && part < 0.25); if (bLay && part < 0.06) AzrPDetail = 0.0;      // 只佔畫面不到 6% 的一層：往太陽取樣不刻小鼓包
+			const float part = A.T * (1.0 - exp(-gTau)); if (gNear > 1e8 && part > 0.01) gNear = tm; const bool co = (Fast > 1.5 && (pl > 3.0 || A.T < 0.4)) || (bLay && part < 0.25); if (bLay && part < 0.06) AzrPDetail = 0.0;      // 只佔畫面不到 6% 的一層：往太陽取樣不刻小鼓包
 			float th = (HighOn > 0.5 ? AzrP_Through(q) : 1.0) * AzrVolSun_Limb(q.z, SunDir), ms = SunVol.z > 0.0 ? 0.0 : AwayB.z;
 			AZRP_HERE(true) th *= AzrP_Plane(q, pl, false);
 			AzrVolSunPt o = AzrP_LitAt(q, pl, pit, Six, dir * (tl * 100.0) + cam - ResolvedView.TranslatedWorldCameraOrigin, d, th);
@@ -1156,6 +1158,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	{ const float h = abs(d.z) > 1e-4 ? (1500.0 - CamM.z) / d.z : 0.0; OutDist[px] = (T > 0.99 ? (h > RingM.x ? min(h, RingM.z) : 1.2 * RingM.x) : tAP) * 0.001; }
 #elif !AZRP_CUBE
 	OutDist[px] = T > 0.99 ? 1e9 : tAP;
+	[branch] if (NearW > 0 && gNear < 1e8) InterlockedMin(OutNear[uint(px.y) / 16 * NearW + uint(px.x) / 16], uint(gNear));
 #if AZRP_FRONT
 	[branch] if (SmokeOn > 0.5)
 	{
@@ -1249,7 +1252,13 @@ bool AzrP_Was(int2 px, float m, out float2 p)
 RWStructuredBuffer<uint> OutList;
 Texture2D PrevDepth;
 uint Parity;
-float4 RestK;      // 幾輪算一次、現在第幾輪、多遠以外才歇（m）、這一輪的第幾格
+float4 RestK;      // 幾輪算一次、現在第幾輪、多遠以外才歇（m）、WasNear 一排幾塊
+StructuredBuffer<uint> WasNear;      // 上一格的 OutNear
+bool AzrP_NearHere(float2 p, float m)      // p 上下左右 8 點內的幾塊，有沒有從 m 公尺以內開始的雲
+{
+	const int2 a = max(int2(p) - 8, 0) / 16, b = min(int2(p) + 8, Size - 1) / 16; const int w = int(RestK.w);
+	return float(min(min(WasNear[a.y * w + a.x], WasNear[a.y * w + b.x]), min(WasNear[b.y * w + a.x], WasNear[b.y * w + b.x]))) < m;
+}
 bool AzrP_NearThing(float a, float b, float m) { return ConvertFromDeviceZ(max(a, 1e-12)) < m * 100.0 || ConvertFromDeviceZ(max(b, 1e-12)) < m * 100.0; }
 [numthreads(8, 8, 1)]
 void RestCS(uint2 Id : SV_DispatchThreadID)
@@ -1261,17 +1270,9 @@ void RestCS(uint2 Id : SV_DispatchThreadID)
 		static const int2 Ne[12] = { int2(-6, 0), int2(6, 0), int2(0, -6), int2(0, 6), int2(-5, -5), int2(5, -5), int2(-5, 5), int2(5, 5), int2(-18, 0), int2(18, 0), int2(0, -18), int2(0, 18) };
 		ok = AzrP_Was(px, 5.0e5, p);
 		[branch] if (ok) { const float h0 = HistDist.Load(int3(int2(p), 0)); ok = h0 > RestK.z && AzrP_Was(px, min(h0, 5.0e5), p); hd = HistDist.Load(int3(int2(p), 0)); ok = ok && hd > RestK.z && (h0 > 1e8 ? hd > 1e8 : hd < 1e8 && abs(h0 - hd) < 0.2 * h0); }
-		// 貼身的雲一格就掃過幾十點，四周鄰點看不到它要來：照 8 種近距離（1,200～150 m）往回推，上一格那裡有這麼近的雲、或在畫面外，就真的算。
-		// 半透明的薄雲存的距離混了後面的雲、不能信，所以那裡有雲而且和這一點厚薄或顏色不同，也真的算（12-30 雲端急轉的藍直條）【提案】
-		[branch] if (ok)
-		{
-			const float4 t0 = HistTex.Load(int3(int2(p), 0));
-			UNROLL for (int k = 1; k <= 8; k++)
-			{
-				const float dk = 1200.0 / float(k); float2 q; if (!AzrP_Was(px, dk, q)) { ok = false; continue; }
-				const int3 qi = int3(clamp(int2(q), 0, Size - 1), 0); const float4 t = HistTex.Load(qi); if (HistDist.Load(qi) < 1.5 * dk || (t.a < 0.98 && (abs(t.a - t0.a) > 0.03 || any(abs(t.rgb - t0.rgb) > 0.1 * max(t.rgb, t0.rgb))))) ok = false;
-			}
-		}
+		// 貼身的雲一格就掃過幾十點，四周鄰點看不到它要來：照 8 種近距離（1,200～150 m）往回推，上一格那裡有這麼近的雲、或在畫面外，就真的算；自己這裡有近雲也一樣。
+		// 看的是每 16×16 點「最近的雲從幾公尺開始」，不看平均距離：薄雲的平均距離混了後面的雲（12-30 雲端急轉的藍直條、小白點）【提案】
+		[branch] if (ok) { ok = !AzrP_NearHere(p, RestK.z); UNROLL for (int k = 1; k <= 8; k++) { const float dk = 1200.0 / float(k); float2 q; if (!AzrP_Was(px, dk, q) || AzrP_NearHere(q, 1.5 * dk)) ok = false; } }
 		[branch] if (ok)
 		{
 			const float z = SceneDepth.Load(int3(px + ViewMin, 0)).r, zw = PrevDepth.Load(int3(int2(p) + ViewMin, 0)).r; ok = abs(z - zw) <= 0.3 * max(z, zw) + 1e-7 && !AzrP_NearThing(z, zw, RestK.z); float m = 1e9; float mx = 0.0;

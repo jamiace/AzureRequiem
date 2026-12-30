@@ -332,6 +332,8 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, Parity)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, SparseList)
 		RDG_BUFFER_ACCESS(SparseArgs, ERHIAccess::IndirectArgs)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutNear)
+		SHADER_PARAMETER(uint32, NearW)
 		SHADER_PARAMETER(float, StepK)
 		SHADER_PARAMETER_ARRAY(FVector4f, SkySix, [6])
 		SHADER_PARAMETER_ARRAY(FVector4f, SkyBand, [9])
@@ -424,6 +426,7 @@ class FAzrCloudReconCS : public FGlobalShader
 		SHADER_PARAMETER(float, SparseThr)
 		SHADER_PARAMETER(uint32, Parity)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PrevDepth)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WasNear)
 		SHADER_PARAMETER(FVector4f, RestK)
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
@@ -705,7 +708,8 @@ struct FState
 	FRHITexture* AuxFrom[2] = {};      // Aux 是照哪一張雲形、哪一張濃度算的：開機時貼圖可能先給一張空的代替，真的到了要重算
 	FIntVector Dim = FIntVector::ZeroValue;
 	TRefCountPtr<IPooledRenderTarget> FrontHist, FrontHistDist;      // 同下，蕈狀雲前面的雲那一份（只有核爆時）
-	TRefCountPtr<IPooledRenderTarget> Hist, HistDist, WasDepth;      // WasDepth＝同一格的場景深度，只有 azr.CloudPass.Rest 開著才留。 上一格的雲（每格只算四分之一像素時沿用）
+	TRefCountPtr<FRDGPooledBuffer> WasNear;      // 每 16×16 點最近的雲從幾公尺開始
+	TRefCountPtr<IPooledRenderTarget> Hist, HistDist, WasDepth;      // WasDepth＝同一格的場景深度，只有 azr.CloudPass.Rest 開著才留；WasNear 也是。 上一格的雲（每格只算四分之一像素時沿用）
 	FVector LastCam = FVector::ZeroVector;      // cm
 	FVector4f LastDis = FVector4f(0, 0, 0, 0); FVector2f LastDisAt = FVector2f::ZeroVector;      // 上一格最新那顆核彈：低雲、上層雲洞半徑、還剩幾成推開；爆心
 	FTextureRHIRef Hide; bool bHideClear = false;      // 雲完全擋住海的地方（海的材質讀）；bHideClear＝已經清成 0
@@ -1466,10 +1470,14 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		const auto None = [&](EPixelFormat F) { return GB.CreateUAV(GB.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), F, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudNoFront")), ERDGUnorderedAccessViewFlags::SkipBarrier); };
 		FrontUav = None(PF_FloatRGBA); FrontDistUav = None(PF_R32_FLOAT);
 	}
+	// 每 16×16 點最近的雲從幾公尺開始：遠的雲先歇（azr.CloudPass.Rest）的下一格要看。沒開就給一格空的、不記
+	const int32 RestN = FMath::Clamp(CVarRest.GetValueOnRenderThread(), 0, 4); const FIntPoint NearN = RestN > 1 && !bCap ? FIntPoint(FMath::DivideAndRoundUp(Size.X, 16), FMath::DivideAndRoundUp(Size.Y, 16)) : FIntPoint(0, 0);
+	FRDGBufferRef const Near = GB.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(4, FMath::Max(NearN.X * NearN.Y, 1)), TEXT("Azr.CloudNear")); AddClearUAVPass(GB, GB.CreateUAV(Near), 0xffffffffu, Fl);
+	FRDGBufferUAVRef const NearUav = GB.CreateUAV(FRDGBufferUAVDesc(Near), ERDGUnorderedAccessViewFlags::SkipBarrier);
 	const auto Fill = [&](FRDGTextureUAVRef OutC, FRDGTextureUAVRef OutD, int32 Y0, int32 Y1, uint32 Sparse, FRDGBufferSRVRef List, FRDGBufferRef Args)
 	{
 		FAzrCloudCS::FParameters* X = GB.AllocParameters<FAzrCloudCS::FParameters>();
-		X->SceneDepth = P.DepthTexture; X->OutCloud = OutC; X->OutDist = OutD; X->OutFront = FrontUav; X->OutFrontDist = FrontDistUav; X->SmokeTex = Smoke ? Smoke : GSystemTextures.GetBlackDummy(GB); X->SmokeMax = Smoke ? Smoke->Desc.Extent - 1 : FIntPoint::ZeroValue; X->SmokeOn = !Smoke ? 0.f : Smoke->Desc.Format == PF_G32R32F ? 2.f : 1.f; X->Sparse = Sparse; X->Parity = Parity; X->SparseList = List; X->SparseArgs = Args;
+		X->SceneDepth = P.DepthTexture; X->OutCloud = OutC; X->OutDist = OutD; X->OutFront = FrontUav; X->OutFrontDist = FrontDistUav; X->SmokeTex = Smoke ? Smoke : GSystemTextures.GetBlackDummy(GB); X->SmokeMax = Smoke ? Smoke->Desc.Extent - 1 : FIntPoint::ZeroValue; X->SmokeOn = !Smoke ? 0.f : Smoke->Desc.Format == PF_G32R32F ? 2.f : 1.f; X->Sparse = Sparse; X->Parity = Parity; X->SparseList = List; X->SparseArgs = Args; X->OutNear = NearUav; X->NearW = NearN.X;
 		X->TileMin = FUintVector2(0, Y0); X->TileMax = FUintVector2(Size.X, Y1); X->ViewMin = R.Min; X->AaJit = AaJit; X->Stride = Stride; X->Offset = Off; X->StepK = FMath::Clamp(CVarStepK.GetValueOnRenderThread(), .25f, 4.f);
 		FillLight(GB, X, C, Tau, Mid, bCap); FillRing(GB, X, C.CamM, bRing); X->OutStats = StatsUav;
 		if (bCap && CVarCapCoarse.GetValueOnRenderThread() > 0)
@@ -1489,15 +1497,14 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		return X;
 	};
 	// 遠的雲先歇（azr.CloudPass.Rest）：輪到要算的點，先看能不能沿用上一格，不能的才排進名單
-	const int32 RestN = FMath::Clamp(CVarRest.GetValueOnRenderThread(), 0, 4);
-	const bool bFar = RestN > 1 && !bCap && bSparse && !Smoke && !G.In.bDisturb && G.Glide <= 0 && !G.bRingFull && G.WasDepth.IsValid() && G.WasDepth->GetDesc().Extent == P.DepthTexture->Desc.Extent;
+	const bool bFar = RestN > 1 && !bCap && bSparse && !Smoke && !G.In.bDisturb && G.Glide <= 0 && !G.bRingFull && G.WasDepth.IsValid() && G.WasDepth->GetDesc().Extent == P.DepthTexture->Desc.Extent && G.WasNear.IsValid() && G.WasNear->Desc.NumElements == uint32(NearN.X * NearN.Y);
 	FRDGBufferRef RestList = nullptr, RestArgs = nullptr;
 	if (bFar)
 	{
 		RestList = GB.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(4, FMath::DivideAndRoundUp(Size.X, 2) * FMath::DivideAndRoundUp(Size.Y, 2) / 2 + Size.X + 65), TEXT("Azr.CloudRestList")); RestArgs = GB.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Azr.CloudRestArgs"));
 		AddClearUAVPass(GB, GB.CreateUAV(RestList), 0u, Fl);
 		FAzrCloudReconCS::FParameters* const X = FillRecon(Cloud, Dist); X->CloudTex = X->DistTex = nullptr; X->OutCloud = CloudUav; X->OutDist = DistUav; X->OutList = GB.CreateUAV(RestList); X->Parity = Parity;
-		X->PrevDepth = GB.RegisterExternalTexture(G.WasDepth); X->RestK = FVector4f(float(RestN), float((Tick >> 3) % uint32(RestN)), FMath::Max(CVarRestKm.GetValueOnRenderThread(), .5f) * 1000.f, float(Tick & 7));
+		X->PrevDepth = GB.RegisterExternalTexture(G.WasDepth); X->RestK = FVector4f(float(RestN), float((Tick >> 3) % uint32(RestN)), FMath::Max(CVarRestKm.GetValueOnRenderThread(), .5f) * 1000.f, float(NearN.X)); X->WasNear = GB.CreateSRV(GB.RegisterExternalBuffer(G.WasNear));
 		const TShaderMapRef<FAzrCloudRestCS> RestCS(Map); ClearUnusedGraphResources(RestCS, X); FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("RestCS"), Fl, RestCS, X, FComputeShaderUtils::GetGroupCount(FIntPoint(FMath::DivideAndRoundUp(Size.X, 4), FMath::DivideAndRoundUp(Size.Y, 2)), 8));
 		FAzrCloudSparseArgsCS::FParameters* const A = GB.AllocParameters<FAzrCloudSparseArgsCS::FParameters>(); A->SparseList = GB.CreateSRV(RestList); A->OutArgs = GB.CreateUAV(RestArgs, PF_R32_UINT);
 		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("RestArgs"), Fl, TShaderMapRef<FAzrCloudSparseArgsCS>(Map), A, FIntVector(1, 1, 1));
@@ -1603,7 +1610,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		}
 		else if (!bCap) { G.FrontHist.SafeRelease(); G.FrontHistDist.SafeRelease(); }
 		Cloud = Full; Dist = FullDist;
-		GB.QueueTextureExtraction(Cloud, &G.Hist); GB.QueueTextureExtraction(Dist, &G.HistDist); if (RestN > 1 && !bCap) GB.QueueTextureExtraction(P.DepthTexture, &G.WasDepth); else G.WasDepth = nullptr; if (bFxDirect) { FxNow[0] = Cloud; FxNow[1] = Dist; }
+		GB.QueueTextureExtraction(Cloud, &G.Hist); GB.QueueTextureExtraction(Dist, &G.HistDist); if (NearN.X > 0) { GB.QueueTextureExtraction(P.DepthTexture, &G.WasDepth); GB.QueueBufferExtraction(Near, &G.WasNear); } else { G.WasDepth = nullptr; G.WasNear = nullptr; } if (bFxDirect) { FxNow[0] = Cloud; FxNow[1] = Dist; }
 		if (!bCap && CVarDots.GetValueOnRenderThread() > 0)
 		{
 			FRDGTextureRef const Clean = GB.CreateTexture(FRDGTextureDesc::Create2D(Size, PF_FloatRGBA, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudDots"));
