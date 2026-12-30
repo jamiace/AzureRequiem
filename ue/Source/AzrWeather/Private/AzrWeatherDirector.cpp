@@ -678,6 +678,8 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	// 精簡版：天空的內容變了、或開關改了就重選；元件自己會略過同一個材質，這裡先比是為了不要每格重設
 	if (CloudComp && KitCloudMat && RealLook(A) && RealCloudMat && ArtMPC && A[P::CloudRealKit] > 0.5) if (UMaterialInterface* M = KitMaterial(); CloudComp->Material.Get() != M) CloudComp->SetMaterial(M);
 
+	// 中層雲另外兩種分布：azr.CloudHigh 換到 2、3 才載（真的太陽光開著時下面那段不跑，所以放在外面）
+	if (const bool bHi2 = Hi2Wanted(); bHi2 != bHi2Was) { bHi2Was = bHi2; RebindHi2(bHi2); }
 	// ---- 太陽（每格：方向會跟時間走）
 	if (SunLight && !bTrueSunWas)
 	{
@@ -755,7 +757,6 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 			SunLight->MarkRenderStateDirty();
 		}
 		// 上層雲開著時雲層厚 4.8 倍，投到海、島的雲影圖是沿整層平分取樣：取樣數跟著乘，低雲的影子才不會變糊
-		if (const bool bHi2 = Hi2Wanted(); bHi2 != bHi2Was) { bHi2Was = bHi2; RebindHi2(bHi2); }
 		const bool bThick = bTrueSunWas && CVarCloudHigh.GetValueOnGameThread() > 0;
 		if (bThick != bCloudThickWas)
 		{
