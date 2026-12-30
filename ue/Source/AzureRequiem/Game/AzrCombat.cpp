@@ -6,14 +6,18 @@
 #include "AzrWeatherDirector.h"
 #include "Engine/World.h"
 #include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "Flight/AzrCameraCore.h"
 #include "Game/AzrArms.h"
 #include "Game/AzrFlightSound.h"
 #include "Game/AzrJetBridge.h"
 #include "HAL/PlatformTime.h"
 #include "Sim/AzrAIController.h"
+#include "Sim/AzrDirector.h"
 #include "Sim/AzrHudRange.h"
+#include "Sim/AzrMissionScript.h"
 #include "Sim/AzrTerrain.h"
 
 using namespace azr::sim;
@@ -34,7 +38,7 @@ FString Kind(const Aircraft& A) { return FString(UTF8_TO_TCHAR(A.def->id.c_str()
 
 void FAzrCombat::Init(UWorld* InWorld, AAzrBoom* InBoom, std::function<double(double, double)> GroundNE, azr::ChaseCamera* InCam, azr::RumbleMix* InShake, AAzrF14* Jet)
 {
-	World = InWorld; Boom = InBoom; Cam = InCam; Shake = InShake; InitSimData();
+	World = InWorld; Boom = InBoom; Cam = InCam; Shake = InShake; InitSimData(); LoadStory();
 	TERRAIN().height = [Land = MoveTemp(GroundNE)](double X, double Z) { return Land(-Z, X); };      // 飛彈、標靶、鎖定被山擋住，都看畫出來的這座山
 	AAzrArms* A = World->SpawnActor<AAzrArms>(); if (A && !A->Build()) { UE_LOG(LogTemp, Warning, TEXT("找不到飛彈、標靶的模型（要先跑 build_arms.py），看不到彈體和靶，其他照常")); A->Destroy(); A = nullptr; } Arms = A;
 	AAzrPlanes* Q = World->SpawnActor<AAzrPlanes>(); if (Q && !Q->Build(Jet)) { UE_LOG(LogTemp, Warning, TEXT("找不到敵機的模型（要先跑 build_planes.py），空戰看不到飛機，其他照常")); Q->Destroy(); Q = nullptr; } Sky = Q;
@@ -46,15 +50,25 @@ void FAzrCombat::Init(UWorld* InWorld, AAzrBoom* InBoom, std::function<double(do
 	}
 }
 
+/** 任務腳本、台詞表、語音包。少了腳本就只有一波波敵機，沒有劇情 */
+void FAzrCombat::LoadStory()
+{
+	if (MissionStore::loaded()) return; Talker.Load(); FString Script, Lines; const FString Dir = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("AzrWeather/Story"));
+	if (!FFileHelper::LoadFileToString(Script, *(Dir / TEXT("mission-script.json"))) || !FFileHelper::LoadFileToString(Lines, *(Dir / TEXT("radio-lines.json")))) { UE_LOG(LogTemp, Error, TEXT("找不到任務腳本 %s，這次沒有劇情"), *Dir); return; }
+	try { MissionStore::loadFrom(azr::json::parse(TCHAR_TO_UTF8(*Script)), azr::json::parse(TCHAR_TO_UTF8(*Lines))); } catch (const std::exception& E) { UE_LOG(LogTemp, Error, TEXT("任務腳本讀不懂：%s"), UTF8_TO_TCHAR(E.what())); }
+}
+
 void FAzrCombat::Reset(EAzrFight InMode)
 {
-	const bool bRange = InMode == EAzrFight::Range, bBattle = InMode == EAzrFight::Battle; Range.Reset(); if (bRange && Sim && Mode != InMode) { Saved = MoveTemp(Sim); SavedTune = Tune; SavedMode = Mode; } else if (!bRange) Saved.Reset(); Mode = InMode;
-	// 空戰的名單就是網頁版預設的（data/default-roster.json）：三架僚機、每波的機種和人數都照它，只有自己換成 F-14。劇情、地面單位還沒搬，所以是「一般模式」
+	const bool bRange = InMode == EAzrFight::Range, bBattle = InMode == EAzrFight::Battle; Range.Reset(); if (Radio && !(bRange && Sim && Mode != InMode)) Radio->reset(); if (bRange && Sim && Mode != InMode) { if (Radio) Radio->setPaused(true); Saved = MoveTemp(Sim); SavedRadio = MoveTemp(Radio); SavedEnd = EndSeq; SavedTune = Tune; SavedMode = Mode; } else if (!bRange) { SavedRadio.Reset(); Saved.Reset(); } Radio.Reset(); Mode = InMode;
+	EndSeq = FEnd(); CineCam.Reset(); bTook = false; TuneFade = 0; Talker.stop();
+	// 空戰的名單就是網頁版預設的（data/default-roster.json）：三架僚機、每波的機種和人數都照它，只有自己換成 F-14。劇情照 mission-script.json
 	MissionRoster R = defaultRoster(); R.allies[0].aircraft = "F-14"; Rearm(R.allies[0]); if (!bBattle) { R.allies.resize(1); R.waves.clear(); } else if (int32 Few = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrWaves="), Few) && Few > 0 && Few < int32(R.waves.size())) R.waves.resize(Few);      // 測試用：只打前幾波
-	 R.settings.story = false; R.settings.freeFlight = !bBattle; R.settings.mission = "D01"; Wrecks.Reset(); Paths.Reset(); Passed.Reset(); HitStop = 0;
+	 static const bool bNoStory = FParse::Param(FCommandLine::Get(), TEXT("AzrNoStory")); R.settings.story = bBattle && MissionStore::loaded() && !bNoStory; R.settings.groundDefenses = false;      // -AzrNoStory：測試用。【待接】島上防空：模型還沒畫，先不放，不然會被看不見的東西打
+	 R.settings.freeFlight = !bBattle; R.settings.mission = "D01"; Wrecks.Reset(); Paths.Reset(); Passed.Reset(); HitStop = 0;
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->ClearCloudNukes();
 	Sim = MakeUnique<azr::sim::Sim>(R); Sim->empLate = true; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
-	Sim->flyPlayer = [this](Aircraft& A, double) { if (Fly) A.state.fromCore(*Fly); };
+	Sim->flyPlayer = [this](Aircraft& A, double) { if (Fly) A.state.fromCore(*Fly); }; if (bBattle && MissionStore::loaded()) { Radio = MakeUnique<azr::sim::Radio>(RadioSet); Radio->audio = Talker.HasPack() ? &Talker : nullptr; }
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrGod"))) Sim->cheats.noDamage = true;      // 測試用：打不死，才測得到打贏的結尾
 	if (!bRange) { Tune.Reset(); return; }
 	// 打靶場：彈數無限、沒有冷卻（src/game/Range.ts 開頭的說明）
@@ -82,7 +96,7 @@ void FAzrCombat::Carry(const FString (&Names)[3])
 void FAzrCombat::Leave()
 {
 	if (!Saved) { Reset(EAzrFight::Free); return; }
-	Range.Reset(); Sim = MoveTemp(Saved); Tune = SavedTune; Mode = SavedMode; Wrecks.Reset(); Paths.Reset(); Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
+	Range.Reset(); Radio.Reset(); Sim = MoveTemp(Saved); Radio = MoveTemp(SavedRadio); EndSeq = SavedEnd; if (Radio) Radio->setPaused(false); Tune = SavedTune; Mode = SavedMode; Wrecks.Reset(); Paths.Reset(); Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
 }
 
 azr::sim::RangeMode::Spawn FAzrCombat::Spawn() const
@@ -105,14 +119,15 @@ void FAzrCombat::Press(const FKeys& K)
 	if (K.Order && InBattle()) { if (K.Order == 'R') Sim->toggleWingSpecial(); else Sim->commandWingmen(K.Order == 'U' ? "attack" : K.Order == 'D' ? "cover" : "free"); }      // main.ts:1922
 }
 
-void FAzrCombat::Step(double Dt, const azr::AircraftState& Air, const azr::ControlInput& In, double Hull, bool bDead)
+void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInput& In, double Hull, bool bDead)
 {
 	if (!Sim) return; Aircraft& Me = *Sim->player; Fly = &Air; if (Sim->time == 0) { Me.state.fromCore(Air); Me.prevVel.copy(Me.vel()); if (InBattle()) Sim->formUpWingmen(); }
+	const bool bCine = InCine(); if (bCine) Keys = FKeys();      // 演出中不開火（main.ts:1872）；飛彈、熱焰彈暫停，不重複噴同一段尾煙
 	// 尾煙：畫的是上一步飛過的那一段，才不會跑到彈體前面
 	if (Boom.IsValid())
 	{
-		for (Missile* M : Sim->missiles) if (M->prev.distanceToSquared(M->pos) > .01) Boom->Sim.MissileTrail(P(M->prev), P(M->pos), M->age < M->def->burnTime);
-		for (Flare* F : Sim->flares) Boom->Sim.FlareGlow(P(F->pos));
+		if (!bCine) for (Missile* M : Sim->missiles) if (M->prev.distanceToSquared(M->pos) > .01) Boom->Sim.MissileTrail(P(M->prev), P(M->pos), M->age < M->def->burnTime);
+		if (!bCine) for (Flare* F : Sim->flares) Boom->Sim.FlareGlow(P(F->pos));
 		for (const Slug& S : Sim->slugs) Boom->Sim.SlugTrail(P(S.pos), P(S.vel), Dt);
 		int32 I = 0; for (const Aircraft* A : Sim->aircraft) if (const auto& L = A->weapons->laser; L.on && A->active()) Boom->Sim.BeamStep(I++, Beam(*A), L.surf == "air" ? azrw::fx::Sim::Air : L.surf == "ground" ? azrw::fx::Sim::Ground : L.surf == "sea" ? azrw::fx::Sim::Sea : azrw::fx::Sim::None, Dt);
 	}
@@ -140,11 +155,25 @@ void FAzrCombat::Step(double Dt, const azr::AircraftState& Air, const azr::Contr
 		const double K = FMath::Clamp(30000 / FMath::Max(1., Far), .25, 1.); Cam->AddShake(1.6 * K); NukeQuake = 1.6 * K; Shake->Pulse(1, 1, 1.6, false, FPlatformTime::Seconds()); if (Sound.IsValid()) { Sound->Play(azrsnd::Play::Nuke, 0, 0, K); Sound->Play(azrsnd::Play::NukeRumble, 0, 0, K); }
 	}
 	if (NukeQuake > .02) { Cam->HoldShake(NukeQuake); NukeQuake *= FMath::Exp(-Dt / 1.8); }      // 震動拖 4、5 秒慢慢退（網頁版半秒就停）
-	Sim->step(Dt); if (Range) Range->update(Dt); else StepBgm(); Events(); if (InBattle()) Planes(Dt);
+	StepRadio(Dt); Sim->step(Dt); if (Range) Range->update(Dt); else if (!Radio) StepBgm();      // 有腳本：換曲由劇情的 music 事件決定，不再另外算
+	if (Radio && !bDead && Me.pos().distanceToSquared(Vector3(Air.pos.x, Air.pos.y, Air.pos.z)) > 1e-9) Me.state.toCore(Air);      // 劇情帶著飛：外面那架跟著
+	if (Sim->playerMoved) { Sim->playerMoved = false; bTook = true; Paths.Reset(); }
+	Events(); if (InBattle()) { StepEnd(); Planes(Dt); }
 }
 
 void FAzrCombat::SetAuto(bool bOn) { if (Sim && InBattle()) { if (!bOn) Sim->player->ai.reset(); else if (!Auto()) Sim->player->ai = std::make_unique<AIController>(Sim->player, Sim.Get(), 0, true); } }
-bool FAzrCombat::Lost() const { return InBattle() && Sim && Sim->result == "defeat" && Sim->time > Sim->resultTime + EndSec; }
+/** 網頁版的順序：先走無線電，再走戰鬥，最後把這一步的事件交給無線電（Events） */
+void FAzrCombat::StepRadio(double Dt) { if (!Radio) return; Talker.Tick(); Radio->emp = Sim->nukeInterference(*Sim->player); Radio->update(Dt, *Sim); if (Sound.IsValid()) Sound->Duck(Radio->storySpeaking()); }
+
+/** 結束演出（main.ts endSeq）：安靜 5 秒 → 結尾的無線電講完 → 再 5 秒出現大字 → 再 5 秒，畫面和聲音 2.5 秒內一起淡掉 → 全黑 */
+void FAzrCombat::StepEnd()
+{
+	if (Sim->result.empty()) return; const double T = Sim->time - Sim->resultTime; FEnd& Q = EndSeq;
+	if (T >= 5.6 && (!Radio || Radio->idle())) { if (Q.idleAt < 0) Q.idleAt = T; } else Q.idleAt = -1;
+	if (Q.banner < 0 && ((Q.idleAt >= 0 && T - Q.idleAt >= 5) || T >= 60)) { Q.banner = Hud.endAt = T; Say(Won() ? azrsnd::Play::Victory : azrsnd::Play::Defeat); UE_LOG(LogTemp, Display, TEXT("任務%s：%.1f 秒（%s）"), Won() ? TEXT("成功") : TEXT("失敗"), Sim->time, UTF8_TO_TCHAR(Sim->resultReason.c_str())); }      // 60 秒是網頁版的上限
+	if (Q.banner >= 0 && Q.fadeAt < 0 && T >= Q.banner + 5) Q.fadeAt = T;
+	if (Q.fadeAt >= 0 && Q.black < 0 && T >= Q.fadeAt + 2.5) { Q.black = Sim->time; if (Radio) Radio->stop(); Tune.cue = 0; TuneFade = .1; Hud.endAt = -1; }
+}
 bool FAzrCombat::EnemyAhead(double Far) const
 {
 	const Aircraft& Me = *Sim->player; for (const Aircraft* A : Sim->enemies()) if (A->active()) { const FVector To = D(A->pos()) - D(Me.pos()); if (To.Size() < Far && (To.GetSafeNormal() | D(Me.state.fwd)) > .966) return true; } return false;
@@ -198,7 +227,6 @@ void FAzrCombat::Hear(bool bActive)      // src/main.ts「持續音」那一段
 {
 	if (!Sound.IsValid()) return; azrsnd::State& O = Sound->Loops(); O.gun = O.laser = O.locking = O.locked = O.missile = false; O.missileDist = O.jetDist = 1e9; O.jetClosing = O.jetPan = 0; if (!Sim) return;
 	Aircraft& Me = *Sim->player;
-	if (InBattle() && !Sim->result.empty()) { if (!bEnded && Sim->time >= Sim->resultTime + 10.6) { bEnded = true; Say(Sim->result == "victory" ? azrsnd::Play::Victory : azrsnd::Play::Defeat); } } else bEnded = false;      // 大字出現的那一刻
 	const double E = Range ? 0 : Sim->nukeInterference(Me); if (Emp < .05 && E > .2) Sound->Play(azrsnd::Play::Static, 0, 0, FMath::Min(1.0, .5 + E)); Emp = E;
 	if (!bActive || !Me.alive) return;
 	O.gun = Me.weapons->gunFiring; O.laser = Me.weapons->laser.on; O.locked = Me.weapons->hasLock(); for (const LockState& L : Me.weapons->locks) O.locking |= !L.locked;
@@ -239,10 +267,13 @@ void FAzrCombat::StepBgm()
 void FAzrCombat::Events()
 {
 	const double Now = FPlatformTime::Seconds(); const Aircraft* Me = Sim->player; const auto Boomed = [this](const Vector3& At, double Size) { if (Boom.IsValid()) Boom->Sim.Explosion(P(At), Size); };
-	for (const SimEvent& E : Sim->events)      // 對照 src/main.ts 的 dispatch() 和 GameView.ts 的 handleEvent()。聲音也照那裡（Say）
+	for (size_t I = 0; I < Sim->events.size(); I++)      // 處理中可能又丟出新事件，陣列會搬家：照編號走、先抄一份。對照 src/main.ts 的 dispatch() 和 GameView.ts 的 handleEvent()。聲音也照那裡（Say）
 	{
-		const std::string& T = E.type; Voices(E);
-		if (T == "gun") { if (E.owner == Me) { Cam->AddShake(.03); Shake->Pulse(.16, .04, .05, false, Now); } }
+		const SimEvent E = Sim->events[I]; const std::string& T = E.type; if (Radio) Radio->onEvent(E, *Sim); Voices(E);
+		if (T == "music") { if (Radio && !E.hold) { const int32 Was = Tune.cue; Tune.cue = E.cue; Tune.level = Sim->result == "defeat" && E.cue == 1 ? .6 : 1; TuneFade = E.fade.value_or(0); UE_LOG(LogTemp, Display, TEXT("配樂：%.1f 秒，%d 號換 %d 號"), Sim->time, Was, Tune.cue); } }
+		else if (T == "objective") { Hud.Objective(E.en, E.zh, Sim->time); UE_LOG(LogTemp, Display, TEXT("任務目標：%.1f 秒，%s"), Sim->time, UTF8_TO_TCHAR(E.zh.c_str())); }
+		else if (T == "cineClear") { if (Sound.IsValid()) Sound->Cut(); UE_LOG(LogTemp, Display, TEXT("演出開始：%.1f 秒"), Sim->time); }
+		else if (T == "gun") { if (E.owner == Me) { Cam->AddShake(.03); Shake->Pulse(.16, .04, .05, false, Now); } }
 		else if (T == "launch") { if (E.owner == Me) Shake->Pulse(.3, .3, .12, false, Now); }
 		else if (T == "gunHit") { if (Boom.IsValid()) Boom->Sim.HitSpark(P(*E.pos)); }
 		else if (T == "splash") { if (Boom.IsValid()) Boom->Sim.Splash(P(*E.pos)); }
@@ -255,7 +286,7 @@ void FAzrCombat::Events()
 		{
 			Boomed(*E.pos, (E.victim && E.victim->ground ? 1.6 : 2.4) * COMMON().boomAircraft); if (E.killer == Me) Hud.Band("DESTROYED", true);
 			if (InBattle() && E.victim) UE_LOG(LogTemp, Display, TEXT("空戰：%.1f 秒，%s 擊墜 %s（%s），離我 %.0f m"), Sim->time, E.killer ? UTF8_TO_TCHAR(E.killer->label().c_str()) : TEXT("（沒有人）"), UTF8_TO_TCHAR(E.victim->label().c_str()), UTF8_TO_TCHAR(E.cause.c_str()), FVector::Dist(D(*E.pos), D(Me->pos())));
-			if (E.killer == Me && E.victim && E.victim->ace) { HitStop = .3; Cam->AddShake(.6); Flash = FMath::Max(Flash, .18); }      // 打下有名號的敵機：頓一下（main.ts:1977）
+			if (E.killer == Me && E.victim && E.victim->ace && !InCine()) { HitStop = .3; Cam->AddShake(.6); Flash = FMath::Max(Flash, .18); }      // 打下有名號的敵機：頓一下（main.ts:1977）
 			if (Aircraft* V = E.victim; V && InBattle() && V != Me && !V->ground)
 			{
 				const azrw::plane::PlaneState S = Pose(*V); FWreck W; W.Id = V->id; W.Type = Kind(*V); W.Pos = W.Was = D(*E.pos); W.Vel = D(*E.vel) * .8; W.Q = W.WasQ = Facing(S); W.Spin = FVector(FMath::FRandRange(-1.5, 1.5), FMath::FRandRange(-.6, .6), FMath::FRandRange(-3.0, 3.0)); Wrecks.Add(W); Paths.Remove(V->id);
@@ -322,8 +353,11 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 	Arms->Boards(Boards);
 }
 
-void FAzrCombat::DrawHud(azr::HudList& Out, const azr::AircraftState& Now, const azr::HudView& View, double Dt) { if (!Sim) return; Hud.Build(Out, *Sim, Range.Get(), Now, View, Dt); Glitch.Apply(Out, Range ? 0 : Sim->nukeInterference(*Sim->player), FPlatformTime::Seconds(), Dt, View.w, View.h); }
-void FAzrCombat::ViewDir(const azr::V3& V) { if (Sim) Sim->viewDir = Vector3(V.x, V.y, V.z); }
+void FAzrCombat::DrawHud(azr::HudList& Out, const azr::AircraftState& Now, const azr::HudView& View, double Dt) {
+	if (!Sim) return; const double E = Radio ? Radio->emp : 0; if (InCine()) { Hud.Cine(Out, *Sim, Radio.Get(), View, E, Dt); return; }
+	Hud.Build(Out, *Sim, Range.Get(), Now, View, Dt); if (Radio) Hud.Story(Out, *Sim, Radio.Get(), View, E); Glitch.Apply(Out, Range ? 0 : Sim->nukeInterference(*Sim->player), FPlatformTime::Seconds(), Dt, View.w, View.h);
+}
+void FAzrCombat::ViewDir(const azr::V3& V) { if (Sim && !InCine()) Sim->viewDir = Vector3(V.x, V.y, V.z); }
 const azr::V3* FAzrCombat::TrackPoint() { const Aircraft* T = Sim ? Sim->player->target : nullptr; if (!T || !T->active()) return nullptr; Track = azr::V3(T->pos().x, T->pos().y, T->pos().z); return &Track; }
 
 FString FAzrCombat::Report() const
