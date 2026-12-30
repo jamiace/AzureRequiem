@@ -33,6 +33,7 @@ public:
 	/** 換成第幾關的島（1、2；其他＝沒有島）：讀那一關的高度圖、全部重建，要一兩秒，只能在讀取畫面後面呼叫。成功回傳 true */
 	UFUNCTION(BlueprintCallable, Category = "Azr|島")
 	bool UseMap(int32 Map);
+	int32 CurrentMap() const { return MapNow; }
 	/** 每重建一次加 1：用到島的圖、影子的人看這個決定要不要重接 */
 	int32 GetSerial() const { return Serial; }
 	/** 這一關所有的島，主島在最前面 */

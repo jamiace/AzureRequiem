@@ -591,6 +591,11 @@ void HasturDirector::pilot(double dt) {
   const double maxTurn = (gMax * 9.81 / std::max(60.0, st.speed)) * dt, ang = jsm::acos(clamp(st.fwd.dot(dir), -1, 1));
   const Vector3 prev(st.fwd);
   if (ang > 1e-4) st.fwd.lerp(dir, std::min(1.0, maxTurn / ang)).normalize();
+  const bool above = keepAbove && terrain;
+  if (above && pulsing()) {      // 脈衝只有 2 G，機頭朝下就拉不起來：很快帶到水平，前面有山就朝上
+    Vector3 look(h.pos()); look.addScaledVector(st.fwd, std::max(400.0, st.speed * 2)); const double up = std::max({ terrainHeight(look.x, look.z), terrainHeight(h.pos().x, h.pos().z), 0.0 }) + 140 - h.pos().y, least = up > 0 ? clamp(up / 400, 0.0, 0.85) : 0;
+    if (st.fwd.y < least) { st.fwd.y = std::min(least, st.fwd.y + 5 * dt); st.fwd.normalize(); }
+  }
   // 姿態：機翼傾斜對準轉彎方向
   Vector3 turn; turn.subVectors(st.fwd, prev).multiplyScalar(1 / std::max(1e-4, dt));
   const double lat = turn.length() * st.speed;      // 側向加速度
@@ -602,6 +607,7 @@ void HasturDirector::pilot(double dt) {
   Vector3 back(st.fwd); back.negate(); Matrix4 m; m.makeBasis(st.right, st.up, back); st.quat.setFromRotationMatrix(m);
   st.vel.copy(st.fwd).multiplyScalar(st.speed);
   h.pos().addScaledVector(st.vel, dt);
+  if (above) { const double low = std::max(terrainHeight(h.pos().x, h.pos().z), 0.0) + 120; if (h.pos().y < low) h.pos().y = std::min(low, h.pos().y + 1500 * dt); }
   st.g = 1 + lat / 9.81; st.throttle = 0.85; st.afterburner = st.speed > 320; st.abVis = st.afterburner ? 1 : 0.4;
   h.prevVel.copy(st.vel); h.accel.set(0, 0, 0);
 }

@@ -430,7 +430,7 @@ int32 AAzrIslandActor::SaveRockTiles(const FString& Folder)
 		UPackage* Pkg = CreatePackage(*Path); Pkg->FullyLoad();
 		UStaticMesh* SM = NewObject<UStaticMesh>(Pkg, *Name, RF_Public | RF_Standalone);
 		SM->GetStaticMaterials().Add(FStaticMaterial(Mat ? Mat : UMaterial::GetDefaultMaterial(MD_Surface)));
-		FMeshNaniteSettings NS = SM->GetNaniteSettings(); NS.bEnabled = true; NS.FallbackPercentTriangles = 0.01f; SM->SetNaniteSettings(NS);
+		FMeshNaniteSettings NS = SM->GetNaniteSettings(); NS.bEnabled = FPlatformMisc::GetEnvironmentVariable(TEXT("AZR_ROCK_PLAIN")).IsEmpty() /* 雲端沒有 Nanite：存成一般網格，只給雲端拍圖，不可拿回去打包 */; NS.FallbackPercentTriangles = 0.01f; SM->SetNaniteSettings(NS);
 		SM->AddSourceModel(); FMeshBuildSettings& B = SM->GetSourceModel(0).BuildSettings; B.bRecomputeNormals = false; B.bRecomputeTangents = false; B.bGenerateLightmapUVs = false;
 		UStaticMesh::FBuildMeshDescriptionsParams BP; BP.bBuildSimpleCollision = false; BP.bMarkPackageDirty = false; BP.bFastBuild = false; BP.bCommitMeshDescription = true;
 		SM->BuildFromMeshDescriptions({&MD}, BP);

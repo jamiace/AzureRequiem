@@ -232,7 +232,7 @@ void FAzrAnzuView::Spots(Sim& Sim, double Dt)
 
 void FAzrAnzuView::Draw(Sim& Sim, double Back, double Dt, const FVector& EyeM, double White)
 {
-	if (!Body.IsValid() || !Boom.IsValid()) return; if (!Sim.s2) { if (L.bShow || L.Wake.Num() || L.Beam.K > 0) Reset(); return; }
+	if (!Body.IsValid() || !Boom.IsValid()) return; if (!Sim.s2 || !Sim.s2->hull) { if (L.bShow || L.Wake.Num() || L.Beam.K > 0) Reset(); return; }
 	StingrayDirector& S = *Sim.s2; const double T = Sim.time; const int32 N = AAzrAnzu::Parts().Num(); if (L.Yaw.Num() != N) { L.Yaw.Init(0, N); L.Seen.Init(true, N); }
 	Vel = U(S.vel); Pos = U(S.pos) + Vel * Back; { const Quaternion& Q = S.quat; Rot = FQuat(Q.z, -Q.x, -Q.y, Q.w); }      // 四元數換軸：同 make_anzu.py
 	const double Op = 1 - S.cloakK; bool bShown = ((S.revealed || S.stage == "reveal" || S.stage == "search") && Op > .03) || S.sinking; const double Since = S.crashT >= 0 ? T - S.crashT : -1, Gone = Since > BURN_SEC ? FMath::Min(1.0, (Since - BURN_SEC) / BURN_FADE) : 0; if (Gone >= 1) bShown = false;
