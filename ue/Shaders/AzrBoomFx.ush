@@ -103,13 +103,12 @@ float4 AzrBoom_Shade(float2 Uv, float2 KC, float A, float3 Col, float3 V, float 
 	tx.rgb *= 1.0 + 0.9 * smoothstep(0.5, 0.95, max(tx.r, tx.g) - tx.b * 0.35);
 	const float m = max(tx.r, max(tx.g, tx.b));
 	if (k == 7.0) return float4(AzrFx_Add(tx.rgb * Col * A * 1.25 * saturate(m * A), V, White, Env, SE, F0, F1, I0, I1), 0.0);      // 火球：黑底，加亮
-	if (Col.r > 2.5)      // 打在建築上：煙段改成灰（bldSmoke.ts FLIP_GREY），火光段照舊。Col.r＝3 照貼圖明暗，3 ＋ 灰＝照那個灰
-	{
-		const float gw = 1.0 - smoothstep(0.32, 0.6, m), gc = Col.r - 3.0, up = smoothstep(0.0, 0.3, m), g = gc > 0.01 ? gc * lerp(1.0, 1.08, up) : lerp(0.47, 0.8, up);
-		const float3 ct = min(AzrFx_Lin(lerp(tx.rgb, float3(g * 1.03, g, g * 0.96), gw)), AzrTone_Cap(I1)); const float ga = tx.a * A;
-		return float4(lerp(AzrTone_Inv(ct, I0, I1) * White, ct * AzrBoom_Lit(V, Env, SE), k == 1.0 ? 1.0 : gw) * ga, ga);
-	}
 	const float dark = 1.0 - smoothstep(0.06, 0.32, m), sm = dark * tx.a, a = tx.a * A * (1.0 - 0.3 * sm); tx.rgb += sm * float3(0.17, 0.16, 0.15);
+	if (Col.r > 2.5)      // 打在建築上（網頁 bldSmoke.ts FLIP_GREY_GLSL）：貼圖的黑煙段換成淺灰、中灰，亮的火保持原樣
+	{
+		const float l = max(tx.r, max(tx.g, tx.b)), gw = 1.0 - smoothstep(0.32, 0.6, l), gc = Col.r - 3.0, ks = smoothstep(0.0, 0.3, l), gg = gc > 0.01 ? gc * lerp(1.0, 1.08, ks) : lerp(0.47, 0.8, ks);
+		tx.rgb = lerp(tx.rgb, gg * float3(1.03, 1.0, 0.96), gw); Col = 1.0;
+	}
 	const float3 c = min(AzrFx_Lin(tx.rgb * Col), AzrTone_Cap(I1)); return float4(lerp(AzrTone_Inv(c, I0, I1) * White, c * AzrBoom_Lit(V, Env, SE), k == 1.0 ? 1.0 : dark) * a, a);      // 暗的部分是煙，吃光；亮的部分是火，自己發光
 }
 // 震波：一圈空氣殼把背景往外推、往內拉（PostFX.ts:54–85）。D＝離圓心多遠（畫面高＝1），RK＝半徑、強度。回傳畫面位移（畫面高的比例）

@@ -36,9 +36,9 @@ azrw::plane::PlaneState Pose(const Aircraft& A)
 }
 FQuat Facing(const azrw::plane::PlaneState& S) { return FRotationMatrix::MakeFromXZ(FVector(S.fwd.x, S.fwd.y, S.fwd.z), FVector(S.up.x, S.up.y, S.up.z)).ToQuat(); }
 /** 打在建築上（bldSmoke.ts bldAt）：12 m 內有比地面高 4 m 以上的屋頂，而且不高於屋頂 15 m。這種爆炸的煙是灰的 */
-int OnBuilding(const Vector3& At)
+bool OnBuilding(const Vector3& At)
 {
-	for (const auto& [X, Z] : {std::pair{0., 0.}, {12., 0.}, {-12., 0.}, {0., 12.}, {0., -12.}}) { const double Top = terrainHeight(At.x + X, At.z + Z), G = groundHeight(At.x + X, At.z + Z); if (Top > G + 4 && At.y <= Top + 15 && At.y >= G - 5) return 1; } return 0;
+	for (const auto& [X, Z] : {std::pair{0., 0.}, {12., 0.}, {-12., 0.}, {0., 12.}, {0., -12.}}) { const double Top = terrainHeight(At.x + X, At.z + Z), G = groundHeight(At.x + X, At.z + Z); if (Top > G + 4 && At.y <= Top + 15 && At.y >= G - 5) return true; } return false;
 }
 FString Kind(const Aircraft& A) { return FString(UTF8_TO_TCHAR(A.def->id.c_str())); }
 }
@@ -78,7 +78,7 @@ void FAzrCombat::Reset(EAzrFight InMode)
 	 Wrecks.Reset(); Paths.Reset(); Passed.Reset(); HitStop = 0; Anzu.Reset();
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->ClearCloudNukes();
 	if (R.settings.mission == "D03") Stage3.Open(World); else Stage3.Close();      // 要在建 Sim 之前：艦艇、防空的高度當場就讀
-	Sim = MakeUnique<azr::sim::Sim>(R); Sim->empLate = true; Hastur.Reset(*Sim); bHasturJump = false; bAnzuJump = false; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
+	Sim = MakeUnique<azr::sim::Sim>(R); Sim->empLate = true; if (Sim->m3) Sim->m3->keepAbove = true; Hastur.Reset(*Sim); bHasturJump = false; bAnzuJump = false; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
 	Sim->flyPlayer = [this](Aircraft& A, double) { if (Fly) A.state.fromCore(*Fly); }; if (bBattle && MissionStore::loaded()) { Radio = MakeUnique<azr::sim::Radio>(RadioSet); Radio->audio = Talker.HasPack() ? &Talker : nullptr; }
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrGod"))) Sim->cheats.noDamage = true;      // 測試用：打不死，才測得到打贏的結尾
 	if (!bRange) { Tune.Reset(); return; }
@@ -169,7 +169,7 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 	StepRadio(Dt); Sim->step(Dt); if (Range) Range->update(Dt); else if (!Radio) StepBgm();      // 有腳本：換曲由劇情的 music 事件決定，不再另外算
 	if (Radio && !bDead && Me.pos().distanceToSquared(Vector3(Air.pos.x, Air.pos.y, Air.pos.z)) > 1e-9) Me.state.toCore(Air);      // 劇情帶著飛：外面那架跟著
 	if (Sim->playerMoved) { Sim->playerMoved = false; bTook = true; Paths.Reset(); }
-	AnzuTest(); HasturTest(); if (Stage3.IsOpen()) Stage3.Sync();
+	AnzuTest(); HasturTest(); if (Stage3.IsOpen()) Stage3.Sync(*Sim);
 	Events(); if (InBattle()) { StepEnd(); Planes(Dt); }
 }
 
@@ -316,7 +316,7 @@ void FAzrCombat::Events()
 	const double Now = FPlatformTime::Seconds(); const Aircraft* Me = Sim->player; const auto Boomed = [this](const Vector3& At, double Size) { if (Boom.IsValid()) Boom->Sim.Explosion(P(At), Size); };
 	for (size_t I = 0; I < Sim->events.size(); I++)      // 處理中可能又丟出新事件，陣列會搬家：照編號走、先抄一份。對照 src/main.ts 的 dispatch() 和 GameView.ts 的 handleEvent()。聲音也照那裡（Say）
 	{
-		const SimEvent E = Sim->events[I]; const std::string& T = E.type; if (Radio) Radio->onEvent(E, *Sim); Voices(E); Anzu.Event(E, *Sim); Hastur.Event(E, *Sim);
+		const SimEvent E = Sim->events[I]; const std::string& T = E.type; if (Radio) Radio->onEvent(E, *Sim); Voices(E); Anzu.Event(E, *Sim); Hastur.Event(E, *Sim); if (T == "bldCollapse" && E.pos && Stage3.IsOpen()) Stage3.Fall(E.slot, D(*E.pos));
 		if (T == "music") { if (Radio && !E.hold) { const int32 Was = Tune.cue; Tune.cue = E.cue; Tune.level = Sim->result == "defeat" && E.cue == 1 ? .6 : 1; TuneFade = E.fade.value_or(0); UE_LOG(LogTemp, Display, TEXT("配樂：%.1f 秒，%d 號換 %d 號"), Sim->time, Was, Tune.cue); } }
 		else if (T == "objective") { Hud.Objective(E.en, E.zh, Sim->time); UE_LOG(LogTemp, Display, TEXT("任務目標：%.1f 秒，%s"), Sim->time, UTF8_TO_TCHAR(E.zh.c_str())); }
 		else if (T == "cineClear") { if (Sound.IsValid()) Sound->Cut(); UE_LOG(LogTemp, Display, TEXT("演出開始：%.1f 秒"), Sim->time); }
@@ -328,7 +328,7 @@ void FAzrCombat::Events()
 		else if (T == "laserStart") { if (E.owner == Me) Shake->Pulse(.08, .12, .2, false, Now); }
 		else if (T == "nuke") { if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->AddCloudNuke(D(*E.pos) * 100); }
 		else if (T == "explosion" && E.mpbm) { if (Boom.IsValid()) Boom->Sim.Mpbm(P(*E.pos), *E.mpbm); if (const double Far = FVector::Dist(D(*E.pos), Eye); Far < 2500) { Cam->AddShake(1.2 * (1 - Far / 2500)); const double Q = 1 - Far / 2500; Shake->Pulse(.6 * Q, .8 * Q, .42, false, Now); } }
-		else if (T == "explosion") { if (Boom.IsValid()) Boom->Sim.Explosion(P(*E.pos), E.size.value_or(1) * (E.isMissile ? COMMON().boomMissile : COMMON().boomAircraft), OnBuilding(*E.pos)); if (FVector::Dist(D(*E.pos), Eye) < 400) Cam->AddShake(.5); }
+		else if (T == "explosion") { if (Boom.IsValid()) { auto& X = Boom->Sim; X.bld = OnBuilding(*E.pos); X.Explosion(P(*E.pos), E.size.value_or(1) * (E.isMissile ? COMMON().boomMissile : COMMON().boomAircraft)); X.bld = false; } if (FVector::Dist(D(*E.pos), Eye) < 400) Cam->AddShake(.5); }
 		else if (T == "destroyed")
 		{
 			if (!E.victim || !E.victim->bossPart) Boomed(*E.pos, (E.victim && E.victim->ground ? 1.6 : 2.4) * COMMON().boomAircraft); if (E.killer == Me) Hud.Band("DESTROYED", true);

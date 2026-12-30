@@ -16,10 +16,12 @@ public:
 	void Close();
 	bool IsOpen() const { return Map.IsValid(); }
 	/** 倒塌進度、燒黑程度有變的建築和橋段交給畫面 */
-	void Sync();
+	void Sync(const azr::sim::Sim& Sim);
+	/** 一棟、一段開始倒的那一下（bldCollapse 事件）：碎片和貼地的粉塵。爆炸和灰煙由 AzrHasturView 放 */
+	void Fall(int32 Slot, const FVector& AtM);
 	/** 玩家這一步的撞地：Floor＝腳下撞得到的最高面（含建築、橋、隧道的路面）；穿過建築時把飛機拉回撞到的那一點。傳回 true＝在隧道裡撞牆，已經彈回去了 */
 	bool Hit(azr::sim::Sim& Sim, azr::AircraftState& Air, double Dt, double& Floor);
 
 private:
-	TWeakObjectPtr<AAzrStage3Actor> Map; TMap<int32, int32> Region; TFunction<double(double, double)> Was; bool bTook = false;
+	TWeakObjectPtr<AAzrStage3Actor> Map; TMap<int32, int32> Region; int32 Center = -1, Lovers = -1; class AAzrStage3Detail* Detail() const; TFunction<double(double, double)> Was; bool bTook = false;
 };
