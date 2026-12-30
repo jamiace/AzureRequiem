@@ -1,5 +1,5 @@
 // src/game/Radio.ts：無線電（只移植邏輯：依戰況事件挑台詞、排隊、冷卻、旗標、計時、字幕與頭像提示）
-//   只有宣告（實作待寫：約 600 行）。
+//   實作在 AzrRadio.cpp，和網頁版逐步比對（tools/ue/story_parity_test.cpp）。Sim 重開時 Radio 也要 reset（排隊的台詞記著 Sim 的東西）
 //   省略：頭像圖片（PORTRAIT_SRC／FILE、emblem）、語音包下載與解碼（loadVoicePack、preload、ensureVoice、releaseLater、pumpRelease、
 //         pinned、lazy、decoding）、瀏覽器 TTS（S2-CDN 倒數）、STALL 標記。
 //   錄音的有無與長度會影響「這句什麼時候說完」→ 劇情 done 回呼的時間，所以留一個介面 RadioVoiceHost：
@@ -110,6 +110,10 @@ public:
 private:
   static bool oneShot(const std::string& id, const std::string& w);      // w !== 'WN' && /^(M1|M2|SCN)-/
   bool paused = false;
+  bool rec = false;                  // 網頁版 rec !== null：正在放錄音或雜訊
+  int speakSerial = 0;               // 認得「還是同一段」用（網頁版比 current 物件本身）
+  void stopRec();
+  void onScene(const SimEvent& e, Sim& sim);      // 網頁版 case 'scene' 裡的 go
   void later(double sec, std::function<void()> fn, bool story = false);
 public:
   explicit Radio(const RadioSettings& settings);
@@ -139,7 +143,7 @@ private:
   void speak(Sim* sim, const RadioItemPtr& it);
   void speakPart(const Who& w, const std::string& name);
 public:
-  void onEvent(const SimEvent& e, Sim& sim);
+  void onEvent(SimEvent e, Sim& sim);      // 傳複本：處理中可能又丟出新事件，sim.events 會搬家
   double timeScale = 1;
   void update(double dt, Sim& sim);
 private:
