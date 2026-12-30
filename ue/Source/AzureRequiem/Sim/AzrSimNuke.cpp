@@ -3,6 +3,7 @@
 #include "AzrGround.h"
 #include "AzrNukeShape.h"
 #include "AzrSim.h"
+#include "AzrDestruct.h"
 #include "AzrTerrain.h"
 #include <algorithm>
 
@@ -85,6 +86,7 @@ void Sim::updateNukeWaves(double dt, bool bldOnly) {
     w.t += dt;
     if (previous > 65000) { nukeWaves.erase(nukeWaves.begin() + long(i)); continue; }
     const double front = nukeShockR(w.t);
+    if (destructOn && previous <= NUKE_BLD.edge * 1.6) DESTRUCT().nukeRing(w.p.x, w.p.y, w.p.z, previous, front, NUKE_BLD.edge);      // 第三關：建築跟著衝擊波一圈一圈受損
     if (bldOnly) continue;
     if (previous <= w.radius && w.owner && w.def && !cheats.freeCam) {
       const std::vector<Aircraft*> list = hitList.empty() ? aircraft : hitList;

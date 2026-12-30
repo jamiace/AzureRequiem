@@ -112,7 +112,7 @@ public:
   double proxMul = 0;
   double flown = 0;
   bool sure = false;
-  double dudR = 0;                    // 第三關（保留欄位）
+  double dudR = 0;                    // 第三關友軍打 Hastur：接近到這裡就失去導引
   /** 建構參數（TS 的 public 參數屬性） */
   const WeaponDefinition* def;
   std::shared_ptr<WeaponDefinition> defOwned;     // 網頁版 `{ ...cur.def, speed: … }` 產生的那一份
