@@ -41,11 +41,11 @@ def high_map(both=True):
     return o
 
 
-def sun_volume():
+def sun_volume(tile=512):
     """預先算好的陽光：32 個太陽位置 × 512×512×32，排成一張 1024×512×512（引擎最多 512 層，多的會默默丟掉）（tools/ue/sunlight/bake_sun.py、pack_sun.py）。不做縮小層：一格 170 m，比最遠的雲的一個像素還大，做了反而會讓前後兩個時刻混在一起"""
     a = bw.import_texture(os.environ.get("AZR_VOL_DIR", "D:/Azure_Unreal/ue_import/cloud_vol"), "T_AzrVolSun.png", "T_AzrVolSun")
     if a is None: raise RuntimeError("匯入失敗：T_AzrVolSun.png（tools/ue/sunlight/bake_sun.py、pack_sun.py）")
-    bw.set_texture_settings(a, gray=False, mips=False); v = bw.build_volume(a, "VT_AzrVolSun", 512, 1024 if a.blueprint_get_size_x() == 16384 else 512); bw.set_texture_settings(v, gray=False, mips=False); bw.setp(v, "compression_settings", U.TextureCompressionSettings.TC_DEFAULT)      # DXT5：1 GB → 256 MB，亮度在 a（8 位元），方向在 rgb
+    bw.set_texture_settings(a, gray=False, mips=False); v = bw.build_volume(a, "VT_AzrVolSun", tile, tile if tile < 512 else 1024 if a.blueprint_get_size_x() == 16384 else 512); bw.set_texture_settings(v, gray=False, mips=False); bw.setp(v, "compression_settings", U.TextureCompressionSettings.TC_DEFAULT)      # DXT5：1 GB → 256 MB，亮度在 a（8 位元），方向在 rgb
     bw.EAL.save_loaded_asset(a); bw.EAL.save_loaded_asset(v); return v
 
 
