@@ -1614,8 +1614,8 @@ static FAutoConsoleCommand CmdExportSunSlots(TEXT("azr.ExportSunSlots"), TEXT("�
 		UTexture* const T = LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("%s.VT_AzrVolSun"), *P));
 		if (T) FTextureCompilingManager::Get().FinishCompilation({T});      // 還在編的貼圖拿不到資料
 		FString Err; const int32 K = T ? AzrSunRing::ExportSky(T, N, Err) : 0;
-		if (K) UE_LOG(LogAzrWeather, Display, TEXT("陽光切檔：第 %d 份天空切好 %d 份"), N, K);
-		else UE_LOG(LogAzrWeather, Error, TEXT("陽光切檔：第 %d 份天空失敗：%s"), N, T ? *Err : TEXT("載不到 VT_AzrVolSun"));
+		if (K) { UE_LOG(LogAzrWeather, Display, TEXT("陽光切檔：第 %d 份天空切好 %d 份"), N, K); }
+		else { UE_LOG(LogAzrWeather, Error, TEXT("陽光切檔：第 %d 份天空失敗：%s"), N, T ? *Err : TEXT("載不到 VT_AzrVolSun")); }
 	}
 }));
 #endif
