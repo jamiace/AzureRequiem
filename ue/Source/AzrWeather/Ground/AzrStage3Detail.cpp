@@ -242,12 +242,13 @@ void AAzrStage3Detail::StepLamps(bool bWarm)
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController(); const bool bOn = L.B > .003f && PC && PC->PlayerCameraManager;
 	FVector2D V(1920, 1080); if (GEngine && GEngine->GameViewport) GEngine->GameViewport->GetViewportSize(V);
 	const FVector Eye = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector; const double PerM = 2 * FMath::Tan(FMath::DegreesToRadians((PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 60) / 2)) / FMath::Max(1.0, V.X);
+	bJump = FVector::DistSquared(Eye, LastEye) > FMath::Square(10000.0); LastEye = Eye;      // 切鏡頭（一格跳超過 100 公尺）：近處的燈當格就重算大小，不等輪到
 	for (int32 I = 0; I < Cells.Num(); I++)
 	{
 		FLampCell& C = Cells[I]; const double Near = FMath::Sqrt(C.Box.ComputeSquaredDistanceToPoint(Eye)) * .01, Px = FMath::Max(Near, FVector::Dist(Eye, C.Box.GetCenter()) * .01) * PerM; const bool bOwn = Near < OwnSizeM;      // 近的一批一盞一盞照自己的距離算：整批同一個大小的話，不是眼前的變成大菱形，就是幾百公尺外的小到看不見
 		const double Size = FMath::Max(Near < 300 ? .35 : .6, Px) * (1 - FMath::SmoothStep(6.0, 20.0, Px)); const bool bShow = (bOn && Size > .05) || (bWarm && I == 0);
 		if (Halo.IsValidIndex(I)) Halo[I]->SetVisibility((bOn && Near < HaloFarM) || (bWarm && I == 0));
-		Glow[I]->SetVisibility(bShow); if (!bShow || (bOwn ? C.SizeM > 0 && (I + GFrameCounter) % 8 != 0 : C.SizeM > 0 && !C.bOwn && FMath::Abs(Size - C.SizeM) < .12 * C.SizeM)) continue;
+		Glow[I]->SetVisibility(bShow); if (!bShow || (bOwn ? C.SizeM > 0 && C.bOwn && !bJump && (I + GFrameCounter) % 8 != 0 : C.SizeM > 0 && !C.bOwn && FMath::Abs(Size - C.SizeM) < .12 * C.SizeM)) continue;
 		TArray<FTransform> X; X.Reserve(C.Lamps.Num()); C.SizeM = Size; C.bOwn = bOwn;
 		for (int32 J : C.Lamps) { const bool bOut = RegionLamps.ContainsByPredicate([&](const TArray<int32>& Q) { return RegionK[int32(&Q - RegionLamps.GetData())] > 0 && Q.Contains(J); }); X.Add(FTransform(FQuat::Identity, LampHead[J], FVector(bOut ? .001 : bOwn ? OwnSize(LampHead[J], Eye, PerM, .35) : Size))); }
 		Glow[I]->BatchUpdateInstancesTransforms(0, X, true, true, true);
@@ -296,7 +297,7 @@ void AAzrStage3Detail::StepStreet(const FVector& Eye, bool bOn, double PerM)
 			StreetPole[C.Slot]->AddInstances(P, false); StreetGlow[C.Slot]->AddInstances(G, false); if (Data->Halo) StreetHalo[C.Slot]->AddInstances(A, false);
 		}
 		const double Px = FMath::Max(Near, FVector::Dist(Eye, C.Box.GetCenter()) * .01) * PerM, Size = FMath::Max(Near < 300 ? .3 : .5, Px) * (1 - FMath::SmoothStep(StreetFarM * .7, StreetFarM, Near)); const bool bShow = bOn && Size > .05;
-		StreetPole[C.Slot]->SetVisibility(Near < StreetPoleM); if (Data->Halo) StreetHalo[C.Slot]->SetVisibility(bOn && Near < HaloFarM); StreetGlow[C.Slot]->SetVisibility(bShow); const bool bOwn = Near < OwnSizeM; if (!bShow || (bOwn ? C.bOwn && (C.Slot + GFrameCounter) % 8 != 0 : !C.bOwn && FMath::Abs(Size - C.SizeM) < .12 * C.SizeM)) continue;
+		StreetPole[C.Slot]->SetVisibility(Near < StreetPoleM); if (Data->Halo) StreetHalo[C.Slot]->SetVisibility(bOn && Near < HaloFarM); StreetGlow[C.Slot]->SetVisibility(bShow); const bool bOwn = Near < OwnSizeM; if (!bShow || (bOwn ? C.bOwn && !bJump && (C.Slot + GFrameCounter) % 8 != 0 : !C.bOwn && FMath::Abs(Size - C.SizeM) < .12 * C.SizeM)) continue;
 		C.SizeM = Size; C.bOwn = bOwn; TArray<FTransform> X; X.SetNum(C.Num); for (int32 J = 0; J < C.Num; J++) { StreetGlow[C.Slot]->GetInstanceTransform(J, X[J], true); X[J].SetScale3D(FVector(bOwn ? OwnSize(X[J].GetLocation(), Eye, PerM, .3) : Size)); }
 		StreetGlow[C.Slot]->BatchUpdateInstancesTransforms(0, X, true, true, true);
 	}
@@ -313,19 +314,23 @@ void AAzrStage3Detail::Tick(float DeltaSeconds)
 	StepTests(DeltaSeconds);
 	if (TActorIterator<AAzrBoom> Boom(GetWorld()); Boom)
 	{
+		Boom->Sim.neutral = CVarSmokeSpread.GetValueOnGameThread() != 0;
 		Fall.Step(Boom->Sim, DeltaSeconds);
 		if (Data && !bConfGone && ConfDmg > 0) for (int32 I = 0; I < Data->Fires.Num(); I++)      // 會議中心受損：屋頂一處一處冒灰煙
 		{
 			const FVector4& F = Data->Fires[I]; if (ConfDmg < F.W) continue; const FVector P = Data->ConferenceCm * .01 + FVector(F.X, F.Y, F.Z * (1 - .86 * ConfK));
 			const double Size = Data->FireSize.IsValidIndex(I) ? Data->FireSize[I] : 1.5, Dens = FMath::Min(1.0, (ConfDmg - F.W) * 4 + .35);
-			// 開關（預設關＝照網頁版：一直從五個定點往上冒，倒了以後是幾根圓頭柱子）。開：倒了以後從整片瓦礫裡到處冒、大小不一，再加一層貼著地爬的薄煙【提案，等導演選】
-			const double Sp = CVarSmokeSpread.GetValueOnGameThread() ? ConfK : 0, A = FMath::FRand() * UE_DOUBLE_TWO_PI, Rad = 34 * Sp * FMath::Sqrt(FMath::FRand());
-			Boom->Sim.bld = true; Boom->Sim.SmokeColumn({P.X + Rad * FMath::Cos(A), P.Y + Rad * FMath::Sin(A), FMath::Lerp(P.Z, FMath::Min(P.Z, Data->ConferenceCm.Z * .01 + 2), Sp)}, Size * FMath::Lerp(1.0, FMath::FRandRange(.45, 1.15), Sp), DeltaSeconds, Dens, true);
-			if (Sp > .5 && FMath::FRand() < DeltaSeconds * 3)
+			// 開關（預設關＝照網頁版：一直從五個定點往上冒，倒了以後是幾根圓頭柱子）。開：倒了以後每一處 5 秒換一個位置，一團只有一種灰（三團裡一團中灰），再加一層貼著地的薄煙蓋住整片瓦礫【提案】
+			const double Sp = Boom->Sim.neutral ? ConfK : 0, Now = Boom->Sim.clock + I * 1.7, Slot = FMath::FloorToDouble(Now / 5), A = azrw::fx::Sim::CellHash(I * 35.0, 0, 0, Slot) * UE_DOUBLE_TWO_PI, Rad = Sp * FMath::Sqrt(azrw::fx::Sim::CellHash(0, I * 35.0, 0, Slot));
+			const double GroundZ = Data->ConferenceCm.Z * .01, Jit = 9 * Sp; const FVector Mid = FMath::Lerp(P, FVector(Data->ConferenceCm.X * .01, Data->ConferenceCm.Y * .01 - 15, FMath::Min(P.Z, GroundZ + 2)), Sp);      // 煙往東飄，出煙的中心往西讓 15 公尺；瓦礫東西約 190、南北約 120 公尺
+			Boom->Sim.bld = true; if (Sp > .5) Boom->Sim.tone = FMath::Fmod(Slot + I * 2, 3.0) < .5 ? 1 : 0;
+			Boom->Sim.SmokeColumn({Mid.X + 46 * Rad * FMath::Cos(A) + Jit * FMath::FRandRange(-1.0, 1.0), Mid.Y + 74 * Rad * FMath::Sin(A) + Jit * FMath::FRandRange(-1.0, 1.0), Mid.Z}, Size * FMath::Lerp(1.0, FMath::FRandRange(.5, 1.0), Sp), DeltaSeconds, Dens, true);
+			if (Sp > .5 && FMath::FRand() < DeltaSeconds * .9)      // 貼地：一次排成一長條、同一種灰，疊成連著的薄煙，不是一顆一顆
 			{
-				const double A2 = FMath::FRand() * UE_DOUBLE_TWO_PI, R2 = 60 * FMath::Sqrt(FMath::FRand()), V2 = FMath::FRandRange(1.0, 4.0);
-				Boom->Sim.Emit(azrw::fx::Smoke, {P.X + R2 * FMath::Cos(A2), P.Y + R2 * FMath::Sin(A2), Data->ConferenceCm.Z * .01 + 3}, {V2 * FMath::Cos(A2), V2 * FMath::Sin(A2) + 2, FMath::FRandRange(.3, 1.2)}, FMath::FRandRange(9.0, 14.0), FMath::FRandRange(8.0, 14.0), FMath::FRandRange(28.0, 46.0), 1, 1, 1, FMath::FRandRange(.16, .32), .2, .12);
+				const double A2 = FMath::FRand() * UE_DOUBLE_TWO_PI, R2 = FMath::Sqrt(FMath::FRand()), Dir = FMath::FRand() * UE_DOUBLE_TWO_PI; const FVector2D C(Data->ConferenceCm.X * .01 + 58 * R2 * FMath::Cos(A2), Data->ConferenceCm.Y * .01 - 12 + 90 * R2 * FMath::Sin(A2));
+				for (int32 J = -2; J <= 2; J++) Boom->Sim.Emit(azrw::fx::Smoke, {C.X + J * 13 * FMath::Cos(Dir), C.Y + J * 13 * FMath::Sin(Dir), GroundZ + 3}, {.6 * FMath::Cos(Dir), .6 * FMath::Sin(Dir) + 1.2, FMath::FRandRange(.1, .5)}, FMath::FRandRange(12.0, 18.0), FMath::FRandRange(16.0, 24.0), FMath::FRandRange(44.0, 64.0), 1, 1, 1, FMath::FRandRange(.2, .32), .2, .06);
 			}
+			Boom->Sim.tone = -1;
 			Boom->Sim.bld = false;
 		}
 	}

@@ -4,10 +4,10 @@
 import glob, json, os, struct, sys
 from multiprocessing import Pool
 import numpy as np
-from scipy.spatial import cKDTree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from road_order import samples
 CELL = 4032
+LM_X0, LM_Z0, LM_G, LM_N = -16384.0, -12288.0, 5.0, (560, 712)      # 光圖的起點、格距、塊數：和 AzrStage3.ush 的 AZR_S3_LM 一樣
 BIG_M, SMALL_M = 12.0, 9.0      # 燈桿高（公尺）【提案】：網頁版街道只有光圈，沒有燈
 
 
@@ -23,21 +23,51 @@ def tile(path):
         E1, E2 = A[t, 1] - A[t, 0], A[t, 2] - A[t, 0]; p = A[t, 0] + r[:, None] * E1 + s[:, None] * E2; o = (E1 * f[:, 1:2] - E2 * e[:, 1:2])[:, :2] / det[t][:, None] * (1 if sd else -1); o /= np.maximum(np.linalg.norm(o, axis=1), 1e-6)[:, None]      # 往路外
         out.append(np.c_[p, o, H[t]])
     L = np.concatenate(out); L = L[np.unique(np.round(L[:, :3] / [1.5, 1.5, 4]), axis=0, return_index=True)[1]]; al = len(L)
-    # 燈落在別條路裡面 7 公尺以上（路口、疊在一起的車道）：不放桿子，免得插在車道中間，只留光（桿高 0），地上的光圈才有來源；旁邊 8 公尺內已經有燈就不用
-    ti, W, c = samples(A); z = (W * A[ti][:, :, 2]).sum(1); inside = np.abs((W * U[ti][:, :, 0]).sum(1)) < H[ti] - 7; ti, c, z = ti[inside], c[inside], z[inside]; base = c.min(0); span = c[:, 1].max() - base[1] + 2; key = (c[:, 0] - base[0]) * span + c[:, 1] - base[1]; o = np.argsort(key); key, z = key[o], z[o]
-    q = np.round(L[:, :2] + L[:, 3:5] * 1.1).astype(np.int64) - base; qk = q[:, 0] * span + q[:, 1]; a, e = np.searchsorted(key, qk), np.searchsorted(key, qk, "right"); bad = np.zeros(len(L), bool)
-    for k in range(6): g = a + k < e; bad[g] |= np.abs(z[a[g] + k] - L[g, 2]) < 5
-    yaw = np.arctan2(-L[:, 4], -L[:, 3]); h = np.where(L[:, 5] >= 13.9, BIG_M, SMALL_M); L[bad, 2] += h[bad] - 0.2; h[bad] = 0; near = cKDTree(L[:, :2]).query_ball_point(L[bad, :2], 8); on = ~bad
-    for k, q in zip(np.nonzero(bad)[0], near):
-        if not on[q].any(): on[k] = True
-    L, yaw, h = L[on], yaw[on], h[on]; return np.c_[L[:, 0] - (j + 0.5) * CELL, L[:, 1] + (i + 0.5) * CELL, L[:, 2], yaw, h], al
+    # 燈落在別條路裡面 7 公尺以上（路口、疊在一起的車道）就不放，免得插在車道中間。落進 1.7 公尺以上的地方記下來：那裡兩條路各畫各的光圈會像拼磚，改讀光圖（light_map）
+    ti, W, c = samples(A); z = (W * A[ti][:, :, 2]).sum(1); dep = H[ti] - np.abs((W * U[ti][:, :, 0]).sum(1)); inside = dep > 1.7; dep, c, z = dep[inside], c[inside], z[inside]; base = c.min(0); span = c[:, 1].max() - base[1] + 2; key = (c[:, 0] - base[0]) * span + c[:, 1] - base[1]; o = np.argsort(key); key, z, dep = key[o], z[o], dep[o]
+    q = np.round(L[:, :2] + L[:, 3:5] * 1.1).astype(np.int64) - base; qk = q[:, 0] * span + q[:, 1]; a, e = np.searchsorted(key, qk), np.searchsorted(key, qk, "right"); deep = np.zeros(len(L))
+    for k in range(8): g = a + k < e; deep[g] = np.maximum(deep[g], np.where(np.abs(z[a[g] + k] - L[g, 2]) < 5, dep[a[g] + k], 0))
+    at = lambda q: np.c_[q[:, 0] - (j + 0.5) * CELL, q[:, 1] + (i + 0.5) * CELL]; trig = at(L[deep > 0]); L = L[deep < 7]
+    return np.c_[at(L), L[:, 2], np.arctan2(-L[:, 4], -L[:, 3]), np.where(L[:, 5] >= 13.9, BIG_M, SMALL_M)], trig, al
+
+
+def dedupe(L, near=12.0):
+    """同一段路在資料裡疊了好幾份：12 公尺內、朝同一邊的燈只留一盞（桿子高的先留），不然四、五根燈桿擠在一起。回傳（留下的, 拿掉的）"""
+    from scipy.spatial import cKDTree
+    q = cKDTree(L[:, :2]).query_pairs(near, output_type="ndarray"); q = q[(np.cos(L[q[:, 0], 3] - L[q[:, 1], 3]) > 0.5) & (np.abs(L[q[:, 0], 2] - L[q[:, 1], 2]) < 5) & (L[q].min(1)[:, 4] > 0)]
+    rank = np.empty(len(L), int); rank[np.lexsort((np.arange(len(L)), -L[:, 4]))] = np.arange(len(L)); a, b = np.where(rank[q[:, 0]] < rank[q[:, 1]], q.T, q.T[::-1]); gone = np.zeros(len(L), bool); o = np.argsort(rank[a])
+    for i, j in zip(a[o], b[o]):
+        if not gone[i]: gone[j] = True
+    print("重複的燈拿掉", int(gone.sum()), "盞"); return L[~gone], L[gone]
+
+
+def light_map(L, trig, out):
+    """路疊在一起的地方：地上的光照真的有的燈一盞一盞加起來（和 AzrS3_LampSide 同一條式子），5 公尺一格，16 格一塊、四周多留 1 格。S3_LampMap_<k>.png＝亮度×100、S3_LampIdx.png＝每塊在哪一格（R、G＝編號低、高位元組，255、255＝沒有）"""
+    G = LM_G; to = lambda q: np.c_[q[:, 1] - LM_X0, -q[:, 0] - LM_Z0] / G; NX, NZ = LM_N; t = to(trig); S = np.zeros((NZ, NX), bool)
+    for dx in (-5, 0, 5):
+        for dz in (-5, 0, 5): a, b = ((t[:, 0] + dx) // 16).astype(int), ((t[:, 1] + dz) // 16).astype(int); k = (a >= 0) & (b >= 0) & (a < NX) & (b < NZ); S[b[k], a[k]] = True
+    ids = np.full((NZ, NX), -1); z, x = np.nonzero(S); ids[z, x] = np.arange(len(z)); M = np.zeros((len(z), 18, 18), np.float32); p = to(L); big = L[:, 4] > 10; H, K = np.where(big, 10.6, 7.0), np.where(big, 1.0, 0.7); R = 9
+    dn, de = np.cos(L[:, 3]), np.sin(L[:, 3]); dirx, dirz = de, -dn      # 朝路內，換成網頁的東、南
+    for u in range(-R, R + 1):
+        for v in range(-R, R + 1):
+            cx, cz = np.floor(p[:, 0]).astype(int) + u, np.floor(p[:, 1]).astype(int) + v; ox, oz = (cx + 0.5 - p[:, 0]) * G, (cz + 0.5 - p[:, 1]) * G; ac, al = ox * dirx + oz * dirz, ox * dirz - oz * dirx; f = K / (1 + ac * ac / (2 * H * H) + al * al / (H * H)) ** 2
+            for ex in (-1, 0, 1):      # 同一格也可能是隔壁塊多留的那一圈
+                for ez in (-1, 0, 1):
+                    a, b = cx // 16 + ex, cz // 16 + ez; lx, lz = cx - a * 16 + 1, cz - b * 16 + 1; k = (lx >= 0) & (lx < 18) & (lz >= 0) & (lz < 18) & (a >= 0) & (b >= 0) & (a < NX) & (b < NZ); k[k] = ids[b[k], a[k]] >= 0
+                    if k.any(): np.add.at(M, (ids[b[k], a[k]], lz[k], lx[k]), f[k].astype(np.float32))
+    n = -(-len(z) // 3136); im = np.zeros((max(n, 2), 1008, 1008), np.uint8)
+    for q in range(len(z)): w = q % 3136; im[q // 3136, w // 56 * 18:w // 56 * 18 + 18, w % 56 * 18:w % 56 * 18 + 18] = np.clip(M[q] * 100, 0, 255)
+    from PIL import Image
+    for k, a in enumerate(im): Image.fromarray(a).save("%s/S3_LampMap_%d.png" % (out, k), compress_level=1)
+    e = np.where(ids < 0, 65535, ids); Image.fromarray(np.dstack([e & 255, e >> 8, e * 0]).astype("u1")).save(out + "/S3_LampIdx.png"); print("光圖 %d 塊、%d 層，顯示卡 %.1f MB" % (len(z), len(im), len(im) * 1008 * 1008 / 2e6), "最亮", M.max())
 
 
 def main(src, dst, extra=None, assets=None):
-    R, al = [], 0
+    R, tr, al = [], [], 0
     if extra: H = np.array(json.load(open(extra))); R.append(np.c_[-H[:, 2], H[:, 0], H[:, 1], np.zeros((len(H), 2))])      # 別的模型已經有桿子的燈頭（網頁座標 東、高、南）：桿高 0＝只加光
     with Pool(int(os.environ.get("AZR_JOBS", "2"))) as P:
-        for r, a in P.imap(tile, sorted(glob.glob(os.path.join(src, "R_*.s3m")))): R.append(r); al += a
+        for r, t, a in P.imap(tile, sorted(glob.glob(os.path.join(src, "R_*.s3m")))): R.append(r); tr.append(t); al += a
+    k = 1 if extra else 0; S, cut = dedupe(np.concatenate(R[k:])); R[k:] = [S]; tr.append(cut[:, :2]); light_map(S, np.concatenate(tr), os.path.dirname(os.path.abspath(dst)))
     if assets: import main_lamps; R.append(main_lamps.lamps(src, assets))
     save(np.concatenate(R), al, dst)
 
