@@ -888,11 +888,14 @@ export class Viaducts {
       const cM = cv(s0, x0, z0, y0, 0) && cv(s1, x1, z1, y1, 0), cA = !UE_PORTALS.on && cL && cR && cM;      // 夾在兩條並行的線中間時，左右邊各被一條蓋住、中間沒有：橋面還是要畫
       const cC = cv(s0, x0, z0, y0, 0) || cv(s1, x1, z1, y1, 0) || cL || cR;
       const lift = cC && !cA ? (UE_PORTALS.on ? -0.05 * this.rank(x0, z0, y0, li, l.w) : 0.15) : 0;      // Unreal 版：不跳過，一層層低 5 公分墊在下面，不會有洞
+      // 高低要照「點」算，前後兩段共用的點才會一樣高；照「段」算會在接縫露出一排黑縫
+      const lp = (s: number[], x: number, z: number, y: number, h: number) => cv(s, x, z, y, 0) || cv(s, x, z, y, -h) || cv(s, x, z, y, h) ? -0.05 * this.rank(x, z, y, li, l.w) : 0;
+      const liftA = UE_PORTALS.on ? lp(s0, x0, z0, y0, hw) : lift, liftB = UE_PORTALS.on ? lp(s1, x1, z1, y1, hwB) : lift;
       const L0 = (s: number[], x: number, z: number, y: number, o: number) => [x + s[0] * o, y, z + s[1] * o];
       const a0 = along, a1 = along + L;
       const top = rail ? P_RAIL_TOP : P_ROAD + Math.min(0.45, l.w / 100);
       const SP = [s0[0], 0, s0[1]], SN = [-s0[0], 0, -s0[1]];
-      const ya = Math.max(y0, g0 + 0.1) + lift, yb = Math.max(y1, g1 + 0.1) + lift;      // 46.03：橋面低於地形（被地形吃掉）的地方抬到地面上
+      const ya = Math.max(y0, g0 + 0.1) + liftA, yb = Math.max(y1, g1 + 0.1) + liftB;      // 46.03：橋面低於地形（被地形吃掉）的地方抬到地面上
       // 橋面（u = 離中心的距離，v = 沿路距離）
       if (!cA) G.face(L0(s0, x0, z0, ya, -hw), L0(s1, x1, z1, yb, -hwB), L0(s1, x1, z1, yb, hwB), L0(s0, x0, z0, ya, hw), [-hw, a0], [-hwB, a1], [hwB, a1], [hw, a0], top, UP);
       // 側面與底面（箱型梁：底部比橋面窄一點）
