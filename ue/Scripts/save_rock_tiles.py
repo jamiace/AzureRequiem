@@ -2,6 +2,7 @@
 """把立體島存成 Nanite 資產（/Game/AzrWeather/Ground/Rock）和高度檔（Content/AzrWeather/Ground）：打包版不能當場建。地形資料改了要重跑。
 UnrealEditor-Cmd <uproject> -run=pythonscript -script=<這個檔> -AllowCommandletRendering -unattended
 環境變數：AZR_ROCK_DIR＝island_rock.py 的輸出資料夾（第一關主島）。其他的島加 AZR_ROCK_LIST=D01:1,D01:2,D02:0…，這時讀 AZR_ROCK_DIR 底下的 D01_1、D01_2、D02_0…
+  AZR_ROCK_PLAIN=1：存成不帶 Nanite 的完整網格，只給沒有 Nanite 的雲端拍圖用，不可拿去打包
   三角形很多，記憶體 16 GB 的機器一次只跑一座"""
 import os
 import unreal
