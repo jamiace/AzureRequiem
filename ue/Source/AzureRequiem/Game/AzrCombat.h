@@ -23,6 +23,8 @@
 #include "AzrSortie.h"
 #include <functional>
 
+namespace azr { namespace sim { class TestPilot; } }      // 測試用代飛（-AzrHuman）
+
 class UAzrFlightSound;
 class AAzrArms;
 class AAzrF14;
@@ -65,6 +67,8 @@ public:
 	bool Over() const { return EndSeq.black >= 0 && Sim->time >= EndSeq.black + .6; }
 	bool Won() const { return Sim && Sim->result == "victory"; }
 	/** 結尾畫面和聲音淡出幾成（0～1） */
+	/** 測試用：第二關走到哪了：beam＝開始充能、aim＝快充滿、fire＝開火、sink＝墜落中 */
+	bool AnzuAt(const FString& What) const { return Sim && Sim->s2 && Sim->s2->hull && ((What == TEXT("beam") && Sim->s2->beam.charge > 0) || (What == TEXT("aim") && Sim->s2->beam.charge > .85) || (What == TEXT("fire") && Sim->s2->beam.firing) || (What == TEXT("sink") && Sim->s2->sinking)); }
 	double EndFade() const { return EndSeq.fadeAt < 0 ? 0 : EndSeq.black >= 0 ? 1 : FMath::Clamp((Sim->time - Sim->resultTime - EndSeq.fadeAt) / EndSeq.fade, 0.0, 1.0); }
 	/** 演出（動畫）中：玩家不能操作，鏡頭從 CineCamera 拿 */
 	bool InCine() const { return Sim && InBattle() && (Sim->cine().has_value() || InCrash()); }
@@ -132,6 +136,7 @@ public:
 
 private:
 	void Events();
+	struct FFall { double At = -1, Far = 0, Dop = 1, Pop = 0; } Fall; void CrashHear(bool bActive);      // ANZU 墜機演出的聲音：上一格的時間、多遠、都普勒、下一聲小爆炸
 	void Voices(const azr::sim::SimEvent& E) const; void Say(azrsnd::Play What) const; void Say(azrsnd::Play What, const FVector& AtM) const;      // 自己的；從某個地方傳來的
 	TWeakObjectPtr<UAzrFlightSound> Sound; FVector Right = FVector::RightVector; TMap<int32, double> Passed; double Emp = 0, NukeQuake = 0, Flash = 0, Red = 0, Buzz = 0; 
 	void StepRadio(double Dt); void StepEnd(); void LoadStory();
@@ -157,7 +162,7 @@ private:
 	double BeamHitAt = -1e9; TMap<int32, double> SparkHits; void BeamHit(const azr::sim::SimEvent& E); void BeamSparks(double Dt);      // 打中後 10 秒機身冒火花
 	double White() const; void AnzuTest(); bool bAnzuJump = false; void HasturTest(); void HasturFollow(); struct FTrail { azr::sim::Vector3 Pos, Fwd, Up, Right, Vel; azr::sim::Quaternion Quat; double Speed = 0; }; TArray<FTrail> Trail; bool bHasturJump = false; double Interference() const;      // 核爆和 Hastur 的干擾取大的
 	UWorld* World = nullptr; TWeakObjectPtr<AAzrBoom> Boom; TWeakObjectPtr<AAzrArms> Arms; azr::ChaseCamera* Cam = nullptr; azr::RumbleMix* Shake = nullptr;
-	TUniquePtr<azr::sim::Sim> Sim, Saved; EAzrFight SavedMode = EAzrFight::Free; TUniquePtr<azr::sim::RangeMode> Range; azr::CombatHud Hud; azr::HudGlitch Glitch; FKeys Keys; azr::V3 Track; FVector Eye = FVector::ZeroVector; const azr::AircraftState* Fly = nullptr;
+	TSharedPtr<azr::sim::TestPilot> Tester; TUniquePtr<azr::sim::Sim> Sim, Saved; EAzrFight SavedMode = EAzrFight::Free; TUniquePtr<azr::sim::RangeMode> Range; azr::CombatHud Hud; azr::HudGlitch Glitch; FKeys Keys; azr::V3 Track; FVector Eye = FVector::ZeroVector; const azr::AircraftState* Fly = nullptr;
 	FAzrRadioVoice Talker; azr::sim::RadioSettings RadioSet; TUniquePtr<azr::sim::Radio> Radio, SavedRadio;      // 排隊的台詞記著 Sim 的東西：一定要排在 Sim 後面宣告（先刪），Sim 換掉之前先清
 	struct FEnd { double idleAt = -1, banner = -1, fadeAt = -1, black = -1, fade = 2.5; } EndSeq, SavedEnd; azrcine::Camera CineCam; azrcine::CrashCamera CrashCam; bool bTook = false, bRepair = false, bPage = false; double SupplyAt = -1; bool bMoved = false; void StepResupply(azr::AircraftState& Air);
 };

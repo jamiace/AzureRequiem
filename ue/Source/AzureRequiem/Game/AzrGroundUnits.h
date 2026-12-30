@@ -43,7 +43,10 @@ public:
 
 private:
 	struct FUnit { azr::sim::GroundUnit* G = nullptr; int32 Kind = 0; double LandZ = 0, DeadAt = 0, LeanX = 0, LeanZ = 0; bool bDead = false, bPlaced = false, bShown = false, bFar = false; FTransform At; int32 Wake = INDEX_NONE; };
-	struct FWake { azrwake::Wake W; bool bFresh = false; };
+	struct FBlast { double X, Z, Age; };      // 核爆的底浪：掃過的海面沒有航跡
+	bool Swept(double X, double Z) const;
+	TArray<FBlast> Blasts;
+	struct FWake { azrwake::Wake W; bool bFresh = false; double Keep = 1; };      // Keep：航跡還剩幾成（翻了、毀了以後慢慢散掉）
 	void Paint(int32 I, bool bBurnt); void Ready(); void HideWarm(); FQuat Pose(const FUnit& U) const;
 	UStaticMeshComponent* NewUnit(); UProceduralMeshComponent* NewWake(); void Upload(int32 I, const FVector& EyeM);
 	TArray<FUnit> Units, SavedUnits; TArray<TUniquePtr<FWake>> Wakes, SavedWakes; FVector Eye = FVector::ZeroVector;

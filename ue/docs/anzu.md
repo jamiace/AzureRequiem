@@ -15,7 +15,10 @@
 沒有另外的 Begin／Step：ANZU 只有一架，煙火照每格的秒數補，跟網頁版一樣在畫的時候算。部件被打掉時的爆炸由這裡出，`destroyed` 那段看到 `bossPart` 就跳過（網頁版 GameView.ts:523 也是）。
 第二關開始前要先備好無人機和 RAVEN 1：`Q->Reserve(TEXT("UAV"), 22)`、`Reserve(TEXT("SF37"), 1)`（一次最多 20 架，多 2 架給還在往下掉的）。這行等選關接好再加。
 
-測試用的主控台變數：`azr.AnzuStage`（search、reveal、1～4、end：第 1 秒跳段）、`azr.AnzuKill 3+7`（那幾個部件當作已經打掉）、`azr.AnzuEye 前,右,上`（公尺，鏡頭掛在 ANZU 旁邊）。
+測試用的主控台變數：`azr.AnzuStage`（search、reveal、1～4、end：第 6 秒跳段）、`azr.AnzuKill 3+7`（那幾個部件當作已經打掉）、`azr.AnzuEye 前,右,上`（公尺，鏡頭掛在 ANZU 旁邊）。
+
+`azr.AnzuStage` 前面加 `nocine+` 就不看 15 秒的現身演出（演出中機身照全新的畫，不拖煙）；`nocine+4+end`＝第四階段打下來，看墜落。清掉變數要寫 `azr.AnzuEye ""`，不寫引號只會印出現在的值。
+雲端連拍（`-AzrTestCmd`）：`run` 前面加一行 `skip 秒 [beam／aim／fire／sink]`，先不畫、直接走到那一刻。一定要加 `-AzrTestStep=0.4`，不然每輪開頭的黑幕要好幾十格才退。一格走超過 0.1 秒時，帶著機身速度的煙會跑到機身前面，那是拍法造成的。
 
 ## 素材（不進 repo）
 `/mnt/project-files/Azure_Requiem/UE_第二關/`
@@ -33,5 +36,7 @@
 ## 抬頭顯示、聲音、補給（12-30）
 - `Hud/AzrStage2Hud.cpp`：血條與引擎數、到射擊位置的距離、近距離分析圈、SHOCK WARNING、SYSTEM REBOOT 和恢復、雷達的漣漪／假飛彈／射擊軌道／雪花。`HudList::over` 是最後畫、蓋在最上面的一層。
 - 事件在 `Game/AzrCombat.cpp` 的 `Events()`、`Voices()`、`BeamHit()`，對照 `src/main.ts:1991`～`2017`。
-- 飛出戰場：`TakeResupply()` 傳回真就開補給頁，選好叫 `ResupplyDone(SP1, SP2)`。還沒有頁面時，1.8 秒後照原本兵裝補滿【提案，暫時】。
+- 飛出戰場：`TakeResupply()` 傳回真就開補給頁（頁面見 docs/menu.md），選好叫 `ResupplyDone(SP1, SP2)`。沒有選單的自動測試 1.8 秒後照原本兵裝補滿。
+- 墜機演出的聲音照 `src/main.ts` `crashSound()` 和 `Audio.ts` `crashAudio()`／`crashOneShot()`：引擎轟鳴、小爆炸、落海、機翼拍水、滑行水聲都是程式算的（`AzrFlightAudioCore.h` `SynthCrash()`），開機時算好。12-30 把網頁版的三段程式拿來在 node 跑，各頻段的能量比相差 1 dB 以內。
+- 測聲音不用喇叭：`-nullrhi -AzrSoundLog` 加環境變數 `SDL_AUDIODRIVER=dummy`、不要 `-nosound`，記錄會寫每種播了幾次。12-30 看過：震盪束鎖定、開火、自己被打中、近防雷射、匿蹤、落海水花都有放出來。
 - 和網頁版不同：恢復時的紅青錯開墊在字下面（網頁是加上去的光）。

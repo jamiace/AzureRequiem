@@ -533,7 +533,7 @@ void Sim::step(double dt) {
     ac->prevVel.copy(ac->vel());
     // 【待接】特殊兵裝的飛行狀態（sw.flight）
     const bool outside = ac->isPlayer && flyPlayer;      // 外面飛的玩家：電磁干擾、翻滾、被推走也由外面套（FAzrCombat::Jam、Knock）
-    if (outside) flyPlayer(*ac, dt); else stepFlight(ac->state, *ac->def, nukeInput(*ac, ac->input, dt), dt);
+    if (outside) flyPlayer(*ac, dt); else if (m3 && m3->stepOnce && ac == m3->hastur) {} else stepFlight(ac->state, *ac->def, nukeInput(*ac, ac->input, dt), dt);
     if (ac->blastDrift.lengthSq() > 0) { if (!outside) ac->pos().addScaledVector(ac->blastDrift, dt); ac->blastDrift.multiplyScalar(jsm::exp(-dt * 1.35)); }
     if (dt > 1e-5) { Vector3 a; a.subVectors(ac->vel(), ac->prevVel).multiplyScalar(1 / dt); ac->accel.lerp(a, std::min(1.0, dt * 8)); }      // 加速度估計：機砲前置量用
     ac->flareCooldown = std::max(0.0, ac->flareCooldown - dt);
