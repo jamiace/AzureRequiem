@@ -48,7 +48,7 @@ void FAzrReplayView::Begin(TSharedPtr<const Recorder> InRec)
 	constexpr double S = 300; const int32 I0 = FMath::FloorToInt32(X0 / S), I1 = FMath::CeilToInt32(X1 / S), J0 = FMath::FloorToInt32(Z0 / S), J1 = FMath::CeilToInt32(Z1 / S), Nx = I1 - I0 + 1;
 	if (I1 > I0 && J1 > J0 && double(Nx) * (J1 - J0 + 1) < 4e6)
 	{
-		TArray<float> Hs; Hs.SetNumUninitialized(Nx * (J1 - J0 + 1)); for (int32 J = J0; J <= J1; J++) for (int32 I = I0; I <= I1; I++) Hs[(J - J0) * Nx + I - I0] = float(visualHeight(terrainHeightSigned(I * S, J * S)));
+		TArray<float> Hs; Hs.SetNumUninitialized(Nx * (J1 - J0 + 1)); for (int32 J = J0; J <= J1; J++) for (int32 I = I0; I <= I1; I++) Hs[(J - J0) * Nx + I - I0] = float(terrainHeight(I * S, J * S));
 		for (int32 J = J0; J < J1; J++) for (int32 I = I0; I < I1; I++)
 		{
 			const int32 Q = (J - J0) * Nx + I - I0; const float H[4] = {Hs[Q], Hs[Q + 1], Hs[Q + Nx + 1], Hs[Q + Nx]}; FCell C; for (int32 N = 0; N < 4; N++) if (H[N] > 0) C.Land |= 1 << N; if (!C.Land) continue;
