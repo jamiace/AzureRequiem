@@ -4,6 +4,7 @@
 #include "Components/PostProcessComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 namespace { const TCHAR* const WarmHastur = TEXT("Hastur（電漿殼、金光、畫面偏黃）"); }
@@ -25,6 +26,8 @@ bool AAzrHasturFx::Build()
 		C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bAffectDistanceFieldLighting = false; C->TranslucencySortPriority = Order; C->SetVisibility(false); C->RegisterComponent(); return C;
 	};
 	Hull = Piece(Uav, HullMat, 0); Skin = Piece(Shell, SkinMat, 1);
+	// 殼的最外層有多遠：同一個網格再放一份，不上畫面、只寫自訂深度（網頁也是先畫一次只寫深度的）。半透明材質自己不會寫自訂深度，只靠殼那一份的話每一層都會畫出來
+	Front = Piece(Shell, UMaterial::GetDefaultMaterial(MD_Surface), 0); Front->SetRenderInMainPass(false); Front->SetRenderInDepthPass(false); Front->SetRenderCustomDepth(true);
 	Post = NewObject<UPostProcessComponent>(this); Post->SetupAttachment(RootComponent); Post->bUnbound = true; Post->bEnabled = false; Post->Settings.AddBlendable(PostMat, 1); Post->RegisterComponent();
 	FAzrPrewarm::Get().Add(WarmHastur); return true;
 }
@@ -36,7 +39,7 @@ void AAzrHasturFx::Draw(const FTransform& Body, double Shell, double T, double G
 	{
 		RootComponent->SetWorldTransform(FTransform(Body.GetRotation(), Body.GetLocation() * 100, Body.GetScale3D())); SkinMat->SetScalarParameterValue(TEXT("K"), float(Shell)); SkinMat->SetScalarParameterValue(TEXT("T"), float(FMath::Fmod(T, 600.0))); HullMat->SetScalarParameterValue(TEXT("K"), float(Glow));
 	}
-	if (Skin->IsVisible() != bOn) { Skin->SetVisibility(bOn); Hull->SetVisibility(bOn); Skin->SetRenderCustomDepth(bOn); }
+	if (Skin->IsVisible() != bOn) { Skin->SetVisibility(bOn); Hull->SetVisibility(bOn); Front->SetVisibility(bOn); }
 	Post->bEnabled = Yellow > .001; if (Post->bEnabled) PostMat->SetScalarParameterValue(TEXT("K"), float(Yellow));
 }
 

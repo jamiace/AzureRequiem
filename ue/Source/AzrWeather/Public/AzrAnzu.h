@@ -60,6 +60,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Skins;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Solid;      // 0＝本體，其他是零件
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Veil;       // 同一組網格，只畫迷彩的折射
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Front;      // 同一組網格，只寫自訂深度給迷彩讀
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Caps;      // 震盪束外層、芯的圓頭
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Shiny;      // 震盪束 2、氣泡 4、光環 6、雷射 8、尾焰 16
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> ShinyMat;

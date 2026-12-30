@@ -16,7 +16,7 @@ Vector3 W(const FVector& V) { return Vector3(V.Y, V.Z, -V.X); }
 azrw::fx::P3 P(const FVector& V) { return {V.X, V.Y, V.Z}; }
 double R(double A, double B) { return FMath::FRandRange(A, B); }
 double R01() { return FMath::FRand(); }
-FAutoConsoleVariable CVarMist(TEXT("azr.AnzuMist"), TEXT("1.8,.35,1"), TEXT("落海水花是網頁版的幾倍：大小、濃度、數量。網頁版（1,1,1）那種又小又實的團在這裡像一顆顆棉球，放大調淡才像水霧【提案】"));
+FAutoConsoleVariable CVarMist(TEXT("azr.AnzuMist"), TEXT("1,.35,1"), TEXT("落海水花是網頁版的幾倍：大小、濃度、數量。網頁版（1,1,1）又白又實，在這裡像一顆顆棉球；濃度不是 1＝調淡，加上高低和明暗才像水【提案】"));
 FVector Mist() { TArray<FString> V; CVarMist->GetString().ParseIntoArray(V, TEXT(",")); return V.Num() > 2 ? FVector(FCString::Atod(*V[0]), FCString::Atod(*V[1]), FCString::Atod(*V[2])) : FVector(1); }
 constexpr double SZ = STINGRAY_SIZE, FT = .3048, kWakeLen = 100000 * FT, kWakeStep = 120, kWakeY = 20000 * FT + 12;      // 尾流的高度：導演 12-18「anzu尾流，都在20000ft」
 struct FBurnLook { double Scale, Cover, R; };
@@ -40,17 +40,30 @@ void FAzrAnzuView::Reset()
 
 void FAzrAnzuView::Event(const SimEvent& E, Sim& Sim)
 {
-	if (!Sim.s2 || !Boom.IsValid()) return; FX& X = Boom->Sim; const std::string& T = E.type; const FVector M = Mist();
+	if (!Sim.s2 || !Boom.IsValid()) return; FX& X = Boom->Sim; const std::string& T = E.type; const FVector M = Mist(); const bool bWeb = M.Y == 1; const double Big = M.X;
 	const auto Wave = [&X](const FVector& At, double R0, double Rv, double Amp, double Life) { azrw::fx::Wave O; O.p = P(At); O.size = 0; O.r0 = R0; O.rv = Rv; O.amp = Amp; O.life = Life; O.full = true; X.AddWave(O); };
 	if (T == "s2splash" && E.pos)      // 落海：一根巨大的水柱
-		for (int32 I = 0; I < 480 * M.Z; I++) { const double A = R(0, 2 * UE_DOUBLE_PI), Q = R(0, 52), Up = R(45, 145) * (1 - .6 * FMath::Square(Q / 52)) /* 外圍噴得矮：網頁版每一處一樣高，在這裡像一塊方磚【提案】 */, C = R(.85, .98), Sn = FMath::Sin(A), Cs = FMath::Cos(A), V0 = R(10, 60), V1 = R(10, 60), Lf = R(4, 7), S1 = R(48, 105); FVector O = U(*E.pos); O.X -= Sn * Q; O.Y += Cs * Q; O.Z = 2; X.Emit(azrw::fx::Smoke, P(O), {-Sn * V1, Cs * V0, Up * 2}, Lf, 16 * M.X, S1 * M.X, C, C, C * 1.02, .9 * M.Y, .5, -32); }
+	{
+		const FVector O = U(*E.pos); const auto Drop = [&](double Ang, double Rad, double Ax, double Ay, const FVector& Vel0, double Lf, double S0, double S1, const FVector& C, double A) { X.Emit(azrw::fx::Smoke, {O.X - FMath::Sin(Ang) * Rad + Ax, O.Y + FMath::Cos(Ang) * Rad + Ay, 2}, P(Vel0), Lf, S0, S1, C.X, C.Y, C.Z, A, .5, -32); };
+		if (bWeb)      // 網頁版原值：每一處一樣高、一樣白，在這裡像一塊直邊的白板子
+			for (int32 I = 0; I < 480 * M.Z; I++) { const double A = R(0, 2 * UE_DOUBLE_PI), C = R(.85, .98); Drop(A, R(0, 52), 0, 0, FVector(-FMath::Sin(A) * R(10, 60), FMath::Cos(A) * R(10, 60), R(45, 145) * 2), R(4, 7), 16, R(48, 105), FVector(C, C, C * 1.02), .9); }
+		else      // 同樣的位置、初速範圍、重力、壽命，改成 18 股水：中間高、外圍矮而且往外倒，根部密而暗、頂端散而亮【提案】
+		{
+			constexpr int32 Jets = 18; double Ja[Jets], Jh[Jets], Jt[Jets]; for (int32 I = 0; I < Jets; I++) { Ja[I] = R(0, 2 * UE_DOUBLE_PI); Jh[I] = (1 - .62 * FMath::Sqrt((I + .5) / Jets)) * R(.75, 1.12); Jt[I] = R(.8, 1); }
+			for (int32 I = 0; I < 900 * M.Z; I++)
+			{
+				const int32 J = FMath::Min(Jets - 1, int32(Jets * FMath::Pow(R01(), 1.25))); const double Q = FMath::Sqrt((J + .5) / Jets), H = FMath::Pow(R01(), 1.15), A = R(0, 2 * UE_DOUBLE_PI), Off = R(0, 12), Up = 330 * Jh[J] * (.1 + .9 * H), Lean = Up * (.04 + .3 * Q * Q), C = Jt[J] * (.62 + .28 * H) * R(.94, 1.04);
+				Drop(Ja[J], 52 * Q, FMath::Cos(A) * Off, FMath::Sin(A) * Off, FVector(-FMath::Sin(Ja[J]) * Lean + FMath::Cos(A) * R(2, 16), FMath::Cos(Ja[J]) * Lean + FMath::Sin(A) * R(2, 16), Up), R(4, 7) * (.75 + .25 * H), 16, R(60, 130) * (1.15 - .6 * H), FVector(C * .96, C, C * 1.05), .34);
+			}
+		}
+	}
 	else if (T == "s2slap" && E.pos && E.out)      // 機翼、機頭拍到水
 	{
 		const double Amt = E.amt.value_or(0); const FVector Out = U(*E.out), Vl = E.vel ? U(*E.vel) * .3 : FVector(0), O = U(*E.pos);
 		for (int32 I = 0, N = FMath::RoundToInt((140 + 360 * Amt) * M.Z); I < N; I++)
 		{
-			const double A = R(0, 2 * UE_DOUBLE_PI), Q = R(0, 30 * SZ), H = (40 + 160 * Amt) * (.25 + .75 * FMath::Pow(R01(), 1.6)), Tm = 2.2 + 7 * FMath::Pow(H / 300, .8), Sp = R(8, 30) * (.6 + Amt), C = R(.88, .98), Sn = FMath::Sin(A), Cs = FMath::Cos(A), S1 = R(40, 85), J = R(2, 10);
-			X.Emit(azrw::fx::Smoke, {O.X - Sn * Q, O.Y + Cs * Q, 1}, {Out.X * Sp - Sn * J + Vl.X, Out.Y * Sp + Cs * J + Vl.Y, 4 * H / Tm}, Tm * 1.05, 10 * M.X, S1 * M.X, C, C, C * 1.02, .85 * M.Y, .02, -8 * H / (Tm * Tm));
+			const double A = R(0, 2 * UE_DOUBLE_PI), Q = R(0, 30 * SZ), Hk = .25 + .75 * FMath::Pow(R01(), 1.6), H = (40 + 160 * Amt) * Hk * (bWeb ? 1 : 1 - .6 * FMath::Square(Q / (30 * SZ))), Tm = 2.2 + 7 * FMath::Pow(H / 300, .8), Sp = R(8, 30) * (.6 + Amt), C = R(.88, .98) * (bWeb ? 1 : .6 + .38 * Hk), Sn = FMath::Sin(A), Cs = FMath::Cos(A), S1 = R(40, 85), J = R(2, 10);
+			X.Emit(azrw::fx::Smoke, {O.X - Sn * Q, O.Y + Cs * Q, 1}, {Out.X * Sp - Sn * J + Vl.X, Out.Y * Sp + Cs * J + Vl.Y, 4 * H / Tm}, Tm * 1.05, 10 * Big, S1 * Big, C * .96, C * .99, C * 1.03, bWeb ? .85 : .55 * M.Y, .02, -8 * H / (Tm * Tm));
 		}
 	}
 	else if (T == "s2crash" && E.pos) { FVector O = U(*E.pos); O.Z = FMath::Max(O.Z, 2.0); Wave(O, 38.4, 896, 3.5, 2.2); }
@@ -162,16 +175,16 @@ void FAzrAnzuView::Throw()
 
 void FAzrAnzuView::Spray(Sim& Sim, double Dt, double Since)
 {
-	const FVector M = Mist(); StingrayDirector& S = *Sim.s2; if (S.sprayT < 0 || (Since >= 0 && Since >= BURN_SEC)) return;
+	const FVector M = Mist(); const bool bWeb = M.Y == 1; const double Big = M.X, Thick = bWeb ? .85 : .4 * M.Y; StingrayDirector& S = *Sim.s2; if (S.sprayT < 0 || (Since >= 0 && Since >= BURN_SEC)) return;
 	const double Wet = Sim.time - S.sprayT, Front = FMath::Min(1.0, Wet / 2.8), K = FMath::Min(1.0, Wet / 6), F = Since < 0 ? 1 : .5 * FMath::Max(0.0, 1 - Since / BURN_SEC), Top = 50 + 350 * FMath::Max(K, Since >= 0 ? 1.0 : 0.0), Deg = UE_DOUBLE_PI / 180;
 	const auto Wb = Since < 0 ? S.skimWobble() : std::nullopt; const double Sd = Wb ? FMath::Clamp(Wb->sideDown / (14 * Deg), -1.0, 1.0) : 0, Nd = Wb ? FMath::Clamp(Wb->noseDown / (6 * Deg), -1.0, 1.0) : 0, Nose = STINGRAY_NOSE()[2];
 	for (int32 I = 0, N = FMath::Min(500, FMath::FloorToInt((400 + 2600 * K) * F * Dt * M.Z + R01())); I < N; I++)
 	{
 		const double Deep = Front * 145 * SZ * FMath::Sqrt(R01()) * (R01() < .35 * FMath::Max(0.0, Nd) ? .3 : 1), Wide = FMath::Min(1.0, Deep / (82 * SZ)), Sg = R01() < .5 + .42 * Sd ? 1 : -1, Side = R01(); const FVector Gd = Rot.RotateVector(FVector(-(Nose + Deep), Sg * Side * (26 + 164 * Wide) * SZ, 0)), Out = FVector(Gd.X, Gd.Y, 0).GetSafeNormal();
-		// 網頁版整片一樣高、一樣白，在這裡是一塊直角的白磚；越靠後、越外側越矮，一股一股有高有低，低的地方暗一點、藍一點【提案】
-		const double Shape = (1 - .65 * FMath::Square(Deep / FMath::Max(1.0, Front * 145 * SZ))) * (1 - .5 * Side * Side) * (.7 + .6 * FMath::PerlinNoise2D(FVector2D(Gd.X / 90 + Sim.time * .3, Gd.Y / 90)));
-		const double H = FMath::Max(16.0, Shape * Top * FMath::Max(.35, 1 + .9 * Sd * Sg) * FMath::Pow(R01(), 1.8)), T = 2.5 + 12.5 * FMath::Pow(FMath::Min(1.5, H / 400), .8), Sp = R(2, 10) * (.5 + K), C = R(.88, .98) * (.7 + .3 * FMath::Min(1.0, H / (.5 * Top)));
-		Boom->Sim.Emit(azrw::fx::Smoke, {Pos.X + Gd.X, Pos.Y + Gd.Y, 1}, {Out.X * Sp + Vel.X * .2, Out.Y * Sp + Vel.Y * .2, 4 * H / T}, T * 1.05, (8 + 10 * K) * M.X, (30 + 70 * K) * M.X, C * .96, C * .99, C * 1.03, .85 * M.Y, .02, -8 * H / (T * T));
+		// 網頁版整片一樣高、一樣白又很實，在這裡是一塊直角的白磚，6 秒後把整台 ANZU 蓋住；大小照網頁版，調淡，越靠後、越外側越矮，一股一股有高有低，低的地方暗一點、藍一點【提案】
+		const double Lump = FMath::PerlinNoise2D(FVector2D(Gd.X / 90 + Sim.time * .3, Gd.Y / 90)), Shape = bWeb ? 1 : (1 - .65 * FMath::Square(Deep / FMath::Max(1.0, Front * 145 * SZ))) * (1 - .5 * Side * Side) * (.7 + .6 * Lump);
+		const double H = FMath::Max(16.0, Shape * Top * FMath::Max(.35, 1 + .9 * Sd * Sg) * FMath::Pow(R01(), 1.8)), T = 2.5 + 12.5 * FMath::Pow(FMath::Min(1.5, H / 400), .8), Sp = R(2, 10) * (.5 + K), C = R(.88, .98) * (bWeb ? 1 : FMath::Clamp(.55 + .38 * FMath::Min(1.0, H / (.5 * Top)) + .2 * Lump, .42, 1.0));
+		Boom->Sim.Emit(azrw::fx::Smoke, {Pos.X + Gd.X, Pos.Y + Gd.Y, 1}, {Out.X * Sp + Vel.X * .2, Out.Y * Sp + Vel.Y * .2, 4 * H / T}, T * 1.05, (8 + 10 * K) * Big, (30 + 70 * K) * Big, C * .96, C * .99, C * 1.03, Thick, .02, -8 * H / (T * T));
 	}
 }
 
