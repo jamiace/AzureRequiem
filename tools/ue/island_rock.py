@@ -319,14 +319,15 @@ if GULLY > 0:
     sp = GULLY_SP[0] + (GULLY_SP[1] - GULLY_SP[0]) * ss(0.30, 0.70, noise2(X, Y, 700.0, 141, 3)) ** 1.3      # 間距大小不一：多半是小溝，隔幾條才有一條大谷
     F0 = H + ((noise2(X, Y, 620.0, 143, 4) - 0.5) * 150 + (noise2(X, Y, 170.0, 145, 3) - 0.5) * 40) * M; F0 = erode(F0, F0, dx, 0.02, 10); C0 = stems(F0, dx, M, sp)
     KS = 0.44 + 0.24 * ss(0.3, 0.7, noise2(X, Y, 330.0, 147, 3)); D0 = keep_ * np.minimum(np.minimum(GULLY * 0.32 * sp * (0.45 + 1.25 * ss(0.32, 0.68, noise2(X, Y, 400.0, 149, 2))) * ss(0.04, 0.60, M), 165.0), 0.42 * np.maximum(H - 22.0, 0.0))
-    qb = noise2(X, Y, 620.0, 151, 3); CL = ss(-0.025, 0.030, qb - np.quantile(qb[M > 0.5], 1.0 - BLUFF)) * ss(0.25, 0.75, M) if BLUFF > 0 else 0 * M      # 崖段
+    MS = M > 0.5 if (M > 0.5).any() else M >= M.max()      # 小島（Malpelo）可能沒有大陡坡
+    qb = noise2(X, Y, 620.0, 151, 3); CL = ss(-0.025, 0.030, qb - np.quantile(qb[MS], 1.0 - BLUFF)) * ss(0.25, 0.75, M) if BLUFF > 0 else 0 * M      # 崖段
     if BLUFF > 0 and MAIN:
         for bx, by, br in BLUFF_AT: CL = np.maximum(CL, (1 - ss(0.55 * br, 1.35 * br, np.hypot(X[:, None] - bx, Y[None, :] - by) + 260 * (noise2(X, Y, 210.0, 153, 3) - 0.5))) * ss(0.40, 0.80, M))
     cs = H[::16, ::16]; rw = max(3, int(900.0 / (16 * dx))) | 1; rel = nd.zoom(nd.gaussian_filter(nd.maximum_filter(cs, rw) - np.maximum(nd.minimum_filter(cs, rw), 0.0), 2.0), 16, order=1)[:H.shape[0], :H.shape[1]]; rel = np.pad(rel, ((0, H.shape[0] - rel.shape[0]), (0, H.shape[1] - rel.shape[1])), 'edge'); CL = CL * ss(330.0, 520.0, rel)
     for bx, by, br in BLUFF_NO: CL = CL * ss(0.8 * br, 1.2 * br, np.hypot(X[:, None] - bx, Y[None, :] - by))      # 只長在高差大的崖面；矮丘上會變成坑
     KS = KS * (1 + 0.55 * CL); D0 = D0 * (1 + 0.35 * CL)
     G1 = carve(C0, D0, KS, dx); G0 = (nd.gaussian_filter(G1, 1.4) * (1 - CL) + nd.gaussian_filter(G1, 0.6) * CL) * ss(12.0, 40.0, H); G0 = np.minimum(G0, np.maximum(H - 14.0, 0.0))      # 脊收圓：約 20 m 的平滑
-    log("崖段占陡坡 %.0f%%" % (100 * (CL > 0.5)[M > 0.5].mean())); log("大溝", int(C0.sum()), "格；挖深 中位 %.0f、九成 %.0f、最深 %.0f m；動到陸地 %.0f%%" % (*np.percentile(G0[M > 0.5], [50, 90]), G0.max(), 100 * (G0 > 2)[H > 2].mean()))
+    log("崖段占陡坡 %.0f%%" % (100 * (CL > 0.5)[MS].mean())); log("大溝", int(C0.sum()), "格；挖深 中位 %.0f、九成 %.0f、最深 %.0f m；動到陸地 %.0f%%" % (*np.percentile(G0[MS], [50, 90]), G0.max(), 100 * (G0 > 2)[H > 2].mean()))
 def shape(H, Hq, rough, bluff=0.0):
     """沖溝和岩階；rough＝陡坡上的起伏多少（1＝原樣）"""
     nz = grads(nd.gaussian_filter(H, 2.0), dx)[2]; steep = ss(0.90, 0.72, nz); land = ss(3.0, 40.0, H)
@@ -364,7 +365,7 @@ cl_ = ss(25.0, 60.0, H) * (1 - nd.gaussian_filter(RM, 2.0)) * ss(0.95, 0.85, nz_
 H = H + cl_ * ((noise2(X, Y, 130.0, 161, 3) - 0.5) * 26 + (noise2(X, Y, 48.0, 163, 2) - 0.5) * 9)      # 草坡有緩緩的鼓起和凹溝，不是一片平板【提案】
 # 岩體在地形上真的隆起：離邊越遠越高，寬的變成大岩壁、窄的變成刀脊；高低再乘上大小不一的變化【提案】
 nz_ = grads(nd.gaussian_filter(H, 4.0), dx)[2]; sr_ = nd.gaussian_filter(ss(0.88, 0.76, nz_) * ss(45.0, 130.0, H) * (keep_ if GULLY > 0 else 1.0), 6.0)
-DI = nd.distance_transform_edt((RM > 0.5) & (sr_ > 0.25)) * dx; UP = np.minimum(0.85 * DI, BULGE * (0.35 + 1.3 * ss(0.30, 0.70, noise2(X, Y, 260.0, 157, 3)))); UP = nd.gaussian_filter(UP, 0.8) * sr_ * (1 - CA); H = H + UP; log("岩體隆起 中位 %.0f、九成 %.0f、最多 %.0f m" % (*np.percentile(UP[UP > 1], [50, 90]), UP.max()))
+DI = nd.distance_transform_edt((RM > 0.5) & (sr_ > 0.25)) * dx; UP = np.minimum(0.85 * DI, BULGE * (0.35 + 1.3 * ss(0.30, 0.70, noise2(X, Y, 260.0, 157, 3)))); UP = nd.gaussian_filter(UP, 0.8) * sr_ * (1 - CA); H = H + UP; log("岩體隆起 中位 %.0f、九成 %.0f、最多 %.0f m" % (*np.percentile(UP[UP > 1] if (UP > 1).any() else [0.0], [50, 90]), UP.max()))
 H = H + ss(1.0, 6.0, UP) * (0.5 * (cone(H, 2.0 * dx, 1.0) + cone(H, 2.0 * dx, -1.0)) - H)
 NX, NY, NZ = grads(nd.gaussian_filter(H, 0.7), dx); W = nd.gaussian_filter(np.maximum(ss(0.70, 0.56, NZ), np.maximum(SC * ss(0.92, 0.80, NZ), np.maximum(CL * ss(0.84, 0.70, NZ), RM * (1 - CA) * ss(0.80, 0.68, NZ)))), 0.8).astype(np.float32); log("岩體占岩壁 %.0f%%" % (100 * RM[W > 0.3].mean())); W = (W * np.maximum(RM, CA)).astype(np.float32); NX, NY, NZ = grads(nd.gaussian_filter(H, 1.6), dx); H = H.astype(np.float32); BD = ss(5.0, 14.0, nd.gaussian_filter(np.abs(nd.laplace(H)), 0.8)) * (H > 12)      # 彎得急的地方（溝底、稜線）
 log("台階；岩壁占陸地 %.0f%%" % (100 * (W > 0.3)[H > 2].mean()))

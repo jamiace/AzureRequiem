@@ -814,3 +814,38 @@ double AAzrIslandActor::LandHeightM(double NorthM, double EastM) const
 	for (const AAzrIslandActor* M : Mates) if (IsValid(M)) H = FMath::Max(H, M->OwnHeightM(NorthM, EastM));
 	return H;
 }
+
+#if !UE_BUILD_SHIPPING
+#include "StaticMeshResources.h"
+// azr.IslandCheck：畫面上每座島的每個岩面頂點（世界座標）和 LandHeightM（撞地、敵機、飛彈、雷達、地面砲讀的）差多少，寫進記錄
+static FAutoConsoleCommandWithWorld GAzrIslandCheck(TEXT("azr.IslandCheck"), TEXT("看得到的岩面和 LandHeightM 逐頂點比"), FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* W)
+{
+	const AAzrIslandActor* A = AAzrIslandActor::Find(W);
+	if (!A) { UE_LOG(LogAzrIsland, Error, TEXT("[島核對] 沒有島")); return; }
+	for (const AAzrIslandActor* M : A->AllIsles())
+	{
+		TInlineComponentArray<UStaticMeshComponent*> Cs(M); TArray<float> D; double TopSee = 0, TopRead = 0; FBox B(ForceInit);
+		for (const UStaticMeshComponent* C : Cs)
+		{
+			const UStaticMesh* S = C->GetStaticMesh();
+			if (!S || !S->GetName().StartsWith(TEXT("SM_AzrRock_")) || !S->GetRenderData()) continue;
+			const FPositionVertexBuffer& P = S->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer; const FTransform T = C->GetComponentTransform();
+			for (uint32 I = 0; I < P.GetNumVertices(); I++)
+			{
+				const FVector V = T.TransformPosition(FVector(P.VertexPosition(I))) / 100.0;
+				if (V.Z < 2) continue;
+				const double H = A->LandHeightM(V.X, V.Y);
+				D.Add(float(FMath::Abs(H - V.Z))); TopSee = FMath::Max(TopSee, V.Z); TopRead = FMath::Max(TopRead, H); B += V;
+			}
+		}
+		if (D.Num() == 0) { UE_LOG(LogAzrIsland, Error, TEXT("[島核對] %s：沒有岩面頂點"), *M->GetName()); continue; }
+		D.Sort();
+		UE_LOG(LogAzrIsland, Log, TEXT("[島核對] 中心 北 %.0f 東 %.0f：%d 點，差 中位 %.2f、九成 %.2f、99%% %.2f、最大 %.1f m；最高 看到 %.1f、讀到 %.1f m"), B.GetCenter().X, B.GetCenter().Y, D.Num(), D[D.Num() / 2], D[D.Num() * 9 / 10], D[int64(D.Num()) * 99 / 100], D.Last(), TopSee, TopRead);
+	}
+}));
+// azr.IslandUse 1／2／0：飛行中直接換關的島（測試用；正式換關在讀取畫面後面叫 UseMap）
+static FAutoConsoleCommandWithWorldAndArgs GAzrIslandUse(TEXT("azr.IslandUse"), TEXT("換成第幾關的島"), FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* W)
+{
+	if (AAzrIslandActor* A = AAzrIslandActor::Find(W)) { const double T0 = FPlatformTime::Seconds(); const bool bOk = Args.Num() > 0 && A->UseMap(FCString::Atoi(*Args[0])); UE_LOG(LogAzrIsland, Log, TEXT("換關的島：%s，%d 座，%.1f 秒"), bOk ? TEXT("成功") : TEXT("失敗"), A->AllIsles().Num(), FPlatformTime::Seconds() - T0); }
+}));
+#endif
