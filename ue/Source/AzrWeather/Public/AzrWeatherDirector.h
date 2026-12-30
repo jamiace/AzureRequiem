@@ -353,7 +353,8 @@ private:
 	FLinearColor NukeDimNow() const;      // 核爆時太陽、天空光每個顏色剩幾成；A＝還剩幾成是原本的時刻
 	FLinearColor NukeDimWas = FLinearColor::White;
 	void EndTrueSun();
-	bool bTrueSunWas = false;
+	bool bTrueSunWas = false, bOldGrey = false;      // bOldGrey＝這一格用的是照原樣搬回來的舊陰雨天（第 3 份起）
+	double OldSunLux() const;
 	float LastSunSurf = -1.f, LastMoonSurf = -1.f, TrueSunOnSea = 1.f;
 	int32 LastSunByHeight = -1;
 	float LastMoonSpec = -1.f;

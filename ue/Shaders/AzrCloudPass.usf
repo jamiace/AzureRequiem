@@ -127,6 +127,7 @@ void AzrP_Dis() { }
 #endif
 float RedoneOn;
 float3 KitSky;           // 舊陰雨天：當時的雲受多少天光（lux）
+float3 KitRain;          // 舊陰雨天的雨幕：多大、雲底多高（m）、Shade
 float LookUp;           // 這份天空的低雲比當初調海平線時（雲底約 1,300 m）高幾公尺；0＝沒移高
 void AzrP_Events()
 {
@@ -729,10 +730,30 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 	[branch] if (AzrVolRedoneOn < 0.0)
 	{
 		const float3 u = AzrVol_Uvw(q); const float a = VolV.SampleLevel(Smp, u, max(log2(pl / (2.0 * AZRV_VOX)), 0.0)).a, b = VolG1.SampleLevel(Smp, u, 0.0).b; kit = b * b;
-		o.Sky = float3(1.04, 0.99, 0.98) * (dot(KitSky, float3(0.2126, 0.7152, 0.0722)) * a * a * AZRP_KITMAX / AZR_SL_ALBEDO);
+		// 細紋理：沿著雲底、雲頂各算一張平面圖（kit_look2d.py，存在這份天空用不到的 VolHi）。只用在離雲底、雲頂 250 m 以內，塔的側面照立體圖，才不會拉成直條
+		const float4 h = VolHi.SampleLevel(HiSmp, u.xy, max(log2(pl / 21.3), 0.0)); const float2 w = saturate(1.0 - abs(u.z - h.ab) * (AZRV_H / 250.0));
+		o.Sky = float3(1.04, 0.99, 0.98) * (dot(KitSky, float3(0.2126, 0.7152, 0.0722)) * a * a * AZRP_KITMAX / AZR_SL_ALBEDO * exp2(3.0 * lerp((h.g - 0.5) * w.y, h.r - 0.5, w.x)));
 	}
 	if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0) * kit; o.Sky += kit * AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc)); }
 	return o;
+}
+// 舊陰雨天的雨幕：雲底到海面之間一塊一塊的灰，式子、數字照 AzrSkyKit.ush 的 AzrKit_RainAt、AzrKit_RainMedia（當時是引擎一步步走的雲材質，這裡一條視線走 12 步）。近處 1.5～7 公里慢慢出現，再近交給鏡頭前的雨絲
+void AzrP_Rain(inout AzrPAcc A, float3 d, float tEnd, float xi)
+{
+	const float2 s = AzrP_Below(d, KitRain.y); const float t0 = max(s.x, 1500.0), t1 = min(min(s.y, tEnd), 60000.0); if (t1 <= t0) return;
+	const float th = lerp(0.70, 0.44, saturate(KitRain.x)), g = log(t1 / t0) / 12.0, lum = dot(KitSky, float3(0.2126, 0.7152, 0.0722)); float3 L = 0.0; float T = 1.0, w = 0.0; float a = t0;
+	[loop] for (int i = 0; i < 12; i++)
+	{
+		const float b = t0 * exp(g * float(i + 1)), t = lerp(a, b, xi); const float3 m = AzrP_At(d, t); const float h = saturate(m.z / KitRain.y); const float2 p = m.xy + float2(0.8, 0.6) * (0.35 * (KitRain.y - m.z)), q = p * 0.001;
+		const float2 v = q + 2.6 * float2(sin(dot(q, float2(0.131, 0.217)) + 1.7), sin(dot(q, float2(-0.243, 0.109)) + 4.1)) + 0.9 * float2(sin(dot(q, float2(0.457, -0.371)) + 0.6), sin(dot(q, float2(0.319, 0.523)) + 2.9));
+		const float r = 0.5 + 0.17 * sin(dot(v, float2(0.236, 0.171)) + 0.4) + 0.15 * sin(dot(v, float2(-0.198, 0.327)) + 2.2) + 0.09 * sin(dot(v, float2(0.541, 0.263)) + 5.0), k = 0.10 + 0.90 * smoothstep(th - 0.20, th + 0.28, r);
+		const float n = Shape.SampleLevel(Smp, float3(p / 5200.0, m.z / 30000.0 + 0.31), max(0.0, log2(t / 25000.0 + 1e-3))).g;
+		const float o = 1.0 - exp(-(b - a) * 0.0006 * KitRain.x * k * lerp(1.0, saturate(0.35 + 1.3 * n), 0.7 * k) * lerp(0.7, 1.0, h) * smoothstep(1500.0, 7000.0, t));
+		L += T * o * lum * float3(0.93, 1.0, 1.06) * (lerp(1.55, 0.95, h) * lerp(1.0, 0.36, k) * KitRain.z / (4.0 * PI)); w += T * o * t; T *= 1.0 - o; a = b;
+	}
+	// 鏡頭在雲底下：雨在雲前面；在雲上面：雨在雲後面
+	const float f = CamM.z < KitRain.y ? 1.0 : A.T, c = CamM.z < KitRain.y ? T : 1.0, u = A.WSum > 0.0 ? (1.0 - A.T) / A.WSum : 0.0;
+	A.Lum = A.Lum * c + L * f; A.WT = A.WT * u * c + w * f; A.WSum = A.WSum * u * c + (1.0 - T) * f; A.T *= T;
 }
 // 走完一條視線之後：剩下看不到的那一點補滿、加上雲和鏡頭之間的空氣。hz＝遠雲化進霧還剩幾成；tAP＝雲平均多遠
 float4 AzrP_Finish(AzrPAcc A, float hz, float Stop, float tMax, float3 cam, float3 dir, float3 d, out float tAP)
@@ -1128,6 +1149,14 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		hz = (a0 + a1 * hz) / max(a0 + a1, 1e-6); A.Lum = lerp(Whole.Lum, A.Lum, RingW); A.T = lerp(Whole.T, A.T, RingW); A.WSum = a0 + a1 > 1e-6 ? 1.0 : 0.0; A.WT = dist;
 	}
 #endif
+	[branch] if (RedoneOn < 0.0 && KitRain.x > 0.0)
+	{
+#if AZRP_CUBE
+		AzrP_Rain(A, d, tMax, xi);
+#elif !AZRP_RING
+		AzrP_Rain(A, d, tSee, xi);
+#endif
+	}
 	float tAP; const float4 Res = AzrP_Finish(A, hz, Stop, tMax, cam, dir, d, tAP); const float T = Res.a;
 #if AZRP_STATS
 	for (int n = 0; n < 6; n++) InterlockedAdd(OutStats[n], GN[n]);

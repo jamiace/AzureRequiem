@@ -570,8 +570,9 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	UpdateSunMoon();
 	// 真的太陽光（azr.CloudVol 1）：開、關的那一格整組重設一次，之後舊的日落染色、曝光各段都不跑
 	const bool bSun = TrueSun();
-	const bool bSunSwitched = bSun != bTrueSunWas;
-	bTrueSunWas = bSun;
+	// 照原樣搬回來的舊陰雨天：空氣、最後調色、曝光也照當時的參數（和晴天、日落共用的那套不跑）；換進、換出都整組重設一次
+	const bool bGrey = bSun && SkySet >= azrw::kOldGreySky, bSunSwitched = bSun != bTrueSunWas || bGrey != bOldGrey;
+	bTrueSunWas = bSun; bOldGrey = bGrey;
 	if (bSunSwitched && !bSun) { EndTrueSun(); EndIsleShadow(); }
 	UpdateFarPano();
 	ApplyToScene(bSunSwitched);
@@ -844,7 +845,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	}
 
 	// ---- 大氣
-	if (SkyComp && !bTrueSunWas && (Changed({P::SkyRayleighScale, P::SkyRayleighHeight, P::SkyHaze, P::SkyMieAnisotropy, P::SkyMieHeight, P::SkyOzone,
+	if (SkyComp && (!bTrueSunWas || bOldGrey) && (Changed({P::SkyRayleighScale, P::SkyRayleighHeight, P::SkyHaze, P::SkyMieAnisotropy, P::SkyMieHeight, P::SkyOzone,
 	                        P::SkyAtmosphereHeight, P::SkyMultiScatter, P::SkyAerial, P::SkyHeightFogContribution, P::SkyGroundAlbedo, P::SunWeatherScale,
 	                        P::FogFromWebHaze, P::SkyAerialMode, P::SkySpectralFix, P::CloudLook, P::SkyRealMie, P::SkyDuskMieMin, P::SkyRealAerial, P::SkyRealAerialHigh, P::SkyRealHorizon, P::SkyDuskRayleigh, P::SkyDuskOzone}) || SkyHorizonK(A, SunState.elevationDeg).r != LastHorizonK))
 	{
@@ -1729,7 +1730,7 @@ void AAzrWeatherDirector::PushCloudPass()
 			LowCloudUpM = Info ? Info->LowUpM : 0.0; UE_LOG(LogAzrWeather, Display, TEXT("第 %d 份天空：低雲移高 %.0f m（%s）"), SkySet, LowCloudUpM, Info ? TEXT("雲圖寫的") : TEXT("雲圖沒寫，照原本高度"));
 		}
 		In.LookUp = float(LowCloudUpM);
-		In.SkySerial = SkySerial; In.Redone = SkySet == 0 ? 1.f : SkySet >= azrw::kOldGreySky ? -1.f : 0.f; if (In.Redone < 0.f) { const FLinearColor E = Lin(azrw::WebSkyIrradianceLux(Target()[P::SunIntensity], 1.2, SunState.elevationDeg)); In.KitSky = FVector3f(E.R, E.G, E.B); } In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
+		In.SkySerial = SkySerial; In.Redone = SkySet == 0 ? 1.f : SkySet >= azrw::kOldGreySky ? -1.f : 0.f; if (In.Redone < 0.f) { const FLinearColor E = Lin(azrw::WebSkyIrradianceLux(Target()[P::SunIntensity], 1.2, SunState.elevationDeg)); const float K = F(azrw::ComputeTrueSun(SunState.azimuthDeg, SunState.elevationDeg, MoonState.azimuthDeg, MoonState.elevationDeg).sunLux / OldSunLux()); In.KitSky = FVector3f(E.R, E.G, E.B) * K; const auto& Kp = AppliedParams; In.KitRain = FVector3f(F(Kp[P::CloudRealKitRain] * FMath::SmoothStep(.5, .95, double(Kp[P::CloudRealKitACov]))), F(FMath::Max(double(Kp[P::CloudRealKitABaseM]), 1.0)), F(FMath::Min(double(Kp[P::CloudRealKitShade]), 2.0))); } In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
 		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }
 		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
 		const FVector4f L = V(TEXT("LimbDir")); In.SunDir = FVector3f(L.X, L.Y, L.Z); In.High = L.W; In.FarNight = F(FMath::SmoothStep(4.0, 9.0, -double(SunState.elevationDeg))); In.SunEl = F(double(SunState.elevationDeg));
@@ -1768,6 +1769,9 @@ void AAzrWeatherDirector::PushCloudPass()
 }
 
 // 真的太陽光：每格把燈、大氣、六向天空亮度、曝光照太陽和月亮的位置設好。沒有任何一項是看時刻、鏡頭或天空編號調的（數值來源見 tools/ue/sunlight/README.md）
+/** 舊陰雨天當時的太陽照度（lux） */
+double AAzrWeatherDirector::OldSunLux() const { return FMath::Max(AppliedParams[P::SunIntensity] * AppliedParams[P::SunWeatherScale], 1.0); }
+
 void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 {
 	{	// 換成超級好天氣、海調藍：跟換天氣一樣慢慢變；第一格直接到位
@@ -1884,6 +1888,8 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		MoonLight->SetCastShadows(true);
 
 		// ---- 大氣：全時刻同一組，只有傍晚多一層薄霧氣（下面每格看太陽仰角）
+		if (!bOldGrey)
+		{
 		SkyComp->SetAtmosphereHeight(60.f);
 		SkyComp->SetRayleighScatteringScale(1.f);
 		SkyComp->SetRayleighExponentialDistribution(8.f);
@@ -1896,6 +1902,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SetStructByName<FColor>(SkyComp, {TEXT("GroundAlbedo")}, FLinearColor(.1f, .1f, .1f, 1.f).ToFColor(true));
 		SetStructByName<FLinearColor>(SkyComp, {TEXT("SkyAndAerialPerspectiveLuminanceFactor"), TEXT("SkyLuminanceFactor")}, FLinearColor::White);
 		SkyComp->MarkRenderStateDirty();
+		}
 		ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.HighQuality"), 1, true, OrigMsHQ);
 		ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.SampleCount"), 30, true, OrigMsSamples);
 		if (SkyLightComp) SkyLightComp->SetIntensity(1.f);
@@ -1931,7 +1938,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 
 	// ---- 傍晚的薄霧氣：散射、吸收、顏色、厚度一起慢慢換
 	if (const double Hz = FMath::RoundToDouble(azrw::TrueSunHaze(SunState.elevationDeg) * 512.0) / 512.0, Dh = FMath::RoundToDouble(azrw::TrueSunDayHaze(SunState.elevationDeg) * 512.0) / 512.0, Tw = FMath::RoundToDouble(azrw::TrueSunTwilight(SunState.elevationDeg) * 512.0) / 512.0, O3 = FMath::RoundToDouble(azrw::TrueSunOzoneMix(SunState.elevationDeg) * 512.0) / 512.0,
-		St = FMath::RoundToDouble(azrw::TrueSunSet(SunState.elevationDeg) * 512.0) / 512.0, Vi = FMath::RoundToDouble(azrw::TrueSunSetViolet(SunState.elevationDeg) * 512.0) / 512.0, Cl = FMath::RoundToDouble(azrw::TrueSunClear(SunState.elevationDeg) * 512.0) / 512.0; SkyComp && (bFirst || Hz != LastTrueSunHaze || Dh != LastTrueSunDayHaze || Tw != LastTrueSunTwilight || O3 != LastTrueSunOzone || St != LastTrueSunSet || Vi != LastTrueSunSetViolet || Cl != LastTrueSunClear))
+		St = FMath::RoundToDouble(azrw::TrueSunSet(SunState.elevationDeg) * 512.0) / 512.0, Vi = FMath::RoundToDouble(azrw::TrueSunSetViolet(SunState.elevationDeg) * 512.0) / 512.0, Cl = FMath::RoundToDouble(azrw::TrueSunClear(SunState.elevationDeg) * 512.0) / 512.0; SkyComp && !bOldGrey && (bFirst || Hz != LastTrueSunHaze || Dh != LastTrueSunDayHaze || Tw != LastTrueSunTwilight || O3 != LastTrueSunOzone || St != LastTrueSunSet || Vi != LastTrueSunSetViolet || Cl != LastTrueSunClear))
 	{
 		LastTrueSunHaze = Hz;
 		LastTrueSunDayHaze = Dh;
@@ -1963,6 +1970,20 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 
 	// ---- 曝光與最後調色：曝光只看天空和太陽有多亮，調色只看太陽仰角
 	FPostProcessSettings& S = PostVolume->Settings;
+	if (bOldGrey)
+	{
+		// 舊陰雨天：ApplyToScene 這一格剛照當時的參數寫好，只把曝光換算成現在太陽的亮度單位（當時和現在的太陽照度不同，比例不變畫面就一樣亮）
+		const float Ev = F(FMath::Log2(FMath::Max(T.sunLux, 1.0) / OldSunLux()));
+		S.AutoExposureMinBrightness += Ev; S.AutoExposureMaxBrightness += Ev;
+		if (bFirst)
+		{
+			SetBloomTints(S, nullptr); SetLocalExposure(S, false, 1.f, 1.f, 1.f); AzrSetLocalExposure(1.f, 1.f, 1.f);
+			S.bOverride_ColorContrastShadows = S.bOverride_ColorGainShadows = S.bOverride_ColorCorrectionShadowsMax = S.bOverride_FilmToe = S.bOverride_FilmShoulder = false;
+			S.ColorContrastShadows = S.ColorGainShadows = FVector4(1.f, 1.f, 1.f, 1.f);
+			UE_LOG(LogAzrWeather, Display, TEXT("舊陰雨天：太陽 %.0f lux（當時 %.0f）、曝光 EV %.2f 補償 %.2f、飽和 %.2f、對比 %.2f、現在那套的 EV 是 %.2f"), T.sunLux, OldSunLux(), S.AutoExposureMinBrightness, S.AutoExposureBias, S.ColorSaturation.X, S.ColorContrast.X, T.ev100);
+		}
+		return;
+	}
 	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = F(T.ev100);
 	S.AutoExposureBias = 0.f;
 	S.AutoExposureSpeedUp = S.AutoExposureSpeedDown = 20.f;
