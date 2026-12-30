@@ -222,18 +222,23 @@ void FAzrAnzuView::Lasers(Sim& Sim, double Dt, const FVector& EyeM)
 	// 粗細【提案】：離鏡頭最近的地方多遠就多粗，遠近看起來差不多；上下限照砲口的距離訂。另一頭在 9 公里外，不拿來算，不然朝自己射來的那道會粗到把鏡頭包住
 	const auto Wide = [&EyeM](const FVector& A, const FVector& B) { const double M = FVector::Dist(EyeM, A); return FMath::Max(2.6, FMath::Clamp(FVector::Dist(EyeM, FMath::ClosestPointOnSegment(EyeM, A, B)) * .038, M * .0070, M * .0140)); };
 	for (FAnzuLook::FLaser& Z : Shots) Z.K -= Dt / .3; Shots.RemoveAll([](const FAnzuLook::FLaser& Z) { return Z.K <= 0; });
+	// 砲口亮點：往鏡頭挪一點才不會埋在機身裡，橫著放，著色器畫成一團圓的光；大小跟距離走，遠近看起來一樣大【提案】
+	const auto Flare = [this, &EyeM](const FVector& A, double K, double Seed)
+	{
+		const double Far = FVector::Dist(EyeM, A), Fr = FMath::Clamp(Far * .034, 5.0, 60.0) * (.5 + .5 * FMath::Min(1.0, K)); const FVector Ey = (EyeM - A).GetSafeNormal(), Sd = FVector::CrossProduct(Ey, FVector::UpVector).GetSafeNormal(), M = A + Ey * FMath::Min(14.0, Far * .2);
+		if (!Sd.IsNearlyZero()) L.Lasers.Add({M - Sd * Fr, M + Sd * Fr, K, Fr, Seed, true});
+	};
 	TMap<const void*, FBeamOn> Now;
 	for (const auto& Z : S.lasers)
 	{
 		if (Z->until <= T) continue; const FVector A = U(Z->s), B = U(Z->e); const void* Id = Z.get(); const double Seed = double(GetTypeHash(Id) % 997) * .01, Fl = .85 + .15 * FMath::Sin(T * 71 + Seed * 40), Wr = Wide(A, B);
-		const FBeamOn* Was = Live.Find(Id); const double Born = Was ? Was->Born : T - FMath::Min(Dt, .03), On = FMath::Clamp((T - Born) / .1, .2, 1.0); L.Lasers.Add({A, B, Fl * On, Wr * (.4 + .6 * On), Seed}); Now.Add(Id, {{A, B, Fl, Wr, Seed}, Born});
-		// 砲口亮點：往鏡頭挪一點才不會埋在機身裡，橫著放，著色器畫成一團圓的光；大小跟距離走，遠近看起來一樣大【提案】
-		const FVector Ey = (EyeM - A).GetSafeNormal(), Sd = FVector::CrossProduct(Ey, FVector::UpVector).GetSafeNormal(); const double Fr = FMath::Clamp(FVector::Dist(EyeM, A) * .034, 5.0, 60.0) * (.6 + .4 * On); const FVector M = A + Ey * FMath::Min(14.0, FVector::Dist(EyeM, A) * .2);
-		if (!Sd.IsNearlyZero()) L.Lasers.Add({M - Sd * Fr, M + Sd * Fr, Fl * On, Fr, Seed, true});
+		const FBeamOn* Was = Live.Find(Id); const double Born = Was ? Was->Born : T - FMath::Min(Dt, .03), On = FMath::Clamp((T - Born) / .1, .2, 1.0); L.Lasers.Add({A, B, Fl * On, Wr * (.4 + .6 * On), Seed}); Now.Add(Id, {{Rot.UnrotateVector(A - Pos), B - A, Fl, Wr, Seed}, Born});      // 記機體座標和方向：熄掉的那 0.3 秒根部要跟著機身走
+		Flare(A, Fl * On, Seed);
 		if (Z->hit && T - Hits.FindRef(Id) > .06) { Hits.Add(Id, T); X.Sparks(P(B), 5, 70, .5, .3); X.Emit(azrw::fx::Fire, P(B), P(Rnd(6, -4, 6)), .12, 9, 16, .8, .9, 1, .9, 0); }
 	}
 	for (const auto& Z : Live) if (!Now.Contains(Z.Key)) Shots.Add(Z.Value.Beam); Live = MoveTemp(Now);      // 上一格還在、這一格沒了＝剛打完
-	for (const FAnzuLook::FLaser& Z : Shots) { FAnzuLook::FLaser Q = Z; Q.R *= .4 + .6 * Q.K; Q.K *= Q.K; L.Lasers.Add(Q); } if (Hits.Num() > 64) Hits.Reset();
+	for (const FAnzuLook::FLaser& Z : Shots) { FAnzuLook::FLaser Q = Z; Q.From = At(Z.From); Q.To = Q.From + Z.To; Q.R *= .4 + .6 * Q.K; Q.K *= Q.K; L.Lasers.Add(Q); Flare(Q.From, Q.K, Q.Seed); }
+	if (Hits.Num() > 64) Hits.Reset();
 }
 
 void FAzrAnzuView::Throw()
@@ -363,7 +368,7 @@ void FAzrAnzuView::Draw(Sim& Sim, double Back, double Dt, const FVector& EyeM, d
 			for (int32 I = 0; I < Wk.Num(); I++) { if (I) { Wk[I].Age = Wk[I - 1].Age + FVector2D::Distance(Wk[I].At, Wk[I - 1].At); if (Wk[I].Age > kWakeLen) Wk.SetNum(I + 1); } Wk[I].Z = kWakeY + (Tip.Z - kWakeY) * FMath::Exp(-Wk[I].Age / 2500); bAny |= Wk[I].K > .01; }
 			if (!bAny) Wk.Reset();
 		}
-		if (bNear) Trail(Sim, Dt); if (S.sinking) Sinking(Sim, Dt); Boom->Sim.sparkK = S.sinking && CVarWater->GetInt() != 0 ? .12 : 1; Spots(Sim, Dt); Engines(Sim, Dt); Beam(Sim);
+		if (bNear) Trail(Sim, Dt); if (S.sinking) Sinking(Sim, Dt); if (S.sinking && CVarWater->GetInt() != 0) Boom->Sim.flashI = FMath::Min(Boom->Sim.flashI, 2.5e5); Boom->Sim.sparkK = S.sinking && CVarWater->GetInt() != 0 ? .12 : 1; Spots(Sim, Dt); Engines(Sim, Dt); Beam(Sim);
 		for (int32 I = Bits.Num() - 1; I >= 0; I--)
 		{
 			FBit& B = Bits[I]; if ((B.T += Dt) >= B.Life) { Bits.RemoveAt(I); continue; } const double K = FMath::Exp(-1.2 * Dt); B.V.X *= K; B.V.Y *= K; B.V.Z = B.V.Z * K + (-5 - B.S * .5) * (1 - K); B.P += B.V * Dt; B.R += FRotator(B.Spin.X, B.Spin.Z, B.Spin.Y) * Dt;
