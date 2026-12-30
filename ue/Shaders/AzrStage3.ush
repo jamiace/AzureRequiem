@@ -127,9 +127,10 @@ float3 AzrS3_MainRoad(float3 C, float3 WCm, float Lamp, Texture2D Idx, Texture2D
 			int L = int(tl.z + 0.5); int2 o = int2(tl.xy + 0.5); float4 m = Mk.SampleLevel(MkS, float3((tl.xy + loc) / 1008.0, tl.z), 0); rn = m.a; lin0 = smoothstep(0.04, 0.2, m.b);
 			float bN = Mk.Load(int4(o + int2(floor(loc)), L, 0)).b * 255.0, one = step(127.5, bN), hw = (bN - one * 128.0) / 4.0;
 			float2 gi = loc - 0.5, f = frac(gi); int2 i0 = o + int2(floor(gi));
-			float2 a = Mk.Load(int4(i0, L, 0)).gb, b = Mk.Load(int4(i0 + int2(1, 0), L, 0)).gb, c = Mk.Load(int4(i0 + int2(0, 1), L, 0)).gb, d = Mk.Load(int4(i0 + int2(1, 1), L, 0)).gb;
+			const float3 a3 = Mk.Load(int4(i0, L, 0)).rgb, b3 = Mk.Load(int4(i0 + int2(1, 0), L, 0)).rgb, c3 = Mk.Load(int4(i0 + int2(0, 1), L, 0)).rgb, d3 = Mk.Load(int4(i0 + int2(1, 1), L, 0)).rgb; float2 a = a3.yz, b = b3.yz, c = c3.yz, d = d3.yz;
+			const float offs = lerp(lerp(a3.x, b3.x, f.x), lerp(c3.x, d3.x, f.x), f.y);      // 離路中心幾公尺要自己內插：貼圖硬體的內插一格只分 256 階（約 3 公分），近看標線會斷成碎點
 			float ph = frac(lerp(lerp(a.x, AzrS3_Phase(a.x, b.x), f.x), lerp(AzrS3_Phase(a.x, c.x), AzrS3_Phase(a.x, d.x), f.x), f.y));
-			float4 hb = float4(a.y, b.y, c.y, d.y) * 255.0; hb -= step(127.5, hb) * 128.0; hwMax = max(max(hb.x, hb.y), max(hb.z, hb.w)) / 4.0; md = float4(m.r * 255.0 / 4.0 - 32.0, ph, hw, one);
+			float4 hb = float4(a.y, b.y, c.y, d.y) * 255.0; hb -= step(127.5, hb) * 128.0; hwMax = max(max(hb.x, hb.y), max(hb.z, hb.w)) / 4.0; md = float4(offs * 255.0 / 4.0 - 32.0, ph, hw, one);
 		}
 		else { tl = AzrS3_Tile(Idx, g, 0.0, loc); if (tl.z >= 0.0) rn = Rd.SampleLevel(RdS, float3((tl.xy + loc) / 1008.0, tl.z), 0).r; }
 		rd = lerp(rn, rd, kF);
@@ -163,7 +164,7 @@ float3 AzrS3_Road(float2 UV, float3 Info, float3 WCm, float Lamp, Texture2D LIdx
 	float fwU = fwidth(u), fwV = fwidth(v), pxm = (fwidth(W.x) + fwidth(W.z)) * 0.6;
 	float n1 = lerp(0.5, AzrS3_RNoise(W.xz * 0.35) * 0.5 + AzrS3_RNoise(W.xz * 0.06) * 0.5, 1.0 - smoothstep(0.6, 2.4, pxm));
 	float3 c = float3(0.082, 0.083, 0.088) * (0.8 + 0.3 * n1);
-	float lw = 2.0 * hw - 3.6, nl = max(1.0, floor(lw / 6.6));
+	float lw = 2.0 * hw - 3.6, nl = max(1.0, floor(lw / 6.6 + 0.01));      // 加 0.01：全圖 99% 的街道剛好是 4.0 個車道，不加就在 3 和 4 之間跳，虛線變成碎點
 	float L = max(AzrS3_CovF(u, -hw + 1.8, 0.3, fwU), AzrS3_CovF(u, hw - 1.8, 0.3, fwU)) * smoothstep(-7.0, -2.0, jd);
 	float dsh = AzrS3_DashW(v, 12.0, 30.0, fwV) * smoothstep(0.0, 6.0, jd);
 	for (int k = 1; k < 5; k++) L = max(L, float(k) < nl ? AzrS3_CovF(u, -hw + 1.8 + float(k) * lw / nl, 0.3, fwU) * dsh : 0.0);
