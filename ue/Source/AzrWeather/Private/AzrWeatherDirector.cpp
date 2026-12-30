@@ -1719,7 +1719,7 @@ void AAzrWeatherDirector::PushCloudPass()
 		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
 		In.BlastDust = BlastDust; In.DisFireW = FireWhite(); In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisturbSec = bDisturb ? DisturbSec : 0.f; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire); In.BlastAt = FVector3f(BlastAt.R, BlastAt.G, BlastAt.B); In.BlastRgb = FVector3f(BlastRgb.R, BlastRgb.G, BlastRgb.B);
 		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; }
-		static const int32 UpSet = [] { int32 V = 1; FParse::Value(FCommandLine::Get(), TEXT("AzrSkyUpSet="), V); return V; }(); In.LookUp = SkySet == UpSet ? 1584.f : 0.f;      // 晴天那份低雲移高 5,197 ft（raise_sky.py 的 11 × 144 m，兩邊要一起改）；參數只給雲端並排測試用
+		static const int32 UpSet = [] { int32 V = 1; FParse::Value(FCommandLine::Get(), TEXT("AzrSkyUpSet="), V); return V; }(); LowCloudUpM = SkySet == UpSet ? 1584.0 : 0.0; In.LookUp = float(LowCloudUpM);      // 晴天那份低雲移高 5,197 ft（raise_sky.py 的 11 × 144 m，兩邊要一起改）；參數只給雲端並排測試用
 		In.SkySerial = SkySerial; In.Redone = SkySet == 0 ? 1.f : 0.f; In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
 		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }
 		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
