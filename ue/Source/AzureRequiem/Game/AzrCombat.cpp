@@ -74,9 +74,10 @@ void FAzrCombat::Reset(EAzrFight InMode)
 	MissionRoster R = defaultRoster(); R.allies[0].aircraft = "F-14"; Rearm(R.allies[0]); if (!bBattle) { R.allies.resize(1); R.waves.clear(); } else if (int32 Few = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrWaves="), Few) && Few > 0 && Few < int32(R.waves.size())) R.waves.resize(Few);      // 測試用：只打前幾波
 	 static const bool bNoStory = FParse::Param(FCommandLine::Get(), TEXT("AzrNoStory")); R.settings.story = bBattle && MissionStore::loaded() && !bNoStory; R.settings.groundDefenses = false;      // -AzrNoStory：測試用。【待接】島上防空：模型還沒畫，先不放，不然會被看不見的東西打
 	 R.settings.freeFlight = !bBattle; R.settings.mission = "D01";
-	 static const bool bTest3 = [] { FString V; return FParse::Value(FCommandLine::Get(), TEXT("AzrMission="), V) && V == TEXT("D03"); }(); if (bTest3 && bBattle) { R.settings.mission = "D03"; R.settings.d03Mission = true; R.waves.clear(); }      // 測試用（-AzrMission=D03）：選關還沒接好之前，空戰直接打第三關
+	 static const bool bTest3 = [] { FString V; return FParse::Value(FCommandLine::Get(), TEXT("AzrMission="), V) && V == TEXT("D03"); }(); if (bTest3 && bBattle) { R.settings.mission = "D03"; R.settings.d03Mission = true; }      // 測試用（-AzrMission=D03）：選關還沒接好之前，空戰直接打第三關
 	 Wrecks.Reset(); Paths.Reset(); Passed.Reset(); HitStop = 0; Anzu.Reset();
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->ClearCloudNukes();
+	if (R.settings.mission == "D03") Stage3.Open(World); else Stage3.Close();      // 要在建 Sim 之前：艦艇、防空的高度當場就讀
 	Sim = MakeUnique<azr::sim::Sim>(R); Sim->empLate = true; Hastur.Reset(*Sim); bHasturJump = false; bAnzuJump = false; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
 	Sim->flyPlayer = [this](Aircraft& A, double) { if (Fly) A.state.fromCore(*Fly); }; if (bBattle && MissionStore::loaded()) { Radio = MakeUnique<azr::sim::Radio>(RadioSet); Radio->audio = Talker.HasPack() ? &Talker : nullptr; }
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrGod"))) Sim->cheats.noDamage = true;      // 測試用：打不死，才測得到打贏的結尾
@@ -168,7 +169,7 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 	StepRadio(Dt); Sim->step(Dt); if (Range) Range->update(Dt); else if (!Radio) StepBgm();      // 有腳本：換曲由劇情的 music 事件決定，不再另外算
 	if (Radio && !bDead && Me.pos().distanceToSquared(Vector3(Air.pos.x, Air.pos.y, Air.pos.z)) > 1e-9) Me.state.toCore(Air);      // 劇情帶著飛：外面那架跟著
 	if (Sim->playerMoved) { Sim->playerMoved = false; bTook = true; Paths.Reset(); }
-	AnzuTest(); HasturTest();
+	AnzuTest(); HasturTest(); if (Stage3.IsOpen()) Stage3.Sync();
 	Events(); if (InBattle()) { StepEnd(); Planes(Dt); }
 }
 

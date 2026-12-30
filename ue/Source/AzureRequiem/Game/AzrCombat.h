@@ -9,6 +9,7 @@
 #include "Flight/AzrFlightCore.h"
 #include "Game/AzrAnzuView.h"
 #include "Game/AzrHasturView.h"
+#include "Game/AzrStage3World.h"
 #include "Game/AzrFlightAudioCore.h"
 #include "Game/AzrBgmCore.h"
 #include "Game/AzrCineCore.h"
@@ -122,11 +123,16 @@ private:
 	azrw::fx::Sim::Beam Beam(const azr::sim::Aircraft& A) const;      // 這架飛機的雷射
 	void Planes(double Dt);      // 走一步：記下每架這一刻的姿態、受損冒煙、殘骸往下掉
 	EAzrFight Mode = EAzrFight::Free;
-	struct FWreck { int32 Id; FString Type; FVector Pos, Was, Vel, Spin; FQuat Q, WasQ; double Age = 0; }; TArray<FWreck> Wrecks; TMap<int32, TUniquePtr<azrw::plane::PlanePath>> Paths; double HitStop = 0; TWeakObjectPtr<AAzrPlanes> Sky; FAzrAnzuView Anzu; FAzrHasturView Hastur;
+	struct FWreck { int32 Id; FString Type; FVector Pos, Was, Vel, Spin; FQuat Q, WasQ; double Age = 0; }; TArray<FWreck> Wrecks; TMap<int32, TUniquePtr<azrw::plane::PlanePath>> Paths; double HitStop = 0; TWeakObjectPtr<AAzrPlanes> Sky; FAzrAnzuView Anzu; FAzrHasturView Hastur; FAzrStage3World Stage3;
 public:
 	const azr::sim::StingrayDirector* Boss() const { return Sim ? Sim->s2.get() : nullptr; }
 	/** 第三關的任務（Hastur）；別的關是空的 */
 	const azr::sim::HasturDirector* Mission3() const { return Sim ? Sim->m3.get() : nullptr; }
+	/** 第三關：玩家撞到的地面、建築、橋、隧道（見 FAzrStage3World::Hit）；要拉起來的警告也要照那張地圖 */
+	bool InStage3() const { return Stage3.IsOpen(); }
+	double Land3(double NorthM, double EastM) const { return azr::sim::groundHeight(EastM, -NorthM); }
+	bool HitStage3(azr::AircraftState& Air, double Dt, double& Floor) { return Sim && Stage3.Hit(*Sim, Air, Dt, Floor); }
+	bool PullUp(const azr::AircraftState& S) const { return azr::sim::groundDanger({S.pos.x, S.pos.y, S.pos.z}, {S.vel.x, S.vel.y, S.vel.z}); }
 	/** 儀表被改掉（第三關）：抬頭顯示上的速度多幾公尺/秒、高度多幾公尺 */
 	void Gauge(double& SpeedOff, double& AltOff) const { if (Sim) azr::Stage3Gauge(*Sim, SpeedOff, AltOff); }
 private:
