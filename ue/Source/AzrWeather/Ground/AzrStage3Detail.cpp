@@ -259,7 +259,7 @@ void AAzrStage3Detail::Tick(float DeltaSeconds)
 		if (Data && !bConfGone && ConfDmg > 0) for (int32 I = 0; I < Data->Fires.Num(); I++)      // 會議中心受損：屋頂一處一處冒灰煙
 		{
 			const FVector4& F = Data->Fires[I]; if (ConfDmg < F.W) continue; const FVector P = Data->ConferenceCm * .01 + FVector(F.X, F.Y, F.Z * (1 - .86 * ConfK));
-			Boom->Sim.bld = true; Boom->Sim.SmokeColumn({P.X, P.Y, P.Z}, Data->FireSize.IsValidIndex(I) ? Data->FireSize[I] : 1.5, DeltaSeconds, FMath::Min(1.0, (ConfDmg - F.W) * 4 + .35)); Boom->Sim.bld = false;
+			Boom->Sim.bld = true; Boom->Sim.SmokeColumn({P.X, P.Y, P.Z}, Data->FireSize.IsValidIndex(I) ? Data->FireSize[I] : 1.5, DeltaSeconds, FMath::Min(1.0, (ConfDmg - F.W) * 4 + .35), true); Boom->Sim.bld = false;
 		}
 	}
 	DrawChunks();

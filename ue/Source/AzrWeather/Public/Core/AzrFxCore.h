@@ -180,14 +180,20 @@ public:
 	}
 	/** 熱焰彈：每 1/60 秒一次 */
 	void FlareGlow(P3 p) { const P3 V{R(-3, 3), R(-3, 3), R(-3, 3)}; Emit(Fire, p, V, .12, 16, 8, 1, .95, .75, 1, 0); if (R01() < .5) Emit(Smoke, p, {}, 1.4, 2, 8, .95, .95, .95, .35, 1, 2); }
-	/** 倒下的標靶冒的煙柱，跟著風偏；K 1 → 0 收掉 */
-	void SmokeColumn(P3 p, double Size, double Dt, double K)
+	/** 倒下的標靶冒的煙柱，跟著風偏；K 1 → 0 收掉。bSoft＝會議中心用（網頁版 45.97，導演：濃度降 40%、數量減 20%，加入濃淡不一的灰煙） */
+	void SmokeColumn(P3 p, double Size, double Dt, double K, bool bSoft = false)
 	{
-		windT += Dt * .05; const double We = 10 + 3 * std::sin(windT), Wn = -4 * std::cos(windT * .7), N0 = Dt * 14 * K * std::min(2.0, Size); const int N = int(N0) + (R01() < N0 - std::floor(N0) ? 1 : 0);
+		windT += Dt * .05; const double We = 10 + 3 * std::sin(windT), Wn = -4 * std::cos(windT * .7), Nb = Dt * 14 * K * std::min(2.0, Size), N0 = Nb * (bSoft ? .56 : 1), Ng = bSoft ? Nb * .55 : 0;
+		for (int i = 0, n = int(Ng) + (R01() < Ng - std::floor(Ng) ? 1 : 0); i < n; i++)
+		{
+			const double c = R(.2, .56); const P3 P{p.x + R(-3, 3) * Size, p.y + R(-3, 3) * Size, p.z + R(0, 3)}, V{Wn + R(-2, 2), We + R(-2, 2), R(7, 13) * (.7 + .3 * Size)};
+			const double L = R(26, 34), S0 = 10 * Size * R(.8, 1.2), S1 = (110 + R(0, 50)) * Size; Emit(Smoke, P, V, L, S0, S1, c, c, c * 1.03, .72 * (.4 + .6 * K) * R(.3, .8), .08, 1.6);
+		}
+		const int N = int(N0) + (R01() < N0 - std::floor(N0) ? 1 : 0);
 		for (int i = 0; i < N; i++)
 		{
 			const double c = R01() < .7 ? R(.04, .11) : R(.18, .3); const P3 P{p.x + R(-3, 3) * Size, p.y + R(-3, 3) * Size, p.z + R(0, 3)}, V{Wn + R(-2, 2), We + R(-2, 2), R(7, 13) * (.7 + .3 * Size)};
-			const double L = R(26, 34), S1 = (110 + R(0, 50)) * Size; Emit(Smoke, P, V, L, 10 * Size, S1, c, c, c * 1.05, .72 * (.4 + .6 * K), .08, 1.6);
+			const double L = R(26, 34), S1 = (110 + R(0, 50)) * Size; Emit(Smoke, P, V, L, 10 * Size, S1, c, c, c * 1.05, .72 * (.4 + .6 * K) * (bSoft ? .6 : 1), .08, 1.6);
 		}
 		if (R01() < Dt * 6 * K) { const P3 P{p.x + R(-2, 2) * Size, p.y + R(-2, 2) * Size, p.z}, V{R(-2, 2), R(-2, 2), R(4, 9)}; Emit(Fire, P, V, R(.4, .8), 4 * Size, 7 * Size, 1, .5, .15, .8, 1, 2); }
 	}
