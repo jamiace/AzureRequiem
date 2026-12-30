@@ -7,6 +7,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
+static TAutoConsoleVariable<int32> CVarHasturShellWeb(TEXT("azr.HasturShellWeb"), 0, TEXT("Hastur 的電漿殼：0＝補平、沒有裂口（預設）；1＝網頁版原樣，翼尖和前緣會裂開（只供比對，隨時可換）"));
 namespace { const TCHAR* const WarmHastur = TEXT("Hastur（電漿殼、金光、畫面偏黃）"); }
 
 AAzrHasturFx::AAzrHasturFx()
@@ -19,7 +20,7 @@ bool AAzrHasturFx::Build()
 {
 	const auto Mat = [this](const TCHAR* N) { UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Hastur/%s.%s"), N, N)); return M ? UMaterialInstanceDynamic::Create(M, this) : nullptr; };
 	SkinMat = Mat(TEXT("M_AzrHasturShell")); HullMat = Mat(TEXT("M_AzrHasturGlow")); PostMat = Mat(TEXT("M_AzrHasturGrade"));
-	UStaticMesh *Shell = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/AzrWeather/Hastur/SM_HasturShell_00.SM_HasturShell_00")), *Uav = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/AzrWeather/Planes/SM_uav_00.SM_uav_00")); if (!SkinMat || !HullMat || !PostMat || !Shell || !Uav) return false;
+	UStaticMesh *Shell = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/AzrWeather/Hastur/SM_HasturSkin_00.SM_HasturSkin_00")), *Uav = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/AzrWeather/Planes/SM_uav_00.SM_uav_00")); if (!SkinMat || !HullMat || !PostMat || !Shell || !Uav) return false;
 	const auto Piece = [this](UStaticMesh* M, UMaterialInterface* With, int32 Order)
 	{
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this); C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(RootComponent); C->SetStaticMesh(M); for (int32 I = 0; I < C->GetNumMaterials(); I++) C->SetMaterial(I, With); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(false);
@@ -35,6 +36,10 @@ bool AAzrHasturFx::Build()
 void AAzrHasturFx::Draw(const FTransform& Body, double Shell, double T, double Glow, double Yellow)
 {
 	if (!Skin) return; const bool bOn = Shell > .01;
+#if !UE_BUILD_SHIPPING
+	if (const bool bWeb = CVarHasturShellWeb.GetValueOnGameThread() != 0; bWeb != bWebShell)
+		if (UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, bWeb ? TEXT("/Game/AzrWeather/Hastur/SM_HasturShell_00.SM_HasturShell_00") : TEXT("/Game/AzrWeather/Hastur/SM_HasturSkin_00.SM_HasturSkin_00"))) { bWebShell = bWeb; Skin->SetStaticMesh(M); Front->SetStaticMesh(M); }
+#endif
 	if (bOn)
 	{
 		RootComponent->SetWorldTransform(FTransform(Body.GetRotation(), Body.GetLocation() * 100, Body.GetScale3D())); SkinMat->SetScalarParameterValue(TEXT("K"), float(Shell)); SkinMat->SetScalarParameterValue(TEXT("T"), float(FMath::Fmod(T, 600.0))); HullMat->SetScalarParameterValue(TEXT("K"), float(Glow));
