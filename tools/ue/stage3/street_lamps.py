@@ -1,0 +1,39 @@
+"""街道的路燈放在哪裡：照 AzrStage3.ush 的 AzrS3_Road 畫光圈的同一個位置（離路緣 1.5 公尺，同側每 48 或 36 公尺一盞，兩側錯開），燈才會站在光圈正中間。
+用法：python3 -I tools/ue/stage3/street_lamps.py <R_*.s3m 的資料夾（road_order.py 之後）> <輸出 stage3_street_lamps.bin>
+格式：'S3S1'、格數、盞數（int32）；每格（1 公里）int32×4：北、東（公里）、第一盞、幾盞；每盞 8 bytes：uint16 北、東（格內 0～65535）、int16 高（5 公分）、uint8 朝路內的方向（256＝一圈，UE yaw）、uint8 燈桿高（10 公分）"""
+import glob, os, struct, sys
+import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from road_order import samples
+CELL = 4032
+BIG_M, SMALL_M = 12.0, 9.0      # 燈桿高（公尺）【提案】：網頁版街道只有光圈，沒有燈
+
+
+def tile(path):
+    b = open(path, "rb").read(); n, m = struct.unpack_from("<ii", b, 4); i, j = [int(a.replace("m", "-")) for a in os.path.basename(path)[2:-4].split("_")]
+    P = np.frombuffer(b, "<f4", n * 3, 12).reshape(-1, 3).astype(np.float64) / 100; uv = np.frombuffer(b, "<f4", n * 2, 12 + n * 24).reshape(-1, 2); hw = np.frombuffer(b, "<f4", n * 2, 12 + n * 32).reshape(-1, 2)[:, 0]; T = np.frombuffer(b, "<u4", m * 3, 12 + n * 52).reshape(-1, 3)
+    T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2])]; A, U, H = P[T], uv[T].astype(np.float64), hw[T].max(1).astype(np.float64); sp = np.where(H >= 13.9, 48.0, 36.0); out = []
+    det = (U[:, 1, 0] - U[:, 0, 0]) * (U[:, 2, 1] - U[:, 0, 1]) - (U[:, 1, 1] - U[:, 0, 1]) * (U[:, 2, 0] - U[:, 0, 0])
+    for sd in (1, 0):
+        u = np.where(sd, 1, -1) * (H - 1.5); q0 = np.ceil(U[:, :, 1].min(1) / sp - 0.5 * sd); cnt = (np.floor(U[:, :, 1].max(1) / sp - 0.5 * sd) - q0 + 1).clip(0).astype(int); cnt[(np.abs(det) < 1e-4) | (H < 3)] = 0
+        t = np.repeat(np.arange(len(T)), cnt); k = np.arange(len(t)) - np.repeat(np.cumsum(cnt) - cnt, cnt); v = (q0[t] + k + 0.5 * sd) * sp[t]; d = np.c_[u[t], v] - U[t, 0]; e, f = U[t, 1] - U[t, 0], U[t, 2] - U[t, 0]
+        r = (d[:, 0] * f[:, 1] - d[:, 1] * f[:, 0]) / det[t]; s = (e[:, 0] * d[:, 1] - e[:, 1] * d[:, 0]) / det[t]; ok = (r > -1e-4) & (s > -1e-4) & (r + s < 1.0001); t, r, s, e, f = t[ok], r[ok], s[ok], e[ok], f[ok]
+        E1, E2 = A[t, 1] - A[t, 0], A[t, 2] - A[t, 0]; p = A[t, 0] + r[:, None] * E1 + s[:, None] * E2; o = (E1 * f[:, 1:2] - E2 * e[:, 1:2])[:, :2] / det[t][:, None] * (1 if sd else -1); o /= np.maximum(np.linalg.norm(o, axis=1), 1e-6)[:, None]      # 往路外
+        out.append(np.c_[p, o, H[t]])
+    L = np.concatenate(out); L = L[np.unique(np.round(L[:, :3] / [1.5, 1.5, 4]), axis=0, return_index=True)[1]]; al = len(L)
+    # 桿子落在別條路的路面上（路口、並排的車道）就不放
+    ti, W, c = samples(A); z = (W * A[ti][:, :, 2]).sum(1); inside = np.abs((W * U[ti][:, :, 0]).sum(1)) < H[ti] - 1.7; ti, c, z = ti[inside], c[inside], z[inside]; base = c.min(0); span = c[:, 1].max() - base[1] + 2; key = (c[:, 0] - base[0]) * span + c[:, 1] - base[1]; o = np.argsort(key); key, z = key[o], z[o]
+    q = np.round(L[:, :2] + L[:, 3:5] * 1.1).astype(np.int64) - base; qk = q[:, 0] * span + q[:, 1]; a, e = np.searchsorted(key, qk), np.searchsorted(key, qk, "right"); bad = np.zeros(len(L), bool)
+    for k in range(6): g = a + k < e; bad[g] |= np.abs(z[a[g] + k] - L[g, 2]) < 5
+    L = L[~bad]; yaw = np.arctan2(-L[:, 4], -L[:, 3]); return np.c_[L[:, 0] - (j + 0.5) * CELL, L[:, 1] + (i + 0.5) * CELL, L[:, 2], yaw, np.where(L[:, 5] >= 13.9, BIG_M, SMALL_M)], al
+
+
+def main(src, dst):
+    R, al = [], 0
+    for p in sorted(glob.glob(os.path.join(src, "R_*.s3m"))): r, a = tile(p); R.append(r); al += a
+    L = np.concatenate(R); c = np.floor(L[:, :2] / 1000).astype(int); o = np.lexsort((c[:, 1], c[:, 0])); L, c = L[o], c[o]; u, first, num = np.unique(c, axis=0, return_index=True, return_counts=True)
+    rec = np.zeros(len(L), np.dtype([("n", "<u2"), ("e", "<u2"), ("z", "<i2"), ("y", "u1"), ("h", "u1")])); f = L[:, :2] / 1000 - c; rec["n"], rec["e"] = (f * 65535).round().T; rec["z"] = (L[:, 2] / 0.05).round(); rec["y"] = (L[:, 3] / (2 * np.pi) * 256).round().astype(int) & 255; rec["h"] = (L[:, 4] * 10).round()
+    open(dst, "wb").write(b"S3S1" + struct.pack("<ii", len(u), len(L)) + np.c_[u, first, num].astype("<i4").tobytes() + rec.tobytes()); print("街道路燈 %d 盞（落在別條路上不放 %d），%d 格，最擠的一格 %d 盞，%.1f MB" % (len(L), al - len(L), len(u), num.max(), os.path.getsize(dst) / 1e6))
+
+
+if __name__ == "__main__": main(*sys.argv[1:3])
