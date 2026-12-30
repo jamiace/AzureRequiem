@@ -7,20 +7,26 @@
 #include "Core/AzrFxCore.h"
 #include "Core/AzrPlanePath.h"
 #include "Flight/AzrFlightCore.h"
+#include "Game/AzrAnzuView.h"
+#include "Game/AzrHasturView.h"
+#include "Game/AzrStage3World.h"
 #include "Game/AzrFlightAudioCore.h"
 #include "Game/AzrBgmCore.h"
 #include "Game/AzrCrashCam.h"
 #include "Game/AzrRadioVoice.h"
 #include "Hud/AzrCombatHudCore.h"
 #include "Hud/AzrHudGlitch.h"
+#include "Hud/AzrStage3Hud.h"
 #include "Input/AzrDualSense.h"
 #include "Input/AzrInputCore.h"
 #include "Sim/AzrRange.h"
+#include "AzrSortie.h"
 #include <functional>
 
 class UAzrFlightSound;
 class AAzrArms;
 class AAzrF14;
+class AAzrGroundUnits;
 class AAzrPlanes;
 class AAzrBoom;
 namespace azr { class ChaseCamera; }
@@ -36,6 +42,10 @@ public:
 	void Init(UWorld* World, AAzrBoom* InBoom, std::function<double(double, double)> GroundNE, azr::ChaseCamera* InCam, azr::RumbleMix* InShake, AAzrF14* Jet);
 	/** 重新起飛：彈藥全滿、飛彈和標靶歸零 */
 	void Reset(EAzrFight InMode);
+	/** 這一趟的關卡、難度、劇情開關；下一次 Reset 才生效 */
+	FAzrSortie Plan;
+	/** 這一格兵裝可以帶哪些；空字串＝不掛載，排第一個 */
+	static TArray<FString> Offer(int32 Slot);
 	/** 換標準飛彈（Slot 0）、特殊兵裝（1、2）：往前或往後一種，回傳新的名字；Dir 0：只檢查，認不得的換成預設。Names 是三格現在的名字 */
 	static FString Arm(const FString (&Names)[3], int32 Slot, int32 Dir);
 	/** 帶這三種。空戰中下一次出擊才換，其他模式馬上換 */
@@ -62,6 +72,12 @@ public:
 	bool InCrash() const { return Sim && Sim->s2 && Sim->s2->crashCameraActive(); }
 	bool CineCamera(double Frac, double Aspect, azr::CameraOut& Out) { if (!InCrash()) CrashCam.Reset(); else if (InCine()) { CrashCam.Frame(*Sim->s2, Sim->time, Aspect, Out); return true; } return InCine() && CineCam.Frame(*Sim, (Frac - 1) / 60, Aspect, Out); }
 	/** 劇情剛剛把飛機搬到別的地方：軌跡和鏡頭要重來 */
+	/** 第二關飛出戰場的補給（main.ts resupplyOpen、resupplyDone）。補給頁：TakeResupply 傳回真的那一刻打開，選好叫 ResupplyDone；自動飛行自己挑，1.8 秒後走 */
+	struct FResupply { TArray<FString> Allowed; FString Sp1, Sp2; int32 Slots = 0; bool bAuto = false; };
+	bool TakeResupply(FResupply& Out);
+	void ResupplyDone(const FString& Sp1, const FString& Sp2);
+	/** 補給完：機身修好（受損記在外面那架） */
+	bool TakeRepair() { const bool b = bRepair; bRepair = false; return b; }
 	bool TookPlayer() { const bool b = bTook; bTook = false; return b; }
 	/** 暫停：無線電停在那個字 */
 	void Pause(bool b) { if (Radio) Radio->setPaused(b); }
@@ -94,6 +110,7 @@ public:
 	azr::ControlInput Mine;
 	/** 近處爆炸、打下王牌那一下的白光（0～.35）；有飛彈追著我時畫面邊上發紅多少（main.ts redPulse、blastFlash） */
 	double Blink() const { return FMath::Min(.35, Flash); } double Danger() const { return Red; }
+	double BeamRed() const;      // 被震盪束打中：.65 秒的紅色閃爍蓋滿畫面（main.ts:2580）
 	double NukeWhite() const;      // 核爆閃光還剩幾成
 	void Feel(double Real, bool bActive);
 	const azr::V3* TrackPoint();      // 鏡頭注視用：選定的目標在哪，沒有就是空的
@@ -110,20 +127,37 @@ public:
 	/** 現在該放第幾號配樂、音量幾倍 */
 	const azrbgm::Bgm& Bgm() const { return Tune; }
 	FString Report() const;      // 測試紀錄用的一行
+	FString Forts() const;      // 地面單位的一行
+	bool TestLook(FVector& EyeM, FRotator& Rot) const;      // 測試用：鏡頭盯著一台地面單位（azr.TestGround）
 
 private:
 	void Events();
 	void Voices(const azr::sim::SimEvent& E) const; void Say(azrsnd::Play What) const; void Say(azrsnd::Play What, const FVector& AtM) const;      // 自己的；從某個地方傳來的
-	TWeakObjectPtr<UAzrFlightSound> Sound; FVector Right = FVector::RightVector; TMap<int32, double> Passed; double Emp = 0, NukeQuake = 0, Flash = 0, Red = 0; 
+	TWeakObjectPtr<UAzrFlightSound> Sound; FVector Right = FVector::RightVector; TMap<int32, double> Passed; double Emp = 0, NukeQuake = 0, Flash = 0, Red = 0, Buzz = 0; 
 	void StepRadio(double Dt); void StepEnd(); void LoadStory();
 	void StepBgm(); azrbgm::Bgm Tune, SavedTune; double TuneFade = 0;      // 打靶場裡不換曲，離開後接回去之前那一場的
 	void Rearm(azr::sim::UnitLoadout& L) const; FString Load[3] = {TEXT("MSL"), TEXT("QAAM"), TEXT("4AAM")};
 	azrw::fx::Sim::Beam Beam(const azr::sim::Aircraft& A) const;      // 這架飛機的雷射
 	void Planes(double Dt);      // 走一步：記下每架這一刻的姿態、受損冒煙、殘骸往下掉
 	EAzrFight Mode = EAzrFight::Free;
-	struct FWreck { int32 Id; FString Type; FVector Pos, Was, Vel, Spin; FQuat Q, WasQ; double Age = 0; }; TArray<FWreck> Wrecks; TMap<int32, TUniquePtr<azrw::plane::PlanePath>> Paths; double HitStop = 0; TWeakObjectPtr<AAzrPlanes> Sky;
+	struct FWreck { int32 Id; FString Type; FVector Pos, Was, Vel, Spin; FQuat Q, WasQ; double Age = 0; }; TArray<FWreck> Wrecks; TMap<int32, TUniquePtr<azrw::plane::PlanePath>> Paths; double HitStop = 0; TWeakObjectPtr<AAzrPlanes> Sky; FAzrAnzuView Anzu; TWeakObjectPtr<AAzrGroundUnits> Units; FAzrHasturView Hastur; FAzrStage3World Stage3; TOptional<FTransform> HasturBody;
+public:
+	const azr::sim::StingrayDirector* Boss() const { return Sim ? Sim->s2.get() : nullptr; }
+	/** 第三關的任務（Hastur）；別的關是空的 */
+	const azr::sim::HasturDirector* Mission3() const { return Sim ? Sim->m3.get() : nullptr; }
+	/** 第三關：玩家撞到的地面、建築、橋、隧道（見 FAzrStage3World::Hit）；要拉起來的警告也要照那張地圖 */
+	bool InStage3() const { return Stage3.IsOpen(); }
+	double Land3(double NorthM, double EastM) const { return azr::sim::groundHeight(EastM, -NorthM); }
+	bool HitStage3(azr::AircraftState& Air, double Dt, double& Floor) { return Sim && Stage3.Hit(*Sim, Air, Dt, Floor); }
+	bool PullUp(const azr::AircraftState& S) const { return azr::sim::groundDanger({S.pos.x, S.pos.y, S.pos.z}, {S.vel.x, S.vel.y, S.vel.z}); }
+	bool HasturDrawn(FVector& AtM, FVector& Fwd) const;      // 上一格 Hastur 畫在哪、朝哪（測試鏡頭用）
+	/** 儀表被改掉（第三關）：抬頭顯示上的速度多幾公尺/秒、高度多幾公尺 */
+	void Gauge(double& SpeedOff, double& AltOff) const { if (Sim) azr::Stage3Gauge(*Sim, SpeedOff, AltOff); }
+private:
+	double BeamHitAt = -1e9; TMap<int32, double> SparkHits; void BeamHit(const azr::sim::SimEvent& E); void BeamSparks(double Dt);      // 打中後 10 秒機身冒火花
+	double White() const; void AnzuTest(); bool bAnzuJump = false; void HasturTest(); bool bHasturJump = false; double Interference() const;      // 核爆和 Hastur 的干擾取大的
 	UWorld* World = nullptr; TWeakObjectPtr<AAzrBoom> Boom; TWeakObjectPtr<AAzrArms> Arms; azr::ChaseCamera* Cam = nullptr; azr::RumbleMix* Shake = nullptr;
 	TUniquePtr<azr::sim::Sim> Sim, Saved; EAzrFight SavedMode = EAzrFight::Free; TUniquePtr<azr::sim::RangeMode> Range; azr::CombatHud Hud; azr::HudGlitch Glitch; FKeys Keys; azr::V3 Track; FVector Eye = FVector::ZeroVector; const azr::AircraftState* Fly = nullptr;
 	FAzrRadioVoice Talker; azr::sim::RadioSettings RadioSet; TUniquePtr<azr::sim::Radio> Radio, SavedRadio;      // 排隊的台詞記著 Sim 的東西：一定要排在 Sim 後面宣告（先刪），Sim 換掉之前先清
-	struct FEnd { double idleAt = -1, banner = -1, fadeAt = -1, black = -1, fade = 2.5; } EndSeq, SavedEnd; azrcine::Camera CineCam; azrcine::CrashCamera CrashCam; bool bTook = false;
+	struct FEnd { double idleAt = -1, banner = -1, fadeAt = -1, black = -1, fade = 2.5; } EndSeq, SavedEnd; azrcine::Camera CineCam; azrcine::CrashCamera CrashCam; bool bTook = false, bRepair = false, bPage = false; double SupplyAt = -1; bool bMoved = false; void StepResupply(azr::AircraftState& Air);
 };

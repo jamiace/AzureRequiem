@@ -1,7 +1,8 @@
 // 抬頭顯示的雷達、左上角的時間分數僚機、飛彈來襲箭頭、警告、任務結束的字：移植自 src/ui/CombatHUD.ts 的 drawRadar、drawStatus、drawWarnings、edgeName、drawMissionEnd（數字照網頁版，不在這裡調）
-//   沒有搬：第二、三關專用的（干擾、迷彩漣漪、我方艦艇 ECM 圈、整張地圖的道路地名）
+//   第二關專用的在 AzrStage2Hud.cpp。沒有搬：第三關專用的（我方艦艇 ECM 圈、整張地圖的道路地名）
 #include "AzrCombatHudCore.h"
 #include "AzrHudPaint.h"
+#include "AzrStage3Hud.h"
 #include "../Sim/AzrHudRange.h"
 #include "../Sim/AzrTerrain.h"
 
@@ -30,9 +31,11 @@ void CombatHud::BuildMap() {
 
 std::vector<HudWarn> CombatHud::Warnings(sim::Sim& sim) {
   std::vector<HudWarn> w; const sim::Aircraft& pl = *sim.player; if (!pl.alive) return w;
-  if (!pl.incoming.empty()) w.push_back({"MISSILE ALERT", HudColor::Alert, 30, true, 1}); else if (pl.lockedBy > 0) w.push_back({"WARNING", HudColor::Alert, 28, true, 3});
+  const sim::StingrayDirector* s2 = sim.freeFlight ? nullptr : sim.s2.get();
+  if (!pl.incoming.empty() || (s2 && !s2->ghosts.empty())) w.push_back({"MISSILE ALERT", HudColor::Alert, 30, true, 1}); else if (s2 && s2->unknownWarn()) w.push_back({"UNKNOWN ALERT", HudColor::Alert, 30, true, 1}); else if (pl.lockedBy > 0) w.push_back({"WARNING", HudColor::Alert, 28, true, 3});
+  if (s2) { if (s2->threat.laser > sim.time) w.push_back({"LASER WARNING", HudColor::Alert, 26, true, 3}); else if (s2->threat.aa > sim.time) w.push_back({"AA FIRE", HudColor::Alert, 26, true, 3}); }
   if (pl.damagePct() >= 75) w.push_back({"CRITICAL", HudColor::Alert, 22, true, 6});
-  if (sim.freeFlight) return w;      // 自由飛行、打靶場不限範圍
+  Stage3Warnings(w, sim); if (sim.freeFlight) return w;      // 自由飛行、打靶場不限範圍
   const double r = sim::arenaDist(pl.pos().x, pl.pos().z); const auto lim = sim::arenaLimits(sim.wideArea);
   if (r > lim.hard) w.push_back({"OUT OF AREA  " + std::to_string(std::max(0, int(std::ceil(15 - sim.outOfAreaTimer)))), HudColor::Alert, 24, true, 2});
   else if (r > lim.soft) w.push_back({"RETURN TO COMBAT AREA", HudColor::Warn, 22, false, 4});
@@ -91,15 +94,18 @@ void CombatHud::Radar(Painter& mp, sim::Sim& sim, sim::Aircraft& pl, const Aircr
   }
   Painter c{mp.out.layers[1].list, mp.v, k}; const double hd = std::atan2(fx, -fz);
   for (int i = 0; i < 4; i++) { const double a = i * 90 * HudDeg - hd, r = full ? S * .5 - 15 * k : S * .5; const XY q{ox + std::sin(a) * r, oy - std::cos(a) * r}; if (inside(q, 13)) c.Text(std::string(1, "NESW"[i]), q.x, q.y + 1, 22, HudColor::Hud, 0); }
-  for (const sim::Missile* m : sim.missiles) {      // 飛彈：沿飛行方向的細線，追玩家的是紅色、粗一點
+  const bool lost = Stage3Radar(c, sim, x0, y0, S, [&](double wx, double wz, double& ox2, double& oy2) { const XY q = at(wx, wz); ox2 = q.x; oy2 = q.y; return inside(q, 5); }, [&](double qx, double qy, double a) { Dart(c, qx, qy, a, 9 * k, HudColor::Warn); });      // 第三關：假回波、雷達壞掉
+  if (!lost) for (const sim::Missile* m : sim.missiles) {      // 飛彈：沿飛行方向的細線，追玩家的是紅色、粗一點
     const XY q = at(m->pos.x, m->pos.z); if (!inside(q, 2)) continue; const bool me = m->target == &pl; const double dx = m->dir.x * rx + m->dir.z * rz, dy = -(m->dir.x * fx + m->dir.z * fz), l = std::max(1e-9, std::hypot(dx, dy)), t = 13 * k;
     c.Line({q.x, q.y, q.x - dx / l * t, q.y - dy / l * t}, me ? HudColor::Alert : m->owner->faction == "ally" ? HudColor::Friend : HudColor::White, me ? 2.7 : 1.8);
   }
+  const RadarView view2{x0, y0, S, sc, [&](double x, double z) { const XY q = at(x, z); return std::pair<double, double>(q.x, q.y); }}; const bool two = sim.s2 && !sim.freeFlight; if (two) Radar2(c, sim, view2, rx, rz, fx, fz);
   const double detect = full ? 1e18 : (radar == 0 ? C.radarDetectS : C.radarDetectM) * .3048; const bool blink = long(std::floor(clock / .2)) % 2 != 0; struct Edge { XY q; HudColor c; bool ace, sel; }; std::vector<Edge> edge;
   const sim::WeaponSlot* cur = pl.weapons ? pl.weapons->current() : nullptr; const double seen = std::max(C.hudRangeFt * .3048, cur ? cur->def->lockRange * 1.1 : 0);
   for (Aircraft* ac : sim.entities()) {
-    if (ac == &pl || !ac->active() || ac->arrowA <= 0) continue; const bool foe = ac->faction == "enemy"; const double d = Dist(ac->pos(), pl.pos()); if (foe && d > detect) continue;
-    XY q = at(ac->pos().x, ac->pos().z); const bool sel = ac == pl.target && d <= seen; const auto& f = ac->state.fwd;
+    if (lost || ac == &pl || !(ac->active() || (two && ac->isHull() && ac->alive)) || ac->arrowA <= 0) continue; const bool foe = ac->faction == "enemy"; const double d = Dist(ac->pos(), pl.pos()); if (foe && d > detect) continue;
+    XY q = at(ac->pos().x, ac->pos().z); if (two && foe) if (bool off = false; Contact2(c, sim, *ac, view2, rx, rz, fx, fz, off)) { if (off && !full) edge.push_back({q, HudColor::Warn, true, pl.target && pl.target->bossPart}); continue; }
+    const bool sel = ac == pl.target && d <= seen; const auto& f = ac->state.fwd;
     if (ac->ground) {      // 地面目標：白色小方塊
       if (!inside(q, 5)) continue; const double z = 4.5 * k; if (!(sel && !blink)) { box(c, q.x - z * 1.6, q.y - z * 1.6, z * 3.2, z * 3.2, HudColor::White, .22); box(c, q.x - z, q.y - z, z * 2, z * 2, HudColor::White, 1); }
       if (ac == pl.target) c.Ring(q.x, q.y, 14 * k, HudColor::White, 2); continue;

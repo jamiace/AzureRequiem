@@ -1,0 +1,24 @@
+// AzrHastur.ush：第三關 Hastur 的電漿殼和視覺干擾。照網頁 src/render/GameView.ts（ensurePlasma）、PostFX.ts（uGrade）；ue/Scripts/build_hastur.py 建材質
+#pragma once
+#include "/Project/AzrWeather/AzrAircraftFx.ush"
+
+float AzrHas_H(float3 p) { return frac(sin(dot(p, float3(127.1, 311.7, 74.7))) * 43758.5453); }
+float AzrHas_N(float3 p)
+{
+	const float3 i = floor(p); float3 f = frac(p); f = f * f * (3.0 - 2.0 * f);
+	return lerp(lerp(lerp(AzrHas_H(i), AzrHas_H(i + float3(1, 0, 0)), f.x), lerp(AzrHas_H(i + float3(0, 1, 0)), AzrHas_H(i + float3(1, 1, 0)), f.x), f.y),
+	            lerp(lerp(AzrHas_H(i + float3(0, 0, 1)), AzrHas_H(i + float3(1, 0, 1)), f.x), lerp(AzrHas_H(i + float3(0, 1, 1)), AzrHas_H(i + float3(1, 1, 1)), f.x), f.y), f.z);
+}
+// 外層的亮金色電漿殼：邊緣最亮，表面有流動的閃爍。P＝還沒往外推的機體座標（網頁的軸，公尺，放大前），K 強度、T 秒。傳回 rgb 要加上的亮度、a 擋掉多少背景
+float4 AzrHas_Shell(float3 P, float3 N, float3 V, float K, float T)
+{
+	const float fr = 1.0 - abs(dot(normalize(N), V)), flow = AzrHas_N(P * 1.6 + float3(0.0, T * 1.3, T * 2.2)) * 0.6 + AzrHas_N(P * 4.0 - T * 2.0) * 0.4;
+	const float a = min(K * (0.2 + 0.8 * pow(max(fr, 1e-4), 1.6)) * (0.65 + 0.6 * flow), 0.9);
+	return float4(AzrFx_Lin(lerp(float3(1.0, 0.76, 0.22), float3(1.0, 0.93, 0.6), flow * fr)) * a, a);
+}
+// 視覺干擾：整個畫面偏黃（PostFX.ts uGrade，第三關的色調 1.25、1.05、0.25）。C 是調色後的螢幕顏色 0～1
+float3 AzrHas_Grade(float3 C, float K)
+{
+	const float L = dot(C, float3(0.3, 0.55, 0.15));
+	return lerp(C, pow(max(C, 0.0), 1.35) * float3(1.25, 1.05, 0.25) + float3(0.1, 0.03, 0.0) * smoothstep(0.35, 1.0, L), min(K, 0.9));
+}

@@ -53,7 +53,7 @@ void CombatHud::Portrait(Painter& p, const std::string& who, double px, double p
 }
 
 void CombatHud::Log(Painter& p, sim::Sim& sim, sim::Radio* radio, double portraitY, double emp) {
-  const double k = p.k, cx = p.v.w / 2; double y = 58 * k; const auto cur = radio ? radio->current : std::nullopt;      // 【待接】第二關 ANZU 的耐久條出現時，字幕從 82 開始
+  const double k = p.k, cx = p.v.w / 2; double y = (sim.s2 && !sim.freeFlight && sim.s2->revealed && sim.s2->stage != "end" ? 82 : 58) * k; const auto cur = radio ? radio->current : std::nullopt;      // ANZU 的耐久條出現時，字幕往下讓
   if (const auto pc = radio ? radio->portraitCue() : std::nullopt; pc && Face(pc->who)) {
     const bool foe = Foe(pc->who); const HudColor col = foe ? HudColor::Foe : HudColor::Hud; const double sz = 264 * k, px = p.v.w - 95 * k - sz, py = portraitY >= 0 ? portraitY : 92 * k, q = 21 * k;
     Portrait(p, pc->who, px, py, sz, pc->glitch || emp > .2 ? 5 + 6 * emp : 1); p.Box(px, py, sz, sz, col, 2.4);

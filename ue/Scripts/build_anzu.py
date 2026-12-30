@@ -1,0 +1,88 @@
+# -*- coding: utf-8 -*-
+"""第二關 ANZU 的網格、貼圖、材質（/Game/AzrWeather/Anzu）。先跑 tools/ue/anzu/make_anzu.py，再：
+  UnrealEditor-Cmd <repo>/ue/AzureRequiem.uproject -run=pythonscript -script=<repo>/ue/Scripts/build_anzu.py      （環境變數 AZR_ANZU_DIR＝make_anzu.py 的輸出；AZR_ANZU_STEP=mat 只做材質）"""
+import glob, os, sys
+import unreal as U
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build_f14 as f, build_weather_content as bw
+
+SRC = os.environ.get("AZR_ANZU_DIR", "D:/Azure_Unreal/ue_import/anzu_ue"); DIR = bw.ROOT + "/Anzu"; USH = "/Project/AzrWeather/AzrAnzu.ush"; F1, F3, P = f.F1, f.F3, f.P; F2, F4 = U.CustomMaterialOutputType.CMOT_FLOAT2, U.CustomMaterialOutputType.CMOT_FLOAT4
+ST = U.MaterialSamplerType
+
+
+def textures():
+    bw.TEX_DIR = DIR; fs = sorted(glob.glob(SRC + "/T_Anzu_*.png"))
+    if len(fs) != 7: raise RuntimeError("ANZU 的貼圖沒有齊：%s 有 %d 張" % (SRC, len(fs)))
+    for p in fs:
+        n = os.path.splitext(os.path.basename(p))[0]; t = bw.import_texture(SRC, n + ".png", n); C = U.TextureCompressionSettings
+        bw.setp(t, "srgb", "_Base" in n); bw.setp(t, "compression_settings", C.TC_NORMALMAP if "_Norm" in n else C.TC_BC7); bw.setp(t, "never_stream", True)
+        if "_Norm" in n: bw.setp(t, "flip_green_channel", True)      # glTF 的法線圖綠色朝上，Unreal 朝下
+        bw.EAL.save_loaded_asset(t)
+
+
+def new(name, **kw):
+    m = bw.load_or_create(DIR + "/" + name, U.Material, U.MaterialFactoryNew()); bw.MEL.delete_all_material_expressions(m)
+    for k, v in kw.items(): bw.setp(m, k, v)
+    return m, bw.Graph(m, bw.EAL.load_asset(bw.MPC_PATH))
+
+
+def uv(g, i): t = g.node(U.MaterialExpressionTextureCoordinate, -1900); bw.setp(t, "coordinate_index", i); return t
+def world(g): return g.node(U.MaterialExpressionWorldPosition, -1900)
+def cam(g): return g.node(U.MaterialExpressionCameraVectorWS, -1900)
+def V(g, n, v=(0, 0, 0, 0)): return (n, f.vec(g, n, v))
+def S(g, n, v=0.0): return (n, f.scalar(g, n, v))
+
+
+def tex(g, name, asset, kind):
+    e = g.node(U.MaterialExpressionTextureSampleParameter2D, -1900); bw.setp(e, "parameter_name", name); bw.setp(e, "texture", bw.EAL.load_asset(DIR + "/" + asset)); bw.setp(e, "sampler_type", kind); return (e, "RGB")
+
+
+def hull():
+    m, g = new("M_AzrAnzu", shading_model=U.MaterialShadingModel.MSM_DEFAULT_LIT, blend_mode=U.BlendMode.BLEND_MASKED, opacity_mask_clip_value=.5)
+    spots = g.node(U.MaterialExpressionTextureObjectParameter, -1900); bw.setp(spots, "parameter_name", "Spots"); bw.setp(spots, "texture", bw.EAL.load_asset(DIR + "/T_Anzu_Surf1")); bw.setp(spots, "sampler_type", ST.SAMPLERTYPE_LINEAR_COLOR)
+    o = {"Rough": F1, "Met": F1, "Glow": F3}; vc = g.node(U.MaterialExpressionVertexColor, -1900)
+    c = g.custom("機身和戰損", "float3 B, E; float R, M; AzrAnzu_Hull(AzrAnzu_Web(W, RootAt.xyz, AxisX.xyz, AxisY.xyz, AxisZ.xyz), Tex, Surf, float3(T1.y, T2.x, -T1.x) * 0.01, RoughK, Metal, HasTex, State, ChargeAt.xyz, Time, Spots, SpotCount, B, R, M, E);\nRough = R; Met = M; Glow = (E + GlowUv * float3(0.0, Uv.x, Uv.y) + GlowUv * float3(Uv.x * 0.13, 0.0, 0.0)) * AzrFx_FlameNits(View.OneOverPreExposure); return B;",
+        [("W", world(g)), V(g, "RootAt"), V(g, "AxisX", (1, 0, 0, 0)), V(g, "AxisY", (0, 1, 0, 0)), V(g, "AxisZ", (0, 0, 1, 0)), ("Tex", tex(g, "Base", "T_Anzu_Base0", ST.SAMPLERTYPE_COLOR)), ("Surf", tex(g, "Surface", "T_Anzu_Surf1", ST.SAMPLERTYPE_LINEAR_COLOR)), ("T1", uv(g, 1)), ("T2", uv(g, 2)),
+         ("RoughK", (vc, "R")), S(g, "Metal", .35), S(g, "HasTex", 1), V(g, "State"), V(g, "ChargeAt"), S(g, "Time"), ("Spots", spots), S(g, "SpotCount"), S(g, "GlowUv"), ("Uv", uv(g, 0))], F3, include=USH, outputs=list(o.items()))
+    g.prop(c, P.MP_BASE_COLOR); g.prop(c, P.MP_ROUGHNESS, "Rough"); g.prop(c, P.MP_METALLIC, "Met"); g.prop(c, P.MP_EMISSIVE_COLOR, "Glow")
+    g.prop(g.custom("法線", "return HasTex > 0.5 ? normalize(float3(N.xy * NormK, N.z)) : float3(0, 0, 1);", [("N", tex(g, "Normal", "T_Anzu_Norm2", ST.SAMPLERTYPE_NORMAL)), S(g, "NormK", 1), S(g, "HasTex", 1)], F3), P.MP_NORMAL)
+    # 迷彩淡出淡入：一點一點消失（網頁 alphaHash），不是半透明，雲照樣擋得住
+    g.prop(g.custom("看得到幾成", "return Show + 0.5 - InterleavedGradientNoise(Parameters.SvPosition.xy, ResolvedView.StateFrameIndexMod8) * 0.998 - 0.001;", [S(g, "Show", 1)], F1), P.MP_OPACITY_MASK); f.finish(m)
+
+
+def cloak():
+    m, g = new("M_AzrAnzuCloak", shading_model=U.MaterialShadingModel.MSM_UNLIT, blend_mode=U.BlendMode.BLEND_TRANSLUCENT, refraction_method=U.RefractionMode.RM_2D_OFFSET, two_sided=False); f.const(g, P.MP_OPACITY, 0.0)
+    depth = g.node(U.MaterialExpressionSceneTexture, -1900); bw.setp(depth, "scene_texture_id", U.SceneTextureId.PPI_CUSTOM_DEPTH)
+    g.prop(g.custom("光學迷彩（只有最前面那一層算，機身互相重疊的地方才不會推兩次）", "const float w = Parameters.SvPosition.w; if (w > Front.r * 1.002 + 100.0) return float2(0.0, 0.0);\nreturn AzrAnzu_Cloak(GetViewportUV(Parameters), normalize(mul(N, (float3x3)ResolvedView.TranslatedWorldToView)) * float3(1, 1, -1), ResolvedView.ViewSizeAndInvSize.x * ResolvedView.ViewSizeAndInvSize.w, Time, Gate * Keep);",
+        [("Front", (depth, "Color")), ("N", g.node(U.MaterialExpressionVertexNormalWS, -1900)), S(g, "Time"), S(g, "Gate"), ("Keep", f.keep(g))], F2, include=USH), P.MP_REFRACTION); f.finish(m)
+
+
+def fx():
+    m, g = new("M_AzrAnzuFx", shading_model=U.MaterialShadingModel.MSM_UNLIT, blend_mode=U.BlendMode.BLEND_ALPHA_COMPOSITE, apply_cloud_fogging=True, two_sided=True)
+    raw = "const float3 P = float3(T1.y, T2.x, -T1.x) * 0.01;"; kp = f.keep(g)
+    ins = [S(g, "Kind"), ("Uv", uv(g, 0)), ("T1", uv(g, 1)), ("T2", uv(g, 2)), ("N", g.node(U.MaterialExpressionVertexNormalWS, -1900)), ("Vw", cam(g)), V(g, "A"), V(g, "AxisX", (1, 0, 0, 0)), V(g, "AxisY", (0, 1, 0, 0)), V(g, "AxisZ", (0, 0, 1, 0)), S(g, "Cap", .01), S(g, "Fat", .01), ("Keep", kp)]
+    call = raw + " const float4 c = Keep * AzrAnzu_Fx(Kind, P, Uv.y, normalize(N), Vw, A, AxisX.xyz, AxisY.xyz, AxisZ.xyz, Cap, Fat);"
+    c = g.custom("發光的東西", call + " Cover = c.a; return c.rgb * AzrFx_FlameNits(View.OneOverPreExposure);", ins, F3, include=USH, outputs=[("Cover", F1)]); g.prop(c, P.MP_EMISSIVE_COLOR); g.prop(c, P.MP_OPACITY, "Cover")
+    f.finish(m)
+
+
+def wake():
+    m, g = new("M_AzrAnzuWake", shading_model=U.MaterialShadingModel.MSM_UNLIT, blend_mode=U.BlendMode.BLEND_TRANSLUCENT, apply_cloud_fogging=True, two_sided=True)
+    env = g.node(U.MaterialExpressionTextureObjectParameter, -1900); bw.setp(env, "parameter_name", "Env"); bw.setp(env, "texture", U.load_asset("/Engine/EngineResources/DefaultTextureCube")); bw.setp(env, "sampler_type", ST.SAMPLERTYPE_LINEAR_COLOR)
+    c = g.custom("雲頂的尾流：顏色只有反照率，亮度來自四周實景和太陽", "const float4 c = AzrAnzu_Wake(float2(W.y, -W.x) * 0.01, float4(T0, T1), Time); Cover = c.a * Keep; return c.rgb * AzrFx_MistLit(Vw, Env, EnvSampler);", [("W", world(g)), ("T0", uv(g, 0)), ("T1", uv(g, 1)), S(g, "Time"), ("Vw", cam(g)), ("Env", env), ("Keep", f.keep(g))], F3, include=USH, outputs=[("Cover", F1)])
+    g.prop(c, P.MP_EMISSIVE_COLOR); g.prop(c, P.MP_OPACITY, "Cover"); f.finish(m)
+
+
+def debris():
+    m, g = new("M_AzrAnzuDebris", shading_model=U.MaterialShadingModel.MSM_DEFAULT_LIT, two_sided=True, used_with_instanced_static_meshes=True); d = []
+    for i in range(3): e = g.node(U.MaterialExpressionPerInstanceCustomData, -1900); bw.setp(e, "data_index", i); bw.setp(e, "const_default_value", .1); d.append(("rgb"[i].upper(), e))
+    g.prop(g.custom("碎片的顏色", "return float3(R, G, B);", d, F3), P.MP_BASE_COLOR); f.const(g, P.MP_ROUGHNESS, .88); f.const(g, P.MP_METALLIC, .3); f.finish(m)
+
+
+if __name__ == "__main__":
+    if os.environ.get("AZR_ANZU_STEP") != "mat":
+        textures(); n = U.AzrF14.save_meshes(SRC + "/anzu.bin", DIR + "/SM_Anzu_"); print("[build_anzu] 網格 %d 個" % n)
+        if n != 19: raise RuntimeError("ANZU 的網格沒有存齊：%d" % n)
+    hull(); cloak(); fx(); wake(); debris()
+    if bw.FAILS: raise RuntimeError("失敗 %d 項：%s" % (len(bw.FAILS), bw.FAILS))
+    print("[build_anzu] 完成")

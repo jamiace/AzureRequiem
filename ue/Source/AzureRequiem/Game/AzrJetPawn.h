@@ -4,6 +4,7 @@
 //   -AzrJetStart=北,東,高,方位（公尺、度）指定起點；-AzrJetHour=時刻
 #pragma once
 
+#include "AzrFeelLog.h"
 #include "CoreMinimal.h"
 #include "AzrAutoStick.h"
 #include "AzrCombat.h"
@@ -41,6 +42,7 @@ private:
 	void CrashNow();
 	bool SimOnce();
 	void SkipAhead();
+	void FeelLog(double Real, double Dt, const azrw::plane::PlaneState& S, const azr::CameraOut& C);
 	/** -AzrGunTest：把該按的鍵變成手把報告或鍵盤事件 */
 	void GunTestTick(double Dt, uint8* PadReport);
 	void ReadKeys(float Dt);
@@ -60,7 +62,9 @@ private:
 	void AimCrash();
 	void PickCrashEye();
 	double DeadWait() const { return Fight == EAzrFight::Battle ? 1e9 : 5; }      // 空戰墜毀＝任務失敗：照網頁版等結尾演完（MissionOver），不在這裡重來
-	void ToTitle();
+	void ToTitle(EAzrPage To);      // 回標題或出擊準備
+	/** 照出擊準備頁選的飛這一趟 */
+	void StartSortie(const FAzrSortie& S);
 	void MissionOver();
 	void CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane::V3& U);
 	/** 墜毀後變黑、重飛後亮回來 */
@@ -68,12 +72,16 @@ private:
 	/** 超過 50 毫秒的一格寫進紀錄檔，每分鐘寫一次間隔分布，查卡頓用（網頁版 src/core/StallWatch.ts） */
 	void WatchFrames(double Real);
 	void SetPaused(bool b);
-	void TogglePause();
+	void TogglePause(); void OpenSupply(const FAzrCombat::FResupply& R);
 	/** 從起點起飛，配樂重頭開始（標題的 START、暫停的重新開始） */
 	void Launch(bool bLoaded = false);
 	/** 起飛設定檔（AzrTakeoffFile.h） */
 	void UseTakeoff(const azrw::Takeoff& T);
 	bool ReloadTakeoff();
+	/** 任務的天氣和時刻（網頁版 MISSION_ENV）。傳回值同 ReloadTakeoff */
+	bool MissionSky(); bool MissionIsland();
+	double SupplyLeft = -1;      // 補給頁：自動飛行再過幾秒自己回戰場；-1＝等玩家按
+	int32 MenuSong = -1;      // 標題 7、出擊準備 6；-1＝不歸選單管
 	void LiftStart();
 	void ShowTakeoffNotes();
 	void StartLoad();
@@ -130,6 +138,8 @@ private:
 	bool bHadPad = false, bWasActive = true, bUnfocusedOk = false;
 	azrw::plane::PlanePath Path;
 	FVector4d Start = FVector4d(21000.0, 1000.0, 700.0, 195.0);      // 北、東、高（m）、方位【提案】。晴天那份雲前方 12 公里、左右 40 度低雲 0%，6 公里內沒有 200 m 以上的地，正面看得到島（原本的 −4064、5298 朝東有 85%，看起來像陰天）。700＝在雲底下；1,500 時晴天那份雲一開始就在雲裡（12-28 ROG 試玩）
+	FAzrFeelLog Feel;
+	int32 StepsRun = 0; double StepsMs = 0;      // 這一格算了幾步、花幾毫秒
 	double Acc = 0, LookX = 0, LookY = 0, Hull = 1, BumpCd = 0;      // Hull 耐久 0～1、BumpCd 撞擊後幾秒內不重複扣
 	azr::FlightHud Hud;
 	azr::ControlInput LastInput;

@@ -34,6 +34,8 @@ class CenterUnit : public GroundUnit { public: explicit CenterUnit(int index); }
 class HasturDirector {
 public:
   bool story = true;
+  /** 遊戲裡開、和網頁版比對時關【我們訂的，和網頁版不同】：Mach 6 脈衝不往地底衝，位置不低於地面 120 m。網頁版沒有擋，會鑽到地下一萬多公尺 */
+  bool keepAbove = false;
   int music = 0;
   std::set<int> muteKill;
   /** 'contact' | 'ys1' | 'chase' | 'tunnel' | 'ambush' | 'city' | 'down' | 'end' */

@@ -24,7 +24,7 @@ public:
 
 	azr::HudList List;
 	double Bleach = 0;      // 核爆閃光還剩幾成（全白時字後面不壓暗）
-	double Danger = 0, Flash = 0;      // 墊在字下面的一層：邊上發紅發暗、爆炸的白光（PostFX.ts uCgV）
+	double Danger = 0, Flash = 0, Hit = 0;      // 墊在字下面的一層：邊上發紅發暗、爆炸的白光（PostFX.ts uCgV）
 	bool bWarm = false;      // 等開場時先把會用到的字全部做好，飛行中第一次出現才不會卡一下
 
 private:
