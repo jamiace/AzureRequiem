@@ -93,7 +93,7 @@ private:
   void Tunnel(HasturDirector& m, double his) {
     Aircraft& h = *m.hastur; const auto& T = M3_TUNNEL(); Vector3& p = ac->pos();
     if (line.empty()) {
-      Vector3 v; v.subVectors(T[0], T[1]).setY(0).normalize(); for (const double* q : { (const double[2]){ 7000, 420 }, (const double[2]){ 4500, 220 }, (const double[2]){ 2200, 60 }, (const double[2]){ 700, 9 } }) { Vector3 w(T[0]); w.addScaledVector(v, q[0]); w.y = T[0].y + q[1]; line.push_back(w); }
+      Vector3 v; v.subVectors(T[0], T[1]).setY(0).normalize(); static constexpr double In[4][2] = {{7000, 420}, {4500, 220}, {2200, 60}, {700, 9}}; for (const auto& q : In) { Vector3 w(T[0]); w.addScaledVector(v, q[0]); w.y = T[0].y + q[1]; line.push_back(w); }
       for (const Vector3& q : T) { Vector3 w(q); w.y += 7; line.push_back(w); }
       Vector3 e; e.subVectors(T[T.size() - 1], T[T.size() - 2]).setY(0).normalize(); Vector3 w(T[T.size() - 1]); w.addScaledVector(e, 500); w.y += 25; line.push_back(w); w.addScaledVector(e, 1500); w.y += 500; line.push_back(w); leg = -1;
     }
@@ -103,7 +103,7 @@ private:
     }
     const int last = int(line.size()) - 1; const auto at = [&](int i) -> const Vector3& { return line[size_t(i)]; };
     const auto past = [&](int i) { if (i >= last) return false; Vector3 d, r; return r.subVectors(p, at(i)).dot(d.subVectors(at(i + 1), at(i))) > 0; };
-    while (leg < last && (past(leg) && p.distanceTo(at(leg)) < 1500 || p.distanceTo(at(leg)) < (leg < 3 ? 250 : 30))) leg++;
+    while (leg < last && ((past(leg) && p.distanceTo(at(leg)) < 1500) || p.distanceTo(at(leg)) < (leg < 3 ? 250 : 30))) leg++;
     // 前面 look 公尺的點
     const auto ahead = [&](double look) { Vector3 aim(at(leg)); if (leg > 0) {
       Vector3 ab, ap; ab.subVectors(at(leg), at(leg - 1)); const double L = std::max(1., ab.length()); double u = clamp(ap.subVectors(p, at(leg - 1)).dot(ab) / (L * L), 0, 1); double left = L * (1 - u); int k = leg;
