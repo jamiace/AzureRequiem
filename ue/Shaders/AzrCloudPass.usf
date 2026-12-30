@@ -1608,20 +1608,21 @@ float4 AzrP_Above(float3 dir, float3 cam, float3 H)
 	}
 	return n < 0.5 ? 0.0 : float4(sum / n, saturate(n * 0.25));
 }
-// 從雲上面看：這個方位、海平線正下方 0.05 和 0.11 度（12-30 前是 0.1 和 0.3 度，那裡比海平線暗，3,200 m 日落時上下差 8 階，一條淡線橫過畫面），畫面上那排遠雲的顏色（遠霧、扣光都算進去），左右 1.6 度平均。a＝有幾成是雲（被飛機、近的山擋住或在畫面外的不算）
-float4 AzrP_BelowEdge(float3 dir, float3 cam, float3 H)
+// 從雲上面看：這個方位、海平線正下方 0.02 和 0.06 度（雲的空隙裡最上面兩列最亮，取低一點就接不上；12-30 前是 0.1 和 0.3 度，那裡比海平線暗，3,200 m 日落時上下差 8 階，一條淡線橫過畫面），畫面上那排遠雲的顏色（遠霧、扣光都算進去），左右各兩點平均，一格隔 Step。a＝有幾成點算得到（被飛機、近的山擋住或在畫面外的不算）
+//   Sea＝雲的空隙裡看到的遠海（已經化進遠霧），rgb＝顏色、a＝雲後面的空氣還要扣幾成。以前空隙裡只算薄薄那層雲，海平線上面只接了一半，10,532 ft 日落時空隙旁邊還差 15 階（12-30）
+float4 AzrP_BelowEdge(float3 dir, float3 cam, float3 H, float Step, float4 Sea)
 {
 	const float2 h = normalize(dir.xy); const float SunZ = ResolvedView.AtmosphereLightDirection[0].z, up = smoothstep(1500.0, 3000.0, CamZ) * RingV.x; float3 sum = 0.0; float n = 0.0, all = 0.0;
 	UNROLL for (int i = 0; i < 10; i++)
 	{
-		const float a = float(i / 2 - 2) * 0.014, e = (i & 1) ? -0.0020 : -0.0008; const float2 g = float2(h.x - h.y * a, h.y + h.x * a);
+		const float a = float(i / 2 - 2) * Step, e = (i & 1) ? -0.0010 : -0.0004; const float2 g = float2(h.x - h.y * a, h.y + h.x * a);
 		const float4 clip = mul(float4(cam + float3(g, e) * 1.0e7, 1.0), ResolvedView.TranslatedWorldToClip); if (clip.w <= 0.0) continue;
 		const float2 uv = clip.xy / clip.w * float2(0.5, -0.5) + 0.5; if (any(uv <= 0.0) || any(uv >= 1.0)) continue;
 		const int2 p = int2(clamp(uv * ResolvedView.ViewSizeAndInvSize.xy - AaJit, 0.0, ResolvedView.ViewSizeAndInvSize.xy - 1.0)); if (SceneDepth.Load(int3(p + ViewMin, 0)).r > 1.0e-6) continue;      // 100 km 內有東西擋住。右邊也要夾住：以前剛好落在最後半個像素時讀到畫面外，拿到全黑，整條直線暗兩成、每 8 格閃一次（12-30）
-		const float4 c = CloudTex.Load(int3(p, 0)); const float t1 = DistTex.Load(int3(p, 0)); const float w = t1 < 1.0e8 ? 1.0 - c.a : 0.0; all += 1.0; if (w < 0.05) continue;
+		const float4 c = CloudTex.Load(int3(p, 0)); const float t1 = DistTex.Load(int3(p, 0)); const float w = t1 < 1.0e8 ? 1.0 - c.a : 0.0; all += 1.0;
 		const float3 k1 = lerp(AzrFlatSky_Veil(t1 * CloudVeil).xxx, AzrP_HighHaze(t1), up) * (1.0 - FarNight * (1.0 - smoothstep(1500.0, 4000.0, CamZ)));
-		float3 bg = 0.0, f = 0.0; [branch] if (UnderK.x > 0.0) f = AzrP_AirShade(p, float2(p + ViewMin) + 0.5 + AaJit, c.a, lerp(t1, AzrP_RingAir(CamZ, SunZ, t1, e), RingV.x), bg);
-		const float ks = AzrP_NearSame(c.a, t1); sum += max(lerp(c.rgb * (View.PreExposure / AZRP_STORE), H * w, k1) - f * View.PreExposure, 0.0) * ks; n += w * ks;
+		float3 bg = 0.0, f = 0.0; [branch] if (UnderK.x > 0.0) f = AzrP_AirShade(p, float2(p + ViewMin) + 0.5 + AaJit, c.a, t1 < 1.0e8 ? lerp(t1, AzrP_RingAir(CamZ, SunZ, t1, e), RingV.x) : t1, bg);
+		const float ks = AzrP_NearSame(c.a, t1); sum += max(lerp(c.rgb * (View.PreExposure / AZRP_STORE), H * w, k1) + Sea.rgb * (1.0 - w) - (f + bg * Sea.a) * View.PreExposure, 0.0) * ks; n += ks;
 	}
 	return n < 0.5 ? 0.0 : float4(sum / n, saturate(2.0 * n / all));
 }
@@ -1712,9 +1713,13 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	{
 		// 太陽正下方左右 8 度只換四成（18 度外全換）：那裡貼著雲海的金光要留著
 		const float3 L = ResolvedView.AtmosphereLightDirection[0].xyz; const float gold = smoothstep(0.951, 0.990, dot(normalize(dir.xy), L.xy / max(length(L.xy), 1e-4))) * smoothstep(-0.05, 0.0, L.z);
-		const float3 H = AzrP_Horizon(dir); const float4 b = AzrP_BelowEdge(dir, cam, H);
-		[branch] if (soft > 0.002) { NearRef = nw; const float4 c = AzrP_Above(dir, cam, H), b1 = AzrP_BelowEdge(dir, cam, H); NearRef = -1.0; Out.rgb = max(Out.rgb + (b1.rgb - c.rgb) * (soft * b1.a * c.a), 0.0); }
-		const float g = seam * b.a * (1.0 - 0.6 * gold); Out.rgb = lerp(Out.rgb, b.rgb, g); Out.a *= 1.0 - g;
+		// 海平線下的遠海在 2,500～4,000 m 之間由「化進正上方的雲」慢慢換成「化進圈圖」（上面的 q），這裡照同樣的比例
+		const float3 H = AzrP_Horizon(dir); const float wl = (1.0 - smoothstep(2500.0, 4000.0, CamZ)) * RingV.x; float4 c = 0.0; [branch] if (wl > 0.0) c = AzrP_Above(dir, cam, H);
+		const float4 Sea = float4(lerp(AzrP_SeaFar(dir, cam, H), c.rgb, wl * c.a), 1.0 - wl * c.a);
+		// 貼著海平線只拿正下方左右 0.17 度，往上才慢慢放寬到 1.6 度。以前整條都拿 1.6 度平均，下面一朵雲、一個空隙交替，每個空隙旁邊都差一截，一條直邊橫過畫面（12-30）
+		float4 b = 0.0; [branch] if (seam > 0.002) b = AzrP_BelowEdge(dir, cam, H, lerp(0.0015, 0.014, smoothstep(0.0, 0.0096, dir.z)), Sea);
+		[branch] if (soft > 0.002) { NearRef = nw; c = AzrP_Above(dir, cam, H); const float4 b1 = AzrP_BelowEdge(dir, cam, H, 0.014, Sea); NearRef = -1.0; Out.rgb = max(Out.rgb + (b1.rgb - c.rgb) * (soft * b1.a * c.a), 0.0); }
+		const float g = seam * b.a * (1.0 - 0.6 * gold * smoothstep(0.0, 0.0048, dir.z)); Out.rgb = lerp(Out.rgb, b.rgb, g); Out.a *= 1.0 - g;
 	}
 	// 網頁版只加在天空、島和海前面；這裡貼海平線的遠雲（25～60 km 漸入）也加同一份空氣的亮：不加的話天全白，那一排雲還是黑的，海平線上會多一條黑線【提案】
 	[branch] if (BlastRgb.x > 0.0) Out.rgb += (AzrP_BlastSky(dir, far) * a0 + AzrP_BlastSky(dir, 1.0e6) * ((1.0 - a0) * (tc < 1.0e8 ? smoothstep(25000.0, 60000.0, tc) : 1.0)) + AzrP_BlastCloud(dir, tc) * (1.0 - a0)) * View.PreExposure;
