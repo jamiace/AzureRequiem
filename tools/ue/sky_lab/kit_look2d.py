@@ -36,7 +36,7 @@ if __name__ == "__main__":
     s = s.replace("RWStructuredBuffer<float> OutV;", "RWStructuredBuffer<float> OutV; StructuredBuffer<float> Pz;").replace("E[1] + (float(id.y) + 0.5) * E[2]", "Pz[id.x]"); assert "Pz[id.x]" in s
     s = s.replace("OutV[q] = e; OutV[q + 1] = e > 0.0 ? a : 0.0;", "OutV[q] = a; OutV[q + 1] = e;"); open(d + "/p.slang", "w", encoding="utf-8").write(s)
     E = np.zeros(260, "f4"); a, e = np.radians(o["sunaz"]), np.radians(o["sunel"]); E[:11] = [1, 0, 0, o["camz"], o["far"], np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e), o["camhi"], o["zlo"], o["zhi"]]; E[140:140 + len(names)] = [p.get("CloudRealKit" + k, kr.KIT.get(k, 0.)) for k in names]
-    cu, cv = uv_of(o["ce"], o["cn"]); g = (np.arange(n) + .5) / n; A = (np.fromfile(d3 + "/A.u8", "u1").reshape(32, 1024, 1024) / 255.) ** 2 * .64; A = A.astype("f4"); jobs = []; t0 = time.time(); R = np.zeros((2, n, n), "f4"); C = R.copy()
+    kv.light(E, o["sunel"], p["SunIntensity"]); cu, cv = uv_of(o["ce"], o["cn"]); g = (np.arange(n) + .5) / n; A = (np.fromfile(d3 + "/A.u8", "u1").reshape(32, 1024, 1024) / 255.) ** 2 * .64; A = A.astype("f4"); jobs = []; t0 = time.time(); R = np.zeros((2, n, n), "f4"); C = R.copy()
     for j in range(n):
         x = np.nonzero(H[j])[0]
         if len(x): q = np.stack(world(g[x], np.full(len(x), g[j]), cu, cv), -1); jobs.append((j, x, np.concatenate([np.c_[q, z] for z in (ZB[j, x] + 25, ZB[j, x] + 60, ZT[j, x] - 25, ZT[j, x] - 60)])))

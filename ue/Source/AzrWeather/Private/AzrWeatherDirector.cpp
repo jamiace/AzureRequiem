@@ -1739,6 +1739,11 @@ void AAzrWeatherDirector::PushCloudPass()
 		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
 		const FVector4f L = V(TEXT("LimbDir")); In.SunDir = FVector3f(L.X, L.Y, L.Z); In.High = L.W; In.FarNight = F(FMath::SmoothStep(4.0, 9.0, -double(SunState.elevationDeg))); In.SunEl = F(double(SunState.elevationDeg));
 		In.CloudK[0] = SunLight->CloudScatteredLuminanceScale; In.CloudK[1] = MoonLight->CloudScatteredLuminanceScale;
+		if (In.Redone < 0.f)      // 以前的陰雨天：陽光多亮、散射照當時的雲材質（ue/Scripts/build_sky_kit.py 的 Ms…、Phase…），雲底才會一樣暗
+		{
+			const auto& Kp = AppliedParams; const float K = F(Kp[P::SunCloudLight] / SunKSafe(Kp)); In.CloudK[0] = FLinearColor(K, K, K, 1.f); In.SunVol.Z = 0.f; In.AwayB.Z = F(Kp[P::CloudRealMsContribution]); In.KitMsOcc = F(Kp[P::CloudRealMsOcclusion]);
+			In.KitPhase = FVector4f(F(Kp[P::CloudRealPhaseG]), F(Kp[P::CloudRealPhaseG2]), F(Kp[P::CloudRealPhaseBlend]), F(Kp[P::CloudRealMsEccentricity]));
+		}
 		In.CloudStepM = F(VolStepM()); In.MaxKm = CloudComp->TracingMaxDistance; In.StopT = CloudComp->StopTracingTransmittanceThreshold;
 	}
 	// 特效要讀的雲：跟畫面一樣大；關掉時清成沒有雲

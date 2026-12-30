@@ -753,7 +753,8 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 		const float3 u = AzrVol_Uvw(q); const float a = VolV.SampleLevel(Smp, u, max(log2(pl / (2.0 * AZRV_VOX)), 0.0)).a, b = VolG1.SampleLevel(Smp, u, 0.0).b; kit = b * b;
 		// 細紋理：沿著雲底、雲頂各算一張平面圖（kit_look2d.py，存在這份天空用不到的 VolHi）。離雲底、雲頂 150 m 內用它，350 m 外照立體圖，塔的側面才不會拉成直條
 		const float4 h = VolHi.SampleLevel(HiSmp, u.xy, max(log2(pl / 21.3), 0.0)); const float2 g = abs(u.z - h.ab) * AZRV_H, w = saturate((350.0 - g) / 200.0) * saturate(0.5 + (g.yx - g) / 100.0);
-		o.Sky = KitTint * (lerp(lerp(a * a, h.g * h.g, w.y), h.r * h.r, w.x) * AZRP_KITMAX / AZR_SL_ALBEDO);
+		// 天光的顏色照當時的算式量的（kit_render 跑 AzrKit_Media，雷雨 14:30）：雲底幾乎是灰的，1,170～1,260 m 以上（換成從高空看的那一套）偏藍
+		o.Sky = dot(KitSky, float3(0.2126, 0.7152, 0.0722)) * lerp(float3(0.958, 1.005, 1.077), float3(0.86, 1.013, 1.28), smoothstep(1170.0, 1260.0, q.z)) * (lerp(lerp(a * a, h.g * h.g, w.y), h.r * h.r, w.x) * AZRP_KITMAX / AZR_SL_ALBEDO); o.Alb = kit;
 	}
 	if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0) * kit; o.Sky += kit * AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc)); }
 	return o;
@@ -762,7 +763,7 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 void AzrP_Rain(inout AzrPAcc A, float3 d, float tEnd, float xi)
 {
 	const float2 s = AzrP_Below(d, KitRain.y); const float t0 = max(s.x, 1500.0), t1 = min(min(s.y, tEnd), 60000.0); if (t1 <= t0) return;
-	const float th = lerp(0.70, 0.44, saturate(KitRain.x)), g = log(t1 / t0) / 12.0, lum = dot(KitSky, float3(0.2126, 0.7152, 0.0722)); float3 L = 0.0; float T = 1.0, w = 0.0; float a = t0;
+	const float th = lerp(0.70, 0.44, saturate(KitRain.x)), g = log(t1 / t0) / 12.0, lum = dot(KitSky, float3(0.2126, 0.7152, 0.0722)); float3 L = 0.0; float T = 1.0, w = 0.0, ws = 0.0; float a = t0;      // w、ws：當時引擎算「中間隔多少空氣」是照走過的長度平均（VolumetricCloud.usf 的 tAPWeight），遠處的雨才會罩上一層亮的霧
 	[loop] for (int i = 0; i < 12; i++)
 	{
 		const float b = t0 * exp(g * float(i + 1)), t = lerp(a, b, xi); const float3 m = AzrP_At(d, t); const float h = saturate(m.z / KitRain.y); const float2 p = m.xy + float2(0.8, 0.6) * (0.35 * (KitRain.y - m.z)), q = p * 0.001;
@@ -770,11 +771,11 @@ void AzrP_Rain(inout AzrPAcc A, float3 d, float tEnd, float xi)
 		const float r = 0.5 + 0.17 * sin(dot(v, float2(0.236, 0.171)) + 0.4) + 0.15 * sin(dot(v, float2(-0.198, 0.327)) + 2.2) + 0.09 * sin(dot(v, float2(0.541, 0.263)) + 5.0), k = 0.10 + 0.90 * smoothstep(th - 0.20, th + 0.28, r);
 		const float n = Shape.SampleLevel(Smp, float3(p / 5200.0, m.z / 30000.0 + 0.31), max(0.0, log2(t / 25000.0 + 1e-3))).g;
 		const float o = 1.0 - exp(-(b - a) * 0.0006 * KitRain.x * k * lerp(1.0, saturate(0.35 + 1.3 * n), 0.7 * k) * lerp(0.7, 1.0, h) * smoothstep(1500.0, 7000.0, t));
-		L += T * o * lum * float3(0.93, 1.0, 1.06) * (lerp(1.55, 0.95, h) * lerp(1.0, 0.36, k) * KitRain.z / (2.0 * PI)); w += T * o * t; T *= 1.0 - o; a = b;
+		L += T * o * lum * float3(0.93, 1.0, 1.06) * (lerp(1.55, 0.95, h) * lerp(1.0, 0.36, k) * KitRain.z / (2.0 * PI)); T *= 1.0 - o; if (o > 0.0) { const float l = T * (b - a) / AZRP_REFSTEP; w += l * t; ws += l; } a = b;
 	}
 	// 鏡頭在雲底下：雨在雲前面；在雲上面：雨在雲後面
-	const float f = CamM.z < KitRain.y ? 1.0 : A.T, c = CamM.z < KitRain.y ? T : 1.0, u = A.WSum > 0.0 ? (1.0 - A.T) / A.WSum : 0.0;
-	A.Lum = A.Lum * c + L * f; A.WT = A.WT * u * c + w * f; A.WSum = A.WSum * u * c + (1.0 - T) * f; A.T *= T;
+	const float f = CamM.z < KitRain.y ? 1.0 : A.T, c = CamM.z < KitRain.y ? T : 1.0;
+	A.Lum = A.Lum * c + L * f; A.WT = A.WT * c + w * f; A.WSum = A.WSum * c + ws * f; A.T *= T;
 }
 // 走完一條視線之後：剩下看不到的那一點補滿、加上雲和鏡頭之間的空氣。hz＝遠雲化進霧還剩幾成；tAP＝雲平均多遠
 float4 AzrP_Finish(AzrPAcc A, float hz, float Stop, float tMax, float3 cam, float3 dir, float3 d, out float tAP)
@@ -1166,7 +1167,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			if (alb > 0.0) { [loop] for (int k = 0; k < 2; k++) { const bool b = k == 0; if (!any((b ? e0 : e1) > 1e-6)) continue; const float x = AzrP_SunTau(q, rel, b ? L0 : L1, b == bMain0 && ExactLight < 0.5, co, b ? ph0 : ph1); if (b) x0 = x; else x1 = x; } }
 			AzrPDetail = Detail;
 			// 這條視線的雲平均多遠：照「看得到多少」平均。引擎照「走了幾公尺」平均，前面的雲擋掉 98% 之後，後面一百公里的雲還是把平均拉到幾十公里外，近處的灰雲就罩上一層遠方的白霧
-			float w = A.T * (AirOpaque > 0.5 ? 1.0 - exp(-gTau) : gLen / AZRP_REFSTEP); A.WT += w * tm; A.WSum += w;
+			float w = A.T * (AirOpaque > 0.5 && RedoneOn >= 0.0 ? 1.0 - exp(-gTau) : gLen / AZRP_REFSTEP); A.WT += w * tm; A.WSum += w;
 			AzrP_AddLit(A, gTau, gTau / max(gLen, 0.1), alb, o.Sky, e0, e1, ph0, ph1, x0, x1, ms);
 			if (gNear > 1e8 && A.T < 0.99) gNear = tm;      // 同上層雲：看累積擋掉 1% 沒有
 			gTau = 0.0; gT = 0.0; gPit = 0.0; gLen = 0.0; if (bThin) layNext += layStep * max(ceil((1.0 - A.T - layNext) / layStep + 1e-4), 0.0);
@@ -1209,6 +1210,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		AzrP_Rain(A, d, tMax, xi);
 #elif !AZRP_RING
 		AzrP_Rain(A, d, tSee, xi);
+		hz = 1.0;      // 這份天空不化進天色；沒有雲、只有雨的地方上面會算成 0，整條變成很亮的天色（海平線一條白線）
 #endif
 	}
 	float tAP; const float4 Res = AzrP_Finish(A, hz, Stop, tMax, cam, dir, d, tAP); const float T = Res.a;

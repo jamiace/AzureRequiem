@@ -46,6 +46,8 @@ struct FAzrCloudPassInput
 	float BlastDust = 0.f;      // 塵土把火光散到整片天空多少
 	float LookUp = 0.f;      // 這份天空的低雲整片移高了幾公尺（tools/ue/cloud_vol/raise_sky.py）：海平線那圈雲和遠霧跟著移
 	FVector3f KitTint = FVector3f::ZeroVector;      // 舊陰雨天：雲的天光顏色（KitSky 照 Gray 混成灰）
+	float KitMsOcc = 1.f;      // 以前的陰雨天的陽光：二階遮擋
+	FVector4f KitPhase = FVector4f(0.f, 0.f, 0.f, 0.f);      // 同上：散射方向 g、g2、混合、二階剩幾成方向性
 	FVector3f KitRain = FVector3f::ZeroVector;      // 舊陰雨天的雨幕：多大（照當時雲量開關算好）、雲底多高（m）、Shade（最多 2）
 	FVector3f KitSky = FVector3f::ZeroVector;      // 舊陰雨天（Redone＝-1）：當時的雲受多少天光（lux，azrw::WebSkyIrradianceLux，同一張表）
 	float Redone = 1.f;      // 1＝這份天空有重做過的那兩處雲（只有第 0 份雲海）

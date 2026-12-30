@@ -19,7 +19,7 @@ void vol(uint3 id : SV_DispatchThreadID)
 	AzrKit K; K = (AzrKit)0; int o = 32;
 	//KITSET
 	K.HiTex.d = 2; K.GndTex.d = 3; K.ThTex.d = 4;
-	AzrCloudParams P = (AzrCloudParams)0; for (int i = 0; i < 7; i++) P.SkyE[i] = float3(0.1, 0.1, 0.1);
+	AzrCloudParams P = (AzrCloudParams)0; for (int i = 0; i < 7; i++) P.SkyE[i] = E[20 + min(i, 3)].xxx; P.SunGround = float3(E[24], E[25], E[26]);
 	P.TraceMaxKm = 1000.0; P.MsOcclusion = 0.3; P.ApNear = float4(0, 0, 0, 1);
 	uint nz = uint(E[0]); float3 m = float3(Px[id.x], E[1] + (float(id.y) + 0.5) * E[2]);      // 東、北、高
 	float cz = lerp(E[3], E[8], smoothstep(E[9], E[10], m.z)); float3 cam = float3(m.y - E[4], m.x, cz) * 100.0, rel = float3(E[4], 0.0, m.z - cz) * 100.0, sunW = float3(E[5], E[6], E[7]);
@@ -53,6 +53,15 @@ def shader():
     open(d + "/v.slang", "w", encoding="utf-8").write(s.replace("//KITSET", "".join(f"K.{n} = E[{140 + i}];" for i, n in enumerate(names)))); return d, names
 
 
+def light(E, el, lux=120000.):
+    """天光、海面反射上來的陽光（÷ 1.2 km 高的天空照度 × 0.1；遊戲乘回去的就是那個數）。反射那份少了，雲底會暗三成（12-30 漏過）"""
+    import subprocess, tempfile, glob
+    R = os.path.abspath(HERE + "/../../../ue/Source/AzrWeather"); d = tempfile.mkdtemp(); c = d + "/l.cpp"
+    open(c, "w").write('#include "Core/AzrWebSky.h"\n#include <cstdio>\n#include <initializer_list>\nint main(){double e=%r,l=%r;for(double h:{0.0,4.0,8.0,12.0,1.2}){auto r=azrw::WebSkyIrradianceLux(l,h,e);printf("%%g ",r.r*.2126+r.g*.7152+r.b*.0722);}auto g=azrw::SunGroundIlluminance(l,e);printf("%%g %%g %%g",g.r,g.g,g.b);}' % (float(el), float(lux)))
+    subprocess.check_call(["g++", "-std=c++20", "-I" + R + "/Public", "-I" + R + "/Private", c, *glob.glob(R + "/**/AzrWebSky.cpp", recursive=True), "-o", d + "/l"]); v = np.array(subprocess.check_output([d + "/l"]).split(), "f8"); k = .1 / v[4]
+    E[20:24] = v[:4] * k; E[24:27] = v[5:] * k; return E
+
+
 def world(u, v, cu=.5, cv=.8, L=87100.):
     """AzrVol_Uvw0 反過來：u、v → 東、北（m）。貼圖一圈會重複；這裡挑離 (cu, cv) 半圈以內的那一份"""
     a, b = ((u - cu + .5) % 1 + cu - 1) * L, ((v - cv + .5) % 1 + cv - .5 - .8) * L; return 30000. + a * -.907044 + b * .421036, 14000. + a * .421036 + b * .907044
@@ -68,7 +77,7 @@ if __name__ == "__main__":
     t = open(sys.argv[1]).read().rstrip(); p = json.loads(t if t.endswith("]") else t + "]")[0]["p"]; kr.textures(); d, names = shader()
     E = np.zeros(260, "f4"); a, e = np.radians(o["sunaz"]), np.radians(o["sunel"]); E[:11] = [nz, o["z0"], o["dz"], o["camz"], o["far"], np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e), o["camhi"], o["zlo"], o["zhi"]]
     E[140:140 + len(names)] = [p.get("CloudRealKit" + k, kr.KIT.get(k, 0.)) for k in names]
-    cu, cv = uv_of(o["ce"], o["cn"]); g = (np.arange(n) + .5) / n; V = np.lib.format.open_memmap(sys.argv[2], "w+", "f2", (nz, n, n)); W = np.lib.format.open_memmap(sys.argv[2].replace(".npy", "_look.npy"), "w+", "f4", (2, nz, n, n)) if o["look"] else None; t0 = time.time(); b = o["band"] / L
+    light(E, o["sunel"], p["SunIntensity"]); cu, cv = uv_of(o["ce"], o["cn"]); g = (np.arange(n) + .5) / n; V = np.lib.format.open_memmap(sys.argv[2], "w+", "f2", (nz, n, n)); W = np.lib.format.open_memmap(sys.argv[2].replace(".npy", "_look.npy"), "w+", "f4", (2, nz, n, n)) if o["look"] else None; t0 = time.time(); b = o["band"] / L
     pos = lambda x, c: (x - c + .5) % 1      # 0～1，0 和 1 就是接縫
     jobs, meta = [], []
     for j, y in enumerate(g):
