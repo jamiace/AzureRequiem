@@ -177,6 +177,9 @@ void AAzrIslandActor::SpawnMates()
 		M->FinishSpawning(FTransform::Identity);
 		if (M->RebuildIsland()) Mates.Add(M); else M->Destroy();
 	}
+	// 每座島要有自己的樹木分布圖；共用一張就會有樹影沒有樹（12-30 出過一次）
+	TSet<const UTexture2D*> Seen; Seen.Add(CanopyCells);
+	for (const AAzrIslandActor* M : Mates) { if (!M->CanopyCells) continue; bool bHad = false; Seen.Add(M->CanopyCells, &bHad); if (bHad) UE_LOG(LogAzrIsland, Error, TEXT("第 %d 座島和別座島用到同一張樹木分布圖：樹影和遠處林色會是別座島的"), M->IslandIndex); }
 }
 
 FString AAzrIslandActor::HeightFile() const
@@ -489,7 +492,7 @@ double AAzrIslandActor::RockHeight(double Xm, double Ym) const
 
 void AAzrIslandActor::BuildShoreTexture()
 {
-	// 新海面（OceanV2）的岸邊距離場：讀取時建一次，遊戲中不再建。好幾座島拼成一張（排法 azr::ground::IsleTile），著色器先查「這一格歸哪座島」
+	// 新海面（OceanV2）的岸邊距離場：讀取時建一次，遊戲中不再建。好幾座島拼成一張（排法 azr::ground::PackIsles），著色器先查「這一格歸哪座島」
 	ShoreTexture = nullptr; IsleTab = nullptr; ShoreBoxCm = FVector4(0, 0, 0, 0); AtlasCount = 0;
 	if (!Heights.IsValid() || BuiltIsland < 0) return;
 	using namespace azr::ground;
@@ -503,13 +506,13 @@ void AAzrIslandActor::BuildShoreTexture()
 	std::vector<ShoreField> Fields((size_t(Count)));
 	ParallelFor(Count, [&](int32 K)
 	{
-		ShoreParams SP; SP.res = IsleTile(K, Big).n; SP.snap = SP.all = bAtlas;
+		ShoreParams SP; SP.snap = SP.all = bAtlas; SP.res = IsleTileN(K, Big, ShoreSizeM(Heights->List()[size_t(Isles[K])], SP), kIsleShoreCellM * 1024.0 / Big, 8);
 		Fields[size_t(K)] = BuildShoreField(*Heights, Isles[K], bAtlas ? Isles[K] : SampleOnly, SP, Off.X, Off.Y);
 	});
 	for (const ShoreField& F : Fields) if (F.n <= 0) return;
 	const ShoreField& F0 = Fields[0];
-	const ShoreAtlas Atlas = PackShore(Fields); const int32 H = Atlas.h;
-	UTexture2D* T = UTexture2D::CreateTransient(Big, H, PF_FloatRGBA, TEXT("AzrShoreField"));
+	const ShoreAtlas Atlas = PackShore(Fields); const int32 W = Atlas.w, H = Atlas.h;
+	UTexture2D* T = UTexture2D::CreateTransient(W, H, PF_FloatRGBA, TEXT("AzrShoreField"));
 	if (!T || !T->GetPlatformData() || T->GetPlatformData()->Mips.Num() == 0) { UE_LOG(LogAzrIsland, Warning, TEXT("建不出岸邊距離場貼圖：新海面沒有岸邊效果")); return; }
 	T->SRGB = false;
 	T->Filter = TF_Bilinear;
@@ -518,32 +521,32 @@ void AAzrIslandActor::BuildShoreTexture()
 	T->NeverStream = true;
 	FTexture2DMipMap& Mip = T->GetPlatformData()->Mips[0];
 	FFloat16Color* Px = static_cast<FFloat16Color*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
-	for (int32 k = 0; k < Big * H; k++) Px[k] = FFloat16Color(FLinearColor(Atlas.rgba[size_t(k) * 4], Atlas.rgba[size_t(k) * 4 + 1], Atlas.rgba[size_t(k) * 4 + 2], Atlas.rgba[size_t(k) * 4 + 3]));      // 第 k 格 = (i = k % 寬 沿 UE X ＝ 貼圖 u, j = k / 寬 沿 UE Y ＝ 貼圖 v)
+	for (int32 k = 0; k < W * H; k++) Px[k] = FFloat16Color(FLinearColor(Atlas.rgba[size_t(k) * 4], Atlas.rgba[size_t(k) * 4 + 1], Atlas.rgba[size_t(k) * 4 + 2], Atlas.rgba[size_t(k) * 4 + 3]));      // 第 k 格 = (i = k % 寬 沿 UE X ＝ 貼圖 u, j = k / 寬 沿 UE Y ＝ 貼圖 v)
 	Mip.BulkData.Unlock();
 	T->UpdateResource();
 	ShoreTexture = T; AtlasCount = Count;
 	ShoreBoxCm = FVector4(F0.x0Cm, F0.y0Cm, F0.sizeCm, double(Count)); IsleDiscM = FVector4(F0.discX, F0.discY, F0.discR, F0.discH);
-	UE_LOG(LogAzrIsland, Log, TEXT("岸邊距離場：%d 座島、%d×%d、主島一格 %.1f m；主島在半徑 %.0f m 的圓裡、最高 %.0f m"), Count, Big, H, F0.sizeCm / 100.0 / F0.n, F0.discR, F0.discH);
+	UE_LOG(LogAzrIsland, Log, TEXT("岸邊距離場：%d 座島、%d×%d、主島一格 %.1f m；主島在半徑 %.0f m 的圓裡、最高 %.0f m"), Count, W, H, F0.sizeCm / 100.0 / F0.n, F0.discR, F0.discH);
 	// 島倒影的山高表：載入時烤一次，分給所有執行緒
 	const double T0 = FPlatformTime::Seconds();
-	const int32 TabH = IsleAtlasRows(Count, kIsleTabN);
-	UVolumeTexture* V = UVolumeTexture::CreateTransient(kIsleTabN, TabH, kIsleTabA, PF_FloatR11G11B10, TEXT("AzrIsleTab"));
+	const int32 TabW = Atlas.tab.w, TabH = Atlas.tab.h;
+	UVolumeTexture* V = UVolumeTexture::CreateTransient(TabW, TabH, kIsleTabA, PF_FloatR11G11B10, TEXT("AzrIsleTab"));
 	if (!V || !V->GetPlatformData() || V->GetPlatformData()->Mips.Num() == 0) { UE_LOG(LogAzrIsland, Warning, TEXT("建不出島倒影的山高表：azr.OceanIsleTab 1 沒有作用")); return; }
 	V->SRGB = false; V->Filter = TF_Bilinear; V->AddressMode = TA_Wrap; V->CompressionSettings = TC_HDR; V->NeverStream = true;
 	FTexture2DMipMap& VMip = V->GetPlatformData()->Mips[0];
 	FFloat3Packed* Out = static_cast<FFloat3Packed*>(VMip.BulkData.Lock(LOCK_READ_WRITE));
-	FMemory::Memzero(Out, SIZE_T(kIsleTabN) * TabH * kIsleTabA * sizeof(FFloat3Packed));
-	ParallelFor(kIsleTabA * Count, [&Fields, Out, TabH](int32 Q)
+	FMemory::Memzero(Out, SIZE_T(TabW) * TabH * kIsleTabA * sizeof(FFloat3Packed));
+	ParallelFor(kIsleTabA * Count, [&Fields, &Atlas, Out, TabW, TabH](int32 Q)
 	{
-		const int32 A = Q % kIsleTabA, K = Q / kIsleTabA; const AtlasTile B = IsleTile(K, kIsleTabN);
+		const int32 A = Q % kIsleTabA, K = Q / kIsleTabA; const AtlasTile B = Atlas.tab.t[size_t(K)];
 		std::vector<float> D(size_t(B.n) * B.n * 3);
 		BuildIsleTabDir(Fields[size_t(K)], A, D.data(), B.n);
-		for (int32 J = 0; J < B.n; J++) for (int32 I = 0; I < B.n; I++) { const float* P = &D[(size_t(J) * B.n + I) * 3]; Out[(size_t(A) * TabH + B.y + J) * kIsleTabN + B.x + I] = FFloat3Packed(FLinearColor(P[0], P[1], P[2])); }
+		for (int32 J = 0; J < B.n; J++) for (int32 I = 0; I < B.n; I++) { const float* P = &D[(size_t(J) * B.n + I) * 3]; Out[(size_t(A) * TabH + B.y + J) * TabW + B.x + I] = FFloat3Packed(FLinearColor(P[0], P[1], P[2])); }
 	});
 	VMip.BulkData.Unlock();
 	V->UpdateResource();
 	IsleTab = V;
-	UE_LOG(LogAzrIsland, Log, TEXT("島倒影的山高表：%d×%d×%d，烤了 %.2f 秒"), kIsleTabN, TabH, kIsleTabA, FPlatformTime::Seconds() - T0);
+	UE_LOG(LogAzrIsland, Log, TEXT("島倒影的山高表：%d×%d×%d，烤了 %.2f 秒"), TabW, TabH, kIsleTabA, FPlatformTime::Seconds() - T0);
 }
 
 void AAzrIslandActor::UpdateLook()
@@ -604,10 +607,10 @@ UMaterialInstanceDynamic* AAzrIslandActor::WithCanopy(UMaterialInterface* M, boo
 
 namespace
 {
-	/** 開場時在記憶體裡建一張 RGBA 圖（線性）。bMips＝遠看要平均的 */
+	/** 開場時在記憶體裡建一張 RGBA 圖（線性）。bMips＝遠看要平均的，存成 R5G6B5（一半大；A 沒有用到，G 是 0 才跳過，所以不是 0 的不能捨成 0） */
 	UTexture2D* MakeTexture(const TCHAR* Name, const std::vector<uint8_t>& Rgba, int32 N, bool bMips)
 	{
-		UTexture2D* T = UTexture2D::CreateTransient(N, N, PF_R8G8B8A8, Name);
+		UTexture2D* T = UTexture2D::CreateTransient(N, N, bMips ? PF_R5G6B5_UNORM : PF_R8G8B8A8, MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), Name));      // 同名會蓋掉前一座島的那張：每座島都變成最後一座的樹影、遠處林色
 		if (!T || !T->GetPlatformData() || T->GetPlatformData()->Mips.Num() == 0 || Rgba.size() != size_t(N) * N * 4) return nullptr;
 		T->SRGB = false; T->Filter = bMips ? TF_Trilinear : TF_Nearest; T->AddressX = TA_Clamp; T->AddressY = TA_Clamp; T->CompressionSettings = TC_VectorDisplacementmap; T->NeverStream = true;
 		std::vector<uint8_t> Lv = Rgba;
@@ -615,8 +618,10 @@ namespace
 		{
 			FTexture2DMipMap* Mip = L == 0 ? &T->GetPlatformData()->Mips[0] : new FTexture2DMipMap(S, S, 1);
 			if (L > 0) T->GetPlatformData()->Mips.Add(Mip);
-			void* P = L == 0 ? Mip->BulkData.Lock(LOCK_READ_WRITE) : (Mip->BulkData.Lock(LOCK_READ_WRITE), Mip->BulkData.Realloc(int64(Lv.size())));
-			FMemory::Memcpy(P, Lv.data(), Lv.size()); Mip->BulkData.Unlock();
+			std::vector<uint16_t> Pk; if (bMips) { Pk.resize(Lv.size() / 4); for (size_t k = 0; k < Pk.size(); k++) { const uint8_t* q = &Lv[k * 4]; Pk[k] = uint16_t((q[0] * 31 + 127) / 255 << 11 | (q[1] ? std::max(1, (q[1] * 63 + 127) / 255) : 0) << 5 | (q[2] * 31 + 127) / 255); } }
+			const void* Src = bMips ? static_cast<const void*>(Pk.data()) : Lv.data(); const int64 Bytes = bMips ? int64(Pk.size()) * 2 : int64(Lv.size());
+			void* P = L == 0 ? Mip->BulkData.Lock(LOCK_READ_WRITE) : (Mip->BulkData.Lock(LOCK_READ_WRITE), Mip->BulkData.Realloc(Bytes));
+			FMemory::Memcpy(P, Src, Bytes); Mip->BulkData.Unlock();
 			if (!bMips || S <= 1) break;
 			const int32 H = S / 2; std::vector<uint8_t> Q(size_t(H) * H * 4);
 			for (int32 y = 0; y < H; y++) for (int32 x = 0; x < H; x++) for (int32 c = 0; c < 4; c++)
