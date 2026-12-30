@@ -30,10 +30,13 @@ $Loose = @(@($Islands, "Content\AzrWeather\Ground\islands.bin"), @("$C\Ground\ro
 # 第一關另外六座島、第二關六座島：岩面（SM_AzrRock_D0x_y_00，跟著 Ground 資料夾包）和它的高度檔要成對；第二關的高度檔放在 islands.bin 旁邊
 $Loose += ,@((Join-Path (Split-Path $Islands) "islands_soft_d02.bin"), "Content\AzrWeather\Ground\islands_soft_d02.bin")
 foreach ($I in @(1..6 | ForEach-Object { "D01_$_" }) + @(0..5 | ForEach-Object { "D02_$_" })) { if (!(Test-Path "$C\Ground\Rock\SM_AzrRock_${I}_00.uasset")) { throw "少了島 $I 的岩面" }; $Loose += ,@("$C\Ground\rock_height_$I.bin", "Content\AzrWeather\Ground\rock_height_$I.bin") }
+# 第三關的高度、屋頂、結構物、路燈（AzrStage3Actor、AzrStage3Detail 直接從硬碟讀）
+foreach ($B in "height", "height_far", "roofs", "solid", "lamps") { $Loose += ,@("$C\Stage3\stage3_$B.bin", "Content\AzrWeather\Stage3\stage3_$B.bin") }
 foreach ($F in @($Proj, "$C\Maps\WeatherLab.umap") + @($Loose | ForEach-Object { $_[0] })) { if (!(Test-Path $F)) { throw "少了 $F" } }
 # DefaultGame.ini 說一定要帶的資料夾，少了打包工具只提醒、不會停（0.60.2 以前因此沒有聲音和配樂），所以先查
 foreach ($L in Select-String -Path "$Wt\ue\Config\DefaultGame.ini" -Pattern '^\+DirectoriesToAlways(Cook|StageAsUFS)=\(Path="(/Game/)?AzrWeather/([^"]+)"\)') { $N = $L.Matches[0].Groups[3].Value; if (!(Get-ChildItem "$C\$N" -File -Recurse -ErrorAction SilentlyContinue)) { throw "少了 $N 資料夾或裡面是空的，不打包" } }
 $Snd = "$C\Sound\f14_snd.bin"; if (!(Test-Path $Snd) -or (Get-Item $Snd).Length -lt 8000000) { throw "f14_snd.bin 不見了或是舊的（沒有戰鬥音效），先跑 make_sound.py" }
+foreach ($F in "voice.bin", "mission-script.json", "radio-lines.json") { if (!(Test-Path "$C\Story\$F") -or (Get-Item "$C\Story\$F").Length -lt 1000) { throw "少了劇情檔 $F，先跑 tools/ue/story/make_story.py" } }
 foreach ($I in 1..13) { if (!(Test-Path ("$C\Music\{0:d2}.ogg" -f $I))) { throw ("少了配樂 {0:d2}.ogg，先跑 make_ui.py" -f $I) } }
 if (!(Select-String -Path "$Wt\ue\Config\DefaultEngine.ini" -Pattern "^GameDefaultMap=/Game/AzrWeather/Maps/WeatherLab" -Quiet)) { throw "DefaultEngine.ini 的 GameDefaultMap 不是 WeatherLab（Unreal 自己改過），先改回來" }
 if (Test-Path "$Wt\ue\Config\Windows\WindowsEngine.ini") { throw "有空拍機版留下的 WindowsEngine.ini，會變成空拍機，先移走" }
