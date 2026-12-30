@@ -71,8 +71,8 @@ float AzrDis_Melt(float2 p, float e, float2 R) { const float x = p.x - AzrDisA[0
 // 從這裡往任何方向至少走多遠（m）以內，上層雲都曬光了（0＝沒有）
 float AzrDis_Clear(float2 p) { const float x = p.x - AzrDisA[0].x, y = p.y - AzrDisA[0].y; return AzrDisThin.y >= 1.0 && AZRD_THIN <= 0.0 ? max(0.45 * AzrDisThin.x - sqrt(x * x + y * y), 0.0) : 0.0; }
 AZRD_STATIC float AzrDisThinM = 0.0;
-AZRD_STATIC float AzrDisPush = 0.0;            // 洞邊的低雲推開幾成 R（跟在 AzrDisB.y 裡傳進來，見 NukeHole）；0＝照舊
-void AzrDis_SetUp() { AzrDisPush = 0.01 * floor(0.5 * AzrDisB[0].y); for (int j = 0; j < AZRD_MAX; j++) AzrDisB[j].y -= 2.0 * floor(0.5 * AzrDisB[j].y); float n = floor(0.5 * AzrDisB[0].w); AzrDisThinM = floor(n / 1024.0); n -= 1024.0 * AzrDisThinM; AzrDisUp = 8.0 * n; for (int i = 0; i < AZRD_MAX; i++) AzrDisB[i].w -= 2.0 * floor(0.5 * AzrDisB[i].w); }
+AZRD_STATIC float AzrDisSweep = 0.0;            // 1＝azr.Nuke.Sweep（AzrDisB.y 多加了 2，見 NukeHole）
+void AzrDis_SetUp() { AzrDisSweep = floor(0.5 * AzrDisB[0].y); for (int j = 0; j < AZRD_MAX; j++) AzrDisB[j].y -= 2.0 * floor(0.5 * AzrDisB[j].y); float n = floor(0.5 * AzrDisB[0].w); AzrDisThinM = floor(n / 1024.0); n -= 1024.0 * AzrDisThinM; AzrDisUp = 8.0 * n; for (int i = 0; i < AZRD_MAX; i++) AzrDisB[i].w -= 2.0 * floor(0.5 * AzrDisB[i].w); }
 #if defined(AZR_DISTURB) && !AZR_DISTURB
 void AzrDis_Set(float4 A0, float4 B0, float4 A1, float4 B1) { }
 #elif AZRD_ONE
@@ -104,8 +104,10 @@ float AzrDis_Toss(float r, float R, float k) { const float y = (r - 0.96 * R) / 
 //   洞邊再撕成 300～500 m 的碎絮試過：對面那排牆變成一片片尖角，火光一照像揉皺的紙，已拿掉（12-29 驗收第 7 版）
 // 震波還在跑的時候（前 16 秒）：影響到 1.45R＋800 m、洞邊的雲只被推開 .25R；16～32 秒慢慢變回 1.8R＋1,500 m、.5R。
 //   以前一直用後面那組：近的大雲在震波離它還有好幾公里時就先滑走，從頭到尾沒有被掃到，看起來像沒反應（12-29 驗收）。洞的半徑兩組一樣【提案】
+//   azr.Nuke.Sweep＝1：圈收得更窄（1.12R＋1,200 m），震波到了才動，雲擠成一道往外走；20～36 秒放寬回 1.8R＋1,500 m。
+//     洞邊推開 .38R，跟著往外走約 5 公里（一直用 .12 時雲只在原地縮掉，查證 12-30）；10～28 秒慢慢退到 .14R，走到近處才散掉，不留在鏡頭前擋火環【提案】
 //   x＝影響到多遠（m）、y＝洞邊推開幾成 R。上層雲（hi）照網頁版不變
-float2 AzrDis_Reach(float R, float k, bool hi) { const float n = hi ? 0.0 : smoothstep(0.2, 0.45, k); return F2((1.8 - 0.35 * n) * R + 1500.0 - 700.0 * n, !hi && AzrDisPush > 0.0 ? AzrDisPush : 0.5 - 0.25 * n); }
+float2 AzrDis_Reach(float R, float k, bool hi) { if (!hi && AzrDisSweep > 0.0) { const float m = smoothstep(0.17, 0.36, k); return F2((1.8 - 0.68 * m) * R + 1500.0 - 300.0 * m, 0.14 + 0.24 * smoothstep(0.247, 0.6, k)); } const float n = hi ? 0.0 : smoothstep(0.2, 0.45, k); return F2((1.8 - 0.35 * n) * R + 1500.0 - 700.0 * n, 0.5 - 0.25 * n); }
 // 雲牆：被推開的雲堆在洞外面一圈，長高、變胖、變濃，跟著震波往外走（導演 12-29 13:12：「雲層被推開沒有擠壓的效果，網頁版本會有一圈雲牆」）
 //   網頁版是整圈往上抬 850 m、加濃 .3～1 倍；這裡雲底留在原地、雲頂抬高，才是一面厚的牆，不是一圈浮起來的雲【提案】
 //   堆的方法：洞邊原本的雲留著，再把從洞裡推出來的那批雲疊上去（往裡 AZRD_PILE 倍半徑的雲，整批搬出來、墊高 AZRD_LIFT，兩批取厚的）。
@@ -155,7 +157,7 @@ AzrDisPt AzrDis_One(float4 A, float4 B, float2 p, bool hi)
 	//   剛推開時起伏小，震波停下來以後變大，再加幾公里深的缺口：洞邊離鏡頭幾十公里又是斜看，缺口不夠深就看不出來，像一個光滑的圓坑（12-29 ROG 90～110 秒）
 	//   大缺口只看方向、不看離爆心多遠，所以一定開口朝洞裡，不會在洞邊外面破出一個個小洞
 	const float calm = (1.0 - k) * (1.0 - k), rough = 0.12, lobe = 0.46 * calm;
-	AZRD_BRANCH if (!hi && rho > 0.38 && rho < min(0.56 + rough + lobe, 0.9))
+	AZRD_BRANCH if (!hi && rho > 0.38 && rho < min(0.62 + rough + lobe, 0.9))
 	{
 		// 咬多深幾乎只看方向：照位置咬太深的話，離洞邊一兩公里的雲會先破出一個個圓洞，看得到後面的火（12-29 驗收 12.5 秒）
 		const float q = atan2(uy, ux), n = sin(hx / 700.0 + 1.3 * sin(hy / 900.0)) * sin(hy / 800.0), nq = 0.65 * sin(13.0 * q + 1.2 * sin(5.0 * q)) + 0.35 * sin(29.0 * q + 2.0 * sin(7.0 * q));
@@ -168,6 +170,8 @@ AzrDisPt AzrDis_One(float4 A, float4 B, float2 p, bool hi)
 		const float b = 0.85 * sin(hx / 700.0 + 1.3 * sin(hy / 900.0)) * sin(hy / 800.0) + 0.35 * sin(hx / 330.0 + 1.5 * sin(hy / 420.0)) * sin(hy / 380.0 + sin(hx / 500.0));      // 起伏不可比雲層的厚度（約 1 km）細太多：這層雲上下是同一個圖樣，太細從旁邊看就是一根根直條，像刷子刷過（12-29 驗收 6～8 秒）
 		e = rho + (b > 0.0 ? 0.15 : 0.55 * (1.0 - smoothstep(0.7, 1.0, rho))) * b;
 	}
+	// 被推開的雲先變淡再削掉。貼圖只記到雲面往裡 256 m，只靠削的話，削過那個深度整朵一起不見，半秒就碎成一塊塊（查證 12-31）【提案】
+	if (!hi && AzrDisSweep > 0.0) o.gain *= exp(-6.0 * saturate(k / 0.3) * (1.0 - smoothstep(0.44, 0.62, e)));
 	o.cut = AZRD_GONE * deep * (1.0 - smoothstep(0.38, 0.56, e)) - AZRD_HUMP * hit - AZRD_FAT * wall; o.hump = AZRD_HUMP * max(max(hit, kick), 0.9 * wall);
 	o.c = B.x * c1 * xc;
 	if (!hi)      // 上層雲跨步不看這幾個（只有 AzrVol_Dist 用），不算
@@ -180,7 +184,7 @@ AzrDisPt AzrDis_One(float4 A, float4 B, float2 p, bool hi)
 	if (dot(AzrDisDir, AzrDisDir) > 0.5) { const float go = AzrDisDir.x * ux + AzrDisDir.y * uy, side = -back / r * (AzrDisDir.y * ux - AzrDisDir.x * uy); o.j = F3(c * go * ux - side * uy, c * go * uy + side * ux, 0.0); o.steep *= max(go, -go); o.slip = v * max(go, -go) + wv + roll + AZRD_CURL * lean; }
 	else { o.j.x = c; o.slip = v + wv + roll + AZRD_CURL * lean; }
 	}
-	o.calm = rho > (hi ? 0.88 : min(0.58 + rough + lobe, 0.9)) + 1.6 * AZRD_NEAR / max(R, 3000.0) && (k < 0.05 || r > 0.96 * R + w + AZRD_NEAR) ? 1.0 : hi && r > 0.4 * R ? 0.5 : 0.0;      // 上層雲洞邊的起伏有兩公里寬，100 m 內用同一個就好：一段（96 m）取八次，不用八次都重算
+	o.calm = rho > (hi ? 0.88 : min(0.64 + rough + lobe, 0.9)) + 1.6 * AZRD_NEAR / max(R, 3000.0) && (k < 0.05 || r > 0.96 * R + w + AZRD_NEAR) ? 1.0 : hi && r > 0.4 * R ? 0.5 : 0.0;      // 上層雲洞邊的起伏有兩公里寬，100 m 內用同一個就好：一段（96 m）取八次，不用八次都重算
 	 { const float h = saturate((x - 0.3) / 0.7); o.rise = hi ? top * B.x * 6.0 * h * (1.0 - h) / (0.7 * W) : 0.0; }
 	if (B.w >= 1.0) o.far = max(B.x * R * (P + c1) / ((hi ? 1.64 : 1.2) * P + B.x * c1) - r, 0.0);      // 低雲 rho＝.4、上層雲（起伏大）rho＝.18 的地方，再裡面一定沒有雲
 	if (!hi && B.w >= 1.0) o.far = min(o.far, max(R - 0.19 * W - r, 0.0));      // 疊上來的那批最多凸進洞裡 .18W（見上面 in2）
