@@ -15,11 +15,11 @@ function want(x: number, z: number): number {
 /** 在不在洞口的開口裡（山坡在這裡挖掉） */
 function open(x: number, z: number): boolean { for (const l of L) { const a = portalAt(l, x, z); if (!a) continue; const v = a[0] - l.p.F, ao = Math.abs(a[1]); if (v > -0.5 && ao < HW + 1.1 && v * l.p.s < archAt(Math.min(HW, ao)) + 1.1) return true; } return false; }
 const sm = (a: number, b: number, t: number) => { t = Math.min(1, Math.max(0, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
-/** 整理過的山坡長什麼（導演 12-30 的照片）：[南側的乾草坡, 北側的矮綠藤, 平台邊上的樹籬]，0～1，往外淡掉回到航照 */
+/** 整理過的山坡長什麼（導演 12-30 的照片）：[南側的乾草坡, 北側的矮綠藤, 平台邊上的樹籬]，0～1，往外淡掉回到航照。南側的草淡得慢一點（一百多公尺），短了看起來像兩張地圖拼起來（12-31 複查） */
 export function cover(x: number, z: number): number[] {
   const r = [0, 0, 0];
   for (const l of L) { const a = portalAt(l, x, z); if (!a) continue; const [d, o] = a, v = d - l.p.F, ao = Math.abs(o);
-    if (!l.p.north) { r[0] = Math.max(r[0], (1 - sm(HW + 55, HW + 105, ao)) * (1 - sm(70, 125, v)) * sm(-60, -20, d)); continue; }
+    if (!l.p.north) { r[0] = Math.max(r[0], (1 - sm(HW + 30, HW + 125, ao)) * (1 - sm(60, 150, v)) * sm(-65, Math.min(120, l.p.F * 0.7), d)); continue; }
     r[1] = Math.max(r[1], (1 - sm(HW + 70, HW + 170, ao)) * (1 - sm(110, 200, v)) * sm(-60, -10, d));
     const m = moundUp(l.p, v, o); if (v > 20 && m > -4 && m < 60 && ao < HW + 90) { const f = m - Math.floor((m + 4) / 26) * 26; if (f < 5) r[2] = 1; } }
   return r;
@@ -113,7 +113,8 @@ export function buildPortals(at: (x: number, z: number) => Mesh | null, solid: S
           box(a - 0.22, a + 0.22, Math.min(ea + sg * 0.4, ea + sg * 0.8), Math.max(ea + sg * 0.4, ea + sg * 0.8), 1.6, 2.4, 6);
         } else {      // 路肩、W 形鋼護欄（南側照片）
           for (const [o0, h0, o1, h1, n] of [[0, 0, 2, -0.05, UP], [2, -0.05, 2.15, -0.5, S], [2.15, -0.5, 3.75, -0.5, UP], [3.75, -0.5, 3.9, 0.1, IN], [3.9, 0.1, 4.4, 0.1, UP], [4.4, 0.1, 4.4, -1.2, S]] as [number, number, number, number, P3][]) quad(W(a, ea + sg * o0, h0), W(b, eb + sg * o0, h0), W(b, eb + sg * o1, h1), W(a, ea + sg * o1, h1), n, PAINT, O4, 4);      // 路肩、水泥排水溝（南側照片護欄後面）
-          const g = 0.9; for (const [x0, y0, x1, y1, n] of [[0, 0.95, 0.14, 1.12, IN], [0.14, 1.12, 0.02, 1.27, IN], [0.02, 1.27, 0.14, 1.42, IN], [0.14, 1.42, 0, 1.6, IN]] as [number, number, number, number, P3][]) quad(W(a, ea + sg * (g + x0), y0), W(b, eb + sg * (g + x0), y0), W(b, eb + sg * (g + x1), y1), W(a, ea + sg * (g + x1), y1), n, PAINT, O4, 2, true);
+          const gAt = (d: number) => { const t = Math.min(1, d / 25); return -0.35 + 1.25 * t * t * (3 - 2 * t); }, g = gAt(a), gb = gAt(b);      // 接高架那一端收進來，對到高架護欄，不會前後錯開
+          for (const [x0, y0, x1, y1, n] of [[0, 0.95, 0.14, 1.12, IN], [0.14, 1.12, 0.02, 1.27, IN], [0.02, 1.27, 0.14, 1.42, IN], [0.14, 1.42, 0, 1.6, IN]] as [number, number, number, number, P3][]) quad(W(a, ea + sg * (g + x0), y0), W(b, eb + sg * (gb + x0), y0), W(b, eb + sg * (gb + x1), y1), W(a, ea + sg * (g + x1), y1), n, PAINT, O4, 2, true);
           box(a - 0.12, a + 0.12, ea + sg * (g + 0.14) - 0.12, ea + sg * (g + 0.14) + 0.12, -0.8, 1.5, 2);
         }
       }
