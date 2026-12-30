@@ -92,6 +92,8 @@ public:
 	const TArray<FAzrS3Region>& GetRegions() const { return Regions; }
 	int32 RegionAt(double NorthM, double UpM, double EastM) const { int32 R = -1; StructTopM(NorthM, UpM, EastM, &R); return R; }
 	void SetRegionState(int32 Region, float Fallen, float Scorch);
+	/** 這一區現在倒幾成（0～1；路燈跟著掉用） */
+	double RegionFallen(int32 Region) const { const int32 S = (1024 * 255 + 768 + Region) * 2; return State.IsValidIndex(S) ? State[S] / 255.0 : 0.0; }
 	/** 全部回到完好（重新開始） */
 	void ResetDamage();
 	UTexture2D* GetShoreTexture() const { return ShoreTexture; }
