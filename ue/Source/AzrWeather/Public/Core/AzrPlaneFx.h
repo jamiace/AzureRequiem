@@ -102,9 +102,12 @@ struct BoomOnce { bool armed = false; double since = 99; bool Step(double speed,
 struct BoomFade
 {
 	double now = 0; bool bSoft = false, bBurst = false;      // bSoft＝正在補的淡出；bBurst＝上一格就是原本 3.9 秒那條
+	double down = -1; bool bOver = false;      // 從音速以上減速掉回來幾秒（−1＝不是）。網頁版那一格直接從 0 跳到 .35，機頭前整團白霧跳出來；這裡用 kRise 秒漸漸變濃，加速通過的樣子不變【1 秒是提案】
+	static constexpr double kRise = 1;
 	double Step(const PlaneState& s, double Since, double dt)
 	{
-		PlaneState Still; const double bu = BoomCone(Still, Since), slow = Clamp((s.speed / 340 - .9) / .06, 0, 1), pre = BoomCone(s, 99), to = std::max(pre, bu * slow), left = now * std::exp(-std::max(dt, 0.0) / .25);
+		const double m = s.speed / 340; if (m >= 1) { bOver = true; down = -1; } else if (bOver) { bOver = false; down = 0; } else if (down >= 0) down = m < .96 ? -1 : down + dt;
+		PlaneState Still; const double bu = BoomCone(Still, Since), slow = Clamp((s.speed / 340 - .9) / .06, 0, 1), pre = BoomCone(s, 99) * (down < 0 ? 1 : Smooth(0, 1, down / kRise)), to = std::max(pre, bu * slow), left = now * std::exp(-std::max(dt, 0.0) / .25);
 		const bool bAsWas = slow >= 1 && (Since < .12 || bBurst); bSoft = !bAsWas && left > to; bBurst = slow >= 1 && !bSoft && bu > 0 && bu >= pre;
 		return now = bSoft ? left : to;
 	}
