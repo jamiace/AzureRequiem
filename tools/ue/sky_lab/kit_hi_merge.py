@@ -18,4 +18,7 @@ g=(im[...,1]/255.).astype('f4')**2; k=(~m).astype('f4'); num=np.zeros_like(g); d
 r=g.copy(); left=m.copy()
 for s in (4,12,40):
     a=nd.gaussian_filter(g*k,s,mode='wrap'); b=nd.gaussian_filter(k,s,mode='wrap'); w=left&(b>.08); r[w]=a[w]/b[w]; left&=~w
-im[...,1]=np.round(np.sqrt(np.clip(r,0,1))*255); print('改了幾成',m.mean(),'沒補到',left.mean()); Image.fromarray(im).save(sys.argv[5],compress_level=1)
+im[...,1]=np.round(np.sqrt(np.clip(r,0,1))*255); 
+# 下層雲頂的小凹坑：取樣點落在稀薄處，讀到刺眼的亮色 → 遠看是一小道白痕。比附近平均亮太多的壓回來（正常的雲最多比附近亮 20 左右）
+g=im[...,1].astype('f4'); lw=(z<1420).astype('f4'); m=nd.gaussian_filter(np.minimum(g,175)*lw,24,mode='wrap')/np.maximum(nd.gaussian_filter(lw,24,mode='wrap'),1e-3); d=g-m
+im[...,1]=np.clip(np.round(np.where((lw>0)&(d>22),m+22+12*np.tanh((d-22)/40),g)),0,255); print('沒補到',left.mean()); Image.fromarray(im).save(sys.argv[5],compress_level=1)
