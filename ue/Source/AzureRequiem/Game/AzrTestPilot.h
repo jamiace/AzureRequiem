@@ -32,7 +32,8 @@ public:
     const StingrayDirector& z = *s.s2; Vector3 to; to.subVectors(z.pos, a.pos()).addScaledVector(z.fwd, -Keep); to.y += Up * Keep; const double ahead = to.dot(z.fwd);
     Vector3 aim(to); aim.addScaledVector(z.vel, clamp(to.length() / 150, 5, 12));
     // azr.AnzuFaceBeam：充能到開火後 12 秒，機頭轉去看光束上離 ANZU 幾公尺的地方，像真的玩家會看的方向（不然光束常常往畫面外射）
-    if (Beam > 0) { if (z.beam.charge > .3 || z.beam.firing) seeUntil = s.time + 12; if (s.time < seeUntil && s.time > seeUntil - 13) { aim.subVectors(z.pos, a.pos()).addScaledVector(z.beam.dir, Beam); aim.y -= .06 * aim.length(); } }
+    if (Beam > 0) { if (z.beam.charge > .05 || z.beam.firing) seeUntil = s.time + 12; if (s.time < seeUntil && s.time > seeUntil - 13) { aim.subVectors(z.pos, a.pos()).addScaledVector(z.beam.dir, Beam); aim.y -= .06 * aim.length(); aim.normalize();
+      const double off = Off(aim), k = off > .15 ? .15 / off : 1; Vector3 f(a.state.fwd); f.multiplyScalar(1 - k).addScaledVector(aim, k); aim.copy(f); } }      // 慢慢轉過去，不側翻
     Steer(aim.normalize(), true); Speed(z.vel.length() + clamp(ahead / 8, -60, 200));
   }
 
