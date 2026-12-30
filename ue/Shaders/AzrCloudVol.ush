@@ -300,8 +300,8 @@ float AzrVol_LightExt(float3 m, float3 L, float run, float pix, AZRV_ARGS)
 float AzrVol_FireHG(float g, float c) { const float x = max(1.0 + g * g - 2.0 * g * c, 1e-4); return 0.0795775 * (1.0 - g * g) / (x * sqrt(x)); }
 // K＝往火光走幾步，看低雲擋掉多少（0＝這裡在低雲上面，沒有東西擋）
 // far＝0～1，遠處才大於 0：遠處一步 60～120 m，取樣點落在雲面裡面多深是每個像素自己抽的，抽到淺的全亮、抽到深的全暗，雲牆變成一格一格亮暗交錯的方格，還會跳（12-30 雲端 17:45，
-//   查證退件）。真正照得到、看得到的只有最外面那一層，所以遠處一律當成在雲面往裡 AZRD_FIRE_SKIN 公尺來算【提案】
-#define AZRD_FIRE_SKIN 25.0
+//   查證退件）。遠處一律當成在雲面往裡 AZRD_FIRE_SKIN 公尺來算，抽到淺的、深的都一樣。45＝雲牆的平均亮度跟以前隨便抽的一樣（167、169）；只擋深的、不管淺的試過：25 太亮又平、50 格子回來一半、80 等於沒改【提案】
+#define AZRD_FIRE_SKIN 45.0
 float3 AzrVol_FireK(float3 m, float3 d, int K, float far, AZRV_ARGS)
 {
 	const float3 v = AzrDisFireAt - m; const float r2 = max(dot(v, v), 1.0); const float3 L = v / sqrt(r2); float od = 0.0, t = 0.0, st = 100.0 / 3.0;
@@ -309,8 +309,8 @@ float3 AzrVol_FireK(float3 m, float3 d, int K, float far, AZRV_ARGS)
 	// 往爆心這 233 m 裡，推的量幾乎一樣：換一次座標，三步都在推開以前的雲裡走，不用每一步再問三次「被推到哪」。那裡沿著往爆心的方向拉長了 1＋o.c 倍，走的方向跟著拉長
 	float3 at = m, go = L, at2 = m; float cut = 0.0, gain = 1.0, pile = 0.0, cut2 = 0.0;
 	if (AzrDisN > 0 && K > 0) { const AzrDisPt o = AzrDis_Sum(m); at = m + o.d; cut = o.cut; gain = o.gain; go.x *= 1.0 + o.c; go.y *= 1.0 + o.c; pile = o.pile.z; if (pile > 0.0) { at2 = AzrDis_Pile(m, o); cut2 = AzrDis_PileCut(o, m.z); } }
-	float sink = 0.0;      // 這一點比「雲面往裡 25 m」深多少
-	AZRD_BRANCH if (K > 0 && far > 0.0) { float s = AzrVol_Raw(at, log2(B / AZRV_VOX), AZRV_PASS) - cut; if (pile > 0.0) s = max(s, AzrVol_Raw(AzrVol_Keep(at2), log2(B / AZRV_VOX), AZRV_PASS) - cut2); sink = far * max(s - AZRD_FIRE_SKIN, 0.0); }
+	float sink = 0.0;      // 這一點比「雲面往裡 45 m」深多少（比較淺就是負的）
+	AZRD_BRANCH if (K > 0 && far > 0.0) { float s = AzrVol_Raw(at, log2(B / AZRV_VOX), AZRV_PASS) - cut; if (pile > 0.0) s = max(s, AzrVol_Raw(AzrVol_Keep(at2), log2(B / AZRV_VOX), AZRV_PASS) - cut2); sink = far * max(s - AZRD_FIRE_SKIN, -AZRD_FIRE_SKIN); }
 	for (int k = 0; k < K; k++)
 	{
 		const float3 q = at + go * (t + 0.5 * st);
