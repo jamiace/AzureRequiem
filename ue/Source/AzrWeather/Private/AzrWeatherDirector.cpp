@@ -583,7 +583,9 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 		azrw::Params N = Target(); int32 Set = 0;
 		for (const FRow& R : Rows) if (R.Sky == GreyLook) N[R.Key] = GreySaved[R.Key];
 		for (const FRow& R : Rows) if (R.Sky == Look) { N[R.Key] = R.V; Set++; }
-		SetAllParams(N, true); ApplyCVarAB(TEXT("azr.CloudHigh"), 0, bGrey, OrigCloudHigh); GreyLook = Look;
+		SetAllParams(N, true); GreyLook = Look;
+		if (bGrey) { if (OrigCloudHigh < 0) OrigCloudHigh = CVarCloudHigh.GetValueOnGameThread(); CVarCloudHigh->Set(0, ECVF_SetByConsole); }      // 要用主控台的權限：啟動時、主控台設過的值，程式的權限蓋不掉
+		else if (OrigCloudHigh >= 0) { CVarCloudHigh->Set(OrigCloudHigh, ECVF_SetByConsole); OrigCloudHigh = -1; }
 		UE_LOG(LogAzrWeather, Display, TEXT("以前的陰雨天：換成第 %d 份的參數 %d 個（0＝還原成原本的）"), Look, Set);
 	}
 	if (bSunSwitched && !bSun) { EndTrueSun(); EndIsleShadow(); }
