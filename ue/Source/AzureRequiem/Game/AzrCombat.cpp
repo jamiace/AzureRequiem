@@ -29,11 +29,7 @@ namespace
 azrw::fx::P3 P(const Vector3& V) { return {-V.z, V.x, V.y}; }      // 網頁座標（東、上、南）→ 特效座標（北、東、上），公尺
 FVector D(const Vector3& V) { return FVector(-V.z, V.x, V.y); }
 Vector3 Mix(const Vector3& A, const Vector3& B, double T) { Vector3 O(A); O.lerp(B, T); return O; }
-/** 畫面上的姿態＝實際姿態＋High-G 多抬的那一點（GameView.ts:606） */
-azrw::plane::PlaneState Pose(const Aircraft& A)
-{
-	azr::AircraftState S; A.state.toCore(S); const double C = FMath::Cos(S.visPitch), N = FMath::Sin(S.visPitch); const azr::V3 F = S.fwd, U = S.up; S.fwd = azr::V3(F.x * C + U.x * N, F.y * C + U.y * N, F.z * C + U.z * N); S.up = azr::V3(U.x * C - F.x * N, U.y * C - F.y * N, U.z * C - F.z * N); return azrjet::ToPlane(S);
-}
+azrw::plane::PlaneState Pose(const Aircraft& A) { azr::AircraftState S; A.state.toCore(S); return azrjet::ToPlane(S); }      // High-G 多抬的角度在 ToPlane 裡加
 FQuat Facing(const azrw::plane::PlaneState& S) { return FRotationMatrix::MakeFromXZ(FVector(S.fwd.x, S.fwd.y, S.fwd.z), FVector(S.up.x, S.up.y, S.up.z)).ToQuat(); }
 FString Kind(const Aircraft& A) { return FString(UTF8_TO_TCHAR(A.def->id.c_str())); }
 }
