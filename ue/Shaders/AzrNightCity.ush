@@ -64,7 +64,9 @@ float3 AzrNC_Windows(AzrNC_In I, float bId, out float Vis)
 	float pg = min(occ * AzrNC_Tail(hg.x, 1.8), 0.92), pc = lerp(pg, 0.82, floorOn);
 	float kFar = smoothstep(0.45, 1.1, max(I.eu / cw, I.ev / ch)), lv = max(0.0, log2(max(max(I.eu / (cw * gs.x), I.ev / (ch * gs.y)) * 2.2, 1.0))), l0 = floor(lv);
 	// 遠看：平均亮度（一扇窗平均亮 .46）
-	float3 Far = lerp(AzrNC_Spark(gc, bId, l0, occ, warm), AzrNC_Spark(gc, bId, l0 + 1.0, occ, warm), smoothstep(0.0, 1.0, lv - l0)) * I.left * lerp(1.0, 2.0, kFar); Vis = 1.0 - kFar;
+	// 牆幾乎側著看時，一條細縫裡擠進整面牆：用整棟的平均，不提亮，不然轉過去那一格會冒出一條亮線
+	float2 fw = float2(I.eu / cw, I.ev / ch), fm = float2(I.eu, I.ev); float side = smoothstep(2.5, 6.0, max(fm.x, fm.y) / max(min(fm.x, fm.y), 1e-3)), up = smoothstep(0.45, 1.1, min(fw.x, fw.y)) * (1.0 - side);
+	float3 Far = lerp(lerp(AzrNC_Spark(gc, bId, l0, occ, warm), AzrNC_Spark(gc, bId, l0 + 1.0, occ, warm), smoothstep(0.0, 1.0, lv - l0)), AzrNC_Kelvin(warm) * (occ * 0.46), side) * I.left * (1.0 + up); Vis = 1.0 - kFar;
 	[branch] if (kFar >= 1.0) return Far;
 	// 一扇窗
 	float4 h = AzrNC_H4(cell + bId * float2(1.13, 2.71)), k = AzrNC_H4(cell * 1.37 + bId * float2(7.9, 0.61) + 40.0);
@@ -75,14 +77,16 @@ float3 AzrNC_Windows(AzrNC_In I, float bId, out float Vis)
 		on = step(hq.x, pc) * step(hq.y, I.left - 1e-4) * step(h.x, 0.93); runB = lerp(0.35, 1.0, hq.z); 
 	}
 	float ct = off > 0.5 ? saturate(warm + (hf - 0.5) * 0.20 + (h.y - 0.5) * 0.06) : saturate(h.y < 0.40 ? lerp(0.0, 0.30, k.x) : h.y < 0.62 ? lerp(0.30, 0.62, k.x) : lerp(0.80, 1.0, k.x) - 0.25 * step(hb.y, 0.4));
-	float3 col = AzrNC_Kelvin(ct); float bri = off > 0.5 ? runB * lerp(0.62, 0.74, h.z) : 0.14 + 0.95 * h.z * h.z;
+	float3 col = AzrNC_Kelvin(ct); float bri = off > 0.5 ? runB * lerp(0.54, 0.68, h.z) : 0.14 + 0.95 * h.z * h.z;
 	if (off < 0.5 && k.y > 0.955) { col = float3(0.30, 0.46, 0.90); bri = 0.15; }      // 只開電視
 	// 窗簾：住家四成五拉上（光透過布，暗一點、帶布的顏色）、兩成五拉一半；辦公是百葉，拉下來一段
 	float cur = off > 0.5 ? step(1.0 - in01.y, k.z * k.z * 0.8) : k.z < 0.45 ? 1.0 : k.z < 0.70 ? step(frac(k.z * 37.0) < 0.5 ? in01.x : 1.0 - in01.x, 0.28 + 0.4 * h.w) : 0.0;
 	float3 cloth = off > 0.5 ? float3(0.62, 0.62, 0.60) : h.w < 0.60 ? float3(0.86, 0.76, 0.60) : h.w < 0.80 ? float3(0.86, 0.66, 0.54) : h.w < 0.88 ? float3(0.64, 0.72, 0.60) : float3(0.62, 0.70, 0.80);
 	float fold = 0.86 + 0.14 * sin(I.u * 6.5 + h.w * 20.0) * (1.0 - smoothstep(0.15, 0.45, I.eu)), inside = 0.82 * lerp(0.75, 1.12, in01.y);
 	[branch] if (cur < 0.5 && on > 0.5 && I.eu < 0.5) inside = lerp(AzrNC_Room(in01 * float2(cw, ch), float3(cw, ch, off > 0.5 ? 14.0 : 9.0), I.D, k, off), inside, smoothstep(0.22, 0.5, I.eu));
-	float slab = L == 4 ? 1.0 - AzrNC_Line(in01.y * ch, 0.0, 1.5, I.ev) - AzrNC_Line(in01.y * ch, ch, 1.5, I.ev) : 1.0;      // 帷幕：13.2 m 一格其實是兩層樓，中間有樓板
+	float slab = L == 4 ? 1.0 - AzrNC_Line(in01.y * ch, 0.0, 1.5, I.ev) - AzrNC_Line(in01.y * ch, ch, 1.5, I.ev) : 1.0;
+	if (off > 0.5) slab *= 1.0 - 0.8 * saturate(AzrNC_Line(in01.x * cw, 0.0, 0.7, I.eu) + AzrNC_Line(in01.x * cw, cw, 0.7, I.eu));      // 直的窗框
+	// 帷幕：13.2 m 一格其實是兩層樓，中間有樓板
 	float3 near = col * bri * on * slab * lerp(inside.xxx, cloth * fold * lerp(1.05, 0.8, in01.y), cur) * 1.18 + off * (1.0 - on) * slab * float3(0.006, 0.008, 0.010) * step(0.02, I.left);      // 沒人的辦公室：走道燈、螢幕的一點光
 	return lerp(near, Far, kFar);
 }
