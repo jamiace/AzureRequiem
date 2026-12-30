@@ -26,15 +26,18 @@ public:
   }
 
   /** 拍第二關用（azr.AnzuFace）：跟在 ANZU 後面 Keep 公尺、低 Keep×.09 公尺，跟它平行飛（azr.AnzuFaceLow 改低幾成）：它就在畫面上半，不被自己的尾流擋住。負的＝高 .10 倍（近防雷射只掃比 ANZU 高的飛機，拍雷射用 -650） */
-  void Face(Sim& s, Aircraft& a, double Want, double Low = -1) {
+  void Face(Sim& s, Aircraft& a, double Want, double Low = -1, double Beam = 0) {
     const double Keep = std::fabs(Want), Up = Want < 0 ? .10 : Low >= 0 ? -Low : -.09;
     dt = clamp(s.time - was, 1e-3, 0.1); was = s.time; sim = &s; ac = &a; if (!s.s2 || !s.s2->hull || s.cine() || s.s2->sinking) return;
     const StingrayDirector& z = *s.s2; Vector3 to; to.subVectors(z.pos, a.pos()).addScaledVector(z.fwd, -Keep); to.y += Up * Keep; const double ahead = to.dot(z.fwd);
-    Vector3 aim(to); aim.addScaledVector(z.vel, clamp(to.length() / 150, 5, 12)); Steer(aim.normalize(), true); Speed(z.vel.length() + clamp(ahead / 8, -60, 200));
+    Vector3 aim(to); aim.addScaledVector(z.vel, clamp(to.length() / 150, 5, 12));
+    // azr.AnzuFaceBeam：充能到開火後 12 秒，機頭轉去看光束上離 ANZU 幾公尺的地方，像真的玩家會看的方向（不然光束常常往畫面外射）
+    if (Beam > 0) { if (z.beam.charge > .3 || z.beam.firing) seeUntil = s.time + 12; if (s.time < seeUntil && s.time > seeUntil - 13) { aim.subVectors(z.pos, a.pos()).addScaledVector(z.beam.dir, Beam); aim.y -= .06 * aim.length(); } }
+    Steer(aim.normalize(), true); Speed(z.vel.length() + clamp(ahead / 8, -60, 200));
   }
 
 private:
-  Sim* sim = nullptr; Aircraft* ac = nullptr; double was = 0, dt = 1. / 60, sP = 0, sR = 0, sY = 0, thr = .5, shotAt = -9; int leg = 0;
+  Sim* sim = nullptr; Aircraft* ac = nullptr; double was = 0, dt = 1. / 60, sP = 0, sR = 0, sY = 0, thr = .5, shotAt = -9, seeUntil = -99; int leg = 0;
 
   double Off(const Vector3& dir) const { return jsm::acos(clamp(dir.dot(ac->state.fwd), -1, 1)); }
   static double Smooth(double x) { return smooth01(x); }
