@@ -22,6 +22,8 @@ import { BodyWater03 } from '../../../src/render/BodyWater03';
 import { loadD03Wlev } from '../../../src/world/d03Wlev';
 import { d03Struct } from '../../../src/world/d03Geo';
 import { M3_CENTER } from '../../../src/game/m3Geo';
+import { DJ_BRIDGE } from '../../../src/world/d03Bridge';
+import { terrainHeightSigned } from '../../../src/world/terrain';
 
 const [ASSETS, OUT, BOX] = process.argv.slice(2);
 const CELL = 4032, FAR = 16128, Q = CELL / 2;
@@ -183,8 +185,14 @@ async function main() {
     const R: any = new OuterRoads(() => undefined, 'body'); for (let k = 0; k < 600 && !R.ready; k++) await new Promise((r) => setTimeout(r, 50));
     const T = new Tiles('R'), F2 = new Tiles('K'), deck = onDeck(d03Struct().lines), seen = new Set<number[]>(); let off = 0;
     // 街巷：台64 高架已經有路面的地方不再疊一層；洞口附近跟著新的山坡
+    // 淡江大橋本身已經有橋面：街道資料裡同一條路（橋面高和貼水面各一份，連橋墩）不再疊一份，不然橋打斷了那裡還有路浮著
+    const DJ = DJ_BRIDGE, dup = (x: number, y: number, z: number) => {
+      let b = 80 * 80, at = -1; for (let i = 0; i < DJ.n; i++) { const d = (x - DJ.data[i * DJ.cols]) ** 2 + (z - DJ.data[i * DJ.cols + 1]) ** 2; if (d < b) { b = d; at = i; } }
+      if (at <= 0 || at >= DJ.n - 1) return false; const g = terrainHeightSigned(x, z); return g < 1 || y > g + 4;
+    };
+    let dj = 0;
     const street = (Q: number[][]) => {
-      { const c = [0, 1, 2].map((k) => (Q[0][k] + Q[1][k] + Q[2][k]) / 3); if (deck(c[0], c[1], c[2])) { off++; return false; } }
+      { const c = [0, 1, 2].map((k) => (Q[0][k] + Q[1][k] + Q[2][k]) / 3); if (deck(c[0], c[1], c[2])) { off++; return false; } if (dup(c[0], c[1], c[2])) { dj++; return false; } }
       const y = Q.map((v) => seen.has(v) ? v[1] : onSlope(v[0], v[1] + (mainDy(v[0], v[2], v[1], 1.5) ?? 0), v[2])); if (y.some((v) => v === null)) return false; Q.forEach((v, k) => { if (!seen.has(v)) { seen.add(v); v[1] = y[k]!; } }); return true;
     };
     if (R.ready) lap(detour(R.lines));
@@ -194,7 +202,7 @@ async function main() {
       eachMesh(g, (m, W) => { m.updateMatrixWorld(true); const u = m.geometry.getAttribute('aUv'), f = m.geometry.getAttribute('aInfo');
         if (u) put(T, m, W, (i) => [u.getX(i), u.getY(i), f.getX(i), Math.min(200, f.getY(i)), f.getZ(i)], () => [1, 1, 1], false, () => [1, 720], undefined, street); else put(F2, m, W, () => [0, 0, 0, 0, 0], () => [0.254, 0.25, 0.231, 1], false, undefined, () => 0, street); });
     }
-    lap(`街巷疊在台64 路面上、不畫的 ${off} 個三角形`); let fine = 0; for (const m of [...T.m.values(), ...F2.m.values()]) fine += gradeMesh(m, true); lap(`洞口一帶的街巷切細 ${fine} 個三角形`); T.save(); F2.save();
+    lap(`街巷疊在台64 路面上、不畫的 ${off} 個三角形；淡江大橋重複的 ${dj} 個`); let fine = 0; for (const m of [...T.m.values(), ...F2.m.values()]) fine += gradeMesh(m, true); lap(`洞口一帶的街巷切細 ${fine} 個三角形`); T.save(); F2.save();
   }
   // ---- 內陸水面（河的上游段、湖、埤塘；海和大河是 Unreal 的海面，這裡不畫）
   if (!ONLY) {

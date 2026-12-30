@@ -35,6 +35,11 @@ def import_tex(path, dest, name):
     return x
 
 
+def photo_px(n):
+    """航照原圖的寬（PNG 檔頭）。不能問貼圖物件：串流還沒載進來時它回 32，運動場的線會整個淡掉"""
+    with open("%s/%s.png" % (PHOTO, n), "rb") as f: return int.from_bytes(f.read(24)[16:20], "big")
+
+
 def step_photos():
     """航照：BC1、sRGB、有 mip、可以串流（遠的只留小的那幾層）"""
     for k, n in enumerate(photos):
@@ -219,7 +224,7 @@ def step_materials():
         q = next((i for i in areas["items"] if i.get("photo") == n), None)
         if q is None: continue
         mi = bw.load_or_create(MAT + "/MI_S3S_" + n, U.MaterialInstanceConstant, U.MaterialInstanceConstantFactoryNew()); MEL.set_material_instance_parent(mi, sm); MEL.set_material_instance_texture_parameter_value(mi, "Photo", x)
-        MEL.set_material_instance_vector_parameter_value(mi, "PhotoBox", U.LinearColor(q["box"][0], q["box"][1], q["box"][2], q["box"][2] / x.blueprint_get_size_x() / 2)); MEL.update_material_instance(mi); EAL.save_loaded_asset(mi)      # a＝航照一格幾公尺（真實，地圖是 2 倍大）
+        MEL.set_material_instance_vector_parameter_value(mi, "PhotoBox", U.LinearColor(q["box"][0], q["box"][1], q["box"][2], q["box"][2] / photo_px(n) / 2)); MEL.update_material_instance(mi); EAL.save_loaded_asset(mi)      # a＝航照一格幾公尺（真實，地圖是 2 倍大）
 
 
 def same(n):
