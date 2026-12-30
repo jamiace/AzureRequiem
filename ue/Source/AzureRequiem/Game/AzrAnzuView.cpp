@@ -218,15 +218,15 @@ void FAzrAnzuView::Unveil(Sim& Sim, double Dt)
 /** CIWS 雷射。遠看至少有約 1.5 個畫素粗，不會斷成虛線；打完 .18 秒內變細收掉；砲口一顆小亮點，打中的地方一小撮火星 */
 void FAzrAnzuView::Lasers(Sim& Sim, double Dt, const FVector& EyeM)
 {
-	StingrayDirector& S = *Sim.s2; const double T = Sim.time; FX& X = Boom->Sim; L.Lasers.Reset();
+	StingrayDirector& S = *Sim.s2; const double T = Sim.time; FX& X = Boom->Sim; L.Lasers.Reset(); const double Blink = FMath::Max(.05, Dt * 2.5);      // 砲口亮點至少活過兩格，張數低也不會不見。往鏡頭挪 14 公尺（下面的 M），不然整顆埋在機身裡
 	const auto Wide = [&EyeM](const FVector& A, const FVector& B) { return FMath::Max3(2.6, FVector::Dist(EyeM, FMath::ClosestPointOnSegment(EyeM, A, B)) * .0060, FVector::Dist(EyeM, A) * .0055); };      // 照砲口的距離訂粗細【提案】：空戰的距離也看得見；另一頭在 9 公里外，不拿來算，不然朝自己射來的那道會粗到把鏡頭包住
 	for (FAnzuLook::FLaser& Z : Shots) Z.K -= Dt / .18; Shots.RemoveAll([](const FAnzuLook::FLaser& Z) { return Z.K <= 0; });
 	for (const auto& Z : S.lasers)
 	{
 		if (Z->until <= T) continue; const FVector A = U(Z->s), B = U(Z->e); const void* Id = Z.get(); const double Seed = double(GetTypeHash(Id) % 997) * .01, Fl = .85 + .15 * FMath::Sin(T * 71 + Seed * 40), Wr = Wide(A, B); L.Lasers.Add({A, B, Fl, Wr, Seed});
-		const double Q = FMath::Max(1.0, FVector::Dist(EyeM, A) / 900); X.Emit(azrw::fx::Fire, P(A), P(Vel), .05, 30 * Q * Fl, 30 * Q * Fl, .22, .5, 1, .6, 0); X.Emit(azrw::fx::Fire, P(A), P(Vel), .05, 11 * Q, 11 * Q, .85, .94, 1, 1, 0);
+		const double Q = FMath::Max(1.0, FVector::Dist(EyeM, A) / 900); const FVector M = A + (EyeM - A).GetSafeNormal() * 14; X.Emit(azrw::fx::Fire, P(M), P(Vel), Blink, 30 * Q * Fl, 30 * Q * Fl, .22, .5, 1, .6, 0); X.Emit(azrw::fx::Fire, P(M), P(Vel), Blink, 11 * Q, 11 * Q, .85, .94, 1, 1, 0);
 		if (Z->hit && T - Hits.FindRef(Id) > .06) { Hits.Add(Id, T); X.Sparks(P(B), 5, 70, .5, .3); X.Emit(azrw::fx::Fire, P(B), P(Rnd(6, -4, 6)), .12, 9, 16, .8, .9, 1, .9, 0); }
-		if (Z->until - T <= Dt * 1.5) Shots.Add({A, B, Fl, Wr, Seed});
+		if (Z->until - T <= FMath::Min(Dt * 1.5, .05)) Shots.Add({A, B, Fl, Wr, Seed});
 	}
 	for (const FAnzuLook::FLaser& Z : Shots) { FAnzuLook::FLaser Q = Z; Q.R *= .4 + .6 * Q.K; Q.K *= Q.K; L.Lasers.Add(Q); } if (Hits.Num() > 64) Hits.Reset();
 }
