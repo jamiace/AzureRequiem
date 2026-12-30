@@ -1,7 +1,6 @@
 // src/game/Sim.ts：整場戰鬥的模擬（實體、步進、傷害、擊毀、波次、目標選擇、核爆、作弊、演出凍結）
 //   實作在 AzrSim.cpp：目前接好「玩家一架、空場或打靶場」需要的部分，其餘只有宣告（清單見 AzrSim.cpp 開頭；第三關的部分不寫）。
-//   省略（第三關 D03）：m3（HasturDirector）、destructOn／centerGround／centerSlot／centerTop／registerCenter 的建築部分、
-//     tunnelBounce、hasturDodges（第一、二關永遠 false，保留函式回傳 false）、d03Ground、ysTrueAlly。
+//   第三關（D03）的分支在 AzrSimS3.cpp，關卡導演在 AzrHastur。
 //   省略（畫面）：PERF、perfRun、traceSection、STALL、TREE_BURN（第一、二關只有 reset）、viewDir 以外的鏡頭欄位。
 //   物件擁有權：pools（見 AzrSimTypes.h 開頭）；make<T>(…) 建立並放進 pool，回傳裸指標。
 #pragma once
@@ -10,6 +9,7 @@
 #include "AzrGround.h"
 #include "AzrDirector.h"
 #include "AzrStingray.h"
+#include "AzrHastur.h"
 #include "AzrSpecialWeapons.h"
 #include "AzrNukeShape.h"
 #include "AzrRecorder.h"
@@ -38,6 +38,7 @@ const std::map<std::string, int>& S2_TARGET_RANK();
 struct StoryRef {
   Director* d1 = nullptr;
   StingrayDirector* s2 = nullptr;
+  HasturDirector* m3 = nullptr;
   bool story() const;
   double firstWaveAt() const;
   double startAltitude() const;
@@ -103,7 +104,7 @@ public:
   StoryRef story;
   std::unique_ptr<Director> d1Owned;
   std::unique_ptr<StingrayDirector> s2;    // 網頁版 s2（null = 第一關）
-  // m3（第三關）省略
+  std::unique_ptr<HasturDirector> m3;      // 第三關任務（null = 其他關卡、地圖預覽）
   std::vector<Aircraft*> hitProxies;
   bool resupply = false;
   bool wave2Spawned() const { return wave >= 2; }
@@ -152,14 +153,26 @@ public:
   std::vector<Aircraft*> friendsOf(const Aircraft& ac) const;
   bool isCerbEscort(const Aircraft& ac);
   bool wingFeints(const Aircraft& victim);
-  bool hasturDodges(const Aircraft&, const Aircraft*) const { return false; }      // 第三關專用
+  /** 第三關友軍（地面防空、艦艇、僚機）打 Hastur 一律打不中 */
+  bool hasturDodges(const Aircraft& victim, const Aircraft* attacker) const { return m3 && &victim == m3->hastur && attacker && attacker->faction == "ally" && !attacker->isPlayer; }
   bool aceImmuneTo(const Aircraft& victim, const Aircraft* attacker);
   int enemiesRemaining() const;
   int enemiesOnField() const;
   void emit(SimEvent e);
-  /** 第一、二關：terrainHeightAt（第三關的會議中心建築省略） */
+  /** 地形＋橋＋建築＋國際會議中心的頂高（飛彈、子彈落點用） */
   double solidTop(double x, double y, double z) const;
   double sweepSolid(const Vector3& a, const Vector3& b, Vector3& out);
+  // ---- 第三關（AzrSimS3.cpp）
+  int centerSlot = -1;
+  double centerTop(double x, double z) const;
+  /** 玩家的隧道規則：外面飛的玩家（flyPlayer）由外面在撞地判定前呼叫 */
+  void tunnelNote(Aircraft& ac);
+  bool tunnelBounce(Aircraft& ac);
+private:
+  bool destructOn = false; double centerGround = 0;
+  void s3Structs(); void s3Release(); void d03Ground(); void s3Update(double dt);
+  void s3Blast(const Vector3& p, bool explosion, double size, double mpbm, bool missile, const Aircraft* hitUnit);
+public:
   void nuke(const Vector3& pos, Aircraft* owner = nullptr, double waveR = 4572, const WeaponDefinition* def = nullptr);
   struct Mushroom { Vector3 p; double t, next; Faction faction; Aircraft* owner; };
   std::vector<Mushroom> mushrooms;

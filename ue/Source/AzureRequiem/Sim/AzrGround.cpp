@@ -1,5 +1,4 @@
 // src/game/Ground.ts 的實作：島上的防空砲與飛彈車、我方 DDG-1000 三艘（逐行對照，比對見 tools/ue/story_parity_test.cpp）
-//   省略（第三關）：forceTarget／ysReach／m3Center、hasturDodges 的分支
 #include "AzrGround.h"
 #include "AzrSim.h"
 #include "AzrTerrain.h"
@@ -106,7 +105,8 @@ void updateGround(Sim& sim, double dt) {
     g.gunCd -= dt; g.samCd -= dt; g.reactT -= dt;
     const GroundWeaponParams& P = g.P();
     // 目標：射程內最近、看得到的敵機（艦艇的飛彈射程較遠）
-    Aircraft* best = nullptr; double bd = ship ? std::max(GP.ship.samRange, P.range) : P.range;
+    const double reach = ship ? std::max(GP.ship.samRange, P.range) : P.range;
+    Aircraft* best = nullptr; double bd = reach;
     for (Aircraft* a : sim.aircraft) {
       if (!a->active() || a->faction == g.faction) continue;
       const double d = a->pos().distanceTo(g.pos());
@@ -114,6 +114,9 @@ void updateGround(Sim& sim, double dt) {
       if (!lineOfSight(g.pos().x, g.pos().y + 12, g.pos().z, a->pos().x, a->pos().y, a->pos().z)) continue;
       best = a; bd = d;
     }
+    // 第三關 Yellow Sigh：被控制的友軍只攻擊指定的目標；目標是會議中心時不看視線
+    Aircraft* ft = g.forceTarget; const bool ftC = ft && ft->m3Center; const double ysK = ft ? g.ysReach : 1;
+    if (ft) best = ft->active() && ft->pos().distanceTo(g.pos()) < reach * ysK && (ftC || lineOfSight(g.pos().x, g.pos().y + 12, g.pos().z, ft->pos().x, ft->pos().y + 30, ft->pos().z)) ? ft : nullptr;
     if (best != g.target) { g.target = best; g.reactT = 2.5 / clamp(P.aggression, 0.2, 3); g.burst = 0; }
     if (!g.target) continue;
     Aircraft& t = *g.target;
@@ -124,7 +127,7 @@ void updateGround(Sim& sim, double dt) {
     if ((ship || g.kind == "aagun") && dist < (ship ? GP.ship.range : GP.aagun.range)) {
       if (g.burst > 0) {
         g.burst -= dt;
-        const bool clear = firePathClear(g.pos(), t, clamp(dist / GUN().bulletSpeed, 0, 3));      // 砲彈會打進山坡就不開火（冷卻照走）
+        const bool clear = ftC || firePathClear(g.pos(), t, clamp(dist / GUN().bulletSpeed, 0, 3));      // 砲彈會打進山坡就不開火（冷卻照走）
         while (g.gunCd <= 0) { g.gunCd += 1.0 / 12; if (clear) fireShell(sim, g, t, P.accuracy); }
       } else if (g.gunCd <= -1.2 / clamp(P.aggression, 0.1, 3)) {
         g.burst = 0.8 + 1.2 * clamp(P.aggression, 0, 1);      // 越積極，每次點放越久、間隔越短
@@ -132,9 +135,9 @@ void updateGround(Sim& sim, double dt) {
       } else g.gunCd = std::min(g.gunCd, 0.0);
     }
     // ---- 地對空飛彈（發射車、艦艇）：一次只有一枚在空中；間隔依積極度
-    const double samRange = ship ? GP.ship.samRange : g.kind == "sam" ? GP.sam.range : 0;
+    const double samRange = (ship ? GP.ship.samRange : g.kind == "sam" ? GP.sam.range : 0) * ysK;
     if (samRange > 0 && dist < samRange && dist > 600 && g.samCd <= 0 && !(g.samOut && g.samOut->alive)) {
-      if ((!t.isPlayer || sim.missilesOn(t) < sim.missileCapOnPlayer) && samPathClear(g, t)) {      // 路線會撞到山就不發射
+      if ((!t.isPlayer || sim.missilesOn(t) < sim.missileCapOnPlayer) && (ftC || samPathClear(g, t))) {      // 路線會撞到山就不發射
         g.samOut = launchSam(sim, g, t);
         g.samCd = 9 / clamp(P.aggression, 0.15, 3);
       }
@@ -153,6 +156,11 @@ void fireShell(Sim& sim, GroundUnit& g, Aircraft& t, double acc) {
   const double sigma = 7 / std::sqrt(-2 * jsm::log(1 - clamp(acc, 0.01, 0.95)));
   auto gauss = []() { const double u = mathRandom(), v = mathRandom(); return std::sqrt(-2 * jsm::log(u + 1e-9)) * jsm::cos(kPi * 2 * v); };
   aim.x += gauss() * sigma; aim.y += gauss() * sigma; aim.z += gauss() * sigma;
+  if (sim.hasturDodges(t, &g)) {      // 第三關友軍打 Hastur：砲彈從旁邊 12～35 m 擦過
+    const double a = mathRandom() - 0.5, b = mathRandom() - 0.5, c = mathRandom() - 0.5; Vector3 q(a, b, c), p; p.subVectors(aim, muzzle).normalize();
+    q.addScaledVector(p, -q.dot(p)); if (q.lengthSq() < 1e-6) q.set(0, 1, 0);
+    aim.addScaledVector(q.normalize(), 12 + mathRandom() * 23);
+  }
   aim.sub(muzzle).normalize();
   if (ship) { const double v = GROUND().ship.speed; g.state.vel.set(jsm::sin(g.yaw) * v, 0, -jsm::cos(g.yaw) * v); }
   Bullet b; b.pos = b.prev = muzzle; b.vel = aim.multiplyScalar(GUN().bulletSpeed).add(g.state.vel); b.owner = &g;
