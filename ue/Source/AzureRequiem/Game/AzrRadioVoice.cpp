@@ -1,6 +1,8 @@
 #include "Game/AzrRadioVoice.h"
 
 #include "Async/Async.h"
+#include "AudioDevice.h"
+#include "Engine/Engine.h"
 #include "Decoders/VorbisAudioInfo.h"
 #include "Game/AzrFlightSound.h"
 #include "Interfaces/IAudioFormat.h"
@@ -37,14 +39,14 @@ bool FAzrRadioVoice::play(const std::string& File, double Vol, double Glitch, st
 		if (bOk) { C->d.assign(Info.SampleDataSize / 2, 0); C->rate = Info.SampleRate; Ogg.ReadCompressedData(reinterpret_cast<uint8*>(C->d.data()), false, uint32(C->d.size() * 2)); } else UE_LOG(LogTemp, Warning, TEXT("無線電：%s 解不開"), *Name);
 		C->state.store(bOk ? 1 : 2, std::memory_order_release);
 	});
-	const double LV = Glitch > 0 ? FMath::Clamp(Glitch, 1.0, 3.0) : 0; Want.clip = C; Want.vol = Vol; Want.glitch = LV; Want.hiss = LV > 0 ? L->Sec + .3 : 0; Want.hissVol = Vol * (1 + .9 * (LV - 1)); Want.serial++; End = MoveTemp(OnEnd); Played++; Send(); return true;
+	const double LV = Glitch > 0 ? FMath::Clamp(Glitch, 1.0, 3.0) : 0; Want.clip = C; Want.vol = Vol; Want.glitch = LV; Want.hiss = LV > 0 ? L->Sec + .3 : 0; Want.hissVol = Vol * (1 + .9 * (LV - 1)); Want.serial++; End = MoveTemp(OnEnd); Left = L->Sec; Played++; Send(); return true;
 }
 
 void FAzrRadioVoice::radioStatic(double Sec, double Vol) { Want.clip.reset(); End = nullptr; Want.hiss = Sec; Want.hissVol = Vol; Want.serial++; Send(); }
 void FAzrRadioVoice::stop() { Want.clip.reset(); End = nullptr; Want.hiss = 0; Want.serial++; Send(); }
 void FAzrRadioVoice::setPaused(bool b) { Want.paused = b; Send(); }
 
-void FAzrRadioVoice::Tick()
+void FAzrRadioVoice::Tick(double Dt)
 {
-	if (!Want.clip || !Want.clip->ended) return; Want.clip.reset(); const std::function<void()> F = MoveTemp(End); End = nullptr; if (F) F();      // F 裡面可能馬上又叫 play
+	if (!Want.clip) return; if (!GEngine || !GEngine->GetMainAudioDevice().IsValid()) { if ((Left -= Dt) > 0) return; } else if (!Want.clip->ended) return; Want.clip.reset(); const std::function<void()> F = MoveTemp(End); End = nullptr; if (F) F();      // F 裡面可能馬上又叫 play
 }

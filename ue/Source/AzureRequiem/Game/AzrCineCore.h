@@ -1,9 +1,10 @@
 // 演出的鏡頭（開場的 Lumen 編隊、地獄犬登場）：移植自 src/main.ts 的 cineCamera、frameSubject。純 C++，不依賴 UE
 //   演出開始那一刻記下方向、編隊的中心和大小，之後鏡頭只看過了幾秒，跟著帶頭那架平移
-//   【待接】第二關的 anzu、repair 兩段在 cineCamera 開頭另有算法
+//   第二關的 anzu（登場）、repair（奈米修復）繞著 ANZU 轉；墜機那一段在 AzrCrashCam.h
 #pragma once
 #include "../Flight/AzrCameraCore.h"
 #include "../Sim/AzrSim.h"
+#include "../Sim/AzrStingray.h"
 #include "../Sim/AzrTerrain.h"
 
 namespace azrcine
@@ -33,7 +34,8 @@ public:
 	/** back：畫的這一格比模擬慢幾秒（負的）。沒有演出、或對象都不在了回傳 false，用原本的鏡頭 */
 	bool Frame(const azr::sim::Sim& sim, double back, double aspect, azr::CameraOut& out)
 	{
-		if (!sim.cine()) { bOn = false; return false; } const auto& c = *sim.cine(); std::vector<const azr::sim::Aircraft*> units; for (const auto* a : c.target) if (a->active()) units.push_back(a); if (units.empty()) return false;
+		if (!sim.cine()) { bOn = false; return false; } const auto& c = *sim.cine(); if (sim.s2 && (c.name == "anzu" || c.name == "repair")) { Boss(*sim.s2, c.name, c.t0, sim.time + back, back, aspect, out); return true; }
+		std::vector<const azr::sim::Aircraft*> units; for (const auto* a : c.target) if (a->active()) units.push_back(a); if (units.empty()) return false;
 		const azr::sim::Aircraft* lead = units[0]; for (const auto* a : units) if (a->isPlayer || a->pilot == "TYRANT") { lead = a; break; }
 		if (!bOn || Name != c.name || T0 != c.t0)
 		{
@@ -47,6 +49,15 @@ public:
 	}
 
 private:
+	/** 鏡頭只看過了幾秒，方向在開始那一刻記下，不跟著 ANZU 的航向晃 */
+	void Boss(const azr::sim::StingrayDirector& b, const std::string& name, double t0, double now, double back, double aspect, azr::CameraOut& out)
+	{
+		if (!bOn || Name != name || T0 != t0) { bOn = true; Name = name; T0 = t0; Fw = Vector3(b.fwd.x, 0, b.fwd.z); if (Fw.lengthSq() < 1e-6) Fw.set(1, 0, 0); Fw.normalize(); Rt = Vector3(-Fw.z, 0, Fw.x); }
+		const bool anzu = name == "anzu"; const double e = now - t0, u = Smooth(e, 0, anzu ? azr::sim::ANZU_CINE_SEC : 30), ang = anzu ? L(.55, 2.35, u) : .7 + .12 * std::max(0., e - 1.5 * (1 - std::exp(-e / 1.5))), D = anzu ? L(1125, 940, u) : L(850, 650, u);
+		const double el = (anzu ? L(14, 22, u) : L(24, 16, Smooth(e, 0, 60))) * 3.14159265358979323846 / 180, f = std::cos(ang) * D * std::cos(el), s = std::sin(ang) * D * std::cos(el); const Vector3 c(b.pos.x + b.vel.x * back, b.pos.y + b.vel.y * back, b.pos.z + b.vel.z * back);
+		out.fovDeg = 50; const Vector3 at(c.x + Fw.x * f + Rt.x * s, c.y + D * std::sin(el), c.z + Fw.z * f + Rt.z * s);
+		if (anzu) Look(out, at, Vector3(c.x + Fw.x * 120, c.y + 20, c.z + Fw.z * 120), aspect, L(.3, .22, u), L(.24, .3, u)); else Look(out, at, Vector3(c.x, c.y + 30, c.z), aspect, 0, .04);
+	}
 	bool bOn = false; std::string Name; double T0 = 0, R = 0; Vector3 Fw, Rt, Off;
 };
 }  // namespace azrcine
