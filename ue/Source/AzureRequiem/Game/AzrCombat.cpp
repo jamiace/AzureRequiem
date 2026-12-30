@@ -172,6 +172,7 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 	StepResupply(Air); StepRadio(Dt); Sim->step(Dt); if (Range) Range->update(Dt); else if (!Radio) StepBgm();      // 有腳本：換曲由劇情的 music 事件決定，不再另外算
 	HasturFollow();
 	if (Radio && !bDead && Me.pos().distanceToSquared(Vector3(Air.pos.x, Air.pos.y, Air.pos.z)) > 1e-9) Me.state.toCore(Air);      // 劇情帶著飛：外面那架跟著
+	if (Me.frozenVel && Sim->frozen(Me)) { Me.state.toCore(Air); const Vector3& V = *Me.frozenVel; Air.vel = azr::V3(V.x, V.y, V.z); }      // 演出中自機停在空中：Sim 把速度當 0（給前置量用），外面那架要留著原本的速度，不然演出一結束就失速（Sim.ts 981 存起來、解凍還原）
 	if (Sim->playerMoved) { Sim->playerMoved = false; bTook = true; Paths.Reset(); }
 	AnzuTest(); HasturTest(); if (Stage3.IsOpen()) { static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("AzrStage3Test")); if (bTest) Stage3.Test(*Sim, Dt); Stage3.Sync(*Sim); }
 	Events(); if (Units.IsValid()) Units->Step(*Sim, Dt, Boom.Get()); if (InBattle()) { StepEnd(); Planes(Dt); }
