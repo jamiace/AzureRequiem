@@ -18,7 +18,7 @@ static TAutoConsoleVariable<int32> CVarTrailThin(TEXT("azr.TrailThin"), 0, TEXT(
 
 // 網頁版的閃光 .35 秒就熄，火球還會再亮兩秒，海面卻先全黑（查證 12-30 指出）
 static TAutoConsoleVariable<float> CVarFireSea(TEXT("azr.FireSea"), 0.f, TEXT("海面的光跟著火球一起暗：0＝照網頁版（閃光 .35 秒熄掉，海就黑了）；1＝火球最亮時和閃光一樣亮，之後照火球剩下多少火一起暗【提案】"));
-static TAutoConsoleVariable<float> CVarFireSmoke(TEXT("azr.FireSmoke"), 0.f, TEXT("黑煙朝火的那一面被照亮：0＝不照（網頁版也沒有，它的煙是固定的灰）；數字＝火比「畫面剛好白」亮幾倍，試 8【提案】"));
+static TAutoConsoleVariable<float> CVarFireSmoke(TEXT("azr.FireSmoke"), 0.f, TEXT("黑煙朝火的那一面被照亮：0＝不照（網頁版也沒有，它的煙是固定的灰）；數字＝火比「畫面剛好白」亮幾倍，試 5；飛彈尾煙不照【提案】"));
 
 static const TCHAR* const WarmPuff = TEXT("爆炸、煙、水花、震波");
 static const TCHAR* const WarmArms = TEXT("曳光彈、飛彈尾焰和它照出來的光");
@@ -31,7 +31,7 @@ namespace
 double FireIn(int32 K, double Cell)
 {
 	static const float A[25] = {.051f, .061f, .068f, .068f, .060f, .054f, .053f, .048f, .041f, .029f, .019f, .014f, .010f, .007f, .004f, .002f}, B[25] = {.079f, .083f, .070f, .053f, .044f, .040f, .034f, .022f, .013f, .010f, .007f, .005f, .003f}, Big[25] = {.100f, .134f, .165f, .192f, .196f, .165f, .128f, .087f, .065f, .043f, .024f, .012f, .006f, .003f};
-	if (K < ExA || K > ExBig) return K == FireBall ? .21 : K == Flame ? .1 : .2;
+	if (K < ExA || K > ExBig) return K == FireBall ? .21 : K == Flame ? .1 : .6;      // 小火團又密又亮，用 .2 時船上的火照不亮旁邊的煙（12-30 夜裡拍過）
 	const float* T = K == ExA ? A : K == ExB ? B : Big; const int32 I = FMath::Clamp(int32(Cell), 0, 24); return FMath::Lerp(T[I], T[FMath::Min(I + 1, 24)], FMath::Clamp(Cell - I, 0.0, 1.0));
 }
 /** 網頁 fireballMesh 頂點用的雜訊（h31、vn3、fbm），火球表面往外鼓多少 */
@@ -151,7 +151,7 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 		{
 			const FVector At = P[J] / 100, Nm = ((At - O) / FMath::Max(Half, .1) - O.GetSafeNormal() * .6).GetSafeNormal(); double E = 0;
 			for (const FBlaze& B : Blaze) { const FVector To = B.P - CamM - O; const double D2 = To.SizeSquared(); E += B.W / (UE_DOUBLE_PI * D2 + B.W) * FMath::Clamp((To.GetSafeNormal() | Nm) * .6 + .4, 0.0, 1.0); }
-			C[J] = FLinearColor(float(FMath::Sqrt(FMath::Min(E, 1.0))), 0, 0, 0);
+			C[J] = FLinearColor(float(FMath::Sqrt(E * 12 / (1 + E * 30))), 0, 0, 0);      // 近的火球收住、遠的小火照得到：真的火比畫面白亮很多倍，等比算的話船上的火只照得出全黑（12-30）【提案】
 		}
 	};
 	const auto Quad = [&](int32 V) { I.Append({V, V + 1, V + 2, V, V + 2, V + 3}); };
@@ -188,7 +188,7 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	{
 		if (Q.B) { Burst(*Q.B); continue; }
 		const Puff& S = *Q.Q; const FVector O = Rel(S.p); const double Cs = FMath::Cos(S.rot) * Q.Half, Sn = FMath::Sin(S.rot) * Q.Half; const FVector Y = Up * -Cs + Rt * Sn; FVector X = Rt * Cs + Up * Sn; const double Id = (Q.K == Flame ? 18 : Q.K) + (S.ax.x != 0 || S.ax.y != 0 || S.ax.z != 0 ? .25 : 0); if (Q.K == Flame) X *= .5;      // 貼圖由上往下；火苗的格子是瘦長的。種類多 .25＝飛彈尾煙，材質看到就不做碰到東西的柔邊
-		const int32 V = Vert(O - X - Y, 0, 0, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O + X - Y, 1, 0, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O + X + Y, 1, 1, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O - X + Y, 0, 1, Id, S.cell, Q.A, S.r, S.g, S.b); Quad(V); if (SmokeK > 0 && Q.K <= ExBig) Glow(V, O, Q.Half);
+		const int32 V = Vert(O - X - Y, 0, 0, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O + X - Y, 1, 0, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O + X + Y, 1, 1, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O - X + Y, 0, 1, Id, S.cell, Q.A, S.r, S.g, S.b); Quad(V); if (SmokeK > 0 && Q.K <= ExBig && S.ax.x == 0 && S.ax.y == 0 && S.ax.z == 0) Glow(V, O, Q.Half);
 	}
 	for (const Spark& S : Sim.sparks)      // 火星：沿速度拉長 .075 秒，半寬 .5 m、遠處至少距離的 .0028 倍；近處最多 .005 倍（1080 條線約 9 點寬【提案】：網頁沒有上限，從鏡頭旁飛過會變成幾十點寬的白色粗棒）
 	{
