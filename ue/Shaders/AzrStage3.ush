@@ -49,6 +49,16 @@ float AzrS3_CovF(float u, float c, float w, float fw) { fw = max(fw, 1e-4); floa
 float AzrS3_DashW(float v, float on, float per, float fw) { fw = max(fw, 1e-4); return (floor((v + fw * 0.5) / per) * on + min(AzrS3_Mod(v + fw * 0.5, per), on) - floor((v - fw * 0.5) / per) * on - min(AzrS3_Mod(v - fw * 0.5, per), on)) / fw; }
 
 /** 地面：航照；頂點 a＝1 是岸壁（水泥） */
+/** 觀音山隧道洞口的坡面（導演 12-30 的照片）：K＝（南側乾草, 北側矮綠藤, 平台邊的樹籬）0～1。顏色是把兩張照片的坡面反算成反射率【提案】 */
+float3 AzrS3_PortalCover(float3 C, float3 K, float3 W)
+{
+	if (max(K.x, K.y) < 0.004) return C;
+	float2 q = W.xz + W.y * float2(0.7, 0.45); float px = max(length(ddx(q)), length(ddy(q))), a = AzrS3_RNoise(q * 0.06), b = AzrS3_RNoise(q * 0.27 + 5.3), c = AzrS3_RNoise(q * 1.1) * 0.6 + lerp(0.5, AzrS3_RNoise(q * 3.7 + 2.1), 1.0 - smoothstep(0.12, 0.35, px)) * 0.4, f = 0.72 + 0.56 * c;
+	float3 Dry = lerp(lerp(float3(0.285, 0.230, 0.050), float3(0.30, 0.240, 0.13), smoothstep(0.45, 0.75, a)), float3(0.15, 0.155, 0.030), smoothstep(0.52, 0.80, b * 0.65 + a * 0.35)) * f;
+	float3 Ivy = lerp(float3(0.060, 0.105, 0.030), float3(0.100, 0.142, 0.048), smoothstep(0.35, 0.75, b)) * (0.62 + 0.76 * c) * lerp(0.85, 1.12, a);
+	Ivy = lerp(Ivy, float3(0.030, 0.058, 0.014) * f, K.z * 0.8);
+	return lerp(lerp(C, Dry, K.x), Ivy, K.y);
+}
 float3 AzrS3_Ground(float3 Photo, float4 VC, float3 WCm)
 {
 	float3 W = AzrS3_Web(WCm);
@@ -56,7 +66,11 @@ float3 AzrS3_Ground(float3 Photo, float4 VC, float3 WCm)
 	// 航照一格 2 m（指定區 1 m），貼地飛會糊：近處疊草、土的細碎明暗，平均亮度不變（網頁版也疊近處的地表貼圖，留四分之一）【提案】
 	float px = max(length(ddx(W.xz)), length(ddy(W.xz))), dt = (AzrS3_RNoise(W.xz * 1.3) - 0.5) * 0.34 * (1.0 - smoothstep(0.35, 0.9, px)) + (AzrS3_RNoise(W.xz * 4.1 + 7.7) - 0.5) * 0.30 * (1.0 - smoothstep(0.10, 0.28, px)) + (AzrS3_RNoise(W.xz * 0.31 + 3.1) - 0.5) * 0.20 * (1.0 - smoothstep(1.5, 4.0, px));
 	Photo *= 1.0 + dt;
-	return lerp(min(Photo * AZR_S3_PHOTO, 0.8), float3(0.30, 0.295, 0.28) * (0.75 + 0.4 * n) * lerp(0.55, 1.0, smoothstep(-0.5, 1.5, W.y)), step(0.5, VC.a));
+	// 航照裡的樹和草偏灰藍：往葉子的綠拉、亮度不變（對照導演 12-30 給的觀音山照片）【提案】
+	float ly = dot(Photo, float3(0.2126, 0.7152, 0.0722)), veg = smoothstep(1.0, 1.10, Photo.g / max((Photo.r + Photo.b) * 0.5, 1e-3)) * (1.0 - smoothstep(0.14, 0.30, ly));
+	Photo = lerp(Photo, ly * 1.25 * float3(0.70, 1.15, 0.36), veg * 0.65);
+	Photo = AzrS3_PortalCover(min(Photo * AZR_S3_PHOTO, 0.8), 1.0 - VC.rgb, W);
+	return lerp(Photo, float3(0.30, 0.295, 0.28) * (0.75 + 0.4 * n) * lerp(0.55, 1.0, smoothstep(-0.5, 1.5, W.y)), step(0.5, VC.a));
 }
 
 // ---- 畫在地面上的主要道路（網頁版 d03Tex.ts 的 d3RoadRG、d3MarkData、d3Mark、d3Lamp；資料：tools/ue/stage3/roads.py）
@@ -256,6 +270,10 @@ float3 AzrS3_PortalPaint(float2 A, float2 B, float3 Sign, float Night, float Up,
 	if (k == 3.0) c = float3(0.60, 0.59, 0.56);
 	if (k == 4.0) c = float3(0.36, 0.35, 0.32);
 	if (k == 5.0) c = float3(0.22, 0.23, 0.24);
+	if (k == 6.0) c = float3(0.52, 0.54, 0.55);
+	if (k == 7.0) c = float3(0.50, 0.035, 0.02);
+	if (k == 8.0) { float2 q = abs(frac(A / float2(8.0, 4.0)) - 0.5), w = max(fwidth(A) / float2(8.0, 4.0), 1e-3); float j = max(smoothstep(0.5 - 0.02 - w.x, 0.5, q.x), smoothstep(0.5 - 0.035 - w.y, 0.5, q.y)); c = float3(0.27, 0.235, 0.19) * (1.0 - 0.35 * j) * (0.85 + 0.3 * AzrS3_RNoise(A * 0.3)); }
+	if (k == 9.0) { c = float3(0.2, 0.21, 0.21); if (Up < -0.5) { Screen = float3(1.0, 0.82, 0.55) * Night; return c; } }
 	Screen = c * float3(1.0, 0.6, 0.28) * Night * smoothstep(0.7, 0.95, Up);      // 朝上的標線、護欄頂：被路燈照到，和旁邊高架路面的光圈平均一樣亮
 	return c;
 }

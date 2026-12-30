@@ -521,10 +521,13 @@ void AAzrStage3Actor::Tick(float DeltaSeconds)
 		if (UMaterialParameterCollectionInstance* I = GetWorld()->GetParameterCollectionInstance(Data->Params)) I->SetVectorParameterValue(TEXT("S3Lights"), FLinearColor(float(Sub), float(City), float(Lamp), float(Shade)));
 		Night = Lamp;
 	}
-	double Gain = 1.0;
+	double Gain = 1.0, Seen = 0.0;
 	if (const APlayerCameraManager* Cam = TunnelDepth ? UGameplayStatics::GetPlayerCameraManager(this, 0) : nullptr)
-		if (const double In = TunnelDepth(Cam->GetCameraLocation()); In > 0.0) Gain += 2.2 * FMath::SmoothStep(15.0, 185.0, In) * (1.0 - 0.85 * Night);
+		if (const double In = TunnelDepth(Cam->GetCameraLocation()); In > 0.0) { Gain += 2.2 * FMath::SmoothStep(15.0, 185.0, In) * (1.0 - 0.85 * Night); Seen = FMath::SmoothStep(0.0, 120.0, In); }
 	EyeGain += float(Gain - EyeGain) * (1.f - FMath::Exp(-FMath::Min(DeltaSeconds, 0.25f) / (Gain > EyeGain ? 1.2f : 0.8f)));
+	// 白天站在外面看隧道裡是暗的（導演 12-30 的照片：北側洞裡畫面亮度約 8／255、南側約 57）；進洞後跟著眼睛適應變亮，夜裡不變。0.10【提案】
+	EyeSeen += float(Seen - EyeSeen) * (1.f - FMath::Exp(-FMath::Min(DeltaSeconds, 0.25f) / 0.6f));
+	if (Data && Data->Params) if (UMaterialParameterCollectionInstance* I = GetWorld()->GetParameterCollectionInstance(Data->Params)) I->SetVectorParameterValue(TEXT("S3Eye"), FLinearColor(FMath::Lerp(0.10f, 1.f, FMath::Max(float(Night), EyeSeen)), 0.f, 0.f, 0.f));
 	const FString Hide = CVarS3Hide.GetValueOnGameThread(); const double NearCm = CVarS3Near.GetValueOnGameThread() * 1e5;
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController(); FVector Eye = FVector::ZeroVector; FRotator Rot; if (PC) PC->GetPlayerViewPoint(Eye, Rot);
 	if (PC) { UpdateTrees(Hide.Contains(TEXT("T"), ESearchCase::CaseSensitive) ? FVector(0, 0, 1e12) : Eye, bTreesFirst); bTreesFirst = false; }

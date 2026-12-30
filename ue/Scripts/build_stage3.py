@@ -104,8 +104,8 @@ def uv(g, k):
     e = g.node(U.MaterialExpressionTextureCoordinate, -1900); bw.setp(e, "coordinate_index", k); return e
 
 
-def lights(g, mpc3):
-    e = g.node(U.MaterialExpressionCollectionParameter, -1900); bw.setp(e, "collection", mpc3); bw.setp(e, "parameter_name", "S3Lights"); return e
+def lights(g, mpc3, n="S3Lights"):
+    e = g.node(U.MaterialExpressionCollectionParameter, -1900); bw.setp(e, "collection", mpc3); bw.setp(e, "parameter_name", n); return e
 
 
 def finish(g, base, rough=0.9, spec=0.2, glow=None, n=None, keep=None, screen=None):
@@ -142,8 +142,11 @@ NIGHT = "smoothstep(0.02, -0.08, SunD.z)"      # 太陽下山後窗戶才亮
 
 def step_materials():
     mpc3 = bw.load_or_create(ROOT + "/MPC_AzrStage3", U.MaterialParameterCollection, U.MaterialParameterCollectionFactoryNew())
-    if not any(str(p.get_editor_property("parameter_name")) == "S3Lights" for p in mpc3.get_editor_property("vector_parameters")):
-        p = U.CollectionVectorParameter(); p.set_editor_property("parameter_name", "S3Lights"); p.set_editor_property("default_value", U.LinearColor(1, 1, 0, 0.3)); bw.setp(mpc3, "vector_parameters", [p]); EAL.save_loaded_asset(mpc3)
+    ps = list(mpc3.get_editor_property("vector_parameters")); have = [str(p.get_editor_property("parameter_name")) for p in ps]
+    for n, v in (("S3Lights", (1, 1, 0, 0.3)), ("S3Eye", (1, 0, 0, 0))):      # S3Eye.r：白天從外面看隧道裡，燈亮著的牆面剩幾成（眼睛還沒適應暗處）
+        if n in have: continue
+        p = U.CollectionVectorParameter(); p.set_editor_property("parameter_name", n); p.set_editor_property("default_value", U.LinearColor(*v)); ps.append(p)
+    if len(ps) > len(have): bw.setp(mpc3, "vector_parameters", ps); EAL.save_loaded_asset(mpc3)
     nos = no_state()
     white = EAL.load_asset(TEX + "/T_S3_" + photos[0])
     fac, facm, roof = atlas("facades", 19, True), atlas("facades_mask", 19, False), atlas("roofs", 8, True)
@@ -169,8 +172,8 @@ def step_materials():
     def ground(g):
         t = g.node(U.MaterialExpressionTextureSampleParameter2D, -1500); bw.setp(t, "parameter_name", "Photo"); bw.setp(t, "texture", white); bw.setp(t, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_COLOR); g.connect(uv(g, 0), "", t, ["UVs", "Coordinates", ""])
         tx = lambda n: g.texobj(EAL.load_asset(ROOT + "/City/" + n))
-        c = g.custom("地面", "float3 Gl; float3 C = AzrS3_Ground(P, float4(1, 1, 1, VA), W); C = AzrS3_MainRoad(C, W, S3L.z, Idx, Far, FarSampler, Rd, RdSampler, Mk, MkSampler, Gl); C = AzrA3_PortGround(C, W, %s, Pt, PtSampler, S3L.z, Gl); Glow = Gl; return C;" % PORTBOX,
-                     [("P", (t, "RGB")), ("W", wp(g)), vc(g)[1], ("S3L", (lights(g, mpc3), "")), ("Idx", tx("T_S3_RoadIdx")), ("Far", tx("T_S3_RoadFar")), ("Rd", tx("TA_S3_Road")), ("Mk", tx("TA_S3_Mark")), ("Pt", tx("T_S3_Port"))], F3, include=[S3, A3], outputs=[("Glow", F3)])
+        c = g.custom("地面", "float3 Gl; float3 C = AzrS3_Ground(P, float4(AzrS3_Lin(VC.rgb), VA), W); C = AzrS3_MainRoad(C, W, S3L.z, Idx, Far, FarSampler, Rd, RdSampler, Mk, MkSampler, Gl); C = AzrA3_PortGround(C, W, %s, Pt, PtSampler, S3L.z, Gl); Glow = Gl; return C;" % PORTBOX,
+                     [("P", (t, "RGB")), ("W", wp(g)), vc(g)[0], vc(g)[1], ("S3L", (lights(g, mpc3), "")), ("Idx", tx("T_S3_RoadIdx")), ("Far", tx("T_S3_RoadFar")), ("Rd", tx("TA_S3_Road")), ("Mk", tx("TA_S3_Mark")), ("Pt", tx("T_S3_Port"))], F3, include=[S3, A3], outputs=[("Glow", F3)])
         finish(g, c, spec=0.1, glow=pick(g, c, "Glow", F3))      # 逆光斜看時遠處的山不要發白
 
     # 建築、高架各兩份：完好的那份不讀狀態（和原本一樣快）；打壞的那一塊才換成 …Broken（燒黑、瓦礫色、熄燈、往下倒）
@@ -193,8 +196,8 @@ def step_materials():
 
     def tunnel(g):
         v = g.node(U.MaterialExpressionVertexColor, -1900); n = g.node(U.MaterialExpressionVertexNormalWS, -1800)
-        c = g.custom("隧道", "if (B.x > 49.5) { Keep = 1.0; Screen = 0.0; return AzrS3_PortalPaint(A, B, Texture2DSample(Sg, SgSampler, A).rgb, S3L.z, N.z, Screen); } float3 Te; float2 Sp; float On = step(0.5, VC.b); float3 L = float3(D, B.y); float3 C = AzrV3_TunnelColor(A, B.x, AzrS3_Web(W), float4(L, On), 0.0, Te, Sp); Keep = 1.0; Screen = 0.0; if (On > 0.5) { float K; Screen = AzrS3_TunnelLight(C, N, normalize(Cam - W), (Cam - W) * 0.01, L, AzrS3_Lin(VC.rgb).rg * 2.0 - 1.0, VA * 64.0, Sp, %s, K) + Te; Keep = K; } return C;" % NIGHT,
-                     [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("W", wp(g)), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("N", n), ("SunD", g.param("SunDirection")), ("VC", (v, "")), ("VA", (v, "A")), ("S3L", (lights(g, mpc3), "")), ("Sg", g.texobj(EAL.load_asset(ROOT + "/City/T_S3_Signs")))], F3, include=[S3, V3], outputs=[("Keep", F1), ("Screen", F3)])
+        c = g.custom("隧道", "if (B.x > 49.5) { Keep = 1.0; Screen = 0.0; return AzrS3_PortalPaint(A, B, Texture2DSample(Sg, SgSampler, A).rgb, S3L.z, N.z, Screen); } float3 Te; float2 Sp; float On = step(0.5, VC.b); float3 L = float3(D, B.y); float3 C = AzrV3_TunnelColor(A, B.x, AzrS3_Web(W), float4(L, On), 0.0, Te, Sp); Keep = 1.0; Screen = 0.0; if (On > 0.5) { float K; Screen = AzrS3_TunnelLight(C, N, normalize(Cam - W), (Cam - W) * 0.01, L, AzrS3_Lin(VC.rgb).rg * 2.0 - 1.0, VA * 64.0, Sp, %s, K) * Eye.r + Te * sqrt(Eye.r); Keep = K; } return C;" % NIGHT,
+                     [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("W", wp(g)), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("N", n), ("SunD", g.param("SunDirection")), ("VC", (v, "")), ("VA", (v, "A")), ("S3L", (lights(g, mpc3), "")), ("Eye", (lights(g, mpc3, "S3Eye"), "")), ("Sg", g.texobj(EAL.load_asset(ROOT + "/City/T_S3_Signs")))], F3, include=[S3, V3], outputs=[("Keep", F1), ("Screen", F3)])
         finish(g, c, 0.7, 0.2, keep=pick(g, c, "Keep", F1), screen=pick(g, c, "Screen", F3))
 
     def flat(g):

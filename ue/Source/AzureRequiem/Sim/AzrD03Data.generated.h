@@ -62,10 +62,10 @@ inline const std::vector<D03Tunnel>& D03_TUNNELS() {
 struct D03Portal { int bi, e; double F, s, top, s2, fill; bool north; };
 inline const std::vector<D03Portal>& D03_PORTALS() {
   static const std::vector<D03Portal> v = {
-    { 0, 0, 539.1216966181248, 1, 46, 0.55, 170, true },
+    { 0, 0, 539.1216966181248, 1, 95, 0.75, 170, true },
     { 0, 1, 229.58037326839468, 0.8, 32, 0.12, 1000000000, false },
     { 1, 0, 179.9212273560408, 0.8, 32, 0.12, 1000000000, false },
-    { 1, 1, 289.7494151664193, 1, 46, 0.55, 130, true },
+    { 1, 1, 289.7494151664193, 1, 95, 0.75, 130, true },
   };
   return v;
 }

@@ -31,6 +31,7 @@ function lamps(t: string): string {
   sub('if (hw >= 13.9 && uD3Lamp > 0.0) {', 'if (uD3Lamp > 0.0) {'); sub('float bl = al', 'float wS = hw < 6.0 ? sd : 1.0, wO = hw < 6.0 ? 1.0 - sd : 1.0; float bl = al');
   sub('float near = exp(-(al * al + ac * ac) / 882.0) + exp(-(bl * bl + ac * ac) / 882.0) + exp(-(alO * alO + acO * acO) / 882.0) + exp(-(blO * blO + acO * acO) / 882.0);', 'float near = wS * (exp(-(al * al + ac * ac) / 882.0) + exp(-(bl * bl + ac * ac) / 882.0)) + wO * (exp(-(alO * alO + acO * acO) / 882.0) + exp(-(blO * blO + acO * acO) / 882.0));');
   sub('0.66 * (exp(-(ac * ac) / 882.0) + exp(-(acO * acO) / 882.0))', '0.66 * (wS * exp(-(ac * ac) / 882.0) + wO * exp(-(acO * acO) / 882.0))'); sub('(1.0 - smoothstep(6.0, 20.0, fp));', '(1.0 - smoothstep(6.0, 20.0, fp)) * wS;');
+  sub('vLampE = float4(float3(1.0, 0.6, 0.28) * pool * 1.2 * uD3Lamp, head * uD3Lamp);', 'vLampE = float4(float3(1.0, 0.6, 0.28) * pool * 1.2 * uD3Lamp, 0.0);');      // 燈頭不畫在路面上（夜裡變成浮著的白色扁橢圓）：真的燈桿在 AzrStage3Detail
   return t;
 }
 const T = lamps(hl(body)).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).join('\n');
