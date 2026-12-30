@@ -126,6 +126,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAzrCloudCommon, )
 	SHADER_PARAMETER(float, MidPts)
 	SHADER_PARAMETER(float, MidShare)
 	SHADER_PARAMETER(float, RedoneOn)
+	SHADER_PARAMETER(FVector3f, KitSky)
 	SHADER_PARAMETER(FVector4f, DisA0)
 	SHADER_PARAMETER(FVector4f, DisB0)
 	SHADER_PARAMETER(FVector4f, DisA1)
@@ -903,7 +904,7 @@ FVector2D FillCommon(FAzrCloudCommon& C, const FVector& Cam, const TUniformBuffe
 	const FVector2D At(Cam.Y - G.In.WindM.Y, Cam.X - G.In.WindM.X);      // 東、北
 	C.CamM = FVector3f(FVector(At.X, At.Y, Cam.Z)); C.LookUp = G.In.LookUp;
 	C.SunDir = G.In.SunDir; C.FarNight = G.In.FarNight;
-	C.MidTight = CVarMidTight.GetValueOnRenderThread() != 0 ? 1.f : 0.f; C.MidPts = float(FMath::Clamp(CVarMidPts.GetValueOnRenderThread(), 4, 8)); C.MidShare = CVarMidShare.GetValueOnRenderThread() != 0 ? 1.f : 0.f; C.RedoneOn = G.In.Redone; C.HighOn = bHi2 ? G.In.High : FMath::Min(G.In.High, 1.f);
+	C.MidTight = CVarMidTight.GetValueOnRenderThread() != 0 ? 1.f : 0.f; C.MidPts = float(FMath::Clamp(CVarMidPts.GetValueOnRenderThread(), 4, 8)); C.MidShare = CVarMidShare.GetValueOnRenderThread() != 0 ? 1.f : 0.f; C.RedoneOn = G.In.Redone; C.KitSky = G.In.KitSky; C.HighOn = bHi2 ? G.In.High : FMath::Min(G.In.High, 1.f);
 	C.DisA0 = G.In.DisA[0]; C.DisB0 = G.In.DisB[0]; C.DisA1 = G.In.DisA[1]; C.DisB1 = G.In.DisB[1]; C.DisFireAt = G.In.DisFireAt; C.DisFire = G.In.DisFire; C.DisFireW = G.In.DisFireW; C.LampN = G.In.LampN; if (const int32 Test = CVarNukeTest.GetValueOnRenderThread()) { if (Test & 1) C.DisA0 = C.DisA1 = FVector4f(0, 0, 0, 0); if (Test & 2) C.DisFire = FVector3f::ZeroVector; } for (int32 I = 0; I < 4; I++) { C.LampAt[I] = G.In.LampAt[I]; C.Lamp[I] = G.In.Lamp[I]; }
 	C.View = ViewUB;
 	C.BlueNoise = CreateUniformBufferImmediate(GetBlueNoiseGlobalParameters(), EUniformBufferUsage::UniformBuffer_SingleDraw);

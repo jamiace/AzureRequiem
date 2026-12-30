@@ -126,6 +126,7 @@ void AzrP_Dis() { }
 #define AZRP_DISBACK
 #endif
 float RedoneOn;
+float3 KitSky;           // 舊陰雨天：當時的雲受多少天光（lux）
 float LookUp;           // 這份天空的低雲比當初調海平線時（雲底約 1,300 m）高幾公尺；0＝沒移高
 void AzrP_Events()
 {
@@ -715,6 +716,7 @@ float AzrP_Through(float3 q)
 	return ThrTex.SampleLevel(TauSmp, float3(p / AZRP_THRM, ((q.z - AZRP_THR0) / AZRP_THRH + 0.5) / 4.0), 0.0).r;
 }
 // 低雲這一點的天空光，加上散射兩次以上的陽光（直射一次的自己算，散射兩次以上的讀 VolSun，同 AzrVolSun_Media）。th＝上層雲、地平線、機影剩下幾成陽光
+#define AZRP_KITMAX 0.64       // VolV 的 a 開根號前最大多少（kit_look.py 的 KMAX）
 static float AzrPNear = 1.0;      // AzrP_LitAt 剛剛那一點離雲面多近（0～1），火光刻小鼓包用
 AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel, float3 d, float th)
 {
@@ -722,7 +724,14 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 #if AZR_DISTURB
 	if (AzrDisN > 0) o.Sky *= 1.0 + saturate(AzrDis_Sum(q).c) * AzrVolSun_Detail(pit, fc.y);      // 被推開的雲凹凸變寬，背光面只剩天光，看起來一整片平：壓扁幾成，小鼓包的明暗就加深幾成（最多 ±2 成）【提案】
 #endif
-	if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0); o.Sky += AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc)); }
+	// 舊陰雨天照原樣：當時雲底一團團的深淺是算在雲的顏色裡（AzrSkyKit.ush 的 Emissive、AlbedoRGB），不是光照出來的。每一格的那兩個數用原式算好存著：VolV 的 a＝天光那份、VolG1 的 b＝陽光的反照率（都是開根號；kit_look.py）
+	float kit = 1.0;
+	[branch] if (AzrVolRedoneOn < 0.0)
+	{
+		const float3 u = AzrVol_Uvw(q); const float a = VolV.SampleLevel(Smp, u, max(log2(pl / (2.0 * AZRV_VOX)), 0.0)).a, b = VolG1.SampleLevel(Smp, u, 0.0).b; kit = b * b;
+		o.Sky = float3(1.04, 0.99, 0.98) * (dot(KitSky, float3(0.2126, 0.7152, 0.0722)) * a * a * AZRP_KITMAX / AZR_SL_ALBEDO);
+	}
+	if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0) * kit; o.Sky += kit * AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc)); }
 	return o;
 }
 // 走完一條視線之後：剩下看不到的那一點補滿、加上雲和鏡頭之間的空氣。hz＝遠雲化進霧還剩幾成；tAP＝雲平均多遠

@@ -3,6 +3,7 @@
 雲形和鏡頭高度有關（低空、高空用不同的細節），所以要指定從多高看：camz（m）。每一格都假裝鏡頭在水平 far 公尺外，方向固定往北看。
 用法：python3 kit_volume.py <params.json（game_params 的輸出）> <輸出.npy> n=256 z0=500 nz=100 dz=72 camz=610 far=3000
 雲層下半用低空看的雲底（camz）、上半用高空看的雲頂（camhi），在 zlo～zhi 之間換：那一段兩邊都是實心的，接得起來。當時的雲從下面看和從上面看是兩套，固定的雲只能這樣各留看得到的那一面。
+look=1：另外存 <輸出>_look.npy [2][z][列][行]＝那一格的明暗（天光那份 ÷ 天空照度、陽光的反照率），已乘濃度，用時除以濃度。
 輸出 float16 [z][列＝AZRV 的 v][行＝u]，單位 1/m。座標轉法同 AzrCloudVol.ush AzrVol_Uvw。"""
 import json, os, sys, time
 import numpy as np
@@ -24,8 +25,9 @@ void vol(uint3 id : SV_DispatchThreadID)
 	float cz = lerp(E[3], E[8], smoothstep(E[9], E[10], m.z)); float3 cam = float3(m.y - E[4], m.x, cz) * 100.0, rel = float3(E[4], 0.0, m.z - cz) * 100.0, sunW = float3(E[5], E[6], E[7]);
 	FT2 Map = {}, Map2 = {}; Map2.d = 1; FT3 Shape = {}, Detail = {}; Detail.d = 1; float2 w = float2(0, 0);
 	AzrKit_FarReset(false); float e = 0.0; float3 cd = AzrKit_CD(K, rel, cam, w, Map, Map2, S);
-	if (cd.x > 0.0) e = AzrKit_Media(P, K, rel, cam, w, cd, Map, Map2, S, Shape, S, Detail, S, 0.0, sunW, 0.0).Extinction;
-	OutV[id.x * nz + id.y] = m.z < 0.6 * K.ABaseM ? 0.0 : e;
+	float3 L = float3(0.2126, 0.7152, 0.0722); float a = 0.0, b = 0.0;
+	if (cd.x > 0.0) { AzrCloudUEOut M = AzrKit_Media(P, K, rel, cam, w, cd, Map, Map2, S, Shape, S, Detail, S, 0.0, sunW, 0.0); e = M.Extinction; if (e > 1e-6) { a = dot(M.Emissive, L) / (e * 0.1); b = dot(M.AlbedoRGB, L); } }
+	if (m.z < 0.6 * K.ABaseM) e = 0.0; uint q = (id.x * nz + id.y) * 3; OutV[q] = e; OutV[q + 1] = e > 0.0 ? a : 0.0; OutV[q + 2] = e > 0.0 ? b : 0.0;      // 濃度、這一格自己發的天光（÷ 天空照度）、陽光的反照率
 }
 """
 _C = {}
@@ -41,9 +43,9 @@ def work(a):
         b = lambda v: dev.create_buffer(element_count=v.size, struct_size=4, usage=U.shader_resource, data=np.ascontiguousarray(v))
         _C["t"] = dict(TexG=b(kr._gnd()), TexT=b(kr._thun()), **{t: b(np.load(f"{kr.CACHE}/{x}.npy")) for t, x in dict(TexM="m", TexB="b", TexH="h", TexS="s", TexD="d").items()})
     dev = _C["dev"]; nz = int(E[0]); n = len(xy); U = sp.BufferUsage
-    o = dev.create_buffer(element_count=n * nz, struct_size=4, usage=U.unordered_access | U.copy_source)
+    o = dev.create_buffer(element_count=n * nz * 3, struct_size=4, usage=U.unordered_access | U.copy_source)
     _C["k"].dispatch([n, nz, 1], vars=dict(E=dev.create_buffer(element_count=E.size, struct_size=4, usage=U.shader_resource, data=E), Px=dev.create_buffer(element_count=n, struct_size=8, usage=U.shader_resource, data=np.ascontiguousarray(xy)), OutV=o, **_C["t"]))
-    return o.to_numpy().view("f4").reshape(n, nz).astype("f2")
+    return o.to_numpy().view("f4").reshape(n, nz, 3).astype("f2")
 
 
 def shader():
@@ -62,11 +64,11 @@ def uv_of(e, n, L=87100.):
 
 if __name__ == "__main__":
     # ce、cn＝這一圈的中心（東、北 m）：接縫就在離它半圈（43 km）的地方；band＝接縫兩邊的雲慢慢換過去的寬度（m）
-    o = dict(n=256, z0=500., nz=100, dz=72., camz=610., camhi=6096., zlo=1170., zhi=1260., far=3000., ce=-5000., cn=-5000., band=5000., L=87100., sunaz=240.7, sunel=46.1); o.update({k: float(v) for k, v in (x.split("=") for x in sys.argv[3:])}); n, nz, L = int(o["n"]), int(o["nz"]), o["L"]
+    o = dict(n=256, z0=500., nz=100, dz=72., camz=610., camhi=6096., zlo=1170., zhi=1260., far=3000., look=0, ce=-5000., cn=-5000., band=5000., L=87100., sunaz=240.7, sunel=46.1); o.update({k: float(v) for k, v in (x.split("=") for x in sys.argv[3:])}); n, nz, L = int(o["n"]), int(o["nz"]), o["L"]
     t = open(sys.argv[1]).read().rstrip(); p = json.loads(t if t.endswith("]") else t + "]")[0]["p"]; kr.textures(); d, names = shader()
     E = np.zeros(260, "f4"); a, e = np.radians(o["sunaz"]), np.radians(o["sunel"]); E[:11] = [nz, o["z0"], o["dz"], o["camz"], o["far"], np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e), o["camhi"], o["zlo"], o["zhi"]]
     E[140:140 + len(names)] = [p.get("CloudRealKit" + k, kr.KIT.get(k, 0.)) for k in names]
-    cu, cv = uv_of(o["ce"], o["cn"]); g = (np.arange(n) + .5) / n; V = np.lib.format.open_memmap(sys.argv[2], "w+", "f2", (nz, n, n)); t0 = time.time(); b = o["band"] / L
+    cu, cv = uv_of(o["ce"], o["cn"]); g = (np.arange(n) + .5) / n; V = np.lib.format.open_memmap(sys.argv[2], "w+", "f2", (nz, n, n)); W = np.lib.format.open_memmap(sys.argv[2].replace(".npy", "_look.npy"), "w+", "f4", (2, nz, n, n)) if o["look"] else None; t0 = time.time(); b = o["band"] / L
     pos = lambda x, c: (x - c + .5) % 1      # 0～1，0 和 1 就是接縫
     jobs, meta = [], []
     for j, y in enumerate(g):
@@ -78,5 +80,5 @@ if __name__ == "__main__":
                 pu = pos(g[idx], cu) / b; wu = np.where(pu >= 1, 1., pu) if du == 0 else 1 - pu
                 jobs.append((d, E, q.astype("f4"))); meta.append((j, idx, (wu * wv * wu ** 0).astype("f4")))
     with get_context("spawn").Pool(int(os.environ.get("AZR_J", 4))) as P:
-        for i, r in enumerate(P.imap(work, jobs, chunksize=2)): j, idx, w = meta[i]; V[:, j, idx] += (r * w[:, None]).T.astype("f2")
+        for i, r in enumerate(P.imap(work, jobs, chunksize=2)): j, idx, w = meta[i]; V[:, j, idx] += (r[..., 0] * w[:, None]).T.astype("f2"); W is None or [W[c].__setitem__((slice(None), j, idx), W[c][:, j, idx] + (r[..., 0].astype("f4") * r[..., 1 + c] * w[:, None]).T) for c in (0, 1)]
     print("秒", round(time.time() - t0, 1), V.shape)

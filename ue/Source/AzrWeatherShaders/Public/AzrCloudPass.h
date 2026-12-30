@@ -45,6 +45,7 @@ struct FAzrCloudPassInput
 	FVector3f BlastRgb = FVector3f(0, 0, 0);
 	float BlastDust = 0.f;      // 塵土把火光散到整片天空多少
 	float LookUp = 0.f;      // 這份天空的低雲整片移高了幾公尺（tools/ue/cloud_vol/raise_sky.py）：海平線那圈雲和遠霧跟著移
+	FVector3f KitSky = FVector3f::ZeroVector;      // 舊陰雨天（Redone＝-1）：當時的雲受多少天光（lux，azrw::WebSkyIrradianceLux，同一張表）
 	float Redone = 1.f;      // 1＝這份天空有重做過的那兩處雲（只有第 0 份雲海）
 	float FlowT = 0.f;      // 雲隨時間變形：過了幾秒；0＝不變形，用沒有這個功能的那一份著色器
 	bool bFlowJump = false;      // 時間突然跳了：整份重算
