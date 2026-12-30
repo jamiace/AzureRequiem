@@ -70,6 +70,7 @@ void AAzrWeatherGameMode::InitGame(const FString& MapName, const FString& Option
 	SetVar(TEXT("azr.CloudVol"), TEXT("1")); SetVar(TEXT("azr.CloudHigh"), TEXT("1"));
 	if (!FParse::Param(FCommandLine::Get(), TEXT("AzrOldCloud"))) SetVar(TEXT("azr.CloudPass"), TEXT("1"));      // 快速雲；0.50.0 漏了這個，每格都把整個畫面的雲重算一次，FPS 只有 1。-AzrOldCloud＝比對用
 	SetVar(TEXT("r.AntiAliasingMethod"), TEXT("4")); SetVar(TEXT("r.TSR.RejectionAntiAliasingQuality"), TEXT("2"));      // 和錄影一樣；解析度在 AzrJetPawn 照視窗大小設
+	SetVar(TEXT("r.Water.SingleLayer.RefractionDownsampleFactor"), TEXT("2"));      // 5.9 的海水取水下的顏色和深度差一格，水面下的船邊會拿到背後天空的亮度，變成一排青色亮點。水下那張縮一半就沒有（12-30 雲端關開比過，第一關淺水邊看不出差別）【提案】
 	if (bPerf) { SetVar(TEXT("r.TSR.History.ScreenPercentage"), TEXT("200")); SetVar(TEXT("r.VSync"), TEXT("0")); }
 	SetVar(TEXT("t.MaxFPS"), bPerf ? TEXT("0") : TEXT("60"));      // 每秒最多 60 張，每張間隔才會一樣長（網頁版 src/main.ts:2084；導演的螢幕 240 Hz）。跟不上 60 時要不要再拉平，等 ROG 量過間隔
 	GAreScreenMessagesEnabled = false;

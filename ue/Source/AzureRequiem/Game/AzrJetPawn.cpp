@@ -138,13 +138,14 @@ bool AAzrJetPawn::DropMap(bool bStarting)
 	A->UseMap(3); if (AAzrStage3Actor* S3 = AAzrStage3Actor::Find(GetWorld())) S3->Destroy();
 	for (TActorIterator<AAzrOceanActor> It(GetWorld()); It; ++It) It->DropIsle();
 	if (bStarting) return true;
-	const double T0 = FPlatformTime::Seconds(); CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); FlushRenderingCommands(); UE_LOG(LogTemp, Display, TEXT("上一關的地圖收掉了，%.2f 秒"), FPlatformTime::Seconds() - T0); return true;
+	if (MissionMap() != 2) Combat.StockAnzu(false);      // 趁這次回收一起放掉
+	const double T0 = FPlatformTime::Seconds(); CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); FlushRenderingCommands(); UE_LOG(LogTemp, Display, TEXT("上一關的地圖收掉了，%.2f 秒，ANZU 的貼圖%s"), FPlatformTime::Seconds() - T0, FindObject<UObject>(nullptr, TEXT("/Game/AzrWeather/Anzu/T_Anzu_Base0.T_Anzu_Base0")) ? TEXT("還在") : TEXT("不在")); return true;
 }
 
 /** 換成這一關的島：第一關、自由飛行 7 座，第二關 6 座，第三關不用這些島，開那張城市地圖 */
 void AAzrJetPawn::OpenMap()
 {
-	const int32 Map = MissionMap(); AAzrIslandActor* A = AAzrIslandActor::Find(GetWorld());
+	const int32 Map = MissionMap(); AAzrIslandActor* A = AAzrIslandActor::Find(GetWorld()); if (Map == 2) Combat.StockAnzu(true);
 	const bool bOk = Map == 3 ? AAzrStage3Actor::Open(GetWorld()) != nullptr : A && A->UseMap(Map); UE_LOG(LogTemp, Display, TEXT("換成第 %d 關的島：%s"), Map, bOk ? TEXT("好了") : TEXT("失敗"));
 }
 
@@ -352,7 +353,7 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 		static double ShotFps = [] { double V = 2; FParse::Value(FCommandLine::Get(), TEXT("AzrTestShotFps="), V); return V; }(); static FString Dir = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrTestShots="), V); return V; }();
 		// -AzrTestCmd=檔案：雲端載入一次要十幾分鐘，所以開著不關。一輪拍到 -AzrTestSecs= 秒就停著等這個檔出現；裡面每行一個主控台指令，「run 時刻 每秒幾張 秒數 資料夾 [eye]」＝從頭再拍一輪，「quit」＝關掉
 		static const FString Cmd = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrTestCmd="), V); return V; }(); static double Secs = [] { double V = 10; FParse::Value(FCommandLine::Get(), TEXT("AzrTestSecs="), V); return V; }();
-		static double SkipSec = 0; static FString SkipTo;
+		static double SkipSec = 0; static FString SkipTo; static bool bStay = false;
 		static TArray<FString> Queue; static double Step = 0.0;      // Queue：排著還沒做的指令，一輪拍完才做下一行。Step：一格幾秒，要在遊戲這一拍以外設，在裡面設會被引擎還原（5.9）
 		if (!Cmd.IsEmpty() && (TestAt >= Secs || FPaths::FileExists(Cmd)))
 		{
@@ -363,10 +364,11 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 				TArray<FString> W; L.ParseIntoArrayWS(W); if (W.Num() == 0) continue; UE_LOG(LogTemp, Display, TEXT("測試指令：%s"), *L);
 				if (W[0] == TEXT("quit")) FPlatformMisc::RequestExit(false);
 				else if (W[0] == TEXT("skip") && W.Num() >= 2) { SkipSec = FCString::Atod(*W[1]); SkipTo = W.Num() > 2 ? W[2] : FString(); }      // skip 秒 [beam／aim／fire／sink]：下一次 run 先不畫，走這麼久（或走到 ANZU 開始充能、墜落為止）
+				else if (W[0] == TEXT("stay")) bStay = true;      // 下一次 run 接著上一段拍，不重新開始：同一刻換開關比對用
 				else if (W[0] == TEXT("run") && W.Num() >= 5)
 				{
 					ShotFps = FCString::Atod(*W[2]); Secs = FCString::Atod(*W[3]); Dir = W[4]; bTestEye = W.Num() > 5; TestEyeAt.Reset(); static const FDelegateHandle Begin = FCoreDelegates::OnBeginFrame.AddLambda([] { if (Step > 0.0) { FApp::SetFixedDeltaTime(Step); Step = 0.0; } }); Step = 1 / ShotFps; IFileManager::Get().MakeDirectory(*Dir, true);
-					if (AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(GetWorld())) Sky->SetParam(azrw::P::TimeHour, FCString::Atod(*W[1])); TestAt = 0; Respawn(false); if (SkipSec > 0) { double Went = 0; while (Went < SkipSec && !Combat.AnzuAt(SkipTo)) { if (!SimOnce()) break; Went += SimStep; azr::CameraOut Skipped; Combat.CineCamera(1, 16 / 9., Skipped); /* 演出的鏡頭要從頭跟著走 */ } Revive = 0; ScoutAt.Reset(); UE_LOG(LogTemp, Display, TEXT("測試：先走 %.1f 秒（%s）"), Went, *SkipTo); SkipSec = 0; } break;
+					if (AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(GetWorld())) Sky->SetParam(azrw::P::TimeHour, FCString::Atod(*W[1])); TestAt = 0; if (!bStay) Respawn(false); bStay = false; if (SkipSec > 0) { double Went = 0; while (Went < SkipSec && !Combat.AnzuAt(SkipTo)) { if (!SimOnce()) break; Went += SimStep; azr::CameraOut Skipped; Combat.CineCamera(1, 16 / 9., Skipped); /* 演出的鏡頭要從頭跟著走 */ } Revive = 0; ScoutAt.Reset(); UE_LOG(LogTemp, Display, TEXT("測試：先走 %.1f 秒（%s）"), Went, *SkipTo); SkipSec = 0; } break;
 				}
 				else GEngine->Exec(GetWorld(), *L);
 			}
@@ -673,6 +675,10 @@ bool AAzrJetPawn::Waiting()
 	StatusText = T.Replace(TEXT("\n"), TEXT("　")); StatusUntil = N.sec + 5;
 	if (!bDone && !GUsingNullRHI) return true;      // -nullrhi（雲端不畫畫面、整關快轉驗收）：沒有畫面可以預熱，等不到
 	bReady = true; StatusUntil = 0; UE_LOG(LogTemp, Display, TEXT("讀取完成：%.1f 秒，畫面最久停住 %.1f 秒"), N.sec - LoadStart, LoadWorst);
+	if (MissionMap() != 2 && Combat.StockAnzu(false))      // 開遊戲時為了預熱載過一次 ANZU：趁讀取畫面還蓋著就放掉，不等引擎自己收
+	{
+		const double T0 = FPlatformTime::Seconds(); CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); UE_LOG(LogTemp, Display, TEXT("回收 %.2f 秒，ANZU 的貼圖%s"), FPlatformTime::Seconds() - T0, FindObject<UObject>(nullptr, TEXT("/Game/AzrWeather/Anzu/T_Anzu_Base0.T_Anzu_Base0")) ? TEXT("還在") : TEXT("放掉了"));
+	}
 	if (bLaunchNext) { bLaunchNext = false; Launch(true); return false; }
 	if (Menu.IsValid() && Menu->Page() == EAzrPage::Loading) { ShowMenu(EAzrPage::Title); MenuSong = 0; }
 	else if (bFileStart) { Respawn(false); ShowTakeoffNotes(); }      // 自動測試沒有標題：島到這時才讀好，山的高度重看一次
