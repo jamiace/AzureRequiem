@@ -811,7 +811,7 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 		const float z = u.z * AZRV_H + AZRV_Z0, s0 = AzrVol_Dist(q, pl, P_VOL), sf = AzrP_FineP(q, s0, pl).x; const float3 oc = AzrOldC; const float2 w = float2((1.0 - smoothstep(1170.0, 1260.0, z)) * smoothstep(-0.08, 0.0, d.z), saturate((350.0 - s0) / 200.0));      // x＝看到的是雲底（從下往上看、又在交界以下）；從上往下看的一律用雲頂那張，不然雲海的凹處會混到雲底的顏色，一點一點
 		const float3 qs = q + d * (clamp(35.0 - sf, -200.0, 200.0) / max(abs(d.z), lerp(0.12, 0.5, oc.z)));      // 雲塔（oc.z）的側面是直的，視線平著看也很快就進去；平的雲海要照斜度走滿，不然每一點起步不同就讀到不同地方，變成細網點
 		// 斜著看時，畫面一點在雲面上是一條長的（遠處、貼著雲頂飛時長好幾百公尺）：沿著視線取四點平均，不然每一點讀到的紋路都不同，遠處的雲海會一粒一粒
-		const float fl = pl * min(1.0 / max(abs(d.z), 0.05), 12.0) * (1.0 - oc.z), hl = max(log2(max(pl, 0.25 * fl) / AZRP_OLDPX), 2.5 * oc.z); float4 h = 0.0;
+		const float fl = pl * min(1.0 / max(abs(d.z), 0.05), 12.0) * (1.0 - oc.z), hl = max(max(log2(max(pl, 0.25 * fl) / AZRP_OLDPX), 2.5 * oc.z), (1.0 - w.x) * clamp(log2(1.0 / (AZRP_OLDPX * AZRV_EXT * max(AZRV_DEN(q, pl), 0.02))), 0.0, 3.5)); float4 h = 0.0;      // 最後一項：雲頂淡的地方看得進去幾十公尺，紋路是那一段平均的，不是一條條細線
 		[branch] if (fl > 2.0 * AZRP_OLDPX) { [unroll] for (int k = 0; k < 4; k++) h += 0.25 * VolHi.SampleLevel(HiSmp, AzrVol_Uvw(qs + float3(d.xy * (fl * (0.25 * float(k) - 0.375)), 0.0)).xy, hl); } else h = VolHi.SampleLevel(HiSmp, AzrVol_Uvw(qs).xy, hl);
 		float up = 1.0; [branch] if (w.x > 0.0) up = AzrP_OldUp(AzrVol_Q(q), pl);
 		// 天光的顏色照當時的算式量的（kit_render 跑 AzrKit_Media，雷雨 14:30）：雲底幾乎是灰的，1,170～1,260 m 以上（換成從高空看的那一套）偏藍
@@ -1157,7 +1157,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		{
 		float pix = t * AzrVolK, soft = AzrVol_Soft(pix);
 		float lim = Fast < 0.5 ? 57.0 + 0.36 * (5.0 + soft) : 36.0 + 12.0 * (1.0 - smoothstep(0.8, 1.6, pix)) + 0.7 * max(pix - 8.0, 0.0);      // 雲面往外多遠還看得到東西：逐點量過（加了小鼓包之後，再往外濃度是 0；近處有薄水氣，多留 12 m）
-		if (AzrVolRedoneOn < 0.0) lim += AZRP_OLDUP;      // 細雲頂最多往外長這麼多
+		if (AzrVolRedoneOn < 0.0) lim += AZRP_OLDUP + 33.0;      // 細雲頂最多往外長這麼多
 		const bool bT = bThin && t > 150.0 && (Plane <= 0.0 || t > 600.0);
 		// 這一步的離雲面距離只用來決定跨不跨。上一個取樣點就在幾公尺外、而且夠深，就已經知道不會跨，不用再讀（Regroup 開時；2.0＝距離圖每公尺最多變幾公尺，離線 249 萬步用 1.35 沒有一步判錯）
 #if AZR_DISTURB
