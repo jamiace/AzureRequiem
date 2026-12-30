@@ -32,7 +32,9 @@ float3 AzrS3_DayFill(float3 B, float3 N, float4 S, float3 M, float K)
 static const float AZR_S3_PHOTO = 0.75;
 static const float AZR_S3_CITY = 0.65;      // 網頁版航照 Q_GAIN 是 1.3
 static const float AZR_S3_LAMPK = 1.7;      // 路燈照在路面：網頁版的底色是反射率 × 1.7，補回來【提案】
-static const float AZR_S3_STREETK = 3.1;      // 街道的路燈：光圈改成連續的以後，讓畫面上整條路的平均亮度等於網頁版（舊算式 × 9.0）；只有地標那組改這個數【提案】
+static const float AZR_S3_STREETK = 9.0;      // 街道的路燈照在路面：網頁版 OuterRoads.ts 的 9.0
+/** 網頁版的路面不經過色調曲線（toneMapped = false），算出來多亮畫面就多亮；Unreal 的曲線會把暗處壓得更暗。先反算回去，畫面上才和網頁版一樣亮、明暗差一樣（沒有反算時實拍：平均 71 對 105，明暗差 3.6 倍對 2.2 倍）。曲線用 ACES 近似式乘 0.6，和實拍對過 */
+float3 AzrS3_ToneInv(float3 w) { w = min(w, 0.8); const float3 a = 2.51 - 2.43 * w, b = 0.03 - 0.59 * w; return (sqrt(b * b + 0.56 * a * w) - b) / (2.0 * a) / 0.6; }
 float AzrS3_Mod(float x, float y) { return x - y * floor(x / y); }
 float2 AzrS3_Mod(float2 x, float y) { return x - y * floor(x / y); }
 float3 AzrS3_Web(float3 WCm) { return float3(WCm.y, WCm.z, -WCm.x) * 0.01; }
@@ -169,11 +171,12 @@ float3 AzrS3_Road(float2 UV, float3 Info, float3 WCm, float Lamp, out float3 Glo
 	Glow = 0.0;
 	if (Lamp > 0.0)
 	{
-		// 刻意和網頁版不同：網頁版街道這條（燈距 48 m、光圈窄）離線算出來沿路最亮是最暗的 4.7～6 倍，一格一格像棋盤；改用主要道路那一條（每側 32 m、兩側錯開、對面的光也算），沿路幾乎不起伏。小路照網頁版乘 0.7
-		float sd = u >= 0.0 ? 1.0 : 0.0, m = v / 32.0, al = (frac(m + 0.5 - sd * 0.5) - 0.5) * 32.0, aO = (frac(m + sd * 0.5) - 0.5) * 32.0, ac = hw - abs(u) - 1.5, acO = hw + abs(u) - 1.5, fc = max(fwU, 0.02);
-		float avg = 1.32 * (exp(-(ac * ac) / (882.0 + fc * fc)) + exp(-(acO * acO) / (882.0 + fc * fc)));
-		float pool = lerp(AzrS3_LampSide(al, ac) + AzrS3_LampSide(aO, acO), avg, smoothstep(18.0, 60.0, fwV)) * 0.3; pool = pool / (1.0 + 0.45 * max(pool - 1.0, 0.0)) * lerp(0.7, 1.0, step(13.9, hw));
-		Glow = c * float3(1.0, 0.6, 0.28) * pool * 1.2 * Lamp * AZR_S3_STREETK;
+		// OuterRoads.ts 303～308 逐行照搬，倍數也照網頁版 9.0（AZR_S3_STREETK）：看得出一盞一盞，不要改成整條路均勻發亮（網頁版 46.11 要修掉的就是那個）
+		float big = step(13.9, hw), sp = lerp(36.0, 48.0, big), sg = lerp(60.0, 200.0, big), sd = u >= 0.0 ? 1.0 : 0.0;
+		float al = (frac(v / sp - sd * 0.5 + 0.5) - 0.5) * sp, ac = hw - abs(u) - 1.5, sa = sp * sp * 0.1, al2 = al - sign(al) * sp;
+		float nearK = exp(-(al * al) / sa - (ac * ac) / sg) + exp(-(al2 * al2) / sa - (ac * ac) / sg);
+		float pool = lerp(nearK, exp(-(ac * ac) / sg) * sqrt(3.1416 * sa) / sp, smoothstep(sp * 0.4, sp * 1.25, fwV)) * 0.5 * lerp(0.7, 1.0, big);
+		Glow = AzrS3_ToneInv(c * float3(1.0, 0.6, 0.28) * pool * 1.2 * AZR_S3_STREETK) * Lamp;
 	}
 	return c;
 }
@@ -233,9 +236,11 @@ float3 AzrS3_City(float2 Loc, float Seed, float KRL, float WallH, float3 Wall, f
 			float run = lerp(AzrS3_BHash(float2(x0, flI + bId)), AzrS3_BHash(float2(x0 + 1.0, flI + bId)), xf * xf * (3.0 - 2.0 * xf)), on = step(1.0 - pFl, run * 0.8 + AzrS3_BHash(float2(bxI, flI) + bId) * 0.2);
 			float bri = 0.55 + 0.3 * AzrS3_BHash(float2(floor(xs * 0.5), flI) + bId * 1.7) + 0.15 * AzrS3_BHash(float2(bxI, flI) + bId * 2.9);
 			float2 cf = frac(float2(u / (16.0 * sc), v / 13.2)); float cell = lerp(0.75, 1.0, 1.0 - pow(abs(cf.x * 2.0 - 1.0), 3.0)) * lerp(0.72, 1.0, smoothstep(0.0, 0.9, cf.y));
-			// 引擎的外牆貼圖在大小兩層之間是一刀切（World 群組 MipFilter=point），網頁版是漸層（LinearMipmapLinear、aniso 8）：不補的話，飛近時整棟的窗燈會在一兩格內突然亮起來。自己取上下兩層混合
-			const float2 mx = gx * 4.0 + float2(8.0 / 128.0, 0.0), my = gy * 4.0 + float2(0.0, 8.0 / 128.0); const float la = max(length(mx), length(my)), lb = abs(mx.x * my.y - mx.y * my.x) / max(la, 1e-6), lod = log2(max(lb, la / 8.0) * 128.0), fl = frac(lod);
-			const float fmB = lerp(FacM.SampleGrad(FacMS, float3(tuv, lay), mx * exp2(-fl), my * exp2(-fl)).r, FacM.SampleGrad(FacMS, float3(tuv, lay), mx * exp2(1.0 - fl), my * exp2(1.0 - fl)).r, fl);
+			// 引擎的外牆貼圖（World 群組）在大小兩層之間是一刀切，網頁版是漸層加 aniso 8：不能靠引擎選層，飛近時整棟的窗燈會突然亮、熄。照 aniso 的算法自己沿長軸取最多 8 點，每點用三線性，大小連續變
+			float2 mx = gx * 4.0 + float2(8.0 / 128.0, 0.0), my = gy * 4.0 + float2(0.0, 8.0 / 128.0), mj = dot(mx, mx) > dot(my, my) ? mx : my;
+			float la = max(length(mj), 1e-5), lb = max(abs(mx.x * my.y - mx.y * my.x) / la, la / 8.0), lod = log2(max(lb * 128.0, 1.0)), nT = clamp(ceil(la / lb - 0.01), 1.0, 8.0), fmB = 0.0;
+			[loop] for (float iT = 0.0; iT < nT; iT += 1.0) fmB += FacM.SampleLevel(View.SharedTrilinearWrappedSampler, float3(tuv + mj * ((iT + 0.5) / nT - 0.5), lay), lod).r;
+			fmB /= nT;
 			float left = lt > 1.5 ? 1.0 : lt > 0.5 ? Bld.y : Bld.x;
 			lit = on * smoothstep(0.22, 0.55, fmB) * bri * cell * (left >= 1.0 ? 1.0 : step(AzrS3_BHash(float2(bxI * 1.37 + 5.1, flI * 0.71 + 2.3) + bId * 0.113), left - 1e-4));
 			Glow = lerp(float3(1.0, 0.82, 0.55), float3(0.92, 0.95, 1.0), step(0.7, frac(Seed * 31.7 + flI * 0.37 * step(0.5, frac(Seed * 7.1))))) * lit * Night * 0.55;
