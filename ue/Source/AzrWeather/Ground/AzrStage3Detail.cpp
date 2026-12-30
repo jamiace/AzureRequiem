@@ -326,12 +326,12 @@ void AAzrStage3Detail::Tick(float DeltaSeconds)
 			else
 			{
 				const FVector Mid = Data->ConferenceCm * .01; const int32 Q = I + 5 * FMath::RandHelper(3); const double Now = Boom->Sim.clock, Slot = FMath::FloorToDouble((Now + Q * 1.3) / 6), H1 = FSim::CellHash(Q * 35.0, 0, 0, Slot), H2 = FSim::CellHash(0, Q * 35.0, 0, Slot);
-				const double A = Q * 2.39996 + H1 * .9, Rad = FMath::Sqrt((Q + .5) / 15) * (.85 + .3 * H2); Boom->Sim.tone = FMath::Fmod(FMath::FloorToDouble(Now / 6) + Q / 5, 3.0) < .5 ? 1 : 0;      // 煙往東飄，出煙的中心往西讓 15 公尺；瓦礫東西約 190、南北約 120 公尺
+				const double A = Q * 2.39996 + H1 * .9, Rad = FMath::Sqrt((Q + .5) / 15) * (.85 + .3 * H2); Boom->Sim.tone = FMath::Fmod(FMath::FloorToDouble(Now / 6) + Q / 5, 3.0) < .5 ? 1 : 0;      // 煙往東飄，出煙的中心往西讓 15 公尺；瓦礫往北到 125、往南 80、往東 140、往西 110 公尺
 				Boom->Sim.SmokeColumn({Mid.X + 50 * Rad * FMath::Cos(A) + Rnd(-6, 6), Mid.Y - 15 + 80 * Rad * FMath::Sin(A) + Rnd(-6, 6), Mid.Z + 4}, Size * .55 * (.6 + .8 * H2) * Rnd(.8, 1.2), DeltaSeconds * 2.2, Dens * (Boom->Sim.tone ? 1 : .5), true);
-				if (FMath::FRand() < DeltaSeconds * 1.1)      // 貼地：一次排成一長條、同一種灰，疊成連著的薄煙，不是一顆一顆
+				if (FMath::FRand() < DeltaSeconds * 1.5)      // 貼地：一次排成一長條、同一種灰，疊成連著的薄煙，不是一顆一顆
 				{
-					const double A2 = Rnd(0, UE_DOUBLE_TWO_PI), R2 = FMath::Sqrt(FMath::FRand()), Dir = Rnd(0, UE_DOUBLE_TWO_PI), Cx = Mid.X + 16 + 50 * R2 * FMath::Cos(A2), Cy = Mid.Y + 22 + 80 * R2 * FMath::Sin(A2);
-					for (int32 J = -2; J <= 2; J++) Boom->Sim.Emit(azrw::fx::Smoke, {Cx + J * 13 * FMath::Cos(Dir), Cy + J * 13 * FMath::Sin(Dir), Mid.Z + 12}, {.6 * FMath::Cos(Dir), .6 * FMath::Sin(Dir) + 1.2, Rnd(.1, .5)}, Rnd(12, 18), Rnd(20, 28), Rnd(48, 68), 1, 1, 1, Rnd(.16, .28), .2, .06);
+					const double A2 = Rnd(0, UE_DOUBLE_TWO_PI), R2 = FMath::Sqrt(FMath::FRand()), Dir = Rnd(0, UE_DOUBLE_TWO_PI), Cx = Mid.X + 28 + 95 * R2 * FMath::Cos(A2), Cy = Mid.Y + 8 + 115 * R2 * FMath::Sin(A2);
+					for (int32 J = -2; J <= 2; J++) Boom->Sim.Emit(azrw::fx::Smoke, {Cx + J * 18 * FMath::Cos(Dir), Cy + J * 18 * FMath::Sin(Dir), Mid.Z + 12}, {.6 * FMath::Cos(Dir), .6 * FMath::Sin(Dir) + 1.2, Rnd(.1, .5)}, Rnd(12, 18), Rnd(24, 34), Rnd(60, 85), 1, 1, 1, Rnd(.16, .28), .2, .06);
 				}
 			}
 			Boom->Sim.tone = -1;
