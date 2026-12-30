@@ -8,7 +8,7 @@ void SAzrMenu::Show(EAzrPage P)
 {
 	if (P == EAzrPage::Settings && Now != EAzrPage::PadTest && Now != EAzrPage::Credits && Now != EAzrPage::None && Now != EAzrPage::Settings) SettingsBack = Now;
 	if (P == EAzrPage::Credits) CreditsBack = Now == EAzrPage::Settings ? EAzrPage::Settings : EAzrPage::Title;
-	if (P == EAzrPage::Sortie) SortieReset(); else if (Now == EAzrPage::Sortie && Face) Face->Art.Reset();      // 每次進來從第一步開始（同網頁版）；離開就放掉大圖
+	if (P == EAzrPage::Sortie || P == EAzrPage::Supply) SortieReset(); else if (Now == EAzrPage::Sortie && Face) Face->Art.Reset();      // 每次進來從第一步開始（同網頁版）；離開就放掉大圖
 	Now = P; Focus.Reset(); Scroll = 0; PadCapture = KeyCapture = -1; Dragging.Reset(); bAtmosphere = false; Armed = -1; Say(FString()); Held = TEXT("x"); bOkWas = bBackWas = bAnyWas = true; Opened = FPlatformTime::Seconds(); Revealed = bTitleMenu ? Opened - 9 : -1;
 	SetVisibility(P == EAzrPage::None ? EVisibility::Collapsed : EVisibility::Visible);
 }
@@ -421,7 +421,7 @@ void SAzrMenu::Debrief(FPainter& P, TArray<FItem>& Items) const
 	else { Btn(TEXT("db:again"), X, By - 138, Cw, 42, TEXT("以相同編隊再戰"), true, Host.Again, true); Btn(TEXT("db:prep"), X, By - 90, Cw, 42, TEXT("返回編成"), false, Host.Sortie); Btn(TEXT("db:menu"), X, By - 42, Cw, 42, TEXT("主選單"), false, Host.Menu); }
 }
 
-void SAzrMenu::Layout(FPainter& P, TArray<FItem>& Items) const { switch (Now) { case EAzrPage::Loading: Loading(P); break; case EAzrPage::Title: Title(P, Items); break; case EAzrPage::Pause: Pause(P, Items); break; case EAzrPage::Settings: Settings(P, Items); break; case EAzrPage::PadTest: PadTest(P, Items); break; case EAzrPage::Credits: Credits(P, Items); break; case EAzrPage::Debrief: Debrief(P, Items); break; case EAzrPage::Sortie: Sortie(P, Items); break; default: break; } }
+void SAzrMenu::Layout(FPainter& P, TArray<FItem>& Items) const { switch (Now) { case EAzrPage::Loading: Loading(P); break; case EAzrPage::Title: Title(P, Items); break; case EAzrPage::Pause: Pause(P, Items); break; case EAzrPage::Settings: Settings(P, Items); break; case EAzrPage::PadTest: PadTest(P, Items); break; case EAzrPage::Credits: Credits(P, Items); break; case EAzrPage::Debrief: Debrief(P, Items); break; case EAzrPage::Sortie: Sortie(P, Items); break; case EAzrPage::Supply: Supply(P, Items); break; default: break; } }
 TArray<SAzrMenu::FItem> SAzrMenu::Current() const { FPainter P(*Face); TArray<FItem> R; Layout(P, R); return R; }
 int32 SAzrMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const
 {
@@ -435,7 +435,7 @@ void SAzrMenu::Move(const TCHAR* Dir, bool bRepeat)
 {
 	const TArray<FItem> All = Current(); if (All.IsEmpty()) return; const FString D(Dir); const int32 Sx = D == TEXT("right") ? 1 : D == TEXT("left") ? -1 : 0, Sy = D == TEXT("down") ? 1 : D == TEXT("up") ? -1 : 0;
 	if (Now == EAzrPage::Title) { if (Revealed < 0 || !Sy) return; TitleSel = (TitleSel + Sy + 4) % 4; Host.Click(); return; }
-	if (Now == EAzrPage::Sortie) { SortieMove(Sx, Sy); return; }
+	if (Now == EAzrPage::Sortie || bPick) { SortieMove(Sx, Sy); return; }
 	const FItem* Cur = All.FindByPredicate([this](const FItem& I) { return I.Id == Focus; });
 	if (!Cur) { const FItem* Pr = All.FindByPredicate([](const FItem& I) { return I.bPrimary; }); Focus = Pr ? Pr->Id : All[0].Id; Host.Click(); return; }
 	if (Sx < 0 && Now == EAzrPage::Settings && Cur->R.Min.X > 284)      // 右邊內容裡，左邊沒有東西了：回到左邊的分類。網頁版在這裡按左沒有反應或跳去別列，手把回不去；分段按鈕、滑桿要先到最左邊，按著不放不會跳走。最上面的「完成」也一樣，不然會斜著跳到滑桿上
@@ -453,14 +453,14 @@ void SAzrMenu::Move(const TCHAR* Dir, bool bRepeat)
 void SAzrMenu::Press(const FItem& I) { if (I.Act) { const TFunction<void()> F = I.Act; F(); } }
 void SAzrMenu::Confirm()
 {
-	if (Now == EAzrPage::Sortie) { SortieOk(); return; }
+	if (Now == EAzrPage::Sortie || bPick) { SortieOk(); return; }
 	const TArray<FItem> All = Current(); const FItem* Cur = Now == EAzrPage::Title ? nullptr : All.FindByPredicate([this](const FItem& I) { return I.Id == Focus; });
 	if (Cur && Cur->Id == TEXT("at:hour") && Clock.on) Cur = All.FindByPredicate([](const FItem& I) { return I.Id == TEXT("at:go"); });      // 打完時刻按 Enter：直接套用
 	if (Cur) { if (!Cur->bValue) Press(*Cur); return; } if (const FItem* Pr = All.FindByPredicate([](const FItem& I) { return I.bPrimary; })) Press(*Pr);
 }
 void SAzrMenu::Back()
 {
-	switch (Now) { case EAzrPage::Pause: Host.Resume(); break; case EAzrPage::Debrief: Host.Click(); Host.Menu(); break; case EAzrPage::Settings: Host.Click(); Show(SettingsBack); break; case EAzrPage::PadTest: Host.Click(); Show(EAzrPage::Settings); break; case EAzrPage::Credits: Host.Click(); Show(CreditsBack); break; case EAzrPage::Sortie: SortieBack(); break; default: break; }
+	switch (Now) { case EAzrPage::Pause: Host.Resume(); break; case EAzrPage::Debrief: Host.Click(); Host.Menu(); break; case EAzrPage::Settings: Host.Click(); Show(SettingsBack); break; case EAzrPage::PadTest: Host.Click(); Show(EAzrPage::Settings); break; case EAzrPage::Credits: Host.Click(); Show(CreditsBack); break; case EAzrPage::Sortie: SortieBack(); break; case EAzrPage::Supply: if (bPick) SortieBack(); else { Host.Click(); Host.SupplyDone(); } break; default: break; }
 }
 
 /** 選單用的方向。每根軸、每個方向鍵都要先看過它回到中間才算數；軸往同一邊超過 12 秒當成卡住（同 Input.ts menuDir） */
@@ -506,7 +506,7 @@ void SAzrMenu::Input(double Dt, const FAzrMenuKeys& K)
 	const TCHAR* Pd = PadDir(Dt); const FString Dir = *Pd ? Pd : K.bUp ? TEXT("up") : K.bDown ? TEXT("down") : K.bLeft ? TEXT("left") : K.bRight ? TEXT("right") : TEXT("");
 	const bool bOk = PadButton(0) || K.bOk, bBack = PadButton(1) || K.bBack || (Now == EAzrPage::Sortie && K.bErase), bAny = PadAny() || K.bAny;
 	if (Now == EAzrPage::Title && Revealed < 0) { if (bAny && !bAnyWas) Reveal(); bAnyWas = bAny; return; } bAnyWas = bAny;
-	const bool bSo = Now == EAzrPage::Sortie; if (bSo) SortieKeys(K); const double First = !bSo ? .38 : bPick ? .35 : .4, Next = bSo ? (bPick ? .09 : .16) : Now == EAzrPage::Title ? .16 : .13;      // 出擊準備和兵裝清單的連發同網頁版
+	const bool bSo = Now == EAzrPage::Sortie || bPick; if (bSo) SortieKeys(K); const double First = !bSo ? .38 : bPick ? .35 : .4, Next = bSo ? (bPick ? .09 : .16) : Now == EAzrPage::Title ? .16 : .13;      // 出擊準備和兵裝清單的連發同網頁版
 	if (Dir.IsEmpty()) Held.Reset(); else if (Dir != Held) { if (Held != TEXT("x")) { Held = Dir; Hold = First; Move(*Dir); } } else if ((Hold -= Dt) <= 0) { Hold = Next; Move(*Dir, true); }
 	const EAzrPage Was = Now; if (bOk && !bOkWas && T - LastOk > .3) { LastOk = T; bOkWas = true; Confirm(); } if (Now != Was) return; bOkWas = bOk;      // 換頁後要放開再按才算
 	if (bBack && !bBackWas && T - LastBack > .3) { LastBack = T; bBackWas = true; Back(); } if (Now != Was) return; bBackWas = bBack;
@@ -518,7 +518,7 @@ FReply SAzrMenu::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
 {
 	const FVector2f Before = Mouse; Mouse = Local(G, E); if (Dragging == TEXT("db:map")) { Replay.Pan(Mouse.X - Before.X, Mouse.Y - Before.Y); return FReply::Handled(); } const TArray<FItem> All = Current();
 	if (!Dragging.IsEmpty()) { if (const FItem* I = All.FindByPredicate([this](const FItem& Q) { return Q.Id == Dragging; }); I && I->Drag) I->Drag(Mouse.X); }
-	else if (Now == EAzrPage::Sortie) { if (!E.GetCursorDelta().IsNearlyZero()) SortieHover(); }
+	else if (Now == EAzrPage::Sortie || bPick) { if (!E.GetCursorDelta().IsNearlyZero()) SortieHover(); }
 	else if (Now == EAzrPage::Title && Revealed >= 0 && !E.GetCursorDelta().IsNearlyZero()) for (int32 I = 0; I < All.Num(); I++) if (All[I].R.IsInside(Mouse) && TitleSel != I) { TitleSel = I; Host.Click(); }
 	return FReply::Handled();
 }

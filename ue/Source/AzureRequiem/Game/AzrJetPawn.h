@@ -71,7 +71,7 @@ private:
 	/** 超過 50 毫秒的一格寫進紀錄檔，每分鐘寫一次間隔分布，查卡頓用（網頁版 src/core/StallWatch.ts） */
 	void WatchFrames(double Real);
 	void SetPaused(bool b);
-	void TogglePause();
+	void TogglePause(); void OpenSupply(const FAzrCombat::FResupply& R);
 	/** 從起點起飛，配樂重頭開始（標題的 START、暫停的重新開始） */
 	void Launch(bool bLoaded = false);
 	/** 起飛設定檔（AzrTakeoffFile.h） */
@@ -79,6 +79,7 @@ private:
 	bool ReloadTakeoff();
 	/** 任務的天氣和時刻（網頁版 MISSION_ENV）。傳回值同 ReloadTakeoff */
 	bool MissionSky(); bool MissionIsland();
+	double SupplyLeft = -1;      // 補給頁：自動飛行再過幾秒自己回戰場；-1＝等玩家按
 	int32 MenuSong = -1;      // 標題 7、出擊準備 6；-1＝不歸選單管
 	void LiftStart();
 	void ShowTakeoffNotes();

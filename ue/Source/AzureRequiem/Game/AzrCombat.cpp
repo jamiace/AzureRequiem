@@ -315,7 +315,7 @@ bool FAzrCombat::TakeResupply(FResupply& Out)
 {
 	if (!Sim || !Sim->s2 || SupplyAt < 0 || bPage) return false; bPage = true;
 	const Aircraft& Me = *Sim->player; const auto S = [](const std::string& V) { return FString(UTF8_TO_TCHAR(V.c_str())); }; const auto& Q = Me.def->specialWeaponSlots; Out = FResupply();
-	Out.Slots = int32(Q.slots); Out.Sp1 = S(Me.loadout.sp1.value_or("")); Out.Sp2 = S(Me.loadout.sp2.value_or("")); Out.bAuto = Auto(); for (const std::string& Id : Q.allowed) Out.Allowed.Add(S(Id)); if (!Out.bAuto) return true;
+	Out.Slots = int32(Q.slots); Out.Sp1 = S(Me.loadout.sp1.value_or("")); Out.Sp2 = S(Me.loadout.sp2.value_or("")); Out.bAuto = Auto(); const TArray<FString> Made = Offer(1); for (const std::string& Id : Q.allowed) if (Made.Contains(S(Id))) Out.Allowed.Add(S(Id)); if (!Out.bAuto) return true;      // 網頁版那 26 款新特殊兵裝 Unreal 沒有，和出擊準備同一份清單
 	const bool bBoss = Sim->s2->stage == "boss"; const auto Score = [bBoss](const FString& Id) { const auto* W = WEAPONS(TCHAR_TO_UTF8(*Id)); if (!W) return -1e9; if (bBoss && W->kind == "rail") return 100.; if (bBoss && W->kind == "laser") return 90.; return 25 + FMath::Min(30., W->damage / 15) + FMath::Min(20., W->lockRange / 1000) + W->ammo * .25; };
 	TArray<FString> Best = Out.Allowed.FilterByPredicate([&](const FString& Id) { return WEAPONS(TCHAR_TO_UTF8(*Id)) != nullptr; }); Best.StableSort([&](const FString& A, const FString& B) { return Score(A) > Score(B); });
 	Out.Sp1 = Out.Slots >= 1 && Best.Num() > 0 ? Best[0] : FString(); Out.Sp2 = Out.Slots >= 2 && Best.Num() > 1 ? Best[1] : FString(); return true;
@@ -327,10 +327,11 @@ void FAzrCombat::ResupplyDone(const FString& Sp1, const FString& Sp2)
 	Sim->s2->resupplyDone(Id(Sp1), Id(Sp2)); SupplyAt = -1; bPage = false; bTook = bRepair = true; Paths.Reset(); bMoved = true; Hud.Toast("RESUPPLY COMPLETE｜補給完成，返回戰場", 5);
 }
 
-/** 還沒有補給頁（沒人來拿）時的暫時做法【提案】：1.8 秒後照原本的兵裝補滿、從邊界進場，不會卡在場外 */
+/** 補給頁由 AAzrJetPawn::OpenSupply 開。沒有選單的時候（自動測試）沒人來拿：1.8 秒後照原本的兵裝補滿、從邊界進場，不會卡在場外 */
 void FAzrCombat::StepResupply(azr::AircraftState& Air)
 {
 	if (SupplyAt >= 0 && !bPage && Sim->time >= SupplyAt + 1.8) if (FResupply Q; TakeResupply(Q)) ResupplyDone(Q.Sp1, Q.Sp2);
+	static double Out = [] { double V = -1; FParse::Value(FCommandLine::Get(), TEXT("AzrTestSupply="), V); return V; }(); if (Out >= 0 && Sim->s2 && Sim->time > Out && SupplyAt < 0) { Out = -1; Air.pos.x = azr::sim::ARENA_HALF * 1.01; }      // 測試用（-AzrTestSupply=秒）：第二關開打這麼久以後搬到戰場外面，測補給頁，只做一次
 	if (bMoved) { bMoved = false; Sim->player->state.toCore(Air); }      // 進場的位置要先給外面那架，不然下一步又被拉回場外
 }
 
