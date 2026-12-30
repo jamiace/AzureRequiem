@@ -73,7 +73,15 @@ float3 AzrS3_Tile(Texture2D Idx, float2 G, float Row, out float2 Loc)
 	float L = floor(id / 3136.0), q = id - L * 3136.0, sy = floor(q / 56.0); return float3(float2(q - sy * 56.0, sy) * 18.0 + 1.0, L);
 }
 /** 五盞燈的光圈（沿路 32 m 一盞、σ 21 m） */
-float AzrS3_LampSide(float al, float ac) { float s = 0.0; for (int i = -2; i <= 2; i++) { float d = al + float(i) * 32.0; s += exp(-(d * d + ac * ac) / 882.0); } return s; }
+/** 全第三關的路燈同一套（街道、主要道路、高架；導演 12-30：「夜裡的路燈記得要有光源喔」「可以是假的光源」）：燈正下方最亮，往外照平方反比暗下去，燈和燈之間是暗的。
+ *  網頁版的光圈是鐘形，高架、主要道路往外散 21 公尺，隔壁的疊過來整條路就一樣亮，看不出燈在哪。燈的位置、顏色照網頁版；H＝光圈大小【提案】
+ *  Al＝沿路離最近那盞幾公尺、Ac＝橫向離燈幾公尺、Sp＝同側幾公尺一盞、Fw＝一個像素沿路幾公尺（遠到分不出一盞一盞，就用平均） */
+float AzrS3_LampSide(float Al, float Ac, float Sp, float H, float Fw)
+{
+	const float q = 1.0 + Ac * Ac / (2.0 * H * H), b = Sp - abs(Al), x = 1.0 / (q + Al * Al / (H * H)), y = 1.0 / (q + b * b / (H * H));
+	return lerp(x * x + y * y, 1.5708 * H / (Sp * q * sqrt(q)), smoothstep(Sp * 0.4, Sp * 1.25, Fw));
+}
+float3 AzrS3_LampLit(float3 C, float Pool, float Lamp) { return AzrS3_ToneInv(C * float3(1.0, 0.6, 0.28) * Pool * 0.6 * AZR_S3_STREETK) * Lamp; }
 float AzrS3_Phase(float a, float b) { return b - floor(b - a + 0.5); }
 /** C＝地面的底色；Glow＝路燈照在路面上的光圈＋燈頭。柏油、路緣、標線、路燈照網頁版；標線的白用街道那個（0.56），網頁版 1.55 超過白紙的反射率 */
 float3 AzrS3_MainRoad(float3 C, float3 WCm, float Lamp, Texture2D Idx, Texture2D Far, SamplerState FarS, Texture2DArray Rd, SamplerState RdS, Texture2DArray Mk, SamplerState MkS, out float3 Glow)
@@ -111,11 +119,10 @@ float3 AzrS3_MainRoad(float3 C, float3 WCm, float Lamp, Texture2D Idx, Texture2D
 	C = lerp(C, lerp(float3(0.075, 0.076, 0.08) * (0.84 + 0.26 * n1 + 0.12 * (n2 - 0.5)), float3(0.56, 0.56, 0.54), line1), K);
 	if (Lamp > 0.0 && lin0 > 0.0)      // 半寬 13.9 m 以上或單向的道路才有路燈（網頁版）
 	{
-		float mk = lin0 * (1.0 - smoothstep(0.0, 3.0, rd)) * max(step(13.9, hwMax), md.w), h2 = max(hw, hwMax), c2 = h2 >= 1.0 ? h2 - ao : -rd, sd = off >= 0.0 ? 1.0 : 0.0;
-		float al = (frac(md.y + 0.5 - sd * 0.5) - 0.5) * 32.0, aO = (frac(md.y + sd * 0.5) - 0.5) * 32.0, ac = c2 - 1.5, acO = h2 * 2.0 - c2 - 1.5;
-		float avg = 1.32 * (exp(-(ac * ac) / (882.0 + fc * fc)) + exp(-(acO * acO) / (882.0 + fc * fc))), pool = lerp(AzrS3_LampSide(al, ac) + AzrS3_LampSide(aO, acO), avg, smoothstep(18.0, 60.0, dph)) * 0.3; pool /= 1.0 + 0.45 * max(pool - 1.0, 0.0);
+		float mk = lin0 * (1.0 - smoothstep(0.0, 3.0, rd)) * max(step(13.9, hwMax), md.w), h2 = max(hw, hwMax), c2 = h2 >= 1.0 ? h2 - ao : -rd;
+		float al = (frac(md.y + 0.5) - 0.5) * 32.0, ac = c2 - 1.5, acO = h2 * 2.0 - c2 - 1.5;      // 同側 32 公尺一盞，兩側對著放：錯開的話 16 公尺就有一盞，又疊成一片
 		float head = saturate(1.0 - (sqrt(al * al + ac * ac) - 0.6) / max(fc, 0.3)) * (1.0 - smoothstep(6.0, 20.0, dph));
-		Glow = (C * float3(1.0, 0.6, 0.28) * pool * 1.2 * AZR_S3_LAMPK + float3(1.0, 0.86, 0.66) * head * 3.0) * mk * Lamp;
+		Glow = (AzrS3_LampLit(C, AzrS3_LampSide(al, ac, 32.0, 10.0, dph) + AzrS3_LampSide(al, acO, 32.0, 10.0, dph), 1.0) + float3(1.0, 0.86, 0.66) * head * 3.0) * mk * Lamp;
 	}
 	return C;
 }
@@ -136,12 +143,10 @@ float3 AzrS3_Road(float2 UV, float3 Info, float3 WCm, float Lamp, out float3 Glo
 	Glow = 0.0;
 	if (Lamp > 0.0)
 	{
-		// OuterRoads.ts 303～308 逐行照搬，倍數也照網頁版 9.0（AZR_S3_STREETK）：看得出一盞一盞，不要改成整條路均勻發亮（網頁版 46.11 要修掉的就是那個）
-		float big = step(13.9, hw), sp = lerp(36.0, 48.0, big), sg = lerp(60.0, 200.0, big), sd = u >= 0.0 ? 1.0 : 0.0;
-		float al = (frac(v / sp - sd * 0.5 + 0.5) - 0.5) * sp, ac = hw - abs(u) - 1.5, sa = sp * sp * 0.1, al2 = al - sign(al) * sp;
-		float nearK = exp(-(al * al) / sa - (ac * ac) / sg) + exp(-(al2 * al2) / sa - (ac * ac) / sg);
-		float pool = lerp(nearK, exp(-(ac * ac) / sg) * sqrt(3.1416 * sa) / sp, smoothstep(sp * 0.4, sp * 1.25, fwV)) * 0.5 * lerp(0.7, 1.0, big);
-		Glow = AzrS3_ToneInv(c * float3(1.0, 0.6, 0.28) * pool * 1.2 * AZR_S3_STREETK) * Lamp;
+		// 位置照 OuterRoads.ts：半寬 13.9 公尺以上 48 公尺一盞、小路 36 公尺，兩側錯開
+		float big = step(13.9, hw), sp = lerp(36.0, 48.0, big), h = lerp(7.0, 10.6, big), sd = u >= 0.0 ? 1.0 : 0.0;
+		float al = (frac(v / sp - sd * 0.5 + 0.5) - 0.5) * sp, alO = (frac(v / sp + sd * 0.5) - 0.5) * sp;
+		Glow = AzrS3_LampLit(c, (AzrS3_LampSide(al, hw - abs(u) - 1.5, sp, h, fwV) + AzrS3_LampSide(alO, hw + abs(u) - 1.5, sp, h, fwV)) * lerp(0.7, 1.0, big), Lamp);
 	}
 	return c;
 }

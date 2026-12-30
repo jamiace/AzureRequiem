@@ -29,8 +29,9 @@ const hl = (t: string) => ctor(strip(t)).replace(/\bvec([234])\b/g, 'float$1').r
 function lamps(t: string): string {
   const sub = (a: string, b: string) => { if (!t.includes(a)) throw new Error('路燈那一段的樣子變了：' + a); t = t.replace(a, b); };
   sub('if (hw >= 13.9 && uD3Lamp > 0.0) {', 'if (uD3Lamp > 0.0) {'); sub('float bl = al', 'float wS = hw < 6.0 ? sd : 1.0, wO = hw < 6.0 ? 1.0 - sd : 1.0; float bl = al');
-  sub('float near = exp(-(al * al + ac * ac) / 882.0) + exp(-(bl * bl + ac * ac) / 882.0) + exp(-(alO * alO + acO * acO) / 882.0) + exp(-(blO * blO + acO * acO) / 882.0);', 'float near = wS * (exp(-(al * al + ac * ac) / 882.0) + exp(-(bl * bl + ac * ac) / 882.0)) + wO * (exp(-(alO * alO + acO * acO) / 882.0) + exp(-(blO * blO + acO * acO) / 882.0));');
-  sub('0.66 * (exp(-(ac * ac) / 882.0) + exp(-(acO * acO) / 882.0))', '0.66 * (wS * exp(-(ac * ac) / 882.0) + wO * exp(-(acO * acO) / 882.0))'); sub('(1.0 - smoothstep(6.0, 20.0, fp));', '(1.0 - smoothstep(6.0, 20.0, fp)) * wS;');
+  // 光圈用全第三關同一套（AzrStage3.ush 的 AzrS3_LampSide）；燈頭由真的燈桿和光暈畫，路面上不再畫
+  const a = t.indexOf('float near = exp('), z = t.indexOf('}', t.indexOf('vLampE = vec4(', a) < 0 ? t.indexOf('vLampE = float4(', a) : t.indexOf('vLampE = vec4(', a)); if (a < 0 || z < 0) throw new Error('路燈那一段的樣子變了');
+  t = t.slice(0, a) + 'vLampE = float4(((float3)(wS * AzrS3_LampSide(al, ac, 64.0, 14.0, fp) + wO * AzrS3_LampSide(alO, acO, 64.0, 14.0, fp))), 0.0) * uD3Lamp;\n' + t.slice(z);
   return t;
 }
 const T = lamps(hl(body)).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).join('\n');

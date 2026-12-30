@@ -32,9 +32,10 @@ namespace
 {
 	const TCHAR* DetailPath = TEXT("/Game/AzrWeather/Stage3/Detail/DA_AzrStage3Detail.DA_AzrStage3Detail");
 	const TCHAR* LampFile = TEXT("AzrWeather/Stage3Data/stage3_lamps.bin");
+	const TCHAR* StreetFile = TEXT("AzrWeather/Stage3Data/stage3_street_lamps.bin");
 	const TCHAR* const WarmLamp = TEXT("第三關路燈");
 	const TCHAR* const WarmChunk = TEXT("第三關倒塌的碎片");
-	constexpr double PoleCm = 1800, PoleCullCm = 400000, LampCellM = 1000;      // 燈桿 18 m；4 km 外燈桿不到一個像素，不畫【提案】
+	constexpr double PoleCm = 1800, PoleCullCm = 400000, LampCellM = 1000, HaloM = 2.6, HaloFarM = 1500, StreetPoleM = 2200, StreetFarM = 4500;      // 燈桿 18 m；4 km 外燈桿不到一個像素，不畫【提案】
 
 	template <class T> T* Part(AActor* Owner, UStaticMesh* Mesh, const FVector& At, bool bShadow)
 	{
@@ -96,8 +97,9 @@ bool AAzrStage3Detail::Build()
 		{
 			UInstancedStaticMeshComponent* G = Part<UInstancedStaticMeshComponent>(this, Data->Glow, FVector::ZeroVector, false); TArray<FTransform> X; for (int32 I : C.Lamps) X.Add(FTransform(FQuat::Identity, LampHead[I], FVector(.35)));
 			G->RegisterComponent(); G->AddInstances(X, false); G->SetVisibility(false); Glow.Add(G); C.SizeM = .35;
+			if (Data->Halo) { UInstancedStaticMeshComponent* A = Part<UInstancedStaticMeshComponent>(this, Data->Halo, FVector::ZeroVector, false); for (FTransform& T : X) T.SetScale3D(FVector(HaloM)); A->RegisterComponent(); A->AddInstances(X, false); A->SetVisibility(false); Halo.Add(A); }
 		}
-		FAzrPrewarm::Get().Add(WarmLamp);
+		LoadStreet(); FAzrPrewarm::Get().Add(WarmLamp);
 	}
 	if (Data->Chunk) { Chunk = Part<UInstancedStaticMeshComponent>(this, Data->Chunk, FVector::ZeroVector, true); Chunk->SetNumCustomDataFloats(3); Chunk->RegisterComponent(); Chunk->SetVisibility(false); FAzrPrewarm::Get().Add(WarmChunk); }
 	// 測試：-AzrS3Break=conf@5,lovers@8（起飛後幾秒打垮誰）。照路線錄影時沒有飛機，爆炸和煙的那一套要自己開
@@ -231,7 +233,7 @@ void AAzrStage3Detail::StepLamps(bool bWarm)
 	{
 		const double K = S->RegionFallen(R); if (K == RegionK[R] || RegionLamps[R].Num() == 0) continue; RegionK[R] = K;
 		const double Floor = S->GetRegions()[R].FloorM * 100; for (int32 I : RegionLamps[R]) { FTransform T = LampAt[I]; FVector L = T.GetLocation(); L.Z -= FMath::Max(0.0, L.Z - Floor) * .88 * K; T.SetLocation(L); Pole->UpdateInstanceTransform(I, T, true, false, true); }
-		Pole->MarkRenderStateDirty(); for (FLampCell& C : Cells) if (C.Lamps.ContainsByPredicate([&](int32 I) { return RegionLamps[R].Contains(I); })) C.SizeM = -1;
+		Pole->MarkRenderStateDirty(); for (FLampCell& C : Cells) if (C.Lamps.ContainsByPredicate([&](int32 I) { return RegionLamps[R].Contains(I); })) { C.SizeM = -1; const int32 J = int32(&C - Cells.GetData()); if (!Halo.IsValidIndex(J)) continue; for (int32 I = 0; I < C.Lamps.Num(); I++) if (RegionLamps[R].Contains(C.Lamps[I])) Halo[J]->UpdateInstanceTransform(I, FTransform(FQuat::Identity, LampHead[C.Lamps[I]], FVector(K > 0 ? .001 : HaloM)), true, true, true); }
 	}
 	FLinearColor L(0, 0, 0, 0); if (Data && Data->Params) if (const UMaterialParameterCollectionInstance* I = GetWorld()->GetParameterCollectionInstance(Data->Params)) I->GetVectorParameterValue(TEXT("S3Lights"), L);
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController(); const bool bOn = L.B > .003f && PC && PC->PlayerCameraManager;
@@ -241,12 +243,59 @@ void AAzrStage3Detail::StepLamps(bool bWarm)
 	{
 		FLampCell& C = Cells[I]; const double Near = FMath::Sqrt(C.Box.ComputeSquaredDistanceToPoint(Eye)) * .01, Px = FMath::Max(Near, FVector::Dist(Eye, C.Box.GetCenter()) * .01) * PerM;
 		const double Size = FMath::Max(Near < 300 ? .35 : .6, Px) * (1 - FMath::SmoothStep(6.0, 20.0, Px)); const bool bShow = (bOn && Size > .05) || (bWarm && I == 0);
+		if (Halo.IsValidIndex(I)) Halo[I]->SetVisibility((bOn && Near < HaloFarM) || (bWarm && I == 0));
 		Glow[I]->SetVisibility(bShow); if (!bShow || (C.SizeM > 0 && FMath::Abs(Size - C.SizeM) < .12 * C.SizeM)) continue;
 		TArray<FTransform> X; X.Reserve(C.Lamps.Num()); C.SizeM = Size;
 		for (int32 J : C.Lamps) { const bool bOut = RegionLamps.ContainsByPredicate([&](const TArray<int32>& Q) { return RegionK[int32(&Q - RegionLamps.GetData())] > 0 && Q.Contains(J); }); X.Add(FTransform(FQuat::Identity, LampHead[J], FVector(bOut ? .001 : Size))); }
 		Glow[I]->BatchUpdateInstancesTransforms(0, X, true, true, true);
 	}
-	if (bWarm) FAzrPrewarm::Get().Mark(WarmLamp);
+	StepStreet(Eye, bOn, PerM); if (bWarm) FAzrPrewarm::Get().Mark(WarmLamp);
+}
+
+// 'S3S1'、格數、盞數（int32）；每格 int32×4：北、東（公里）、第一盞、幾盞；每盞 8 bytes（tools/ue/stage3/street_lamps.py）
+void AAzrStage3Detail::LoadStreet()
+{
+	TArray<uint8> Raw; int32 Head[2] = {0, 0}; const FString Path = FPaths::Combine(FPaths::ProjectContentDir(), StreetFile);
+	if (!FFileHelper::LoadFileToArray(Raw, *Path) || Raw.Num() < 12 || FMemory::Memcmp(Raw.GetData(), "S3S1", 4) != 0) { UE_LOG(LogAzrStage3Detail, Error, TEXT("讀不到街道路燈：%s"), *Path); return; }
+	FMemory::Memcpy(Head, Raw.GetData() + 4, 8); if (Head[0] <= 0 || Head[1] <= 0 || int64(Raw.Num()) != 12 + int64(Head[0]) * 16 + int64(Head[1]) * 8) { UE_LOG(LogAzrStage3Detail, Error, TEXT("街道路燈的大小不對：%s"), *Path); return; }
+	static_assert(sizeof(FStreetLamp) == 8); Street.SetNumUninitialized(Head[1]); FMemory::Memcpy(Street.GetData(), Raw.GetData() + 12 + int64(Head[0]) * 16, int64(Head[1]) * 8);
+	for (int32 I = 0; I < Head[0]; I++)
+	{
+		int32 Q[4]; FMemory::Memcpy(Q, Raw.GetData() + 12 + I * 16, 16); FStreetCell C; C.N = Q[0]; C.E = Q[1]; C.First = Q[2]; C.Num = Q[3]; if (C.First < 0 || C.Num <= 0 || int64(C.First) + C.Num > Head[1]) { Street.Empty(); StreetCells.Empty(); return; }
+		double Lo = 1.e9, Hi = -1.e9; for (int32 J = 0; J < C.Num; J++) { const double Z = Street[C.First + J].Z * .05; Lo = FMath::Min(Lo, Z); Hi = FMath::Max(Hi, Z); }
+		C.Box = FBox(FVector(C.N * 1000., C.E * 1000., Lo) * 100, FVector(C.N * 1000. + 1000, C.E * 1000. + 1000, Hi + 12) * 100); StreetCells.Add(C);
+	}
+}
+
+void AAzrStage3Detail::StepStreet(const FVector& Eye, bool bOn, double PerM)
+{
+	int32 Budget = 2;      // 一格最多放兩批，免得一次放太多卡一下
+	for (FStreetCell& C : StreetCells)
+	{
+		const double Near = FMath::Sqrt(C.Box.ComputeSquaredDistanceToPoint(Eye)) * .01;
+		if (C.Slot >= 0 && Near > StreetFarM * 1.15) { StreetPole[C.Slot]->ClearInstances(); StreetGlow[C.Slot]->ClearInstances(); if (Data->Halo) StreetHalo[C.Slot]->ClearInstances(); FreeSlot.Add(C.Slot); C.Slot = -1; }
+		if (C.Slot < 0)
+		{
+			if (Near > StreetFarM || Budget <= 0) continue; Budget--;
+			if (FreeSlot.Num() == 0)
+			{
+				const auto New = [&](UStaticMesh* M) { UInstancedStaticMeshComponent* P = Part<UInstancedStaticMeshComponent>(this, M, FVector::ZeroVector, false); P->RegisterComponent(); return P; };
+				FreeSlot.Add(StreetPole.Add(New(Data->Pole))); StreetGlow.Add(New(Data->Glow)); if (Data->Halo) StreetHalo.Add(New(Data->Halo));
+			}
+			C.Slot = FreeSlot.Pop(); C.SizeM = .3; TArray<FTransform> P, G, A;
+			for (int32 J = 0; J < C.Num; J++)
+			{
+				const FStreetLamp& L = Street[C.First + J]; const double H = L.H * .1; const FQuat Q(FVector::UpVector, L.Yaw / 256. * UE_DOUBLE_TWO_PI);
+				const FVector At = FVector(C.N * 1000. + L.N / 65.535, C.E * 1000. + L.E / 65.535, L.Z * .05) * 100, Hd = L.H == 0 ? At : At + Q.GetForwardVector() * 40 * (H * 100 / PoleCm) + FVector(0, 0, H * 100 - 20);      // 桿高 0＝別的模型已經有桿子（隧道洞口外），只加光
+				P.Add(FTransform(Q, At, FVector(L.H == 0 ? .001 : H * 100 / PoleCm))); G.Add(FTransform(FQuat::Identity, Hd, FVector(.3))); A.Add(FTransform(FQuat::Identity, Hd, FVector(HaloM * .8)));
+			}
+			StreetPole[C.Slot]->AddInstances(P, false); StreetGlow[C.Slot]->AddInstances(G, false); if (Data->Halo) StreetHalo[C.Slot]->AddInstances(A, false);
+		}
+		const double Px = FMath::Max(Near, FVector::Dist(Eye, C.Box.GetCenter()) * .01) * PerM, Size = FMath::Max(Near < 300 ? .3 : .5, Px) * (1 - FMath::SmoothStep(StreetFarM * .7, StreetFarM, Near)); const bool bShow = bOn && Size > .05;
+		StreetPole[C.Slot]->SetVisibility(Near < StreetPoleM); if (Data->Halo) StreetHalo[C.Slot]->SetVisibility(bOn && Near < HaloFarM); StreetGlow[C.Slot]->SetVisibility(bShow); if (!bShow || FMath::Abs(Size - C.SizeM) < .12 * C.SizeM) continue;
+		C.SizeM = Size; TArray<FTransform> X; X.SetNum(C.Num); for (int32 J = 0; J < C.Num; J++) { StreetGlow[C.Slot]->GetInstanceTransform(J, X[J], true); X[J].SetScale3D(FVector(Size)); }
+		StreetGlow[C.Slot]->BatchUpdateInstancesTransforms(0, X, true, true, true);
+	}
 }
 
 void AAzrStage3Detail::Tick(float DeltaSeconds)
