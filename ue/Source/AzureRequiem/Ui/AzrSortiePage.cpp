@@ -158,7 +158,7 @@ void SAzrMenu::Sortie(FPainter& P, TArray<FItem>& Items) const
 	P.Box(Px, 100, Pw - 22, 1, Ac::Edge, .26f); P.Box(Px + Pw - 1, 122, 1, 874, Ac::Edge, .26f); P.Box(Px + 22, 995, Pw - 22, 1, Ac::Edge, .26f); P.Box(Px, 100, 1, 874, Ac::Edge, .26f); const FStop Top[] = {{0, Blue, 1}, {1, Blue, 0}}; P.Gradient(Px, 100, Pw * .6f, 2, Top);
 	const auto Head = [&](const TCHAR* S, float Yc)
 	{
-		const float Dx[] = {Ix - 1.45f, Ix + 3.5f, Ix + 8.45f}; P.Round(Ix - 4, Yc - 7.5f, 15, 15, 7.5f, FColor(70, 160, 255), .28f, Blue, 0, 0); P.Strip(Dx, [&](float X) { const float T = 4.95f - FMath::Abs(X - Dx[1]); return FVector2f(Yc - T, Yc + T); }, [](float) { return Blue; });
+		const float Dx[] = {Ix - 1.45f, Ix + 3.5f, Ix + 8.45f}; P.Glow(Ix, Yc - 3.5f, 7, 7, FColor(70, 160, 255), .55f, 9); P.Strip(Dx, [&](float X) { const float T = 4.95f - FMath::Abs(X - Dx[1]); return FVector2f(Yc - T, Yc + T); }, [](float) { return Blue; });
 		const float Wd = P.Text(S, Ix + 17, Yc, 11.5f, Semi, Ac::Cyan, 1, 3.91f); const FStop L[] = {{0, Ac::Edge, .26f}, {1, Ac::Edge, 0}}; P.Gradient(Ix + 27 + Wd, Yc, Iw - 27 - Wd, 1, L);
 	};
 	const auto Cell = [&](float X, float Y, float Wd, float H, const FString& K, const FString& V, float Kp, float Vp, float Dx, EWeight Vw, float Sp, const FColor& Vc) { P.Box(X, Y, Wd, H, FColor(14, 30, 54), .6f); P.Box(X, Y, Wd, 1, Ac::Edge, .26f); P.Text(K, X + Dx, Y + (Kp > 10.6f ? 13.5f : 11.5f), Kp, Regular, Ac::Dim, .6f); P.Text(V, X + Dx, Y + (Kp > 10.6f ? 33.4f : 27.7f), Vp, Vw, Vc, 1, Sp); };
@@ -170,12 +170,12 @@ void SAzrMenu::Sortie(FPainter& P, TArray<FItem>& Items) const
 		{
 			const AircraftDefinition& D = *Planes()[I]; const FString Pid = U(D.id); const bool bOn = Pid == Id, bOpen = FAzrSortie::CanFly(Pid); const float X = Ix + (I & 1) * (Bw + 8), Y = 143.7f + 62 * (I / 2);
 			if (bOn && bOpen) { const FStop S[] = {{0, FColor(0x1a, 0x62, 0xd6), 1}, {.5f, FColor(0x37, 0x97, 0xff), 1}, {1, FColor(70, 160, 255), .35f}}; P.Skew(X, Y, Bw, 57, .01f, 12, S); } else if (bOn) { const FStop S[] = {{0, FColor(58, 68, 82), 1}, {.5f, FColor(74, 86, 102), 1}, {1, FColor(74, 86, 102), .35f}}; P.Skew(X, Y, Bw, 57, .01f, 12, S); P.Box(X, Y, 3, 57, Amber); } else if (!bOpen) Flat(X, Y, Bw, 57, .01f, 12, FColor(16, 24, 36), Over(X, Y, Bw, 57) ? .85f : .5f); else { const bool bHi = Over(X, Y, Bw, 57); Flat(X, Y, Bw, 57, .01f, 12, bHi ? FColor(30, 64, 110) : Deep, bHi ? .75f : .6f); }
-			P.Text(U(D.shortName), X + 14, Y + 18, 18, Serif, Ac::Silver, bOpen || bOn ? 1 : .45f, 1.44f); P.Text(U(D.role), X + 14, Y + 39.5f, 12, Regular, bOn ? FColor(235, 245, 255) : Ac::Dim, bOn ? .85f : bOpen ? .6f : .35f);
+			P.Text(U(D.shortName), X + 14, Y + 18, 18, Serif, Ac::Silver, bOpen || bOn ? 1 : .55f, 1.44f); P.Text(U(D.role), X + 14, Y + 39.5f, 12, Regular, bOn ? FColor(235, 245, 255) : Ac::Dim, bOn ? .85f : .6f);
 			if (!bOpen) { P.Text(TEXT("尚未開放"), X + Bw - 24, Y + 18, 13, Semi, Amber, 1, 0, 1); P.Lock(X + Bw - 34 - P.Width(TEXT("尚未開放"), 13, Semi), Y + 17, 15, Amber); }
 			Hit(TEXT("plane"), X, Y, Bw, 57, [this, Pid]() { Opt->aircraft = Pid; Host.Click(); Say(FString()); });
 		}
 		Head(TEXT("PERFORMANCE"), 279.7f); float Y = 299.3f;
-		for (const RelativeStat& S : relativeStats(Def)) { P.Text(U(S.key), Ix, Y + 8.5f, 13, Regular, Ac::Dim, .6f); const float Bx = Ix + 58, Wd = Iw - 58, F = Wd * FMath::RoundToFloat(float(S.v) * 100) / 100; P.Cells(Bx, Y + 5.5f, Wd, 8, 12, 9, Ac::Edge, .13f); P.Round(Bx - 4, Y + 1.5f, F + 8, 16, 8, FColor(90, 180, 255), .16f, Blue, 0, 0); P.Cells(Bx, Y + 5.5f, F, 8, 12, 9, FColor(0xa6, 0xe1, 0xff), 1); Y += 24.85f; }
+		for (const RelativeStat& S : relativeStats(Def)) { P.Text(U(S.key), Ix, Y + 8.5f, 13, Regular, Ac::Dim, .6f); const float Bx = Ix + 58, Wd = Iw - 58, F = Wd * FMath::RoundToFloat(float(S.v) * 100) / 100; P.Cells(Bx, Y + 5.5f, Wd, 8, 12, 9, Ac::Edge, .13f); P.Glow(Bx, Y + 5.5f, F, 8, FColor(90, 180, 255), .85f, 4, .75f); P.Cells(Bx, Y + 5.5f, F, 8, 12, 9, FColor(0xa6, 0xe1, 0xff), 1); Y += 24.85f; }
 		const FString Psm = !Def.supportsPSM ? TEXT("—") : Def.psm && Def.psm->type == "kulbit" ? TEXT("Kulbit") : TEXT("Cobra");
 		const FString Facts[][2] = {{TEXT("極速（高空）"), Knots(Def.maxSpeed)}, {TEXT("極速（海平面）"), Knots(Def.maxSpeedSL.value_or(Def.maxSpeed))}, {TEXT("巡航"), Knots(Def.cruiseSpeed)}, {TEXT("最低可控"), Knots(Def.minControllableSpeed)}, {TEXT("最大過載"), Num(Def.maxG) + TEXT(" G")}, {TEXT("耐久"), Num(Def.maxHP)},
 			{TEXT("機砲"), Num(Def.gunAmmo) + TEXT(" 發")}, {TEXT("熱焰彈"), Num(Def.flareCount)}, {TEXT("發動機"), Def.engineCount == 1 ? TEXT("單發") : TEXT("雙發")}, {TEXT("過失速機動"), Psm}};
