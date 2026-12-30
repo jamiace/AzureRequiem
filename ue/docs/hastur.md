@@ -12,7 +12,7 @@
 | 倒數、誤擊、追丟、兩條耐久、任務標記、全黑、假回波、雷達雜訊、速度高度造假 | `Hud/AzrStage3Hud` | `CombatHUD.ts` drawM3、m3Gauge、drawRadar、drawWarnings |
 | 抬頭顯示歪掉、無線電雜訊 | `FAzrHasturView::Jam` → 核爆用的那一套 | `main.ts` m3Emp |
 | 聲音全部變小、音效變悶 | `AzrFlightAudioCore.h` 的 deaf、damp | `Audio.ts` setDeaf、setDampen |
-| 會議中心、情人橋的樣子，倒塌的碎片和粉塵 | `AzrWeather/Ground/AzrStage3Detail`（地標那一組，還沒併進來時自動略過） | `ConferenceView.ts`、`CollapseFx.ts` |
+| 會議中心、情人橋的樣子，倒塌的碎片和粉塵 | `AzrWeather/Ground/AzrStage3Detail`（地標那一組） | `ConferenceView.ts`、`CollapseFx.ts` |
 | 地圖接到規則（地面、建築、橋段、隧道） | `Game/AzrStage3World` | `Buildings.ts`、`Viaducts.ts` |
 
 模型沒有可動的部位：無人機那個檔裡沒有關節節點，網頁版也沒有動它，所以這裡也不動（不自做關節）。
@@ -33,6 +33,5 @@
 
 ## 和網頁版不一樣的地方
 - 【我們訂的】Hastur 的 Mach 6 脈衝不往地底衝，離地不低於 120 m（`HasturDirector::keepAbove`，遊戲裡開、和網頁版比對時關）。網頁版沒有擋：代飛 8 場每場都鑽進地底 37～138 秒，最深 16,461 m；打開以後 8 場都是 0 秒。會不會變難還不知道：代飛各 12 場，原本贏 7 場、改後贏 4 場，場數太少。
-- 情人橋一發飛彈會倒，但飛機撞不到（還沒有碰撞面）。
 - 第三關玩家自己的飛行仍由 `AAzrJetPawn` 算；撞建築、橋、隧道反彈照網頁版的規則，在 `FAzrStage3World::Hit`。
 - 台北 101 在地圖範圍外（導演 12-21：淡水到三重、板橋），101 相關的不做。

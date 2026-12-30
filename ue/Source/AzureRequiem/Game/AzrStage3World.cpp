@@ -33,14 +33,19 @@ bool FAzrStage3World::Open(UWorld* World)
 		const FAzrS3Region& Q = A->GetRegions()[I]; DesRegion R; R.name = TCHAR_TO_UTF8(*Q.Name); R.bb[0] = Q.BoxNE.Min.Y; R.bb[1] = -Q.BoxNE.Max.X; R.bb[2] = Q.BoxNE.Max.Y; R.bb[3] = -Q.BoxNE.Min.X; R.floor = Q.FloorM; R.top = Q.TopM; R.cx = Q.CenterNE.Y; R.cz = -Q.CenterNE.X; R.r = Q.RadiusM; R.dropCollision = Q.bBridge;
 		R.inside = [W = Map, I](double X, double Z) { return W.IsValid() && W->RegionAt(-Z, 1e4, X) == I; }; structAdd(R.bb[0], R.bb[1], R.bb[2], R.bb[3], R.top); const int32 S = D.registerRegion(MoveTemp(R), Q.Missiles); if (S >= 0) Region.Add(S, I);
 	}
-	{      // 情人橋（Port03.ts:560）：一發飛彈就倒。範圍由地標那一份算好；目前只能打，飛機撞不到
+	{      // 情人橋（Port03.ts:560）：一發飛彈就倒。範圍由地標那一份算好，撞得到的面是 LoversTopM
 		DesRegion R; R.name = "lovers"; R.bb[0] = 124; R.bb[1] = -1301; R.bb[2] = 199.5; R.bb[3] = -972.4; R.cx = 161.75; R.cz = -1136.75; R.r = 160.4; R.top = 89; Lovers = D.registerRegion(MoveTemp(R), 1);
 	}
 	if (!bTook) { bTook = true; Was = [F = TERRAIN().height](double X, double Z) { return F ? F(X, Z) : 0.0; }; }
 	TERRAIN().height = [W = Map](double X, double Z) { return W.IsValid() ? W->LandHeightM(-Z, X) : 0.0; };
-	TERRAIN_EXTRA().fn3 = [W = Map](double X, double Y, double Z) { return FMath::Max(DESTRUCT().cityTop(X, Z), W.IsValid() && !DESTRUCT().droppedAt(X, Z) ? W->StructTopM(-Z, Y, X) : 0.0); };
+#if AZR_S3_DETAIL
+	const auto Bridge = [L = TWeakObjectPtr<AAzrStage3Detail>(Detail())](double X, double Y, double Z) { return X > 100 && X < 230 && L.IsValid() ? L->LoversTopM(-Z, Y, X) : 0.0; };      // 情人橋
+#else
+	const auto Bridge = [](double, double, double) { return 0.0; };
+#endif
+	TERRAIN_EXTRA().fn3 = [W = Map, Bridge](double X, double Y, double Z) { return FMath::Max3(DESTRUCT().cityTop(X, Z), Bridge(X, Y, Z), W.IsValid() && !DESTRUCT().droppedAt(X, Z) ? W->StructTopM(-Z, Y, X) : 0.0); };
 	TERRAIN_EXTRA().fn = [](double X, double Z) { return TERRAIN_EXTRA().fn3(X, 1e4, Z); };
-	TERRAIN_EXTRA().fnStatic = [W = Map](double X, double Z) { return FMath::Max(DESTRUCT().cityTop(X, Z, true), W.IsValid() ? W->StructTopM(-Z, 1e4, X) : 0.0); };
+	TERRAIN_EXTRA().fnStatic = [W = Map, Bridge](double X, double Z) { return FMath::Max3(DESTRUCT().cityTop(X, Z, true), Bridge(X, 1e4, Z), W.IsValid() ? W->StructTopM(-Z, 1e4, X) : 0.0); };
 	UE_LOG(LogTemp, Display, TEXT("第三關：登記 %d 棟建築、%d 段橋和地標，%.2f 秒"), A->NumBuildings(), Region.Num(), FPlatformTime::Seconds() - T0); return true;
 }
 
