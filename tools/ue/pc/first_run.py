@@ -23,7 +23,8 @@ LIMITS = {
     "peak_commit_mb": 20480,
     "vram_mb": 6144,
     "fps": 45,                 # 平飛一分鐘平均每秒至少幾張；60 才是目標【我們訂的】協調者 12-29
-    "frame_p99_ms": None,       # 平飛最慢的 1%，一張幾毫秒（平均看不出一陣一陣掉）。線等 Carmack 審查那組定
+    "frame_p99_ms": None,       # 平飛最慢的 1%，一張幾毫秒（平均看不出一陣一陣掉）。照列給協調者看
+    "first_p99_ms": 33.4,       # 上面那項超過這個就直接擋；沒超過照舊要協調者看過【我們訂的，不是導演說的】協調者 12-30
     "fly_sec": 60,              # 編完以後至少飛幾秒（協調者 12-29 訂的一分鐘）
     # 掉幀（R24）：平飛、空戰各 10 分鐘，只判最後 5 分鐘。Carmack 審查那組 12-30 定的【我們訂的】，理由在 Carmack審查_1227/掉到16張_結論與過關線_1230.md
     "heat_fly_sec": 600,
@@ -133,6 +134,8 @@ def judge(rec, kind, pack, lim=None):
             elif lim[k] is None: bad("「%s」這次 %.4g %s，但上限還沒訂，不能放行" % (name, v, unit))
             elif k == "fps" and v < lim[k]: bad("「%s」%.4g %s，不到 %g" % (name, v, unit, lim[k]))
             elif k != "fps" and v > lim[k]: bad("「%s」%.5g %s，超過 %g" % (name, v, unit, lim[k]))
+        p99 = num(g, "frame_p99_ms")
+        if p99 is not None and p99 > lim["first_p99_ms"]: bad("平飛最慢 1%% 一張 %g 毫秒，超過 %g" % (p99, lim["first_p99_ms"]))
         sc = rec.get("scene") or {}
         for what, x, sky in (("第一次開", g, 2), ("第二次開", (rec.get("second") or {}).get("game") or {}, 2), ("空戰和核爆", sc.get("game") or {}, 3)):      # sky：第 0 份＝1、第 1 份＝2
             if x.get("skies") != sky: bad("%s飛的天空不對（%s，要 %d），不是玩家會看到的" % (what, x.get("skies"), sky))
@@ -211,6 +214,23 @@ def heat_line(rec, pack):
     no = judge_heat(rec, pack); c = [cooled(((rec or {}).get("legs") or {}).get(k)) for k in LEGS]
     say = "；".join("%s平均 %.0f 張、最低一秒 %.0f 張、煞車 %d 次、%.0f 度（最熱 %.0f）" % (zh, x["fps"], x["low"], x["brakes"], x["temp"], x["hot"]) for zh, x in zip(LEGS.values(), c) if x)
     return ("掉幀數字過了，還要沒寫程式的人看過連續片才可以說好" if not no else "掉幀沒修好" if say else "掉幀沒量到，不知道好了沒") + ("。最後 5 分鐘：" + say if say else "")
+def warm_line(rec):
+    """first 那一分鐘的溫度和煞車，只列不擋"""
+    rows = [x for x in (rec or {}).get("smi") or [] if all(num({"v": v}, "v") is not None for v in x[:3])]
+    return "第一次開那一趟：%s。只飛一分鐘，溫度還沒上來；沒跑 heat，不能說掉幀修好" % ("最高 %.0f 度，供電煞車 %d 次" % (max(x[1] for x in rows), brakes(rows)) if rows else "最高溫度和煞車次數沒量到")
+def probe(open_game, root, tmp, watch, say=print, beat=1.0, stuck=STUCK, longest=300):
+    """正式量之前先開一下，確認每樣東西都量得到。回量不到的；空的＝可以開始"""
+    os.makedirs(tmp, exist_ok=True); w = watch()
+    try: r = once(open_game, os.path.join(root, GAME_EXE), os.path.join(tmp, "probe.json"), "試量", 3, say, beat, stuck, longest)
+    except (Exception, SystemExit) as e: return ["試量開不起來：%s: %s" % (type(e).__name__, e)]
+    finally: w.close()
+    g = r.get("game") or {}; no = [r["error"]] if r.get("error") else []
+    if g.get("view") != VIEW: no.append("畫面是 %s，要 %s" % (g.get("view"), VIEW))
+    no += ["%s=%s，要 %g" % (n, g.get(n), v) for n, v in ENGINE.items() if num(g, n) is None or abs(g[n] - v) > .1]
+    if not w.rows or any(num({"v": v}, "v") is None for v in w.rows[-1][:3]): no.append("nvidia-smi 讀不到溫度或煞車累計：%s" % (w.rows[-1:] or "一列都沒有"))
+    if not r.get("vram_mb"): no.append("Windows 計數器讀不到顯示記憶體")
+    if (num(g, "vram_mb") or -1) <= 0: no.append("遊戲自己讀不到顯示記憶體")
+    return no
 def claims(text): return re.search(r"(?<!沒)(?<!沒有)(?<!還沒)修好|(?<!沒)(?<!沒有)解決了", text or "") is not None and re.search(r"掉幀|掉張|張數|掉到|卡頓", text or "") is not None
 def heat(open_game, man_path, root, tmp, watch, say=print, others=lambda: None, beat=1.0, stuck=STUCK, longest=2400):
     """watch() 回一個有 rows、close() 的東西：每秒一列 [時刻, 溫度, 煞車累計, 瓦數]"""
@@ -305,14 +325,17 @@ def scene(open_game, exe, note, tmp, say, beat, stuck, longest):
     r["exit_code"] = g.code(); r["game"] = peek(note); r["hours"] = [h for h, d in zip(HOURS, out) if len(os.listdir(d)) >= SCENE_SEC * .5 * .8]; say("空戰、核爆、換時刻跑完：%d 個時刻，顯示記憶體最高 %s MB" % (len(r["hours"]), r["vram_mb"] and round(r["vram_mb"])))
     for d in out: shutil.rmtree(d, ignore_errors=True)
     return r
-def first(open_game, man_path, root, tmp, say=print, dirs=None, others=lambda: None, beat=1.0, stuck=STUCK, longest=900):
+def first(open_game, man_path, root, tmp, say=print, dirs=None, others=lambda: None, beat=1.0, stuck=STUCK, longest=900, watch=None):
     """open_game(執行檔, 參數…) 回一個有 alive()、close()、code()、vram() 的東西；others() 回還開著哪些會搶顯示卡的程式。不管成不成都回一份紀錄"""
     r = base("first", man_path, root)
     if r.get("error"): return r
     note = os.path.join(tmp, "run.json"); os.makedirs(tmp, exist_ok=True); dirs = caches() if dirs is None else dirs; copy = os.path.join(tmp, "fresh"); old = None
     try:
         exe = twin(root, copy); old = sizes(dirs); say("分身做好了，執行檔叫 %s，沒開過" % os.path.basename(exe)); a = others()
-        r.update(once(open_game, exe, note, "第一次開", LIMITS["fly_sec"] + 5, say, beat, stuck, longest)); b = others(); r["others"] = None if a is None or b is None else sorted(set(a) | set(b))
+        w = watch() if watch else None
+        try: r.update(once(open_game, exe, note, "第一次開", LIMITS["fly_sec"] + 5, say, beat, stuck, longest))
+        finally: w and w.close()
+        r["smi"] = w.rows if w else []; b = others(); r["others"] = None if a is None or b is None else sorted(set(a) | set(b))
         time.sleep(min(beat, 1)); r["fresh"] = {"new_name": True, "new_bytes": sum(max(0, s - old.get(p, 0)) for p, s in sizes(dirs).items())}
         if not r.get("error"):
             r["second"] = once(open_game, exe, note, "第二次開", 5, say, beat, stuck, longest)
@@ -354,7 +377,7 @@ def nuke(open_game, man_path, root, tmp, exe, say=print, beat=2.0, stuck=STUCK, 
 # ---------- 自我測試 ----------
 FAKE = r'''
 import json,os,sys,time
-f=sys.argv[1]; how=sys.argv[2]; cache=sys.argv[3]; d={"format":"AzrRun1","stage":"compile","shaders_most":900,"shaders_left":900,"skies":2,"list_missing":0,"late_shaders":0,"compile_mem_mb":3900,"slowest_sec":4,"frame_p99_ms":20,"frame_max_ms":40,"peak_commit_mb":9000,"fps":60,"view":"2560x1600","scale_pct":67.5,"compile_sec":-1,"fly_sec":0,"clean_exit":False}
+f=sys.argv[1]; how=sys.argv[2]; cache=sys.argv[3]; d={"format":"AzrRun1","stage":"compile","shaders_most":900,"shaders_left":900,"skies":2,"list_missing":0,"late_shaders":0,"compile_mem_mb":3900,"slowest_sec":4,"frame_p99_ms":20,"frame_max_ms":40,"peak_commit_mb":9000,"fps":60,"view":"2560x1600","scale_pct":67.5,"max_fps":60,"history_pct":135,"vram_mb":5000,"compile_sec":-1,"fly_sec":0,"clean_exit":False}
 if "-AzrBattle" in sys.argv and how!="heat":
     t=[a for a in sys.argv if "TestCmd" in a][0].split("=",1)[1]
     for l in open(t,encoding="utf-8"):
@@ -412,6 +435,8 @@ def test():
     N = lambda rec: J(rec, "nuke"); expect("三個時刻都正常", N(nk), None)
     expect("夜裡引爆 12 秒後整片死白（0.60.4 那種）", N(but(nk, runs__night__frames=[[s, 1.0 if s > 12 else w] for s, w in film])), "夜裡：引爆"); expect("只有一格突然全白", N(but(nk, runs__noon__frames=[[s, .9 if abs(s - 19.6) < .01 else w] for s, w in film])), "白天：引爆"); expect("閃光退得太慢，4 秒還白", N(but(nk, runs__dusk__frames=[[s, 1.0 if s < 4 else w] for s, w in film])), "日落：引爆")
     expect("少拍夜裡", N(but(nk, runs__night=None)), "夜裡：沒有拍"); expect("只交幾張停格", N(but(nk, runs__noon__frames=[[1, 1.0], [32, 0], [60, 0], [146, 0]])), "漏拍"); expect("只拍到 60 秒", N(but(nk, runs__noon__frames=film[:301])), "還沒退完"); expect("核彈沒爆", N(but(nk, runs__noon__frames=[[s, 0] for s, _ in film])), "沒看到閃光"); expect("夜裡其實拍的是白天", N(but(nk, runs__night__hour=12.0)), "夜裡：沒有拍"); expect("有圖壞掉", N(but(nk, runs__noon__frames=film + [[148.2, -1]])), "讀不到")
+    expect("最慢 1% 33.5 毫秒，協調者的線還沒訂", judge(but(good, game__frame_p99_ms=33.5), "first", "a" * 64, dict(full, frame_p99_ms=None)), "最慢 1%"); expect("最慢 1% 33 毫秒", judge(but(good, game__frame_p99_ms=33), "first", "a" * 64, dict(full, frame_p99_ms=None)), None); any("最慢" in x for x in undecided(but(good, game__frame_p99_ms=33))) or lost.append("最慢 1% 沒超過也要列給協調者")
+    "最高 81 度，供電煞車 1 次" in warm_line({"smi": [[1, 80, 5, 9], [2, 81, 9, 9]]}) and "不能說掉幀修好" in warm_line({}) and "沒量到" in warm_line({"smi": [[1, None, None, 9]]}) or lost.append("溫度那一行寫錯")
     # 掉幀（R24）
     leg = {"exit_code": 0, "vram_mb": 5000, "smi_end": 1000.0, "smi": [[float(i), 80, 7000, 120] for i in range(390, 1001)], "game": dict(ENGINE, view=VIEW, fly_sec=605, warm_sec=300.2, secs=[60.0] * 605, frame_p99_ms=18.0, late_shaders=0, peak_commit_mb=9000, vram_mb=5000, clean_exit=True)}; ht = {"format": "AzrGate1", "kind": "heat", "manifest_sha256": "a" * 64, "same_files": True, "others": [], "legs": {"level": leg, "battle": leg}}; H = lambda r: judge_heat(r, "a" * 64)
     slow = lambda n, v: [60.0] * (605 - n) + [v] * n; step = lambda at: [[float(i), 80, 7000 + 60 * sum(i >= x for x in at), 120] for i in range(390, 1001)]
@@ -443,20 +468,29 @@ def test():
             rows = property(lambda s: [[time.time() + .2 * i - 60, 80, 0, 100] for i in range(300)])
             def close(s): pass
         r = heat(lambda *a: G("heat", *a), man, root, os.path.join(tmp, "t"), W, say=lambda s: 0, others=lambda: [], beat=.05, stuck=30); lk = r["legs"]; set(lk) == set(LEGS) and not r.get("error") and all(x.get("closed") and x["smi"] and x["exit_code"] == 0 for x in lk.values()) or lost.append("掉幀那兩趟整段跑不完：%s" % r.get("error"))
+        tb = os.path.join(tmp, "t"); pr = lambda how, w: probe(lambda *a: G(how, *a), root, tb, w, say=lambda s: 0, beat=.05, stuck=30)
+        class Blind(W): rows = property(lambda s: [[1, 60, None, 9]])
+        expect("試量：都量得到", pr("heat", W), None); expect("試量：煞車讀不到", pr("heat", Blind), "nvidia-smi"); expect("試量：遊戲當掉", pr("crash", W), "不見了")
+        rw = first(lambda *a: G("ok", *a), man, root, tb, say=lambda s: 0, dirs=[cache], others=lambda: [], beat=.05, watch=W); "最高 80 度" in warm_line(rw) or lost.append("first 沒記溫度")
         def cannot(*a): raise SystemExit("90 秒沒有出現遊戲視窗")
         expect("視窗開不起來", judge(first(cannot, man, root, os.path.join(tmp, "t"), say=lambda s: 0, dirs=[cache]), "first", man_sha(man), full), "停了")
         open(real, "ab").write(b"!"); expect("開的那份和要上線的差一個位元組", judge(first(cannot, man, root, os.path.join(tmp, "t"), say=lambda s: 0, dirs=[cache]), "first", man_sha(man), full), "同一包")
     # 真的入口：r2_ue.py check --go，雲端那頭換成假的。沒過就不可以寫到線上清單
     sys.path.insert(0, HERE); import contextlib, io, r2_ue
     text = json.dumps({"version": "1", "files": [{"path": "a", "parts": [{"url": "parts/x.bin", "size": 3}]}], "setup": {"url": "parts/s.bin", "size": 4}}); before = json.dumps({"version": "0", "bytes": 1.5e9, "download": 1.3e9}); pack = hashlib.sha256(text.encode()).hexdigest(); ok1, ok2 = but(good, manifest_sha256=pack, to_fly_sec=75), but(nk, manifest_sha256=pack)
-    for name, a, b, want in (("兩份紀錄都過", ok1, ok2, True), ("沒有開過的紀錄", None, ok2, False), ("沒有核爆紀錄", ok1, None, False), ("開過的是別包", good, ok2, False), ("著色器上限未定，沒給協調者看", ok1, ok2, False), ("著色器上限未定，協調者看過", ok1, ok2, True), ("比上一包慢兩成，沒說原因", but(ok1, to_fly_sec=88), ok2, False), ("比上一包慢兩成，說了原因", but(ok1, to_fly_sec=88), ok2, True), ("掉幀沒過，協調者看過", ok1, ok2, True), ("掉幀沒過，沒給協調者看", ok1, ok2, False), ("掉幀沒過，卻說修好", ok1, ok2, False), ("掉幀過了", ok1, ok2, True), ("核爆夜裡死白", ok1, but(ok2, runs__night__frames=[[s, 1.0] for s, _ in film]), False)):
+    for name, a, b, want in (("兩份紀錄都過", ok1, ok2, True), ("沒有開過的紀錄", None, ok2, False), ("沒有核爆紀錄", ok1, None, False), ("開過的是別包", good, ok2, False), ("著色器上限未定，沒給協調者看", ok1, ok2, False), ("著色器上限未定，協調者看過", ok1, ok2, True), ("比上一包慢兩成，沒說原因", but(ok1, to_fly_sec=88), ok2, False), ("比上一包慢兩成，說了原因", but(ok1, to_fly_sec=88), ok2, True), ("掉幀沒過，協調者看過", ok1, ok2, True), ("掉幀沒過，沒給協調者看", ok1, ok2, False), ("掉幀沒過，卻說修好", ok1, ok2, False), ("掉幀過了", ok1, ok2, True), ("R2 滿了", ok1, ok2, False), ("核爆夜裡死白", ok1, but(ok2, runs__night__frames=[[s, 1.0] for s, _ in film]), False)):
         shop = {r2_ue.NEXT: json.dumps({"manifest": text, "parts": {"parts/x.bin": [3, "e"], "parts/s.bin": [4, "e"]}}).encode(), r2_ue.LIVE: before.encode()}; shop[key("first", hashlib.sha256(before.encode()).hexdigest())] = json.dumps(but(good, to_fly_sec=70)).encode(); shop.update({key(k, pack): json.dumps(v).encode() for k, v in (("first", a), ("nuke", b), ("heat", but(ht, manifest_sha256=pack, **({"legs__level__game__frame_p99_ms": 63.5} if "掉幀沒過" in name else {})))) if v})
         def call(path, data=None, method="GET", raw=False):
             k = r2_ue.urllib.parse.unquote(path.split("/objects/")[1]) if "/objects/" in path else ""
             if method == "PUT": shop[k] = data; return
             if k: return shop[k]
             return {"result": {"enabled": False, "domains": []}}
-        r2_ue.call, r2_ue.base, r2_ue.listing = call, lambda: "/b", lambda b: {"ue/parts/x.bin": (3, "e"), "ue/parts/s.bin": (4, "e")}; keep = dict(LIMITS); LIMITS.update(full); r2_ue.fr.LIMITS.update(dict(full, **({k: None for k in OPEN} if "未定" in name else {}))); out = io.StringIO(); stop = None
+        class Room:      # 假的 R2 總量檢查：滿了就擋，沒滿就寫進假的 bucket
+            def need(s, items):
+                if "R2 滿了" in name: raise SystemExit("R2 會變成 43.70 GB，超過 10 GB，沒有傳")
+                s.ok = dict(items)
+            def put(s, full, d, ct, cc=""): assert s.ok[full] == len(d); shop[full.split("/", 1)[1]] = d
+        r2_ue.r2_room.Room = Room; r2_ue.call, r2_ue.base, r2_ue.listing = call, lambda: "/b", lambda b: {"ue/parts/x.bin": (3, "e"), "ue/parts/s.bin": (4, "e")}; keep = dict(LIMITS); LIMITS.update(full); r2_ue.fr.LIMITS.update(dict(full, **({k: None for k in OPEN} if "未定" in name else {}))); out = io.StringIO(); stop = None
         with contextlib.redirect_stdout(out):
             try: r2_ue.check(True, "空戰掉幀修好了" if "卻說修好" in name else "多了敵機" if "說了原因" in name else "", "" if "沒給協調者看" in name else "可以")
             except SystemExit as e: stop = str(e)

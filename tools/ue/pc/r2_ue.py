@@ -4,19 +4,15 @@
   python -I r2_ue.py check [--go]                          雲端：逐片核對大小和 MD5，全對、而且這一包有 release.py first 和 nuke 的過關紀錄，才換 ue/manifest.json。沒加 --go 只核對
   python -I r2_ue.py clean [--go]                          雲端：新版確認能玩以後，刪掉現在這版用不到的分片
 雲端用 Cloudflare API（環境已接好憑證，或環境變數 CLOUDFLARE_API_TOKEN，不寫進檔案）。裡面有導演的 F-14 模型，所以 check 會先確認 bucket 沒有公開網址。"""
-import concurrent.futures as cf, hashlib, json, os, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import first_run as fr      # -I 不會自己找隔壁的檔
+import concurrent.futures as cf, hashlib, json, os, sys, urllib.error, urllib.parse, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import first_run as fr, r2_room      # -I 不會自己找隔壁的檔
 sys.stdout.reconfigure(encoding="utf-8"); BUCKET, API = "azr-private", "https://api.cloudflare.com/client/v4/accounts"; NEXT, LIVE = "ue/next.json", "ue/manifest.json"
 
 def send(src, wr):
     man = json.load(open(os.path.join(src, "manifest.json"), encoding="utf-8")); memo = os.path.join(src, "sent.json"); sent = json.load(open(memo)) if os.path.exists(memo) else {}
     urls = sorted({p["url"] for f in man["files"] for p in f["parts"]} | {man["setup"]["url"]})
-    def put(key, path, ct):
-        for i in range(5):
-            r = subprocess.run(["node", wr, "r2", "object", "put", BUCKET + "/" + key, "--file", path, "--remote", "--content-type", ct], capture_output=True, text=True, encoding="utf-8", errors="replace")
-            if r.returncode == 0: return
-            time.sleep(2 << i)
-        raise SystemExit("傳不上去，再跑一次會接著傳：%s %s" % (key, r.stderr[-300:]))
+    room = r2_room.Room(wr); room.need([(BUCKET + "/ue/" + u, os.path.getsize(os.path.join(src, u))) for u in urls if u not in sent] + [(BUCKET + "/" + NEXT, os.path.getsize(os.path.join(src, "manifest.json")) * 2 + 200 * len(urls))])      # 放不下 10 GB 就一片都不傳
+    def put(key, path, ct): room.put(BUCKET + "/" + key, path, ct)
     def one(u):
         p = os.path.join(src, u); d = open(p, "rb").read(); assert hashlib.sha256(d).hexdigest()[:32] == u[6:38], "檔案壞了 " + u
         if u not in sent: put("ue/" + u, p, "application/octet-stream")
@@ -72,7 +68,7 @@ def check(go, why="", seen=""):
     ask = fr.undecided(got["first"]) + ["核爆：" + x for x in fr.bumps(got["nuke"])] + [x for x in (fr.near(got["first"]),) if x]
     try: hot = json.loads(call(b + key(fr.key("heat", pack)), raw=True))
     except Exception as e: hot = None; print("讀不到掉幀紀錄：%s" % e)
-    slow = fr.judge_heat(hot, pack); word = fr.heat_line(hot, pack); print("一起貼：" + word)
+    slow = fr.judge_heat(hot, pack); word = fr.heat_line(hot, pack); print("一起貼：" + word); print(fr.warm_line(got["first"]))
     if slow: ask += [word] + slow + ["掉幀：" + x for x in fr.bumps(hot)]      # 沒過不自己擋，要不要先上線由協調者決定
     if slow and fr.claims(why + "。" + seen): no.append("R24 掉幀沒過，不可以說「修好」。照實寫還剩幾次")
     if ask: print("要協調者看過才放行：\n  " + "\n  ".join(ask) + ("\n  協調者：" + seen if seen else ""))
@@ -84,7 +80,7 @@ def check(go, why="", seen=""):
         if bad and not why: no.append("R22 比上一包大或慢超過一成，沒有說明。知道原因就加 --why=原因 重跑，不知道就先查；說明要一起貼給導演")
     print("開過、核爆的紀錄：" + ("都過" if not no else "沒過\n  " + "\n  ".join(no)))
     if no and go: raise SystemExit("沒有換清單，線上還是舊的。照上面補跑或修好，不要改關卡繞過")
-    if go: d = n["manifest"].encode(); call(b + key(LIVE), d, "PUT"); assert call(b + key(LIVE), raw=True) == d, "清單讀回來不一樣"; print("上線了")
+    if go: d = n["manifest"].encode(); room = r2_room.Room(); room.need([(BUCKET + "/" + LIVE, len(d))]); room.put(BUCKET + "/" + LIVE, d, "application/json"); assert call(b + key(LIVE), raw=True) == d, "清單讀回來不一樣"; print("上線了")
 
 def clean(go):
     b = base(); have = listing(b); man = json.loads(call(b + key(LIVE), raw=True)); keep = {"ue/" + p["url"] for f in man["files"] for p in f["parts"]} | {"ue/" + man["setup"]["url"], LIVE}
