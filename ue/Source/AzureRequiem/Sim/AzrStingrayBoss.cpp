@@ -525,7 +525,7 @@ void StingrayDirector::updateDefense(double dt) {
       if (mathRandom() >= std::min(1.0, GA.accuracy + GA.accuracyStep * lv)) {      // 偏開，從旁邊 15～45 m 擦過去
         const double dist = std::max(100.0, a->pos().distanceTo(g->pos())), sp = b.vel.length();
         Vector3 u = rnd3(1, 1, 1), w(b.vel); w.multiplyScalar(1 / sp); u.addScaledVector(w, -u.dot(w)); if (u.lengthSq() < 1e-4) u.set(0, 1, 0);
-        u.normalize(); b.vel.addScaledVector(u, sp * rnd(15, 45) / dist).setLength(sp);
+        u.normalize(); b.vel.addScaledVector(u, sp * rnd(15, 45) / dist).setLength(sp); shareShellVel(*sim, b.vel);
       }
     }
     return;

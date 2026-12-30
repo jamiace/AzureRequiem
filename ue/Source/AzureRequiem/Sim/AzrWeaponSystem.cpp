@@ -257,7 +257,17 @@ void WeaponSystem::updateLaser(double dt, Sim& sim) {
     const double perp2 = q.lengthSq() - along * along, r = laserHitRadius(*o, *ac, *d, along);
     if (perp2 < r * r) { best = along; hit = ac; }
   }
-  // 【待接】第二關：光束先碰到 Stingray 的命中判定球時，往前找這個階段打得壞的部件（s2.partAllowed）
+  if (hit && hit->proxyOf) {      // 光束先碰到 Stingray 的命中判定球：直徑範圍內再往前有這個階段打得壞的部件，就算打中部件
+    double pa = best + hit->radius() * 2; Aircraft* pb = nullptr;
+    for (Aircraft* ac : sim.ground) {
+      if (!ac->bossPart || ac->isHull() || !ac->active() || (sim.s2 && !sim.s2->partAllowed(static_cast<const BossPart&>(*ac)))) continue;
+      Vector3 q; q.subVectors(ac->pos(), L.start);
+      const double along = q.dot(dir); if (along <= 0 || along >= pa) continue;
+      const double r = laserHitRadius(*o, *ac, *d, along);
+      if (q.lengthSq() - along * along < r * r) { pa = along; pb = ac; }
+    }
+    if (pb) { hit = pb; best = pa; }
+  }
   L.end.copy(L.start).addScaledVector(dir, best);
   L.surf = hit ? "air" : groundHit ? (terrainHeight(L.end.x, L.end.z) > 0.5 ? "ground" : "sea") : "";
   if (hit != L.hit) { if (L.hit && L.dmg > 0) sim.damage(*L.hit, L.dmg, o, "TLS"); L.dmg = 0; L.dmgT = 0; L.hit = hit; if (hit) o->stats.mslHits++; }

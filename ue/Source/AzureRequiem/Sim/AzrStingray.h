@@ -84,6 +84,7 @@ public:
   // proxyOf：沿用 Aircraft::proxyOf（網頁版這裡宣告成 BossPart | null，實際只放本體）
   BossPart* proxyPart() const { return static_cast<BossPart*>(proxyOf); }
   double laserT = 0; Aircraft* laserTarget = nullptr;
+  double burstT = -1;      // 上一次受到範圍傷害的時間
   /** CIWS：下一次可以攔截飛彈的時間 */
   double icd = 0;
   bool laserOn = false; Vector3 laserOff;
