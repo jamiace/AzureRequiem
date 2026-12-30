@@ -140,7 +140,7 @@ void AAzrJetPawn::EndPlay(const EEndPlayReason::Type Reason)
 
 double AAzrJetPawn::GroundAt(double NorthM, double EastM) const
 {
-	if (!Island.IsValid()) if (TActorIterator<AAzrIslandActor> It(GetWorld()); It) Island = *It;      // 島沒有碰撞面，射線永遠打不到：直接讀畫出來的地表高度
+	if (!Island.IsValid()) Island = AAzrIslandActor::Find(GetWorld());      // 島沒有碰撞面，射線永遠打不到：直接讀畫出來的地表高度
 	return Island.IsValid() ? Island->LandHeightM(NorthM, EastM) : 0.0;
 }
 
