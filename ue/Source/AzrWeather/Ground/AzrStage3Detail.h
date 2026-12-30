@@ -26,6 +26,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TObjectPtr<UStaticMesh> Pole;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TObjectPtr<UStaticMesh> Glow;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TObjectPtr<UStaticMesh> Chunk;
+	/** 燈頭的光暈：一顆加亮的球，中間亮、往外淡 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TObjectPtr<UStaticMesh> Halo;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") FVector ConferenceCm = FVector::ZeroVector;
 	/** 會議中心的冒煙點：北、東、高（公尺，相對中心）、損傷到幾成開始冒 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TArray<FVector4> Fires;
@@ -64,9 +66,19 @@ public:
 private:
 	void DrawChunks();
 	void StepLamps(bool bWarm);
+	void LoadStreet();
+	void StepStreet(const FVector& Eye, bool bOn, double PerM);
 	/** 路燈：每一盞的燈桿、燈頭位置（公分）；1 公里一批的光點現在多大；每一段橋有哪幾盞、那一段現在倒幾成 */
-	struct FLampCell { TArray<int32> Lamps; FBox Box = FBox(ForceInit); double SizeM = 0; };
+	struct FLampCell { TArray<int32> Lamps; FBox Box = FBox(ForceInit); double SizeM = 0; bool bOwn = false; };
 	TArray<FTransform> LampAt; TArray<FVector> LampHead; TArray<FLampCell> Cells; TArray<TArray<int32>> RegionLamps; TArray<double> RegionK;
+	/** 街道的路燈（二十多萬盞）：每盞 8 bytes 放在電腦記憶體，飛近才把那 1 公里的燈桿、燈頭放出來，飛遠就收掉 */
+	struct FStreetLamp { uint16 N, E; int16 Z; uint8 Yaw, H; };
+	struct FStreetCell { int32 N, E, First, Num; FBox Box; double SizeM = 0; int32 Slot = -1; bool bOwn = false; };
+	TArray<FStreetLamp> Street; TArray<FStreetCell> StreetCells; TArray<int32> FreeSlot;
+	UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> StreetPole;
+	UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> StreetGlow;
+	UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> StreetHalo;
+	UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> Halo;
 	UPROPERTY(Transient) TObjectPtr<UAzrStage3DetailData> Data;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Conf;
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> ConfMat;

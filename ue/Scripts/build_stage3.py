@@ -188,7 +188,7 @@ def step_materials():
 
     def viaduct(g):
         L = lights(g, mpc3)
-        c = g.custom("高架", "float4 Le; float We; float3 C = AzrV3_Color(A, floor(B.x + 0.5) + B.y, AzrS3_Web(W), S3L.z, Le, We) * AZR_S3_CITY; %s C = AzrS3_Broken(C, St, float3(0.22, 0.21, 0.2), W); Le *= 1.0 - St.x; We *= (1.0 - St.x) * (1.0 - 0.7 * St.y); Glow = C * Le.xyz * 2.4 + float3(1.0, 0.86, 0.66) * Le.w * 3.0 + float3(1.0, 0.8, 0.52) * We * 1.35 * S3L.z; return C;" % ("float2 St = AzrS3_RegionState(State, D.x);" if g.broken else "float2 St = 0.0;"),
+        c = g.custom("高架", "float4 Le; float We; float3 C = AzrV3_Color(A, floor(B.x + 0.5) + B.y, AzrS3_Web(W), S3L.z, Le, We) * AZR_S3_CITY; %s C = AzrS3_Broken(C, St, float3(0.22, 0.21, 0.2), W); Le *= 1.0 - St.x; We *= (1.0 - St.x) * (1.0 - 0.7 * St.y); Glow = AzrS3_LampLit(C / AZR_S3_CITY, Le.x, 1.0) + float3(1.0, 0.8, 0.52) * We * 1.35 * S3L.z; return C;" % ("float2 St = AzrS3_RegionState(State, D.x);" if g.broken else "float2 St = 0.0;"),
                      [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("W", wp(g)), ("S3L", (L, ""))] + ([("State", g.texparam(nos, "State"))] if g.broken else []), F3, include=[S3, V3], outputs=[("Glow", F3)])
         finish(g, c, 0.85, 0.2, pick(g, c, "Glow", F3))
         if not g.broken: return
