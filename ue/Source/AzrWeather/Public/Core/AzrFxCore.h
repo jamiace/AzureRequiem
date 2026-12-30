@@ -62,10 +62,10 @@ public:
 	bool Any() const { for (const auto& p : pool) if (!p.empty()) return true; return !sparks.empty() || !waves.empty() || !debris.empty() || !fallers.empty() || !tracers.empty() || !jets.empty() || !slugs.empty() || !beams.empty() || !bursts.empty() || !burns.empty() || flashT < 1; }
 	void Clear() { for (auto& p : pool) p.clear(); sparks.clear(); waves.clear(); debris.clear(); fallers.clear(); tracers.clear(); jets.clear(); lamps.clear(); slugs.clear(); beams.clear(); bursts.clear(); burns.clear(); flashT = 1; }
 
-	/** 建築的煙和粉塵取色：顏色、比例照網頁（淺灰 2、中灰 1），但同一處 3 秒內冒的同一種灰。網頁一顆一顆抽，幾十顆疊起來就平均成一片米色，看不出兩種灰（導演：「淺灰2 中灰1」「濃淡不一的灰煙」）。35 公尺、3 秒是【提案】 */
+	/** 建築的煙和粉塵取色：顏色、比例照網頁（淺灰 2、中灰 1），但同一處一次冒 2 秒的同一種灰，每 6 秒兩段淺灰、一段中灰。網頁一顆一顆抽，幾十顆疊起來就平均成一片米色，看不出兩種灰（導演：「淺灰2 中灰1」「濃淡不一的灰煙」）。35 公尺、2 秒是【提案】 */
 	double clock = 0;
-	double Clump(P3 p, double Salt) const { const double h = std::sin(std::floor(p.x / 35) * 127.1 + std::floor(p.y / 35) * 311.7 + std::floor(p.z / 35) * 74.7 + std::floor(clock / 3 + Salt * .37 + std::floor(p.x / 35) * .41) * 269.5 + Salt * 183.3) * 43758.5453; return h - std::floor(h); }
-	P3 Grey(P3 p) { return BldSmoke(Clump(p, 0), R01()); }
+	static double CellHash(double a, double b, double c, double d) { const double h = std::sin(std::floor(a / 35) * 127.1 + std::floor(b / 35) * 311.7 + std::floor(c / 35) * 74.7 + d * 183.3) * 43758.5453; return h - std::floor(h); }
+	P3 Grey(P3 p) { const bool bMid = std::fmod(std::floor(clock / 2 + CellHash(p.x, p.y, p.z, 0) * 3), 3.0) < .5; return BldSmoke(bMid ? 1 : 0, R01()); }
 	P3 axis;      // 接下來冒出來的煙的走向
 	void Emit(Kind K, P3 p, P3 v, double life, double s0, double s1, double r, double g, double b, double a, double drag = 1.5, double rise = 0, double delay = 0)
 	{
@@ -191,7 +191,7 @@ public:
 		for (int i = 0, n = int(Ng) + (R01() < Ng - std::floor(Ng) ? 1 : 0); i < n; i++)
 		{
 			const double c = R(.2, .56); const P3 P{p.x + R(-3, 3) * Size, p.y + R(-3, 3) * Size, p.z + R(0, 3)}, V{Wn + R(-2, 2), We + R(-2, 2), R(7, 13) * (.7 + .3 * Size)};
-			const double L = R(26, 34), S0 = 10 * Size * R(.8, 1.2), S1 = (110 + R(0, 50)) * Size; Emit(Smoke, P, V, L, S0, S1, c, c, c * 1.03, .72 * (.4 + .6 * K) * (.3 + .5 * Clump(P, 1)), .08, 1.6);      // 濃淡也是一團一團的，不是一顆一顆
+			const double L = R(26, 34), S0 = 10 * Size * R(.8, 1.2), S1 = (110 + R(0, 50)) * Size; Emit(Smoke, P, V, L, S0, S1, c, c, c * 1.03, .72 * (.4 + .6 * K) * (.3 + .5 * CellHash(P.x, P.y, 0, std::floor(clock / 2))), .08, 1.6);      // 濃淡也是一團一團的，不是一顆一顆
 		}
 		const int N = int(N0) + (R01() < N0 - std::floor(N0) ? 1 : 0);
 		for (int i = 0; i < N; i++)
