@@ -192,11 +192,13 @@ async function main() {
     };
     let dj = 0;
     const up = (v: number[]) => v[1] + (seen.has(v) ? 0 : mainDy(v[0], v[2], v[1], 1.5) ?? 0);      // 台64 路面調過高度的地方，地面道路跟著抬
+    const gone: { p: Float32Array; hw: number }[] = [], onGone = (x: number, z: number) => gone.some((l) => { for (let k = 0; k + 3 < l.p.length; k += 2) { const dx = l.p[k + 2] - l.p[k], dz = l.p[k + 3] - l.p[k + 1], s = Math.max(0, Math.min(1, ((x - l.p[k]) * dx + (z - l.p[k + 1]) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(x - l.p[k] - dx * s, z - l.p[k + 1] - dz * s) < l.hw) return true; } return false; });
     const street = (Q: number[][]) => {
+      if (gone.length && onGone((Q[0][0] + Q[1][0] + Q[2][0]) / 3, (Q[0][2] + Q[1][2] + Q[2][2]) / 3)) { off++; return false; }
       { const c = [0, 1, 2].map((k) => (Q[0][k] + Q[1][k] + Q[2][k]) / 3); if (deck(c[0], c[1], c[2]) !== null) { const on = Q.filter((v) => sunk.has(v) || deck(v[0], up(v), v[2]) !== null).length; if (on === 0 || on === 3) { off++; return false; } } if (onMain(c[0], up([c[0], c[1], c[2]]), c[2])) { off++; return false; } if (dup(c[0], c[1], c[2])) { dj++; return false; } }
       const y = Q.map((v) => { if (seen.has(v)) return v[1]; const h = deck(v[0], up(v), v[2]); if (h !== null) { sunk.add(v); return h - 0.35; } return onSlope(v[0], up(v), v[2]); }); if (y.some((v) => v === null)) return false; Q.forEach((v, k) => { if (!seen.has(v)) { seen.add(v); v[1] = y[k]!; } }); return true;
     };
-    if (R.ready) { const gone = R.lines.filter((l: any) => alongMain(l.p)); for (const l of gone) lap(`疊在台64 橋上的小路不畫：(${l.p[0].toFixed(0)}, ${l.p[1].toFixed(0)}) 到 (${l.p[l.p.length - 2].toFixed(0)}, ${l.p[l.p.length - 1].toFixed(0)})`); R.lines = R.lines.filter((l: any) => !gone.includes(l)); lap(detour(R.lines)); fs.writeFileSync(path.join(OUT, 'roads_erase.json'), JSON.stringify([...ERASED, ...T64_ERASE])); }
+    if (R.ready) { for (const l of R.lines) if (alongMain(l.p)) { gone.push(l); lap(`疊在台64 橋上的小路不畫：(${l.p[0].toFixed(0)}, ${l.p[1].toFixed(0)}) 到 (${l.p[l.p.length - 2].toFixed(0)}, ${l.p[l.p.length - 1].toFixed(0)})`); } lap(detour(R.lines)); fs.writeFileSync(path.join(OUT, 'roads_erase.json'), JSON.stringify([...ERASED, ...T64_ERASE])); }
     if (!R.ready) console.warn('街道沒有讀到');
     else for (const key of R.chunks.keys()) {
       const g = R.build(key) as THREE.Object3D | null; if (!g) continue;
