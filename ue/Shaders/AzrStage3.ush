@@ -186,8 +186,8 @@ float3 AzrS3_Road(float2 UV, float3 Info, float3 WCm, float Lamp, Texture2D LIdx
 static const float AzrS3_FacLow[8] = {0, 1, 2, 7, 8, 9, 13, 12};
 static const float AzrS3_FacTall[8] = {3, 4, 5, 10, 11, 12, 0, 8};
 static const float AzrS3_FacShop[19] = {1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0};
-/** 建築。Loc＝牆面（沿牆、離地高度；屋頂時 x＝最長邊的角度）、Seed＝這棟的亂數、KRL＝種類＋4×屋頂＋8×熄燈分類、WallH＝牆高；Bld＝還亮著的窗戶比例（x 郊區、y 城市） */
-float3 AzrS3_City(float2 Loc, float Seed, float KRL, float WallH, float3 Wall, float3 WCm, float3 Cam, float3 N, float2 Bld, float Night, Texture2D Far, SamplerState FarS,
+/** 建築。Loc＝牆面（沿牆、離地高度；屋頂時 x＝最長邊的角度）、Seed＝這棟的亂數、KRL＝種類＋4×屋頂＋8×熄燈分類、WallH＝牆高、Id＝這一塊地圖裡的第幾棟；Bld＝還亮著的窗戶比例（x 郊區、y 城市） */
+float3 AzrS3_City(float2 Loc, float Seed, float KRL, float WallH, float Id, float3 Wall, float3 WCm, float3 Cam, float3 N, float2 Bld, float Night, Texture2D Far, SamplerState FarS,
 	Texture2DArray Fac, SamplerState FacS, Texture2DArray FacM, SamplerState FacMS, Texture2DArray Roof, SamplerState RoofS, out float3 Glow, out float Glass)
 {
 	float3 W = AzrS3_Web(WCm), c = Wall; KRL = floor(KRL + 0.5);
@@ -238,7 +238,7 @@ float3 AzrS3_City(float2 Loc, float Seed, float KRL, float WallH, float3 Wall, f
 			float la = max(length(mj), 1e-5), lb = max(abs(mx.x * my.y - mx.y * my.x) / la, la / 8.0), lod = log2(max(lb * 128.0, 1.0)), nT = clamp(ceil(la / lb - 0.01), 1.0, 8.0), fmB = 0.0;
 			[loop] for (float iT = 0.0; iT < nT; iT += 1.0) fmB += FacM.SampleLevel(View.SharedTrilinearWrappedSampler, float3(tuv + mj * ((iT + 0.5) / nT - 0.5), lay), lod).r;
 			fmB /= nT;
-			AzrNC_In I; I.u = u; I.v = v; I.WallH = WallH; I.Seed = Seed; I.lay = shop ? (kind > 0.5 ? AzrS3_FacTall[li] : AzrS3_FacLow[li]) : lay; I.sc = sc; I.shop = shop; I.tall = kind > 0.5; I.Wall = c * AZR_S3_CITY;
+			AzrNC_In I; I.u = u; I.v = v; I.WallH = WallH; I.Id = floor(Id + 0.5); I.lay = shop ? (kind > 0.5 ? AzrS3_FacTall[li] : AzrS3_FacLow[li]) : lay; I.sc = sc; I.shop = shop; I.tall = kind > 0.5; I.Wall = c * AZR_S3_CITY;
 			I.left = lt > 1.5 ? 1.0 : lt > 0.5 ? Bld.y : Bld.x; I.eu = abs(fGx.x) + abs(fGy.x); I.ev = abs(fGx.y) + abs(fGy.y); { float kn = smoothstep(0.08, 0.35, max(I.eu, I.ev)); I.Glass = smoothstep(lerp(0.36, 0.22, kn), lerp(0.48, 0.55, kn), fmB); }      // 貼圖一格 0.25 m，近看窗框會糊，收緊一點
 			// 離大馬路多近：牆外 7 公尺那一點到路邊的距離（只有面向馬路的那一面會亮）
 			float3 Nw = float3(N.y, N.z, -N.x); float2 rq = (W.xz + Nw.xz * 7.0 - AZR_S3_ROAD0) / 8.0 / float2(4536.0, 5288.0); I.Road = any(rq < 0.0) || any(rq > 1.0) ? 0.0 : 1.0 - smoothstep(-1.0, 12.0, (Far.SampleLevel(FarS, rq, 1.0).r * 255.0 - 128.0) / 8.0);

@@ -36,7 +36,7 @@ float AzrNC_Room(float2 P, float3 R, float3 D, float4 h, float off)
 
 struct AzrNC_In
 {
-	float u, v, WallH, Seed, lay, sc, left, Glass, Road;      // 沿牆、離地、牆高、每棟亂數、外牆樣式、寬度倍率、還亮著幾成、這一點是不是玻璃（已濾波）、離大馬路多近 0～1
+	float u, v, WallH, Id, lay, sc, left, Glass, Road;      // 沿牆、離地、牆高、第幾棟（整數。不能拿 UV 裡的 Seed 取整：每個像素內插差一點點，剛好落在交界的樓會整面雜點亂閃）、外牆樣式、寬度倍率、還亮著幾成、這一點是不是玻璃（已濾波）、離大馬路多近 0～1
 	float eu, ev;      // 一個像素多寬、多高（公尺）
 	bool shop, tall;
 	float3 D, Wall;      // 視線（沿牆, 往上, 往裡）、外牆底色
@@ -90,7 +90,7 @@ float3 AzrNC_Windows(AzrNC_In I, float bId, out float Vis)
 /** 整面外牆的光。回傳的已經含窗、店面、外牆燈 */
 float3 AzrNC_Wall(AzrNC_In I)
 {
-	float bId = floor(AzrNC_H1(float2(floor(I.Seed * 9973.0 + 0.5), I.lay)) * 997.0), sW = 16.0 * I.sc, bay = floor(I.u / sW), bx = I.u / sW - bay; float4 hb = AzrNC_H4(float2(bId, 23.9)), hc = AzrNC_H4(float2(bId, 57.3)), hs = AzrNC_H4(float2(bay, bId + 11.0));
+	float bId = floor(AzrNC_H1(float2(I.Id * 1.7 + 0.5, I.lay * 3.0 + 1.0)) * 997.0), sW = 16.0 * I.sc, bay = floor(I.u / sW), bx = I.u / sW - bay; float4 hb = AzrNC_H4(float2(bId, 23.9)), hc = AzrNC_H4(float2(bId, 57.3)), hs = AzrNC_H4(float2(bay, bId + 11.0));
 	float3 G = 0.0; float vis = 1.0, lum = dot(I.Wall, 0.3333); float3 wall = lerp(I.Wall, lum.xxx, 0.4);
 	float res = 1.0 - AzrNC_Office[int(I.lay + 0.5)];
 	if (!I.shop) G += AzrNC_Windows(I, bId, vis) * I.Glass * 0.95;
