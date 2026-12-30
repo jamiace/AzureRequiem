@@ -1,5 +1,6 @@
 // 自己寫的雲繪製步驟：接在引擎畫完天空、海、島之後，半透明之前。做法見 ue/Shaders/AzrCloudPass.usf 開頭
 #include "AzrCloudPass.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "AzrPlaneTone.h"
 #include "AzrNukePass.h"
 
@@ -28,6 +29,7 @@
 DECLARE_GPU_STAT_NAMED(AzrCloud, TEXT("AzrCloud"));
 DECLARE_GPU_STAT_NAMED(AzrCloudSky, TEXT("AzrCloudSky"));
 DECLARE_GPU_STAT_NAMED(AzrCloudRing, TEXT("AzrCloudRing"));
+CSV_DEFINE_CATEGORY(AzrCloudLamp, true);
 DECLARE_GPU_STAT_NAMED(AzrCloudLight, TEXT("AzrCloudLight"));
 DECLARE_GPU_STAT_NAMED(AzrCloudHide, TEXT("AzrCloudHide"));
 
@@ -52,6 +54,7 @@ static TAutoConsoleVariable<float> CVarFast(TEXT("azr.CloudPass.Fast"), 2.f, TEX
 static TAutoConsoleVariable<int32> CVarCapCoarse(TEXT("azr.CloudPass.EnvCoarse"), 1, TEXT("F-14 四周實景（機身反光）裡的雲：1＝算粗一點，0＝和主畫面一樣細"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarCore(TEXT("azr.CloudPass.Core"), .02f, TEXT("預設 .02（兩位專家 12-27 看過 ROG 三段 12 秒並排）。厚雲的核心當成不透明：看得到的光剩這麼多就停（例如 .02），擋掉六成以後步子漸漸放大到最多 4 倍；0＝不用【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarAir(TEXT("azr.CloudPass.AirOpaque"), 1, TEXT("雲和鏡頭之間的空氣多遠：1＝照看得到的雲在哪裡平均，0＝同引擎，照走過的長度平均（近處的雲會罩上遠方的白霧）【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarLampOnly(TEXT("azr.CloudPass.LampOnly"), 1, TEXT("1＝空戰只有爆炸、尾焰的燈、沒有核爆時，用平常那份雲著色器加上照燈；0＝以前的做法，整個畫面換成核爆那份。畫面應該一樣【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarLampSee(TEXT("azr.CloudPass.LampSee"), .2f, TEXT("爆炸、飛彈尾焰的燈附近，厚雲後面還要不要繼續算：燈在那裡照出來的光超過天光的幾成才算（那裡只剩 2% 看得到，.2 成＝最多差天光的千分之四）。以前一律算到燈的範圍外（飛彈 1.35 公里），鏡頭在範圍裡時整個畫面都省不到；0＝以前的做法【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarRegroup(TEXT("azr.CloudPass.Regroup"), 1, TEXT("預設 1（同 Core）。1＝同一批像素先各自走到該打光的地方，再一起打光（取樣一樣、畫面應該一樣，只換先後）；0＝原本的迴圈【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarHighTab(TEXT("azr.CloudPass.HighTab"), 1, TEXT("預設 1（同 Core）。1＝上層雲擋掉幾成陽光先畫成圖（1024×1024×4，8 MB，16 格更新一輪），低雲每打一次光少讀 3 次大圖；0＝照舊【提案】"), ECVF_RenderThreadSafe);
@@ -267,7 +270,8 @@ class FAzrCloudCS : public FGlobalShader
 	class FStats : SHADER_PERMUTATION_BOOL("AZRP_STATS");
 	class FCube : SHADER_PERMUTATION_BOOL("AZRP_CUBE");
 	class FRing : SHADER_PERMUTATION_BOOL("AZRP_RING");      // 畫海平線那圈預先畫好的雲
-	using FPermutationDomain = TShaderPermutationDomain<FStats, FCube, FRing, FAzrCloudDisturbDim, FAzrCloudFlowDim>;
+	class FLamps : SHADER_PERMUTATION_BOOL("AZRP_LAMPS");      // 只有爆炸、尾焰的燈，沒有核爆
+	using FPermutationDomain = TShaderPermutationDomain<FStats, FCube, FRing, FAzrCloudDisturbDim, FAzrCloudFlowDim, FLamps>;
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FAzrCloudCommon, C)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float>, Tau0)
@@ -356,7 +360,7 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(float, Regroup)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStats)
 	END_SHADER_PARAMETER_STRUCT()
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { const FPermutationDomain D(P.PermutationId); return Supported(P) && int32(D.Get<FRing>()) + int32(D.Get<FCube>()) + int32(D.Get<FStats>()) <= 1; }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { const FPermutationDomain D(P.PermutationId); return Supported(P) && int32(D.Get<FRing>()) + int32(D.Get<FCube>()) + int32(D.Get<FStats>()) + int32(D.Get<FLamps>()) <= 1 && !(D.Get<FLamps>() && D.Get<FAzrCloudDisturbDim>() > 0); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_CLOUD"), 1); }
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrCloudCS, "/Project/AzrWeather/AzrCloudPass.usf", "CloudCS", SF_Compute);
@@ -1400,9 +1404,18 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	const int32 Test = bCap ? 0 : CVarNukeTest.GetValueOnRenderThread();      // 量時間用，平常 0
 	if ((Test & 32) && C.LampN <= 0) { const FVector See = View.GetViewDirection(); C.LampN = 1; C.LampAt[0] = FVector4f(C.CamM.X + 2000.f * See.Y, C.CamM.Y + 2000.f * See.X, C.CamM.Z + 2000.f * See.Z, 1200.f); C.Lamp[0] = FVector4f(1e-4f, 1e-4f, 1e-4f, 0.f); }
 	if ((Test & 64) && C.LampN <= 0) { const FVector See = View.GetViewDirection(); C.LampN = 1; C.LampAt[0] = FVector4f(C.CamM.X + 800.f * See.Y, C.CamM.Y + 800.f * See.X, C.CamM.Z + 800.f * See.Z, 1350.f); C.Lamp[0] = FVector4f(7200.f, 3161.f, 1354.f, 0.f); }      // 前面 800 公尺一枚飛彈的尾焰（同 AzrCombat.cpp 的 2,400、範圍 140）
-	FRDGTextureRef const Smoke = !bCap && !(Test & 8) && CVarFront.GetValueOnRenderThread() > 0 ? AzrNukeFront(GB, View, TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer), P.DepthTexture, R, Cam * 100.0) : nullptr; FRDGTextureRef Front = nullptr, FrontDist = nullptr;
+	// 空戰只有燈、沒有核爆：用平常那份加上照燈（FLamps）。暖機時每三格輪一次（那一格不另交煙前面的雲），第一次開火才不會卡
+	const bool bLampAsk = !bStats && C.LampN > 0 && !(Test & 12) && CVarLampOnly.GetValueOnRenderThread() > 0, bLampWarm = bLampAsk && G.In.bDisturb && G.In.DisA[0].Z <= 1.f && G.In.DisFire.X <= 0.f && GFrameNumberRenderThread % 3 == 0;
+	FRDGTextureRef const Smoke = !bCap && !bLampWarm && !(Test & 8) && CVarFront.GetValueOnRenderThread() > 0 ? AzrNukeFront(GB, View, TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer), P.DepthTexture, R, Cam * 100.0) : nullptr; FRDGTextureRef Front = nullptr, FrontDist = nullptr;
 	if (Smoke) { Front = GB.CreateTexture(Cloud->Desc, TEXT("Azr.CloudFront")); FrontDist = GB.CreateTexture(Dist->Desc, TEXT("Azr.CloudFrontDist")); }
 	FAzrCloudCS::FPermutationDomain Perm; Perm.Set<FAzrCloudCS::FStats>(bStats); Perm.Set<FAzrCloudDisturbDim>(!(Test & 8) && (G.In.bDisturb || C.LampN > 0 || Smoke) ? DisturbKind() : 0); Perm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f);
+	if (bLampWarm || (bLampAsk && !G.In.bDisturb && !Smoke)) { Perm.Set<FAzrCloudDisturbDim>(0); Perm.Set<FAzrCloudCS::FLamps>(true); }
+	if (!bCap)
+	{
+		// 量空戰用（開 CSV 時才寫）：幾盞燈、鏡頭在不在燈的範圍裡、用哪一份著色器（0 平常、1 兩顆、2 一顆、3 只有燈）
+		int32 In = 0; for (int32 I = 0; I < C.LampN; I++) In |= (FVector3f(C.LampAt[I].X, C.LampAt[I].Y, C.LampAt[I].Z) - C.CamM).Size() < C.LampAt[I].W;
+		CSV_CUSTOM_STAT(AzrCloudLamp, Lamps, C.LampN, ECsvCustomStatOp::Set); CSV_CUSTOM_STAT(AzrCloudLamp, Inside, In, ECsvCustomStatOp::Set); CSV_CUSTOM_STAT(AzrCloudLamp, Kind, Perm.Get<FAzrCloudCS::FLamps>() ? 3 : Perm.Get<FAzrCloudDisturbDim>(), ECsvCustomStatOp::Set);
+	}
 	const TShaderMapRef<FAzrCloudCS> CS(Map, Perm);
 	FRDGBufferRef Stats = nullptr; FRDGBufferUAVRef StatsUav = nullptr;
 	if (bStats)

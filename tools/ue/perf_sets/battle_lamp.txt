@@ -1,9 +1,11 @@
 # 空戰省時間第二張（12-30）：飛彈尾焰。要用「找出 9 GB 素材浪費在哪」那組含 LampSee、NukeTest 64 的版本
 # NukeTest 64＝前面 800 公尺放一盞飛彈尾焰；加 8＝強迫用平常那份著色器（燈不照雲，只量著色器差多少，不看畫面）。看整格時間
+# LampOnly 1＝空戰有燈時用平常那份加上照燈，不換成核爆那份。CSV 的 AzrCloudLamp/Lamps、Inside、Kind＝幾盞燈、鏡頭在不在燈的範圍裡、用哪一份（0 平常、1 兩顆核爆、2 一顆、3 只有燈）
 skip 4
 rounds 3
 csv 1
-set 沒燈: azr.CloudPass.NukeTest 0; azr.CloudPass.LampSee 0
-set 有尾焰，原來: azr.CloudPass.NukeTest 64; azr.CloudPass.LampSee 0
-set 有尾焰，改後: azr.CloudPass.NukeTest 64; azr.CloudPass.LampSee .2
-set 有尾焰，平常著色器: azr.CloudPass.NukeTest 72; azr.CloudPass.LampSee 0
+set 沒燈: azr.CloudPass.NukeTest 0; azr.CloudPass.LampSee 0; azr.CloudPass.LampOnly 0
+set 有尾焰，原來: azr.CloudPass.NukeTest 64; azr.CloudPass.LampSee 0; azr.CloudPass.LampOnly 0
+set 有尾焰，改後: azr.CloudPass.NukeTest 64; azr.CloudPass.LampSee .2; azr.CloudPass.LampOnly 0
+set 有尾焰，平常著色器: azr.CloudPass.NukeTest 72; azr.CloudPass.LampSee 0; azr.CloudPass.LampOnly 0
+set 有尾焰，改後＋只有燈的著色器: azr.CloudPass.NukeTest 64; azr.CloudPass.LampSee .2; azr.CloudPass.LampOnly 1
