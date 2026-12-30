@@ -897,7 +897,9 @@ export class Viaducts {
       const SP = [s0[0], 0, s0[1]], SN = [-s0[0], 0, -s0[1]];
       const ya = Math.max(y0, g0 + 0.1) + liftA, yb = Math.max(y1, g1 + 0.1) + liftB;      // 46.03：橋面低於地形（被地形吃掉）的地方抬到地面上
       // 橋面（u = 離中心的距離，v = 沿路距離）
-      if (!cA) G.face(L0(s0, x0, z0, ya, -hw), L0(s1, x1, z1, yb, -hwB), L0(s1, x1, z1, yb, hwB), L0(s0, x0, z0, ya, hw), [-hw, a0], [-hwB, a1], [hwB, a1], [hw, a0], top, UP);
+      //   Unreal 版的台64 匝道斜著收進主線時，兩條路面都有坡度，匝道的角會高過主線：蓋在主線上的角逐個壓到主線路面下 8 公分
+      const under = (s: number[], x: number, z: number, y: number, o: number) => { const t = !l.walls && UE_PORTALS.top ? UE_PORTALS.top(x + s[0] * o, z + s[1] * o, y) : null; return L0(s, x, z, t === null ? y : Math.min(y, t - 0.08), o); };
+      if (!cA) G.face(under(s0, x0, z0, ya, -hw), under(s1, x1, z1, yb, -hwB), under(s1, x1, z1, yb, hwB), under(s0, x0, z0, ya, hw), [-hw, a0], [-hwB, a1], [hwB, a1], [hw, a0], top, UP);
       // 側面與底面（箱型梁：底部比橋面窄一點）
       const bw = hw * 0.78, bwB = hwB * 0.78;
       if (wall) {
