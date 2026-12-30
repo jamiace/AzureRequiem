@@ -128,6 +128,7 @@ AAzrStage3Actor* AAzrStage3Actor::Open(UWorld* World)
 double (*AAzrStage3Actor::TunnelDepth)(const FVector&) = nullptr;
 bool (*AAzrStage3Actor::TunnelAxis)(const FVector&, FVector&, FVector4f&, FVector4f&) = nullptr;
 float AAzrStage3Actor::EyeGain = 1.f;
+float AAzrStage3Actor::EyeLit = 1.f;
 
 void AAzrStage3Actor::EndPlay(const EEndPlayReason::Type Why)
 {
@@ -524,11 +525,12 @@ void AAzrStage3Actor::Tick(float DeltaSeconds)
 	}
 	double Gain = 1.0, Seen = 0.0;
 	if (const APlayerCameraManager* Cam = TunnelDepth ? UGameplayStatics::GetPlayerCameraManager(this, 0) : nullptr)
-		if (const double In = TunnelDepth(Cam->GetCameraLocation()); In > 0.0) { Gain += 2.2 * FMath::SmoothStep(15.0, 185.0, In) * (1.0 - 0.85 * Night); Seen = FMath::SmoothStep(0.0, 120.0, In); }
-	EyeGain += float(Gain - EyeGain) * (1.f - FMath::Exp(-FMath::Min(DeltaSeconds, 0.25f) / (Gain > EyeGain ? 1.2f : 0.8f)));
-	// 白天站在外面看隧道裡是暗的（導演 12-30 的照片：北側洞裡畫面亮度約 8／255、南側約 57）；進洞後跟著眼睛適應變亮，夜裡不變。0.10【提案】
-	EyeSeen += float(Seen - EyeSeen) * (1.f - FMath::Exp(-FMath::Min(DeltaSeconds, 0.25f) / 0.6f));
-	if (Data && Data->Params) if (UMaterialParameterCollectionInstance* I = GetWorld()->GetParameterCollectionInstance(Data->Params)) I->SetVectorParameterValue(TEXT("S3Eye"), FLinearColor(FMath::Lerp(0.10f, 1.f, FMath::Max(float(Night), EyeSeen)), 0.f, 0.f, 0.f));
+		if (const double In = TunnelDepth(Cam->GetCameraLocation()); In > 0.0) { Gain += 0.8 * FMath::SmoothStep(15.0, 185.0, In) * (1.0 - 0.85 * Night); Seen = FMath::SmoothStep(0.0, 80.0, In); }
+	EyeGain += float(Gain - EyeGain) * (1.f - FMath::Exp(-FMath::Min(DeltaSeconds, 0.25f) / (Gain > EyeGain ? 1.2f : 0.4f)));
+	// 白天站在外面看隧道裡是暗的（導演 12-30 的照片：北側洞裡畫面亮度約 8／255、南側約 57）；進洞後跟著眼睛適應變亮，但停在 0.50，洞裡要比洞外的大太陽暗；夜裡不變。0.10、0.50【提案】
+	EyeSeen += float(Seen - EyeSeen) * (1.f - FMath::Exp(-FMath::Min(DeltaSeconds, 0.25f) / 0.35f));
+	EyeLit = FMath::Lerp(FMath::Lerp(0.10f, 0.50f, EyeSeen), 1.f, float(Night));      // 牆面和機身用同一個，一起暗、一起亮
+	if (Data && Data->Params) if (UMaterialParameterCollectionInstance* I = GetWorld()->GetParameterCollectionInstance(Data->Params)) I->SetVectorParameterValue(TEXT("S3Eye"), FLinearColor(EyeLit, 0.f, 0.f, 0.f));
 	const FString Hide = CVarS3Hide.GetValueOnGameThread(); const double NearCm = CVarS3Near.GetValueOnGameThread() * 1e5;
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController(); FVector Eye = FVector::ZeroVector; FRotator Rot; if (PC) PC->GetPlayerViewPoint(Eye, Rot);
 	if (PC) { UpdateTrees(Hide.Contains(TEXT("T"), ESearchCase::CaseSensitive) ? FVector(0, 0, 1e12) : Eye, bTreesFirst); bTreesFirst = false; }

@@ -108,7 +108,7 @@ void PlaneLightParams(FAzrPlaneLightParams* X, const FSceneView& V, TRDGUniformB
 	X->PlMin = Stash.R.Min; X->PlMax = Stash.R.Max; X->PlShow = In.Show; for (int32 I = 0; I < 16; I++) X->PlV[I] = In.V[I];
 	for (int32 I = 0; I < 2; I++) X->PlN[I] = FVector4f(FVector3f(In.Noz[I] + V.ViewMatrices.GetPreViewTranslation()), In.NozRad);
 	X->PlN[2] = FVector4f(FVector3f(In.NozAft), In.NozDeep);
-	X->PlT[0] = FVector4f(FVector3f(In.TunO + V.ViewMatrices.GetPreViewTranslation()), 0.f); X->PlT[1] = In.TunA; X->PlT[2] = In.TunB;
+	X->PlT[0] = FVector4f(FVector3f(In.TunO + V.ViewMatrices.GetPreViewTranslation()), In.TunEye); X->PlT[1] = In.TunA; X->PlT[2] = In.TunB;
 }
 
 class FAzrPlaneLightExtension : public FSceneViewExtensionBase

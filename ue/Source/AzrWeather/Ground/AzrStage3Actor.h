@@ -108,6 +108,8 @@ public:
 	static bool (*TunnelAxis)(const FVector& Cm, FVector& O, FVector4f& A, FVector4f& B);
 	/** 眼睛在隧道深處適應暗處，曝光乘幾倍（網頁版 tunnelAdapt.ts：最多 3.2，1.2 秒升、0.8 秒降；夜裡幾乎不變）。天氣導演乘進曝光；隧道燈在畫面上不變，洞口外會過曝 */
 	static float EyeGain;
+	/** 隧道的燈看起來剩幾成（眼睛還沒適應暗處時是暗的）：牆面和機身共用 */
+	static float EyeLit;
 protected:
 	/** 眼睛進到隧道裡幾成（0 外面、1 裡面） */
 	float EyeSeen = 0.f;

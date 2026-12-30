@@ -91,11 +91,11 @@ export function levelT64(lines: L[]): string {
   L0.forEach((l, a) => { for (let k = 0; k < l.pts.length / 4; k++) l.pts[k * 4 + 2] += x[st[a] + k]; }); said.push(`重疊 ${eq.length} 處，還差 0.1 m 以上的 ${over} 處、最多 ${left.toFixed(2)} m，解 ${it} 次`);
   return `台64：${L0.length} 條線，${moved} 點調過高度，最多 ${big.toFixed(2)} m；` + said.join('、');
 }
-/** (x, z, y) 在不在台64 走廊裡某條高架線的路面上（高差 1.8 m 內）：重疊的地面道路不畫 */
+/** (x, y, z) 在台64 走廊裡某條高架線的路面上（高差 1.8 m 內）就回那個路面的高，不在就 null：重疊的地面道路不畫，只壓到一部分的把壓到的那幾個角墊到橋面下 */
 export function onDeck(lines: L[]) {
   const inC = corridor(NEAR), cells = new Map<string, number[][]>();
   for (const l of lines) { if (l.kind === 1 || l.main >= 2 || RAMP.has(l)) continue; const P = l.pts; for (let k = 0; k + 7 < P.length; k += 4) { if (!inC(P[k], P[k + 1])) continue; const s = [P[k], P[k + 1], P[k + 2], P[k + 4], P[k + 5], P[k + 6], l.w / 2]; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const q = Math.floor((P[k] + P[k + 4]) / 64 + a) + ',' + Math.floor((P[k + 1] + P[k + 5]) / 64 + b); (cells.get(q) || cells.set(q, []).get(q)!).push(s); } } }
-  return (x: number, y: number, z: number) => { for (const s of cells.get(Math.floor(x / 32) + ',' + Math.floor(z / 32)) || []) { const dx = s[3] - s[0], dz = s[4] - s[1], t = Math.max(0, Math.min(1, ((x - s[0]) * dx + (z - s[1]) * dz) / (dx * dx + dz * dz || 1))); const u = ((x - s[0]) * dx + (z - s[1]) * dz) / (dx * dx + dz * dz || 1); if (u >= 0 && u <= 1 && Math.hypot(x - s[0] - dx * t, z - s[1] - dz * t) < s[6] - 0.3 && Math.abs(s[2] + (s[5] - s[2]) * t - y) < 1.8) return true; } return false; };
+  return (x: number, y: number, z: number) => { for (const s of cells.get(Math.floor(x / 32) + ',' + Math.floor(z / 32)) || []) { const dx = s[3] - s[0], dz = s[4] - s[1], t = Math.max(0, Math.min(1, ((x - s[0]) * dx + (z - s[1]) * dz) / (dx * dx + dz * dz || 1))); const u = ((x - s[0]) * dx + (z - s[1]) * dz) / (dx * dx + dz * dz || 1); if (u >= 0 && u <= 1 && Math.hypot(x - s[0] - dx * t, z - s[1] - dz * t) < s[6] - 0.3 && Math.abs(s[2] + (s[5] - s[2]) * t - y) < 1.8) return s[2] + (s[5] - s[2]) * t; } return null; };
 }
 /** 台64 兩個方向的中心線現在的路面高（t64_check.py 用） */
 export function saveDesign(file: string) { const PL = portalLines(); fs.writeFileSync(file, JSON.stringify(ways().map((w, d) => w.x.map((x, i) => { let y = w.y[i]; for (const l of PL) if (l.p.bi === d) { const a = portalAt(l, x, w.z[i]); if (a && Math.abs(a[1]) < 8 && a[0] > 0) y = a[2]; } return [+x.toFixed(2), +y.toFixed(3), +w.z[i].toFixed(2)]; })))); }

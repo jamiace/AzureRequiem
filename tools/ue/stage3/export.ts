@@ -10,7 +10,7 @@ import { Mesh } from './out';
 import { cutGround, loadSdf } from './ground';
 import { saveHeights, saveRoofs } from './height';
 import { boresIn, cutPortals } from './tunnel';
-import { buildPortals, clipTube, detour, gradeMesh, onSlope } from './portals';
+import { buildPortals, clipTube, detour, ERASED, gradeMesh, onSlope } from './portals';
 import { levelT64, mainDy, onDeck, saveDesign } from './t64_level';
 import { D03_TUNNELS } from '../../../src/world/d03Tunnels';
 import { Solid, regionOf } from './solid';
@@ -183,7 +183,7 @@ async function main() {
   // ---- 街、巷（向量路面）：UV0＝（橫向, 沿路）、UV1＝（半寬, 到路口）、UV2.x＝單向；橋的結構進 F
   {
     const R: any = new OuterRoads(() => undefined, 'body'); for (let k = 0; k < 600 && !R.ready; k++) await new Promise((r) => setTimeout(r, 50));
-    const T = new Tiles('R'), F2 = new Tiles('K'), deck = onDeck(d03Struct().lines), seen = new Set<number[]>(); let off = 0;
+    const T = new Tiles('R'), F2 = new Tiles('K'), deck = onDeck(d03Struct().lines), seen = new Set<number[]>(), sunk = new Set<number[]>(); let off = 0;
     // 街巷：台64 高架已經有路面的地方不再疊一層；洞口附近跟著新的山坡
     // 淡江大橋本身已經有橋面：街道資料裡同一條路（橋面高和貼水面各一份，連橋墩）不再疊一份，不然橋打斷了那裡還有路浮著
     const DJ = DJ_BRIDGE, dup = (x: number, y: number, z: number) => {
@@ -191,11 +191,12 @@ async function main() {
       if (at <= 0 || at >= DJ.n - 1) return false; const g = terrainHeightSigned(x, z); return g < 1 || y > g + 4;
     };
     let dj = 0;
+    const up = (v: number[]) => v[1] + (seen.has(v) ? 0 : mainDy(v[0], v[2], v[1], 1.5) ?? 0);      // 台64 路面調過高度的地方，地面道路跟著抬
     const street = (Q: number[][]) => {
-      { const c = [0, 1, 2].map((k) => (Q[0][k] + Q[1][k] + Q[2][k]) / 3); if (deck(c[0], c[1], c[2])) { off++; return false; } if (dup(c[0], c[1], c[2])) { dj++; return false; } }
-      const y = Q.map((v) => seen.has(v) ? v[1] : onSlope(v[0], v[1] + (mainDy(v[0], v[2], v[1], 1.5) ?? 0), v[2])); if (y.some((v) => v === null)) return false; Q.forEach((v, k) => { if (!seen.has(v)) { seen.add(v); v[1] = y[k]!; } }); return true;
+      { const c = [0, 1, 2].map((k) => (Q[0][k] + Q[1][k] + Q[2][k]) / 3); if (deck(c[0], c[1], c[2]) !== null) { const on = Q.filter((v) => sunk.has(v) || deck(v[0], up(v), v[2]) !== null).length; if (on === 0 || on === 3) { off++; return false; } } if (dup(c[0], c[1], c[2])) { dj++; return false; } }
+      const y = Q.map((v) => { if (seen.has(v)) return v[1]; const h = deck(v[0], up(v), v[2]); if (h !== null) { sunk.add(v); return h - 0.35; } return onSlope(v[0], up(v), v[2]); }); if (y.some((v) => v === null)) return false; Q.forEach((v, k) => { if (!seen.has(v)) { seen.add(v); v[1] = y[k]!; } }); return true;
     };
-    if (R.ready) lap(detour(R.lines));
+    if (R.ready) { lap(detour(R.lines)); fs.writeFileSync(path.join(OUT, 'roads_erase.json'), JSON.stringify(ERASED)); }
     if (!R.ready) console.warn('街道沒有讀到');
     else for (const key of R.chunks.keys()) {
       const g = R.build(key) as THREE.Object3D | null; if (!g) continue;

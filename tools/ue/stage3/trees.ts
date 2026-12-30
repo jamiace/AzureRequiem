@@ -50,7 +50,8 @@ async function main() {
     const L: number[][] = [];
     for (const l of cells.values()) {
       const grove = l.length >= 3 ? [l] : l.map((t) => [t]);      // 三棵以上＝林子，併成一叢；一兩棵各畫一小叢
-      for (const q of grove) { const s = [0, 1, 2, 4].map((e) => q.reduce((v, t) => v + t[e], 0) / q.length), cn = [0, 0, 0, 0, 0]; for (const t of q) cn[KIND[t[3]]]++; const kd = cn.indexOf(Math.max(...cn));
+      for (const q of grove) { const s = [0, 1, 2, 4].map((e) => q.reduce((v, t) => v + t[e], 0) / q.length), cn = [0, 0, 0, 0, 0]; s[1] = Math.min(...q.map((t) => t[1]));      // 斜坡上一叢寬 21 m：站在最低那棵的地面，下坡側的樹幹才不會懸空
+        for (const t of q) cn[KIND[t[3]]]++; const kd = cn.indexOf(Math.max(...cn));
         // 島上那五種樹叢約 14 m 高、21 m 一叢。林子：照平均樹高縮放、越密越大；單棵：樹冠寬度約樹高的七成【提案】
         L.push([s[0], s[1], s[2], kd, q[0][5], q.length > 1 ? s[3] / 14 * (0.8 + 0.08 * Math.min(4, q.length)) : s[3] / 14 * 0.55]); }
     }

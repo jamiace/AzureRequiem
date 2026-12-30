@@ -16,6 +16,13 @@ A, PH, OUT = sys.argv[1:4]
 T, P, L = 16, 1, 56
 S = T + 2 * P
 road = np.asarray(Image.open(A + "/roads.png").convert("RGB"))[..., 0]; mark = np.asarray(Image.open(A + "/roadmark.png").convert("RGB"))
+if os.path.exists(OUT + "/roads_erase.json"):      # 改道的山路（portals.ts 的 reroute）：原本畫在地面上的那一段擦掉
+    import json
+    road, mark = road.copy(), mark.copy(); g, RX0, RZ0 = 8.0, -16120.0, -9352.0      # src/world/d03RoadsMeta.ts
+    for e in json.load(open(OUT + "/roads_erase.json")):
+        q = np.array(e["p"], float).reshape(-1, 2); s = np.r_[0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))]; m = 0 if e.get("all") else e["r"]; t = np.arange(m, s[-1] - m, 2.0); c = np.c_[np.interp(t, s, q[:, 0]), np.interp(t, s, q[:, 1])]
+        i0, j0 = np.floor((c.min(0) - e["r"] - [RX0, RZ0]) / g).astype(int); i1, j1 = np.ceil((c.max(0) + e["r"] - [RX0, RZ0]) / g).astype(int); x = RX0 + (np.arange(i0, i1) + 0.5) * g; z = RZ0 + (np.arange(j0, j1) + 0.5) * g
+        hit = (np.hypot(x[None, :, None] - c[:, 0], z[:, None, None] - c[:, 1]).min(2) < e["r"]); road[j0:j1, i0:i1][hit] = 255; mark[j0:j1, i0:i1][hit] = (128, 0, 0); print("擦掉改道的路", hit.sum(), "格")
 nz, nx = road.shape; tz, tx = -(-nz // T), -(-nx // T)
 
 

@@ -333,7 +333,7 @@ float3 AzrS3_TunnelLight(float3 C, float3 NUe, float3 VUe, float3 CamRelM, float
 		}
 	}
 	irr += float3(0.95, 0.9, 0.82) * (0.16 + 0.06 * n.y);
-	float tk = smoothstep(4.0, 60.0, In); Keep = 1.0 - tk;
+	float tk = smoothstep(2.0, 26.0, In); Keep = 1.0 - tk;
 	float3 lit = (C * irr + spc * Spec.x) * lerp(1.0, float3(0.62, 0.55, 0.45), saturate(Night)) * lerp(0.6, 1.0, tk);
 	return lerp(lit, float3(0.3, 0.285, 0.26), (1.0 - exp(-length(rc) / 520.0)) * 0.5 * tk);
 }

@@ -26,6 +26,8 @@ export function cover(x: number, z: number): number[] {
 }
 /** street：街道網格。切到 5 m 以下、貼著整理過的山坡，不會被坡面蓋住 */
 export function gradeMesh(M: Mesh, street = false): number {
+  // 地面的頂點色先全部設成 1（＝用航照）：原本帶的是網頁版的底色，留著會被當成草坡，整張地圖的航照都被蓋掉。下面只有洞口一帶改
+  if (!street) for (let i = 0; i < M.nv; i++) M.v.a.fill(1, i * 16 + 12, i * 16 + 15);
   const V = () => M.v.a; let near = false; const x0 = M.cx, z0 = M.cz; for (const l of L) if (Math.abs((l.box[0] + l.box[2]) / 2 - x0) < 9000 && Math.abs((l.box[1] + l.box[3]) / 2 - z0) < 9000) near = true; if (!near) return 0;
   const old = M.tri, keep: number[] = [], ids = new Map<string, number>(); let n = 0;
   const at = (i: number) => Array.from(V().subarray(i * 16, i * 16 + 16)), mid = (a: number[], b: number[]) => a.map((v, k) => (v + b[k]) / 2);
@@ -165,8 +167,8 @@ const MOVED: { p: Float32Array; hw?: number }[] = [];
 export function treeAt(x: number, y: number, z: number): number | null {
   let any = false;
   for (const l of L) { const a = portalAt(l, x, z); if (!a) continue; any = true; const [d, o] = a, v = d - l.p.F, w = HW + (l.p.north ? 16 : 34); if (d > -12 && v < 6 && Math.abs(o) < HW + 9 + (o > 0 ? hatchW(l.p, v) : 0)) return null; if (v > -70 && v < 62 && Math.abs(o) < w) return null; if (l.p.north && d > -12 && v < 78 && o > (l.p.bi && v < 0 ? -HW - 16 : -HW - 45) && o < HW + 45) return null; }      // 北側照片：洞口上方的階梯坡、右邊的擋土牆上下都是矮的綠藤
+  for (const m of MOVED) { const P = m.p, r = ((m.hw ?? 10) + 7) ** 2; for (let k = 0; k + 3 < P.length; k += 2) { const dx = P[k + 2] - P[k], dz = P[k + 3] - P[k + 1], t = Math.max(0, Math.min(1, ((x - P[k]) * dx + (z - P[k + 1]) * dz) / (dx * dx + dz * dz || 1))); if ((x - P[k] - dx * t) ** 2 + (z - P[k + 1] - dz * t) ** 2 < r) return null; } }      // 改道的路上不種樹（改道的地方可能離洞口很遠，所以先查這個）
   if (!any) return y;
-  for (const m of MOVED) { const P = m.p, r = ((m.hw ?? 10) + 7) ** 2; for (let k = 0; k + 3 < P.length; k += 2) { const dx = P[k + 2] - P[k], dz = P[k + 3] - P[k + 1], t = Math.max(0, Math.min(1, ((x - P[k]) * dx + (z - P[k + 1]) * dz) / (dx * dx + dz * dz || 1))); if ((x - P[k] - dx * t) ** 2 + (z - P[k + 1] - dz * t) ** 2 < r) return null; } }
   const g = d03GroundY(x, z) ?? y, r = y + portalGrade(x, z, g) - g;
   for (const l of L) { const a = portalAt(l, x, z); if (a && a[0] > l.p.F && Math.abs(a[1]) < HW + 14 && r - a[2] < archAt(Math.min(HW, Math.max(0, Math.abs(a[1]) - 12))) + 6) return null; }      // 土只蓋薄薄一層的地方：樹根、旁邊的樹冠會穿進隧道裡
   return r;
@@ -179,8 +181,21 @@ function aside(l: { p: Float32Array; hw?: number }, B: (typeof L)[0], sd = 1, cl
   for (let i = 0; i < 40; i++) { const Q = S.slice(); for (let k = 1; k + 1 < n; k++) S[k] = Math.max(Q[k], (Q[k - 1] + Q[k + 1]) / 2 * 0.97); }
   const ux = -(B.z[10] - B.z[0]) * sd, uz = (B.x[10] - B.x[0]) * sd, q = Math.hypot(ux, uz); for (let k = 0; k < n; k++) { o[k * 2] += ux / q * S[k]; o[k * 2 + 1] += uz / q * S[k]; } l.p = Float32Array.from(o); MOVED.push(l);
 }
+/** 北側洞口外的山路：原本貼地橫過台64，新的引道和填土把它切成兩截（路端斜斜斷在草地上）。改成往北 110 m，從兩座高架底下穿過去（離橋墩 26 m 以上），再接回西邊原來的路。
+    from、to＝原本那條路上換掉的那一段的兩端；ERASED＝原本畫在地面上的那一段，roads.py 把它從道路圖裡擦掉（<輸出>/roads_erase.json） */
+const REROUTE = [{ from: [-1403, 11037], to: [-1600, 11088], via: [-1427, 11034, -1455, 11040, -1492, 11064, -1530, 11085, -1566, 11091] }];
+export const ERASED: { p: number[]; r: number; all?: number }[] = [];
+function reroute(lines: { p: Float32Array; hw?: number }[]): number {
+  let n = 0;
+  for (const R of REROUTE) for (const l of lines) {
+    const P = l.p, at = (q: number[]) => { let b = 25, i = -1; for (let k = 0; k < P.length; k += 2) { const d = Math.hypot(P[k] - q[0], P[k + 1] - q[1]); if (d < b) { b = d; i = k / 2; } } return i; }, a = at(R.from), b = at(R.to); if (a < 0 || b < 0 || a >= b) continue;
+    const o = [P[a * 2], P[a * 2 + 1], ...R.via, P[b * 2], P[b * 2 + 1]]; for (let i = 0; i < 3; i++) { const q = o.slice(0, 2); for (let k = 0; k + 3 < o.length; k += 2) for (const t of [0.25, 0.75]) q.push(o[k] + (o[k + 2] - o[k]) * t, o[k + 1] + (o[k + 3] - o[k + 1]) * t); q.push(o[o.length - 2], o[o.length - 1]); o.splice(0, o.length, ...q); }
+    ERASED.push({ p: Array.from(P.slice(a * 2, b * 2 + 2)), r: (l.hw ?? 10) + 8 }); l.p = Float32Array.from([...P.slice(0, a * 2), ...o, ...P.slice(b * 2 + 2)]); MOVED.push(l); n++;
+  }
+  return n;
+}
 export function detour(lines: { p: Float32Array }[]): string {
-  const A = L.find((l) => l.p.bi === 0 && l.p.e === 1)!, B = L.find((l) => l.p.bi === 1 && l.p.e === 0)!, B0 = B, need = (c: number[]) => Math.max(A.p.F + 66 - c[4], B0.p.F + 66 - c[5]); let n = 0;
+  const A = L.find((l) => l.p.bi === 0 && l.p.e === 1)!, B = L.find((l) => l.p.bi === 1 && l.p.e === 0)!, B0 = B, need = (c: number[]) => Math.max(A.p.F + 66 - c[4], B0.p.F + 66 - c[5]); let n = 0; const nr = reroute(lines);
   const loc = (x: number, z: number) => { const a = portalAt(A, x, z), b = portalAt(B, x, z); return a && b ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[1], b[1], a[0], b[0]] : null; };
   for (const l of lines) {
     const P = l.p; let cross = false; for (let k = 0; k < P.length; k += 2) { const c = loc(P[k], P[k + 1]); if (c && c[0] > 0 && c[0] < B.p.F && (Math.abs(c[2]) < HW || Math.abs(c[3]) < HW)) cross = true; } if (!cross) { aside(l, B); aside(l, A, -1, HW + 62, HW + 90); continue; } n++; let UP = 0; for (let k = 0; k < P.length; k += 2) { const c = loc(P[k], P[k + 1]); if (c && c[0] > -60 && (Math.abs(c[2]) < HW + 24 || Math.abs(c[3]) < HW + 24)) UP = Math.max(UP, need(c)); }
@@ -189,6 +204,12 @@ export function detour(lines: { p: Float32Array }[]): string {
     for (let k = 0; k < o.length; k += 2) { const c = loc(o[k], o[k + 1]); if (!c) continue; const t = Math.min(1, Math.max(0, (135 - Math.abs(c[1])) / 70)), w = t * t * (3 - 2 * t) * UP; o[k] += ux * w; o[k + 1] += uz * w; }
     for (let i = 0; i < 24; i++) { const q = o.slice(); for (let k = 2; k + 3 < o.length; k += 2) if (loc(q[k], q[k + 1])) { o[k] = (q[k - 2] + 2 * q[k] + q[k + 2]) / 4; o[k + 1] = (q[k - 1] + 2 * q[k + 1] + q[k + 3]) / 4; } }      // 轉角磨圓
     l.p = Float32Array.from(o); MOVED.push(l); aside(l, B); aside(l, A, -1, HW + 62, HW + 90);
+    // 讓開之後會留下折角：再磨圓；原本畫在地面上、離新路 8 m 以上的那一段擦掉（不然山坡上還有一條被台64 切斷的舊路）
+    const v: number[] = [], Z = l.p; let left = 0; for (let k = 0; k + 3 < Z.length; k += 2) { const d = Math.hypot(Z[k + 2] - Z[k], Z[k + 3] - Z[k + 1]); if (!loc(Z[k], Z[k + 1])) { v.push(Z[k], Z[k + 1]); left = 0; continue; } for (; left < d; left += 6) v.push(Z[k] + (Z[k + 2] - Z[k]) * left / d, Z[k + 1] + (Z[k + 3] - Z[k + 1]) * left / d); left -= d; } v.push(Z[Z.length - 2], Z[Z.length - 1]);
+    for (let i = 0; i < 24; i++) { const q = v.slice(); for (let k = 2; k + 3 < v.length; k += 2) if (loc(q[k], q[k + 1])) { v[k] = (q[k - 2] + 2 * q[k] + q[k + 2]) / 4; v[k + 1] = (q[k - 1] + 2 * q[k + 1] + q[k + 3]) / 4; } } l.p = Float32Array.from(v);
+    const far = (x: number, z: number) => { let b = 1e9; for (let k = 0; k + 3 < v.length; k += 2) { const dx = v[k + 2] - v[k], dz = v[k + 3] - v[k + 1], t = Math.max(0, Math.min(1, ((x - v[k]) * dx + (z - v[k + 1]) * dz) / (dx * dx + dz * dz || 1))); b = Math.min(b, Math.hypot(x - v[k] - dx * t, z - v[k + 1] - dz * t)); } return b; }, gone: number[] = [];
+    for (let k = 0; k + 3 < P.length; k += 2) { const n = Math.max(1, Math.ceil(Math.hypot(P[k + 2] - P[k], P[k + 3] - P[k + 1]) / 2)); for (let i = 0; i < n; i++) { const x = P[k] + (P[k + 2] - P[k]) * i / n, z = P[k + 1] + (P[k + 3] - P[k + 1]) * i / n; if (far(x, z) > 8) gone.push(x, z); } }
+    if (gone.length > 4) ERASED.push({ p: gone, r: ((l as any).hw ?? 10) + 8, all: 1 });
   }
-  return `南側橫過洞口的小路改道 ${n} 條`;
+  return `南側橫過洞口的小路改道 ${n} 條；北側從高架底下穿過去 ${nr} 條`;
 }
