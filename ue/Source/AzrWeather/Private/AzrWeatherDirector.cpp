@@ -1,5 +1,6 @@
 // AAzrWeatherDirector 實作（UE 端；純邏輯都在 Core/，這裡只把值套到 UE 元件）
 #include "AzrWeatherDirector.h"
+#include "AzrSkyInfo.h"
 
 #include "AzrWeatherParamNames.h"
 #include "Components/DirectionalLightComponent.h"
@@ -1739,6 +1740,12 @@ void AAzrWeatherDirector::PushCloudPass()
 		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; }
 		In.StormAir = SkySet == azrw::kStormSky ? F(FMath::Clamp(double(CVarStormLid.GetValueOnGameThread()), 0.0, 1.0) * (1.0 - StormPass(FMath::Sin(FMath::DegreesToRadians(FMath::Max(double(SunState.elevationDeg), 0.0)))))) : 0.f;
 		In.StormFog = FVector3f(StormFog.R, StormFog.G, StormFog.B);
+		if (LowUpOf != SkySerial)      // 低雲移高幾公尺寫在雲圖自己身上，換雲圖就跟著換；沒寫的是舊雲圖＝0
+		{
+			LowUpOf = SkySerial; UTexture* Shape = SkyTexture(SkyVols[0]); const UAzrSkyInfo* Info = Shape ? Cast<UAzrSkyInfo>(Shape->GetAssetUserDataOfClass(UAzrSkyInfo::StaticClass())) : nullptr;
+			LowCloudUpM = Info ? Info->LowUpM : 0.0; UE_LOG(LogAzrWeather, Display, TEXT("第 %d 份天空：低雲移高 %.0f m（%s）"), SkySet, LowCloudUpM, Info ? TEXT("雲圖寫的") : TEXT("雲圖沒寫，照原本高度"));
+		}
+		In.LookUp = float(LowCloudUpM);
 		In.SkySerial = SkySerial; In.Redone = SkySet == 0 ? 1.f : 0.f; In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
 		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }
 		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));

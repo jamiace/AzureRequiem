@@ -23,6 +23,7 @@ if ((Get-FileHash "$Repo\ue\AzureRequiem.uproject").Hash -ne (Get-FileHash "$Wt\
 $Eng = @(Get-Content "$Wt\ue\Config\DefaultEngine.ini" -Encoding UTF8 | ForEach-Object { $_.Trim() }); $Miss = @(Get-Content "$Repo\ue\Config\DefaultEngine.ini" -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ -and !$_.StartsWith(";") -and !($Eng -contains $_) }); if ($Miss.Count) { throw "專案的 DefaultEngine.ini 少了：$($Miss -join '、')" }
 if (!(Test-Path "$Repo\ue\Source\AzureRequiem\Game\AzrLoadCore.h")) { throw "這一版還沒有讀取進度條（AzrLoadCore.h），不打包" }
 Run "python" @("-X", "utf8", "-I", "$Repo\tools\ue\gate.py", "source")      # 導演定案的東西被改掉就不打包，約 3 秒（ue/docs/gate.md）
+Run "python" @("-X", "utf8", "-I", "$Repo\tools\ue\gate.py", "sky", "$Wt\ue\Content\AzrWeather")      # 雲圖和程式成對，低雲的高度才對
 $Proj = "$Wt\ue\AzureRequiem.uproject"; $C = "$Wt\ue\Content\AzrWeather"
 # 程式直接從硬碟讀、打包工具不會自己帶的檔：來源、安裝版裡的位置
 $Loose = @(@($Islands, "Content\AzrWeather\Ground\islands.bin"), @("$C\Ground\rock_height.bin", "Content\AzrWeather\Ground\rock_height.bin"), @("$C\F14\f14.bin", "Content\AzrWeather\F14\f14.bin"), @("$Wt\ue\Config\AzrDuskKeys.json", "Config\AzrDuskKeys.json"))

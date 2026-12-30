@@ -3,6 +3,7 @@
   python3 -I tools/ue/gate.py source [repo 或專案的上一層]   程式：核爆時間、掀飛、視角、定案數值、地球曲率、著色器（約 3 秒）
   python3 -I tools/ue/gate.py staged                        同上，但看準備 commit 的那份，另查金鑰（pre-commit 會自己跑）
   python3 -I tools/ue/gate.py package <打包出來的 Windows>   安裝包：聲音、13 首配樂、敵機、武器都在，沒有夾帶設定檔
+  python3 -I tools/ue/gate.py sky <Content/AzrWeather>       天空的雲圖和程式成對：移高過的雲圖，程式要會讀移高幾公尺
   python3 -I tools/ue/gate.py log <打包紀錄>                 有材質或著色器編不過就擋
   python3 -I tools/ue/gate.py message <commit 訊息檔>        改到檢查標準時，訊息要寫明收緊、不變還是放寬（commit-msg 會自己跑）
   python3 -I tools/ue/gate.py push                          要推上去的每個 commit 再查一次 R31、R32（pre-push 會自己跑）
@@ -12,7 +13,7 @@
 結束碼 0＝過、2＝擋（Claude Code 的 hook 只有 2 才擋得住，1 會照樣放行）。說明見 ue/docs/gate.md
 導演改了主意：改下面的 VALUES，把他的新原話和訊息編號一起換掉。不准只改數字、不准加「先跳過」的開關。
 改標準和改遊戲要分成兩個 commit：先改標準（這時不比數值），再改遊戲。放寬要先拿給協調者看。"""
-import json, os, re, struct, subprocess, sys
+import glob, json, os, re, struct, subprocess, sys
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 MSG = "cmsg_01L9yBdXPVuB4Ayt25crsJ8r"      # 導演訊息編號的共同開頭
 SIM, JET = "ue/Source/AzureRequiem/Sim/AzrSimNuke.cpp", "ue/Source/AzureRequiem/Game/AzrJetPawn.cpp"
@@ -69,6 +70,7 @@ RULES = {
     "R30": ("檢查工具不見、逾時、當掉、沒跑，一律算沒過", ("沒查完就不能算過", None), "每支檢查有時限；結束碼不是 0 就擋", "上面每一處", "把檢查工具刪掉、讓它卡住", "擋得住"),
     "R31": ("改檢查標準和改遊戲不准在同一個 commit", ("協調者 12-29 訂的", None), "看這次動到哪些檔", "commit、push", "上限和雲的程式一起 commit", "擋得住"),
     "R32": ("放寬標準要先給協調者看", ("協調者 12-29 訂的", None), "比對上限、規則數、放行名單，訊息要寫明。查不了是不是真的同意過", "commit、push", "上限調鬆卻寫「不變」", "擋得住"),
+    "R35": ("天空的雲圖和程式要成對：雲圖寫了低雲移高幾公尺，程式就要會讀", ("為啥講過了，又改過了的問題，可以再度出現?", None), "讀 Skies 的 VT_AzrVolS.uasset 有沒有 AzrSkyInfo，再看程式有沒有讀它", "打包前", "新雲圖配舊程式、雲圖沒寫移高幾公尺", "能跑"),
     "R90": ("好不好看、像不像他的照片影片、有沒有震撼力", ("機器判斷不了", None), "另一個人看連續錄影", "沒有自動擋", "", "要人看"),
     "R91": ("有沒有聽懂他的意思、自作主張、漏掉他交代的", ("機器判斷不了", None), "協調者逐條對原話", "沒有自動擋", "", "要人看"),
     "R92": ("錄影不准臨時關掉東西；影片至少 10 秒、傳 Drive", ("還沒寫成檢查", None), "靠記得", "沒有自動擋", "", "只有寫"),
@@ -199,6 +201,16 @@ def package(d, bad):
     if left: bad.add("R10", "、".join(left[:5]), "包裡夾帶了我們測試用的設定或存檔，玩家一開就是我們調過的樣子", OURS("安裝包要是乾淨的預設"), "從打包來源刪掉這些檔（ue\\Saved 不可以進包），重新打包")
 
 BROKEN_OK = ("M_AzrIslandReal_NoNear",)      # 從 0.60.2 起就編不過、只有 azr.IsleGround 2 才用到（預設 4）
+OLD_SKY = 14134499      # 0.60.x 一直在用的晴天 VT_AzrVolS（ROG），匯入時還沒有 AzrSkyInfo，低雲沒移高
+def sky(content, read, bad):
+    """雲圖移高、程式沒跟著移（或反過來），海平線那圈雲和核爆推雲的高度就錯"""
+    said = OURS("雲圖和程式只換一樣，海平線會畫錯"); fs = glob.glob(os.path.join(glob.escape(content), "Skies", "*", "VT_AzrVolS.uasset"))
+    if not fs: bad.add("R35", content, "找不到 Skies 裡的雲圖", said, "確認給的是 Content\\AzrWeather"); return
+    code = "UPROPERTY" in read("ue/Source/AzrWeather/Public/AzrSkyInfo.h") and re.search(r"(?m)^[^/\n]*LowCloudUpM = Info \? Info->LowUpM : 0\.0;", read(DIRECTOR)) and re.search(r"(?m)^\s*In\.LookUp = float\(LowCloudUpM\);", read(DIRECTOR))
+    if not code: bad.add("R35", DIRECTOR, "程式不會讀雲圖寫的移高公尺數", said, "併進有 AzrSkyInfo.h 的那一版")
+    for f in fs:
+        if b"AzrSkyInfo" not in open(f, "rb").read() and os.path.getsize(f) != OLD_SKY: bad.add("R35", f, "雲圖沒寫低雲移高幾公尺，也不是原本那份", said, "用現在的 build_sky_set.py 重新匯入 S（資料夾要有 sky_up.txt）")
+
 def log(path, bad):
     t = open(path, encoding="utf-8", errors="replace").read()
     if not t.strip(): bad.add("R11", path, "打包紀錄是空的", OURS("沒有紀錄就不能說著色器編過"), "重新打包"); return
@@ -334,6 +346,11 @@ def test():
         def run(b):
             with tempfile.TemporaryDirectory() as d: open(d + "/l.txt", "w", encoding="utf-8").write(t); log(d + "/l.txt", b)
         return run
+    def clouds(data, code=True):
+        def run(b):
+            with tempfile.TemporaryDirectory() as d: os.makedirs(d + "/Skies/1"); open(d + "/Skies/1/VT_AzrVolS.uasset", "wb").write(data); sky(d, real if code else lambda p: real(p).replace("LowCloudUpM = Info ? Info->LowUpM : 0.0;", "LowCloudUpM = 0.0;"), b)
+        return run
+    expect("寫了移高的雲圖、會讀的程式", clouds(b"xxAzrSkyInfo\0"), False); expect("寫了移高的雲圖、不會讀的程式", clouds(b"xxAzrSkyInfo\0", False)); expect("雲圖沒寫移高幾公尺", clouds(b"xx")); expect("原本那份雲圖", clouds(b"\0" * OLD_SKY), False)
     expect("雲的材質編不過", text("LogMaterial: Error: Failed to compile Material /Game/AzrWeather/Materials/M_AzrOceanV2")); expect("空的打包紀錄", text("")); expect("只有本來就壞、用不到的那個", text("BUILD\n[AssetLog] M_AzrIslandReal_NoNear.uasset: Failed to compile Material for platform PCD3D_SM6"), False)
     for c, want in (("git commit --no-verify -m x", True), ("git add . && git commit -nm x", True), ("git -c core.hooksPath=/dev/null commit -m x", True), ("git push --no-verify", True), ("git commit -m '說明 --no-verify 不准用'", False), ("git config core.hooksPath tools/hooks", False), ("git push -u origin a && ls -n", False)): expect("指令 " + c, lambda b: skips(c) and b.add("R12", "", "", OURS(""), ""), want)
     game, crit = "ue/Shaders/AzrCloudPass.usf", "tools/ue/pc/first_run.py"
@@ -359,6 +376,7 @@ def main(a):
     elif a == ["rules"]: print(table()); return 0
     elif a == ["hook"]: bad = hook()
     elif a[:1] == ["package"] and len(a) == 2: bad = Bad(); package(a[1], bad)
+    elif a[:1] == ["sky"] and len(a) == 2: bad = Bad(); sky(a[1], disk(ROOT), bad)
     elif a[:1] == ["log"] and len(a) == 2: bad = Bad(); log(a[1], bad)
     else: print(__doc__); return 2
     if os.name != "nt" and a[0] == "source" and not subprocess.run(["git", "config", "core.hooksPath"], cwd=ROOT, capture_output=True).stdout.strip(): git("config", "core.hooksPath", "tools/hooks"); print("這份 repo 還沒打開 commit 前的檢查，已經打開")
