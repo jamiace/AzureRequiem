@@ -91,6 +91,7 @@ public:
 	/** 高架、橋、港口設施、福容、龍騰：UpM 這個高度會撞到的頂（公尺海拔；沒有回傳 0；橋下穿得過）。OutRegion：打到哪一區（−1＝不會倒的） */
 	double StructTopM(double NorthM, double UpM, double EastM, int32* OutRegion = nullptr) const;
 	const TArray<FAzrS3Region>& GetRegions() const { return Regions; }
+	bool InRegion(int32 Region, double NorthM, double EastM) const;      // 這一點在不在這一區的範圍裡，不管它倒了沒（RegionAt 倒了就認不得）
 	int32 RegionAt(double NorthM, double UpM, double EastM) const { int32 R = -1; StructTopM(NorthM, UpM, EastM, &R); return R; }
 	void SetRegionState(int32 Region, float Fallen, float Scorch);
 	/** 這一區現在倒幾成（0～1；路燈跟著掉用） */
