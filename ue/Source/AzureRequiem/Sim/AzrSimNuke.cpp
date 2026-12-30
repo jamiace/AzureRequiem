@@ -114,7 +114,7 @@ void Sim::stepDrone(double dt) { if (!nukeWaves.empty()) updateNukeWaves(dt, tru
 void Sim::blastKnock(Aircraft& ac, const Vector3& c, double d) {
   Vector3 n; n.subVectors(ac.pos(), c); if (n.lengthSq() < 1e-6) n.set(0, 1, 0); n.normalize();
   const double strength = 1 - clamp(d / 65000, 0, 1), imp = blastImpulse(d) * (1 + 2 * strength);
-  if (ac.bossPart) return;      // 【待接】Stingray 的本體（s2.hull）
+  if (ac.bossPart && !(s2 && &ac == s2->hull)) return;
   if (ac.ground) {
     GroundUnit* gu = ac.asGround(); if (!gu) return;      // 打靶場的標靶不會倒
     const auto it = GROUND_BLAST().find(gu->kind); if (it == GROUND_BLAST().end()) return;
