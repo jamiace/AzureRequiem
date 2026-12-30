@@ -54,32 +54,36 @@ float2 AzrPl_Power(AzrPlCell C, AzrPlasma S)
 	return float2(on * off * S.On, pop + (S.Gone > 0.0 && left > 0.0 && left < 0.16 ? 0.5 * off : 0.0));
 }
 // 機身表面的一點。P 機體座標；Edge 迎風的程度（前緣、進氣口唇）、Tip 翼尖的程度，都是 0～1；Px 一個像素幾公尺。傳回 rgb 加上的光、a 機身變暗幾成。
+//   Lead＝離翼面前緣多近（1 就在前緣後面，約一公尺外是 0）：放電條只裝在那裡，機鼻、機背、發動機、翼面中間的編號和紅星都不碰
 //   不讀機身的立體圖，所以換別的機身也能用：Edge、Tip 可以從網格的法線算
-float4 AzrPl_Skin(float3 P, float Edge, float Tip, float Px, AzrPlasma S AZRPL_ARGS)
+float4 AzrPl_Skin(float3 P, float Edge, float Tip, float Lead, float Px, AzrPlasma S AZRPL_ARGS)
 {
 	const AzrPlCell c = AzrPl_Cell(P); const float2 pw = AzrPl_Power(c, S); const float hot = saturate(max(Edge, Tip * 0.8));
 	// 電極：一條細線，兩端留空隙。氣體從線往後冒，一絲一絲，十幾公分就淡掉
-	const float w = 0.011 + Px * 0.55, thin = saturate(0.022 / w), gap = smoothstep(0.02, 0.05, c.V) * smoothstep(0.02, 0.05, 1.0 - c.V), wire = smoothstep(w, w * 0.3, abs(c.U - 0.03)) * thin * gap;
+	const float w = 0.011 + Px * 0.55, thin = saturate(0.022 / w), gap = smoothstep(0.02, 0.05, c.V) * smoothstep(0.02, 0.05, 1.0 - c.V), at = 0.03 + 0.34 * AzrPl_Hash(c.Row, 5.0), u = c.U - at, wire = smoothstep(w, w * 0.3, abs(u)) * thin * gap;      // at：每一排前後錯開，間隔有疏有密
 	const float2 f = AZRPL_NOI(float3((P.x + S.T * 9.0) / 9.0, P.y * 1.15 + c.Rnd, P.z * 1.15)), n = AZRPL_NOI(float3((P.x + S.T * 14.0) / 34.0, P.y / 6.0, P.z / 6.0 + S.T * 0.05));
-	const float fil = smoothstep(0.42, 0.85, f.y), fine = saturate(1.0 - Px * 14.0), bleed = exp(-max(c.U - 0.03, 0.0) / (0.13 + 0.10 * hot)) * step(0.03, c.U) * gap * lerp(0.4, 0.15 + 1.1 * fil, fine);
-	// 一道很淡的脈波從機首往機尾走，每 1.4 秒一次；各片亮度不同，不會整片一樣亮
-	const float run = frac((P.x + 12.0) / 24.0 + S.T / 1.4), wave = exp(-(1.0 - run) * 9.0), live = smoothstep(0.45, 1.0, c.Rnd) * smoothstep(0.40, 0.62, n.x), lv = (0.02 + 0.55 * live + (0.08 + 0.45 * c.Rnd) * wave) * lerp(0.22, 1.0, step(0.45, AzrPl_Hash(c.Row, 13.0))) * pw.x + 1.3 * hot * pw.x;      // 將近一半的排幾乎不亮，才不會像等距的線框
-	const float e = (wire * 1.7 + bleed * 0.62) * (lv + 2.2 * pw.y) + hot * hot * (0.05 + 0.40 * n.y) * pw.x + pw.y * 0.05;
+	const float fil = smoothstep(0.42, 0.85, f.y), fine = saturate(1.0 - Px * 14.0), bleed = exp(-max(u, 0.0) / (0.13 + 0.10 * hot)) * step(0.0, u) * gap * lerp(0.4, 0.15 + 1.1 * fil, fine);
+	// 每一段亮度不同、各自忽明忽暗；一道很淡的脈波每 1.4 秒從機首走到機尾。剛通電、快斷電時整架的放電板才會閃一下
+	const float run = frac((P.x + 12.0) / 24.0 + S.T / 1.4), wave = exp(-(1.0 - run) * 9.0), lv = Lead * (0.12 + 0.95 * smoothstep(0.35, 0.95, c.Rnd) * smoothstep(0.36, 0.62, n.x) + 0.35 * wave) * pw.x;
+	const float e = (wire * 1.7 + bleed * 0.62) * (lv + 1.6 * pw.y) + hot * hot * (0.30 + 0.75 * n.y) * pw.x + pw.y * 0.05;
 	const float3 k = AzrPl_Colour(e) * e; return float4(k, saturate(S.Cover * pw.x * (0.86 + 0.14 * n.x)));
 }
-// 迎風的程度、翼尖的程度：往前一點和往後一點，哪邊離機身比較遠
-float2 AzrPl_Edge(float3 P AZRPL_ARGS)
+// 座艙裡（玻璃後面）不畫，不然座椅會漏一塊光
+float AzrPl_Cabin(float3 P) { return saturate((abs(P.y) - 0.56) * 12.0) + saturate((0.42 - P.z) * 12.0) + saturate((3.0 - P.x) * 6.0) + saturate((P.x - 7.0) * 6.0); }
+// 迎風的程度、翼尖的程度、離主翼、水平尾翼前緣多近：往前一點和往後一點，哪邊離機身比較遠
+float3 AzrPl_Edge(float3 P AZRPL_ARGS)
 {
 	const float h = 0.30, y = P.y < 0.0 ? -h : h; const float fr = AzrPl_At(P + float3(h, 0.0, 0.0) AZRPL_PASS).x - AzrPl_At(P - float3(h, 0.0, 0.0) AZRPL_PASS).x, sd = AzrPl_At(P + float3(0.0, y, 0.0) AZRPL_PASS).x - AzrPl_At(P - float3(0.0, y, 0.0) AZRPL_PASS).x;
-	return float2(smoothstep(0.05, 0.22, fr), smoothstep(0.10, 0.24, sd) * smoothstep(5.0, 6.6, abs(P.y)));
+	const float cab = saturate(AzrPl_Cabin(P)), wing = saturate((abs(P.y) - 1.9) * 3.0) * saturate((0.95 - P.z) * 5.0);      // 尾翼只有邊緣的光，不裝放電條（會碰到紅星和編號）
+	return float3(smoothstep(0.05, 0.22, fr) * cab, smoothstep(0.10, 0.24, sd) * smoothstep(5.0, 6.6, abs(P.y)), wing <= 0.0 ? 0.0 : wing * smoothstep(0.18, 0.55, AzrPl_At(P + float3(1.35, 0.0, 0.0) AZRPL_PASS).x));
 }
 // 空氣裡的一點：貼著機身不到十公分的一層，只有迎風的邊緣和翼尖看得出來；後面拖一點很淡的絲
 float AzrPl_Gas(float3 P, float2 M, AzrPlasma S AZRPL_ARGS)
 {
 	const float2 pw = AzrPl_Power(AzrPl_Cell(P), S), n = AZRPL_NOI(float3((P.x + S.T * 21.0) / 40.0, P.y / 2.6, P.z / 2.6 + S.T * 0.06)); const float th = 0.055 + S.Wide * 0.7, rim = saturate(1.0 - M.x / (0.9 + 2.3 * S.Wide));
-	const float near_ = M.x < 0.5 + S.Wide * 2.0 ? exp(-M.x / th) : 0.0; float hot = 0.0; if (near_ > 0.01) { const float2 g = AzrPl_Edge(P AZRPL_PASS); hot = max(g.x, g.y * 0.8); }
+	const float near_ = M.x < 0.5 + S.Wide * 2.0 ? exp(-M.x / th) : 0.0; float hot = 0.0; if (near_ > 0.01) { const float3 g = AzrPl_Edge(P AZRPL_PASS); hot = max(g.x, g.y * (0.8 - 0.6 * saturate(S.Wide * 4.0))); }
 	const float tail = max(M.y - exp(-pow(M.x / 0.22, 1.3)), 0.0) * smoothstep(0.50, 0.74, n.y);
-	return (near_ * (0.012 + 1.8 * hot) * (0.6 + 0.8 * n.y) * (pw.x + 2.5 * pw.y) + tail * 0.07 * pw.x) * rim * rim;
+	return (near_ * (0.012 * saturate(AzrPl_Cabin(P)) + 1.8 * hot) * (0.6 + 0.8 * n.y) * (pw.x + 2.5 * pw.y) + tail * (0.07 + 0.55 * saturate(S.Wide * 3.0)) * pw.x) * rim * rim;
 }
 // 機身表面的細電弧：兩團雜訊的交界線，折折的，每秒換 12 次位置，大半時間只有幾小段看得到。Px＝一個像素在這裡幾公尺
 float AzrPl_Arc(float3 P, AzrPlasma S, float Px AZRPL_ARGS)
@@ -99,22 +103,22 @@ float4 AzrPl_March(float3 Ro, float3 Rd, float T0, float T1, bool Hit, float Px,
 		if (m.x < 0.9 + S.Wide * 3.0 || m.y > 0.02) sum += AzrPl_Gas(p + Rd * (dt * 0.5), m, S AZRPL_PASS) * dt;
 		t += dt;
 	}
-	const float e = 1.6 * (1.0 - exp(-sum * 2.2 / (1.0 + S.Wide * 2.0))); const float far_ = saturate(S.Wide * 7.0); float4 c = float4(AzrPl_Colour(e * (1.0 - 0.75 * far_)) * (e * S.Gain * (1.0 - 0.45 * far_)), lerp(0.32, 0.85, far_) * saturate(e * 1.5));      // 擋掉一點背景，白雲前面才看得到藍紫的邊；遠看只剩一兩個像素，要更藍、擋更多
+	const float e = 1.6 * (1.0 - exp(-sum * 2.2 / (1.0 + S.Wide * 2.0))); const float far_ = saturate(S.Wide * 3.0); float4 c = float4(AzrPl_Colour(e * (1.0 - 0.92 * far_)) * (e * S.Gain * (1.0 - 0.62 * far_)), lerp(0.32, 0.85, far_) * saturate(e * 1.5));      // 擋掉一點背景，白雲前面才看得到藍紫的邊；遠看只剩一兩個像素，要更藍、擋更多
 	if (Hit)
 	{
 		const float3 p = Ro + Rd * T1; const float on = saturate(1.6 - AzrPl_At(p AZRPL_PASS).x * 5.0);
-		if (on > 0.0) { const float2 g = AzrPl_Edge(p AZRPL_PASS); const float4 k = AzrPl_Skin(p, g.x, g.y, Px, S AZRPL_PASS); c = c + float4((float3(k.x, k.y, k.z) + float3(0.86, 0.90, 1.0) * (2.2 * smoothstep(0.02, 0.35, max(g.x, g.y)) * AzrPl_Arc(p, S, Px AZRPL_PASS))) * (S.Gain * on), k.w * on * (1.0 - c.w)); }
+		if (on > 0.0) { const float3 g = AzrPl_Edge(p AZRPL_PASS); const float4 k = AzrPl_Skin(p, g.x, g.y, g.z, Px, S AZRPL_PASS); c = c + float4((float3(k.x, k.y, k.z) + float3(0.86, 0.90, 1.0) * (2.2 * smoothstep(0.02, 0.35, max(g.x, g.y)) * AzrPl_Arc(p, S, Px AZRPL_PASS))) * (S.Gain * on), k.w * on * (1.0 - c.w) * lerp(0.6, 1.0, saturate(AzrPl_Cabin(p)))); }
 	}
 	return c;
 }
 // 熱擾動：背景在機身旁邊和尾流裡微微晃。傳回畫面上要推開幾公尺（橫、直）；視線先碰到機身就不推，機身的面板才不會糊掉
 float2 AzrPl_Heat(float3 Ro, float3 Rd, float Tscene, AzrPlasma S AZRPL_ARGS)
 {
-	const float flat_ = max(Rd.y * Rd.y + Rd.z * Rd.z, 0.02), mid = clamp(-(Ro.y * Rd.y + (Ro.z - 0.2) * Rd.z) / flat_, 0.0, 1e6); float best = 0.0, at = mid;
-	for (int i = -1; i < 2; i++) { const float t = max(mid + float(i) * 2.4, 0.0); const float3 q = Ro + Rd * t; const float2 m = AzrPl_At(q AZRPL_PASS); const float w = max(m.y, 0.8 * exp(-m.x / 0.45)); if (w > best) { best = w; at = t; } }
+	const float flat_ = max(Rd.y * Rd.y + Rd.z * Rd.z, 0.02), mid = clamp(-(Ro.y * Rd.y + (Ro.z - 0.2) * Rd.z) / flat_, 0.0, 1e6); float best = 0.0, at = mid, off = 0.0;
+	for (int i = -1; i < 2; i++) { const float t = max(mid + float(i) * 2.4, 0.0); const float3 q = Ro + Rd * t; const float2 m = AzrPl_At(q AZRPL_PASS); const float w = max(m.y, 0.8 * exp(-m.x / 0.45)); if (w > best) { best = w; at = t; off = m.x; } }
 	if (Tscene < at + 14.0 || best < 0.01) return float2(0.0, 0.0);
 	const float3 p = Ro + Rd * at; const float2 a = AZRPL_NOI(float3((p.x + S.T * 24.0) / 26.0, p.y / 7.0, p.z / 7.0)), b = AZRPL_NOI(float3((p.x + S.T * 31.0) / 17.0 + 0.4, p.y / 5.0, p.z / 5.0 + 0.3));
-	const float k = 0.55 * smoothstep(0.0, 0.5, best) * S.On * (1.0 - S.Gone) * smoothstep(0.0, 1.0, p.x - S.Front); return float2((a.y - 0.5) * k, (b.y - 0.5) * k);
+	const float k = 0.55 * smoothstep(0.30, 0.90, off) * smoothstep(0.0, 0.35, best)      /* 緊貼機身的地方不推，不然會把機身的像素拉到輪廓外面變成毛邊 */ * S.On * (1.0 - S.Gone) * smoothstep(0.0, 1.0, p.x - S.Front); return float2((a.y - 0.5) * k, (b.y - 0.5) * k);
 }
 // 視線離機身中心最近幾公尺：遠看、雲裡的一團柔光。R＝多大、K＝多亮
 float3 AzrPl_Halo(float3 Ro, float3 Rd, float Tmax, float R, float K)
@@ -126,7 +130,7 @@ float3 AzrPl_Halo(float3 Ro, float3 Rd, float Tmax, float R, float K)
 float4 AzrPl_Box(float3 Ro, float3 Rd, float Tscene, float Px, float Keep, float HaloR, float HaloK, AzrPlasma S AZRPL_ARGS)
 {
 	if (Keep < 0.004) return float4(0.0, 0.0, 0.0, 0.0);
-	S.Wide = max(S.Wide, (Px - 0.03) * 1.3);      // 50 公尺以外：迎風邊緣的光至少一個像素寬，遠看才認得出來
+	S.Wide = max(S.Wide, (Px - 0.03) * 1.7);      // 50 公尺以外：迎風邊緣的光兩個像素寬，遠看才認得出來
 	const float w = S.Wide * 2.5; const float3 inv = float3(1.0 / (abs(Rd.x) < 1e-5 ? 1e-5 : Rd.x), 1.0 / (abs(Rd.y) < 1e-5 ? 1e-5 : Rd.y), 1.0 / (abs(Rd.z) < 1e-5 ? 1e-5 : Rd.z));
 	const float ax = (-25.0 - Ro.x) * inv.x, bx = (10.4 + w - Ro.x) * inv.x, ay = (-8.6 - w - Ro.y) * inv.y, by = (8.6 + w - Ro.y) * inv.y, az = (-3.2 - w - Ro.z) * inv.z, bz = (4.0 + w - Ro.z) * inv.z;
 	const float t0 = max(max(min(ax, bx), min(ay, by)), max(min(az, bz), 0.0)), t1 = min(min(max(ax, bx), max(ay, by)), max(az, bz)); float4 c = float4(0.0, 0.0, 0.0, 0.0);
