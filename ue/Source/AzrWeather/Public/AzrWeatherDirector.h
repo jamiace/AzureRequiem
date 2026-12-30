@@ -139,6 +139,10 @@ public:
 	/** 把這份天空的貼圖接到材質上（參數名稱＝AzrVolS、AzrVolV、AzrVolG0、AzrVolG1、AzrVolHi、AzrVolSun；材質沒有的就略過） */
 	void BindSky(UMaterialInstanceDynamic* Mid) const;
 	class UTexture* SkyTexture(const TCHAR* Name) const;
+	class UTexture* LoadHi2();
+	void RebindHi2(bool bWant);
+	void EnsureSkyMat();
+	void BindSunRing();
 	/** 風把雲吹走的累積距離（m；X＝北、Y＝東），錄飛行時記進 csv 給逐格檢查用 */
 	/** 把雲影圖交給用到它的材質（海面、太陽的 Light Function） */
 	void ApplyCloudShadowMap(UMaterialInstanceDynamic* Mid) const;
@@ -311,6 +315,11 @@ private:
 	bool bWorldPaused = false;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> VolSunMat;      // 固定立體雲接真的太陽光（azr.CloudVol 1 且 azr.TrueSun 1；ue/Scripts/build_cloud_vol_sun.py）
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> SunMPC;      // 六個方向的天空亮度
+	UPROPERTY(Transient) TObjectPtr<UTexture> Hi2Tex;      // T_AzrVolHi2：azr.CloudHigh 2、3 時才載（azr.Hi2Lazy）
+	bool bHi2Was = false;
+	TSharedPtr<class FAzrSunRingFeeder> SunRingFeed;      // 雲的陽光 8 份的環（azr.SunRing）
+	bool bSunRingOn = false;      // 這一格雲讀環（不是整張）
+	FLinearColor SunRingHeld = FLinearColor::Black;      // 環裡要的兩份還沒進來時照用的上一格 SunVol
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> CloudPassTex;      // 自己的雲繪製步驟（azr.CloudPass）要讀的六張貼圖：S、V、G0、G1、雜訊、上層雲
 	UPROPERTY(Transient) TObjectPtr<UTexture> CloudPassSun;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> CloudFxRT;      // 半透明特效讀的雲（AzrCloudFx.ush）：顏色和透過率、距離
