@@ -372,7 +372,7 @@ void SAzrMenu::Debrief(FPainter& P, TArray<FItem>& Items) const
 	}
 	// ---- 右邊：成績
 	const FStop Sd[] = {{0, FColor(4, 10, 16), .55f}, {1, FColor(6, 14, 22), .2f}}; P.Gradient(Sx, 89, Side, 991, Sd); const float X = Sx + Pad, Cw = Side - 2 * Pad; float Y = 103;
-	Btn(TEXT("db:more"), X, Y, 84, 34, bReportOpen ? TEXT("◂ 收起") : TEXT("詳細 ▸"), false, [this]() { M->bReportOpen = !bReportOpen; }); Y += 44;
+	Btn(TEXT("db:more"), X, Y, 84, 34, bReportOpen ? TEXT("◀ 收起") : TEXT("詳細 ▶"), false, [this]() { M->bReportOpen = !bReportOpen; }); Y += 44;
 	const auto Card = [&](float H) {
 		const float Xs[] = {X, X + 12, X + Cw - 12, X + Cw}; P.Strip(Xs, [&](float V) { return FVector2f(Y + FMath::Max(0.f, V - (X + Cw - 12)), Y + H - FMath::Max(0.f, X + 12 - V)); }, [&](float) { return WithA(FColor(11, 24, 37), .72f); });
 		P.Lines({FVector2f(X, Y), FVector2f(X + Cw - 12, Y), FVector2f(X + Cw, Y + 12), FVector2f(X + Cw, Y + H), FVector2f(X + 12, Y + H), FVector2f(X, Y + H - 12), FVector2f(X, Y)}, Blue, .18f, 1); P.Box(X, Y, 3, 22, Blue, .85f); };

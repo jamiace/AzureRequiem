@@ -67,7 +67,7 @@ void AAzrJetPawn::BeginPlay()
 	if (Dir && Jet) Dir->bVolJet = true;
 	bUnfocusedOk = FParse::Param(FCommandLine::Get(), TEXT("AzrUnfocused"));      // 自動測試：視窗不在最前面也照飛
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrStickTest"))) TestAt = 0;
-	Fight = FParse::Param(FCommandLine::Get(), TEXT("AzrRange")) ? EAzrFight::Range : FParse::Param(FCommandLine::Get(), TEXT("AzrBattle")) ? EAzrFight::Battle : EAzrFight::Free; bAutoFly = FParse::Param(FCommandLine::Get(), TEXT("AzrBattleAI")); if (FString M; FParse::Value(FCommandLine::Get(), TEXT("AzrMission="), M)) { Combat.Plan.Mission = M; MissionIsland(); }      // 測試用：直接從打靶場、空戰開始；空戰由電腦代飛
+	Fight = FParse::Param(FCommandLine::Get(), TEXT("AzrRange")) ? EAzrFight::Range : FParse::Param(FCommandLine::Get(), TEXT("AzrBattle")) ? EAzrFight::Battle : EAzrFight::Free; bAutoFly = FParse::Param(FCommandLine::Get(), TEXT("AzrBattleAI")); if (FString M; FParse::Value(FCommandLine::Get(), TEXT("AzrMission="), M)) { Combat.Plan.Mission = M; MissionIsland(); } if (FString M; FParse::Value(FCommandLine::Get(), TEXT("AzrDifficulty="), M)) Combat.Plan.Difficulty = M;      // 測試用：直接從打靶場、空戰開始；空戰由電腦代飛
 	if (FString M; FParse::Value(FCommandLine::Get(), TEXT("AzrGunTest="), M)) { GunMode = M == TEXT("keys") ? 2 : 1; Gunner.arms = M == TEXT("arms"); TestAt = 0; }
 	// -AzrAutoStick=航點檔：錄影時由程式推模擬手把（Game/AzrAutoStick.h），飛行、鏡頭、聲音和人飛的完全一樣
 	if (FString File; FParse::Value(FCommandLine::Get(), TEXT("AzrAutoStick="), File))
@@ -358,7 +358,7 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 		// 加 -AzrTestShots=資料夾：每半秒（-AzrTestShotFps=每秒幾張）存一張含抬頭顯示的畫面，沒有人在電腦前也看得到
 		if (!Dir.IsEmpty() && int32(TestAt * ShotFps) != int32((TestAt - Dt) * ShotFps)) FScreenshotRequest::RequestScreenshot(FPaths::Combine(Dir, FString::Printf(TEXT("jet_%05.2f.png"), TestAt)), true, false);
 		// -AzrTestSkim=N：雲端一格要畫幾秒到幾分鐘，整關看一遍只畫存圖前的 N 格，其他只算不畫
-		static const int32 Skim = [] { int32 V = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrTestSkim="), V); return V; }(); if (UGameViewportClient* V = GetWorld()->GetGameViewport(); V && Skim > 0 && !Dir.IsEmpty() && Dt > 0) V->bDisableWorldRendering = int32((TestAt + Skim * Dt) * ShotFps) == int32(TestAt * ShotFps) && int32(TestAt * ShotFps) == int32((TestAt - Dt) * ShotFps);
+		static const int32 Skim = [] { int32 V = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrTestSkim="), V); return V; }(); if (UGameViewportClient* V = GetWorld()->GetGameViewport(); V && Skim > 0 && !Dir.IsEmpty() && Dt > 0) { const bool bSkip = int32((TestAt + Skim * Dt) * ShotFps) == int32(TestAt * ShotFps) && int32(TestAt * ShotFps) == int32((TestAt - Dt) * ShotFps); V->bDisableWorldRendering = bSkip; if (static IConsoleVariable* const Env = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.F14Env")); Env) { static const int32 EnvWas = Env->GetInt(); Env->Set(bSkip ? 0 : EnvWas, ECVF_SetByConsole); } }
 		if (int32(TestAt) != int32(TestAt - Dt)) UE_LOG(LogTemp, Display, TEXT("搖桿測試 %.0f 秒：速度 %.0f m/s、傾斜 %.0f 度、俯仰 %.0f 度"), TestAt, Air.speed, FMath::RadiansToDegrees(Air.Bank()), FMath::RadiansToDegrees(Air.PitchAngle()));
 		if (!GunMode && Combat.InBattle() && int32(TestAt) != int32(TestAt - Dt)) UE_LOG(LogTemp, Display, TEXT("空戰測試 %.0f 秒：%s。飛機 北 %.0f 東 %.0f 高 %.0f"), TestAt, *Combat.Report(), -Air.pos.z, Air.pos.x, Air.pos.y);
 		if (Combat.InBattle() && int32(TestAt) != int32(TestAt - Dt)) UE_LOG(LogTemp, Display, TEXT("地面單位 %.0f 秒：%s"), TestAt, *Combat.Forts());
@@ -781,7 +781,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		P = {At.X, At.Y, At.Z}; R = TestEyeAt->Rotator(); const FVector Fe = R.RotateVector(FVector::ForwardVector); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1};
 	}
 	bool bLook = false; if (FVector Te; bReady) if (FRotator Tr; Combat.TestLook(Te, Tr)) { bLook = true; P = {Te.X, Te.Y, Te.Z}; R = Tr; const FVector Fe = Tr.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; const FVector Ue = FRotationMatrix(Tr).GetScaledAxis(EAxis::Z); U = {Ue.X, Ue.Y, Ue.Z}; }      // 測試用（azr.TestGround）
-	static bool bLooked = false; if (bLook != bLooked) { bLooked = bLook; bHud = !bLook; if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame(); }
+	static bool bLooked = false; if (bLook != bLooked) { bLooked = bLook; bHud = !bLook; if (Overlay.IsValid()) Overlay->SetVisibility(bLook ? EVisibility::Collapsed : EVisibility::HitTestInvisible); if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame(); }
 	VerticalFovDeg = bTestEye || bAnzuEye || bHasturEye || bLook ? TestFov : float(C.fovDeg);      // 導演 12-29：「直向30度，橫向照著換算」。加速、後燃器、High-G 時變寬，幅度照 30/62 縮小
 	Now.vel = Air.vel; Now.right = azr::V3(Now.fwd.y * Now.up.z - Now.fwd.z * Now.up.y, Now.fwd.z * Now.up.x - Now.fwd.x * Now.up.z, Now.fwd.x * Now.up.y - Now.fwd.y * Now.up.x); DrawFlightHud(Now, C, bHold ? 0.0 : Dt);
 	Combat.Hear(!bHold && DeadFor < 0); if (Sound) Sound->Fly(Air, Def, !bHold, bPullUp);

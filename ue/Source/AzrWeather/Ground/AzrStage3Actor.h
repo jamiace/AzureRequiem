@@ -13,6 +13,7 @@ class UMaterialInterface;
 class UMaterialParameterCollection;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UInstancedStaticMeshComponent;
 class UTexture2D;
 
 USTRUCT(BlueprintType)
@@ -90,6 +91,7 @@ public:
 	/** 高架、橋、港口設施、福容、龍騰：UpM 這個高度會撞到的頂（公尺海拔；沒有回傳 0；橋下穿得過）。OutRegion：打到哪一區（−1＝不會倒的） */
 	double StructTopM(double NorthM, double UpM, double EastM, int32* OutRegion = nullptr) const;
 	const TArray<FAzrS3Region>& GetRegions() const { return Regions; }
+	bool InRegion(int32 Region, double NorthM, double EastM) const;      // 這一點在不在這一區的範圍裡，不管它倒了沒（RegionAt 倒了就認不得）
 	int32 RegionAt(double NorthM, double UpM, double EastM) const { int32 R = -1; StructTopM(NorthM, UpM, EastM, &R); return R; }
 	void SetRegionState(int32 Region, float Fallen, float Scorch);
 	/** 這一區現在倒幾成（0～1；路燈跟著掉用） */
@@ -128,6 +130,20 @@ private:
 	struct FSpan { uint16 Col; int16 Bot, Top; uint16 Region; };
 	TArray<FSpan> Spans; TArray<int32> SpanRow; double SolidX0 = 0, SolidZ0 = 0, SolidStep = 4; int32 SolidW = 0, SolidH = 0;
 	TArray<FAzrS3Region> Regions;
+	/** 樹：1,008 m 一塊，鏡頭 7 km 內的塊才建（網頁版 TREE_RANGE_D03；5.5～7 km 漸漸變稀，更遠看航照的樹色）。沿用第一關島上的樹圖片 */
+	struct FTree { uint16 East, South; int16 Dm; uint8 Kind, Size; };
+	TArray<FTree> Trees; TArray<int32> TreeCells; int32 TreeI0 = 0, TreeJ0 = 0, TreeW = 0, TreeH = 0;
+	struct FTreeChunk { TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> Parts; };
+	TMap<int32, FTreeChunk> TreeChunks;
+	UPROPERTY(Transient) TObjectPtr<UStaticMesh> TreeMesh;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> TreeMats;
+	/** 走遠的塊拆下來的元件，下一塊再用 */
+	UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> TreePool;
+	bool bTreesFirst = true;
+	void LoadTrees();
+	/** 每格最多建一塊；bAll＝讀取時一次建完 */
+	void UpdateTrees(const FVector& EyeCm, bool bAll);
+	void BuildTreeChunk(int32 Cell);
 	/** 狀態貼圖（第一次打壞才建）：1024×256，R 倒塌、G 焦黑；前面是建築、最後 256 格是區 */
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> StateTexture;
 	UPROPERTY(Transient) TMap<TObjectPtr<UStaticMeshComponent>, TObjectPtr<UMaterialInstanceDynamic>> Broken;
