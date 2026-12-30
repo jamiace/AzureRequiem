@@ -379,7 +379,7 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 				else if (W[0] == TEXT("run") && W.Num() >= 5)
 				{
 					ShotFps = FCString::Atod(*W[2]); Secs = FCString::Atod(*W[3]); Dir = W[4]; bTestEye = W.Num() > 5; TestEyeAt.Reset(); static const FDelegateHandle Begin = FCoreDelegates::OnBeginFrame.AddLambda([] { if (Step > 0.0) { FApp::SetFixedDeltaTime(Step); Step = 0.0; } }); Step = 1 / ShotFps; IFileManager::Get().MakeDirectory(*Dir, true);
-					if (AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(GetWorld())) Sky->SetParam(azrw::P::TimeHour, FCString::Atod(*W[1])); TestAt = 0; if (!bStay) Respawn(false); bStay = false; if (SkipSec > 0) { double Went = 0; while (Went < SkipSec && !Combat.AnzuAt(SkipTo)) { if (!SimOnce()) break; Went += SimStep; azr::CameraOut Skipped; Combat.CineCamera(1, 16 / 9., Skipped); /* 演出的鏡頭要從頭跟著走 */ } Revive = 0; ScoutAt.Reset(); UE_LOG(LogTemp, Display, TEXT("測試：先走 %.1f 秒（%s）"), Went, *SkipTo); SkipSec = 0; } break;
+					if (AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(GetWorld())) Sky->SetParam(azrw::P::TimeHour, FCString::Atod(*W[1])); TestAt = 0; if (!bStay) Respawn(false); bStay = false; if (SkipSec > 0) { double Went = 0; while (Went < SkipSec && !Combat.AnzuAt(SkipTo) && !Combat.CineAt(SkipTo)) { if (!SimOnce()) break; Went += SimStep; azr::CameraOut Skipped; Combat.CineCamera(1, 16 / 9., Skipped); /* 演出的鏡頭要從頭跟著走 */ } Revive = 0; ScoutAt.Reset(); UE_LOG(LogTemp, Display, TEXT("測試：先走 %.1f 秒（%s）"), Went, *SkipTo); SkipSec = 0; } break;
 				}
 				else GEngine->Exec(GetWorld(), *L);
 			}
@@ -714,12 +714,12 @@ void AAzrJetPawn::DrawFlightHud(const azr::AircraftState& Now, const azr::Camera
 	UGameViewportClient* V = GetWorld()->GetGameViewport(); if (!V) return;
 	if (!HudView.IsValid()) V->AddViewportWidgetContent(SAssignNew(HudView, SAzrFlightHud), 4);      // 在左上角的 FPS 和裝置文字下面
 	bPullUp = bReady && !bPaused && DeadFor < 0 && (Combat.InStage3() ? Combat.PullUp(Now) : azr::GroundDanger(Now.pos, Now.vel, 30.48, [this](double X, double Z) { return GroundAt(-Z, X); }));      // 100 ft，網頁版 src/data/common.ts 的 pullUpAlt
-	HudView->bWarm = !bReady; if (FAzrCombat::FResupply Rs; Menu.IsValid() && !bPaused && !bTitle && Combat.TakeResupply(Rs)) OpenSupply(Rs); if (!bPaused) Combat.Feel(Dt, bReady && DeadFor < 0); HudView->Danger = Combat.Danger(); HudView->Flash = Combat.Blink(); HudView->Hit = Combat.BeamRed(); HudView->Bleach = Combat.NukeWhite();
+	HudView->bWarm = !bReady; if (FAzrCombat::FResupply Rs; Menu.IsValid() && !bPaused && !bTitle && Combat.TakeResupply(Rs)) OpenSupply(Rs); if (!bPaused) Combat.Feel(Dt, bReady && DeadFor < 0); HudView->Danger = Combat.Danger(); HudView->Flash = Combat.Blink(); HudView->Hit = Combat.BeamRed(); HudView->Bleach = Combat.NukeWhite(); HudView->Shade = Combat.InCine() ? 0 : Combat.CineHome() ? FMath::Min(1.0, HudView->Shade + Dt / 1.2) : 1;
 	if (!bReady || (DeadFor >= 0 && !Combat.InBattle())) { HudView->List.Clear(); return; }      // 墜毀後不顯示速度、高度、機頭（同網頁版）；空戰還有無線電和 MISSION FAILED
 	azr::HudView W; W.pos = C.pos; W.quat = C.quat; W.fovDeg = VerticalFovDeg; W.nose = Chase.noseView; W.look = Chase.LookAmount(); W.h = 1080; W.w = LastView.Y > 0 ? 1080.0 * LastView.X / LastView.Y : 1920;
 	azr::HudPlane P; P.throttle = LastInput.throttle; P.brake = LastInput.brake; P.highG = LastInput.highG; P.warns = Combat.Warnings(); Combat.Gauge(P.speedOff, P.altOff);
 	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { static const TCHAR* const Sky[] = {TEXT("晴"), TEXT("多雲"), TEXT("陰"), TEXT("雨"), TEXT("雷雨"), TEXT("霧"), TEXT("超級好天氣")}; const int32 Wx = FMath::Clamp(WeatherNow(*Dir), 0, 6); Combat.Env(Wx == 0 && Dir->CurrentSky() == 0 && TakeoffDone.sky == azrw::TakeoffSky::Sea ? TEXT("雲海") : Sky[Wx], Dir->Applied()[azrw::P::TimeHour]); }      // 名稱同選單 SAzrMenu；起飛設定檔指定雲海就寫雲海
-	if (DeadFor >= 0) HudView->List.Clear(); else Hud.Build(HudView->List, Now, W, P, bPullUp, Dt, FPlatformTime::Seconds());
+	if (DeadFor >= 0) HudView->List.Clear(); else Hud.Build(HudView->List, Now, W, P, bPullUp, Dt, FPlatformTime::Seconds()); if (Combat.InCine()) Hud.Reset();      // 演出時鏡頭不在機後：速度、高度框的位置不要記著，切回來直接放在定位，不會滑一下
 	Combat.DrawHud(HudView->List, Now, W, Dt); if (!bHud || !CVarAnzuEye.GetValueOnGameThread().IsEmpty()) HudView->List.Clear();      // 藏起來也要算：機砲往準星指的地方打
 }
 
@@ -802,7 +802,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	Chase.confine = Combat.InStage3() ? &FAzrStage3World::KeepCamera : nullptr;      // 第三關隧道：鏡頭不推到山頂
 	azr::CameraOut C = Chase.Update(bHold ? 0.0 : Dt / Slow, Now, Def, Common, CamDef, LookX, LookY, [this](double X, double Z) { return GroundAt(-Z, X); }, Combat.TrackPoint(), Combat.Tracking());
 	const double Frac = FMath::Min(1.0, (DeadFor >= 0 ? DeadAcc : Acc) / SimStep); const bool bCine = Combat.CineCamera(Frac, LastView.Y > 0 ? double(LastView.X) / LastView.Y : 16 / 9., C);      // 演出：換成演出的鏡頭
-	if (bCine != bWasCine) { bWasCine = bCine; if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame(); if (Overlay.IsValid()) Overlay->SetVisibility(bCine ? EVisibility::Collapsed : EVisibility::HitTestInvisible); }
+	if (const bool bTurn = bCine != bWasCine, bCut = Combat.CineCut(); bTurn || bCut) { bWasCine = bCine; if (bCine || !Combat.CineHome()) if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame(); if (bTurn && Overlay.IsValid()) Overlay->SetVisibility(bCine ? EVisibility::Collapsed : EVisibility::HitTestInvisible); }
 	const bool bNose = Chase.noseView && !bCine; const azr::Q4& Q = C.quat; auto Rot = [&Q](double X, double Y, double Z) {      // 四元數轉向量
 		const double Tx = 2 * (Q.y * Z - Q.z * Y), Ty = 2 * (Q.z * X - Q.x * Z), Tz = 2 * (Q.x * Y - Q.y * X);
 		return azrjet::N(azr::V3(X + Q.w * Tx + Q.y * Tz - Q.z * Ty, Y + Q.w * Ty + Q.z * Tx - Q.x * Tz, Z + Q.w * Tz + Q.x * Ty - Q.y * Tx)); };
