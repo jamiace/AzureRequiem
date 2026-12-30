@@ -296,6 +296,7 @@ void AAzrJetPawn::Respawn(bool bRandom)
 			Start.Z = FMath::Max(Start.Z, GroundAt(Start.X, Start.Y) + 500);      // 40 次都沒找到才會用到：至少不要在山裡
 		}
 	}
+	SettleSky(true);
 	Air = azr::AircraftState(); Air.pos = azr::V3(Start.Y, Start.Z, -Start.X); Air.SetHeading(Start.W); Air.UpdateAxes();
 	Air.speed = Def.cruiseSpeed; Air.vel = azr::V3(Air.fwd.x * Air.speed, Air.fwd.y * Air.speed, Air.fwd.z * Air.speed);
 	Combat.Reset(Fight); Combat.SetAuto(bAutoFly); if (Fight != EAzrFight::Free) { const auto S = Combat.Spawn(); static const double TestAlt = [] { double V = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrTestAltM="), V); return V; }(); Air.pos = azr::V3(S.pos.x, TestAlt > 0 ? TestAlt : S.pos.y, S.pos.z); Air.SetHeading(S.headingDeg, S.pitchDeg); Air.UpdateAxes(); Air.vel = azr::V3(Air.fwd.x * Air.speed, Air.fwd.y * Air.speed, Air.fwd.z * Air.speed); }
@@ -329,8 +330,20 @@ bool AAzrJetPawn::Scouting()
 	const double Score = .5 * Sum + .5 * Mid / Far; if (Score > ScoutBest + .02) { ScoutBest = Score; ScoutPick = ScoutNow; }
 	ScoutWait = -1; if (Score < .97 && ++ScoutNow < ScoutAt.Num()) return true;
 	const FVector P = ScoutAt[ScoutPick], D = P - ScoutAt[0]; UE_LOG(LogTemp, Display, TEXT("空戰出擊點：第 %d 個，高度挪 %.0f m、旁邊挪 %.0f m，前方 5 公里看得到 %.0f%%（問了 %d 個）"), ScoutPick, D.Z, D.Size2D(), ScoutBest * 100, FMath::Min(ScoutNow + 1, ScoutAt.Num())); ScoutAt.Reset();
-	if (ScoutPick > 0) { Air.pos = azr::V3(P.Y, P.Z, -P.X); Path.Clear(); Path.Push(azrjet::ToPlane(Air)); Path.Push(azrjet::ToPlane(Air)); Chase.Reset(); Hud.Reset(); }
+	if (ScoutPick > 0) { Air.pos = azr::V3(P.Y, P.Z, -P.X); Path.Clear(); Path.Push(azrjet::ToPlane(Air)); Path.Push(azrjet::ToPlane(Air)); Chase.Reset(); Hud.Reset(); SettleSky(true); }
 	return false;
+}
+
+/** 海面反射、天光用的天空是引擎分很多格慢慢拍的，拍完一輪才整份換過去：平常一輪 16 格（六面分三格拍，兩種各一次，再加 10 步），搬走的那一格剛拍到一半就要等快兩輪。
+ *  張數低的時候黑幕先亮了才換，整片海一格內變色（12-30 雲端 1,401 ft 日落，差 7 階）。換位置後這幾格改成六面一次拍完，一輪 12 格，兩輪加一格 25 格；黑幕等它換完才亮。
+ *  每秒 29 張以上黑幕照舊 0.9 秒，更低才會多等【提案】 */
+void AAzrJetPawn::SettleSky(bool bJump, double Real)
+{
+	static int32 Old = -1; if (!bJump && SkySettle <= 0) return;
+	IConsoleVariable* Faces = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice.SkyCloudCubeFacePerFrame"));
+	if (!bJump && Revive > 0) Revive = FMath::Max(Revive, .5 + Real);      // 還沒換完：黑幕不准開始亮
+	if (bJump) { SkySettle = 26; if (Faces && Old < 0) { Old = Faces->GetInt(); Faces->SetWithCurrentPriority(6); } return; }
+	if (--SkySettle == 0 && Faces && Old >= 0) { Faces->SetWithCurrentPriority(Old); Old = -1; }
 }
 
 void AAzrJetPawn::ToggleRange()
@@ -598,9 +611,10 @@ void AAzrJetPawn::FadeDead(double Dt)
 
 void AAzrJetPawn::FadeIn(double Real)
 {
+	SettleSky(false, FMath::Min(Real, .1));
 	bShowFps = Settings.showFps && TestAt < 0 && (bUnfocusedOk || (!bTitle && Intro >= 2.2));      // 讀取、淡入時不顯示 FPS（導演 46.70）；設定頁也可以關
 	if (bUnfocusedOk || Intro >= 3) return;
-	if (bReady && !bPaused && SongAt < 0) Intro = Intro < 0 ? 0 : Intro + FMath::Min(Real, 0.1);
+	if (bReady && !bPaused && SongAt < 0) Intro = Intro < 0 || (Intro == 0 && SkySettle > 0) ? 0 : Intro + FMath::Min(Real, 0.1);
 	auto Ease = [](double X) { X = FMath::Clamp(X, 0.0, 1.0); return X * X * (3 - 2 * X); };
 	if (bPaused && Intro >= 0) Intro = 3;      // 淡入中暫停：直接亮，選單才不會被黑幕蓋住（網頁版 main.ts:1234）
 	if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager)
@@ -832,7 +846,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	Now.vel = Air.vel; Now.right = azr::V3(Now.fwd.y * Now.up.z - Now.fwd.z * Now.up.y, Now.fwd.z * Now.up.x - Now.fwd.x * Now.up.z, Now.fwd.x * Now.up.y - Now.fwd.y * Now.up.x); DrawFlightHud(Now, C, bHold ? 0.0 : Dt);
 	Combat.Hear(!bHold && DeadFor < 0); if (Sound) Sound->Fly(Air, Def, !bHold, bPullUp);
 	RollDeg = R.Roll; Teleport(P.x, P.y, P.z, R.Yaw, R.Pitch); FeelLog(DeltaSeconds, Dt, S, C);
-	if (Overlay.IsValid()) { const FVector Vel(-Air.vel.z, Air.vel.x, Air.vel.y), Fw(F.x, F.y, F.z), Up(U.x, U.y, U.z); Overlay->Fly(Air, Def, FVector(Vel | (Up ^ Fw), Vel | Up, Vel | Fw), FMath::Tan(FMath::DegreesToRadians(VerticalFovDeg / 2)), bHold ? 0.0 : Dt); }
+	if (Overlay.IsValid()) { if (bTestEye) Overlay->SetVisibility(EVisibility::Collapsed);      /* 固定鏡頭：風線是飛機加速的效果，不畫 */ const FVector Vel(-Air.vel.z, Air.vel.x, Air.vel.y), Fw(F.x, F.y, F.z), Up(U.x, U.y, U.z); Overlay->Fly(Air, Def, FVector(Vel | (Up ^ Fw), Vel | Up, Vel | Fw), FMath::Tan(FMath::DegreesToRadians(VerticalFovDeg / 2)), bHold ? 0.0 : Dt); }
 	Drone.vx = -Air.vel.z; Drone.vy = Air.vel.x; Drone.vz = Air.vel.y;      // 左上角的速度顯示用
 	if (Jet)
 	{

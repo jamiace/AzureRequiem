@@ -1,0 +1,9 @@
+# 海平線閃動修正有沒有變慢（分支 claude/project-thread-of558z 的 87c2ceaf，要重編）。日落 17:45～18:10，1,401 ft 和 10,532 ft 各跑一次；看整格毫秒，剔掉硬體煞車那幾秒並寫剔了幾秒
+# 兩個開關都是 0 不等於 7812b522：接縫的修正沒有開關，所以還要在同一條路線、差不多的溫度下和 7812b522 那包比整格
+# 2560×1600、鎖 60、67.5%、135%，和 four_cuts.txt 一樣每組寫明（-AzrPerf 自己會改掉）
+skip 4
+rounds 2
+csv 1
+set A 都關: azr.LocalExposure.Own 0; azr.CloudPass.Still 0; t.MaxFPS 60; r.ScreenPercentage 67.5; r.TSR.History.ScreenPercentage 135
+set B 只開局部曝光: azr.LocalExposure.Own 1; azr.CloudPass.Still 0; t.MaxFPS 60; r.ScreenPercentage 67.5; r.TSR.History.ScreenPercentage 135
+set C 都開（要上線的樣子）: azr.LocalExposure.Own 1; azr.CloudPass.Still 1; t.MaxFPS 60; r.ScreenPercentage 67.5; r.TSR.History.ScreenPercentage 135

@@ -9,7 +9,7 @@ param(
   [string]$Sdk = "D:\Azure_Unreal\_work\android\sdk",
   [string]$Jdk = "D:\Azure_Unreal\_work\android\jdk21",
   [string]$Assets = "D:\Azure_Unreal\_work\mobile_out\assets",
-  [string]$From = "D:\Azure_Unreal\ue_run2",
+  [string]$From = "D:\Azure_Unreal\sky_run",
   [string]$Islands = "D:\Azure_Unreal\ue_import\terrain\islands_soft.bin",
   [string]$Ver = "0.2"
 )

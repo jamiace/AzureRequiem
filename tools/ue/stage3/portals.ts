@@ -15,16 +15,19 @@ function want(x: number, z: number): number {
 /** 在不在洞口的開口裡（山坡在這裡挖掉） */
 function open(x: number, z: number): boolean { for (const l of L) { const a = portalAt(l, x, z); if (!a) continue; const v = a[0] - l.p.F, ao = Math.abs(a[1]); if (v > -0.5 && ao < HW + 1.1 && v * l.p.s < archAt(Math.min(HW, ao)) + 1.1) return true; } return false; }
 const sm = (a: number, b: number, t: number) => { t = Math.min(1, Math.max(0, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
-/** 整理過的山坡長什麼（導演 12-30 的照片）：[南側的乾草坡, 北側的矮綠藤, 平台邊上的樹籬]，0～1，往外淡掉回到航照 */
+/** 整理過的山坡長什麼（導演 12-30 的照片）：[南側的乾草坡, 北側的矮綠藤, 平台邊上的樹籬]，0～1，往外淡掉回到航照。南側的草淡得慢一點（一百多公尺），短了看起來像兩張地圖拼起來（12-31 複查） */
 export function cover(x: number, z: number): number[] {
   const r = [0, 0, 0];
   for (const l of L) { const a = portalAt(l, x, z); if (!a) continue; const [d, o] = a, v = d - l.p.F, ao = Math.abs(o);
-    if (!l.p.north) { r[0] = Math.max(r[0], (1 - sm(HW + 55, HW + 105, ao)) * (1 - sm(70, 125, v)) * sm(-60, -20, d)); continue; }
+    if (!l.p.north) { r[0] = Math.max(r[0], (1 - sm(HW + 30, HW + 125, ao)) * (1 - sm(60, 150, v)) * sm(-65, Math.min(120, l.p.F * 0.7), d)); continue; }
     r[1] = Math.max(r[1], (1 - sm(HW + 70, HW + 170, ao)) * (1 - sm(110, 200, v)) * sm(-60, -10, d));
     const m = moundUp(l.p, v, o); if (v > 20 && m > -4 && m < 60 && ao < HW + 90) { const f = m - Math.floor((m + 4) / 26) * 26; if (f < 5) r[2] = 1; } }
   return r;
 }
 /** street：街道網格。切到 5 m 以下、貼著整理過的山坡，不會被坡面蓋住 */
+/** 洞口引道接高架的那幾十公尺：[x, z, 路面高]（t64_level.ts 填）。整理過的山坡只管到引道的盡頭，過了那條線地面回到粗格子，草會冒上路面 */
+export const TRIM: number[][] = [];
+const trimmed = (x: number, z: number, y: number) => { let b = 24, t = 0; for (const q of TRIM) { const d = Math.hypot(q[0] - x, q[1] - z); if (d < b) { b = d; t = q[2]; } } return b < 24 && y - t < 6 ? Math.min(y, t - 0.7 + Math.max(0, b - 13.5) * 0.6) : y; };
 export function gradeMesh(M: Mesh, street = false): number {
   // 地面的頂點色先全部設成 1（＝用航照）：原本帶的是網頁版的底色，留著會被當成草坡，整張地圖的航照都被蓋掉。下面只有洞口一帶改
   if (!street) for (let i = 0; i < M.nv; i++) M.v.a.fill(1, i * 16 + 12, i * 16 + 15);
@@ -38,7 +41,7 @@ export function gradeMesh(M: Mesh, street = false): number {
   const put = (p: number[]) => {
     const k = p[0].toFixed(3) + ',' + p[2].toFixed(3) + ',' + p[1].toFixed(2); let i = ids.get(k); if (i !== undefined) return i;
     if (street) { const q = p.slice(); if (L.some((l) => portalAt(l, p[0], p[2]))) { let g = -1e9; for (const [x, z] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]]) g = Math.max(g, portalGrade(p[0] + x, p[2] + z, nat(p[0] + x, p[2] + z, p[1]))); if (g - p[1] < 4) q[1] = Math.max(q[1], g + 0.08); } M.v.put(q); i = M.nv++; ids.set(k, i); return i; }
-    const q = p.slice(), y = portalGrade(p[0], p[2], p[1]); q[1] = y; const e = 1.5, f = (x: number, z: number) => { const g = nat(x, z, p[1]); return [portalGrade(x, z, g), g]; }, a = f(p[0] + e, p[2]), b = f(p[0] - e, p[2]), c = f(p[0], p[2] + e), d = f(p[0], p[2] - e);
+    const q = p.slice(), y = trimmed(p[0], p[2], portalGrade(p[0], p[2], p[1])); q[1] = y; const e = 1.5, f = (x: number, z: number) => { const g = nat(x, z, p[1]); return [portalGrade(x, z, g), g]; }, a = f(p[0] + e, p[2]), b = f(p[0] - e, p[2]), c = f(p[0], p[2] + e), d = f(p[0], p[2] - e);
     if ([a, b, c, d].some((r) => Math.abs(r[0] - r[1]) > 0.02) || Math.abs(y - p[1]) > 0.02) { const nx = b[0] - a[0], nz = d[0] - c[0], ny = 2 * e, l = Math.hypot(nx, ny, nz); q[3] = nx / l; q[4] = ny / l; q[5] = nz / l; }
     if (q[15] < 0.5) { const c = cover(p[0], p[2]); q[12] = 1 - c[0]; q[13] = 1 - c[1]; q[14] = 1 - c[2]; }      // 頂點色：1＝航照，0＝整片草／藤／樹籬
     M.v.put(q); i = M.nv++; ids.set(k, i); return i;
@@ -86,11 +89,11 @@ export function buildPortals(at: (x: number, z: number) => Mesh | null, solid: S
       quad(V(d0, o0, h0), V(d1, o0, h0), V(d1, o0, h1), V(d0, o0, h1), neg(S), part, U4(dd, hh), col, hard); quad(V(d0, o1, h0), V(d1, o1, h0), V(d1, o1, h1), V(d0, o1, h1), S, part, U4(dd, hh), col, hard);
       quad(V(d0, o0, h0), V(d0, o1, h0), V(d0, o1, h1), V(d0, o0, h1), neg(A), part, U4(oo, hh), col, hard); quad(V(d1, o0, h0), V(d1, o1, h0), V(d1, o1, h1), V(d1, o0, h1), A, part, U4(oo, hh), col, hard);
     };
-    // ---- 洞口一圈白色混凝土：內緣就是圓拱，外緣再往外 2.2 m，貼著坡面往外 0.5 m，厚 1.6 m
+    // ---- 洞口一圈白色混凝土：內緣比洞壁凸出 0.6 m（和洞壁貼齊的話兩層面會互相穿插，出洞時露出白色三角），外緣再往外 2.2 m，貼著坡面往外 0.5 m，厚 1.6 m
     {
       const N = 40, R = (w: number, lift: number) => { const o: P3[] = [], hb = -0.8; const pt = (oo: number, h: number) => { const v = h / p.s, c = 1 / Math.hypot(1, p.s); o.push(W(F + v - lift * p.s * c, oo, h + lift * c)); }; pt(HW + w, hb); for (let j = 0; j <= N; j++) { const a = Math.PI * j / N; pt((HW + w) * Math.cos(a), H - HW + (HW + w) * Math.sin(a)); } pt(-(HW + w), hb); return o; };
-      const I = R(0, 0.5), E = R(2.2, 0.5), I2 = R(0, -1.4), E2 = R(2.2, -1.4), q = u(F), OUT: P3 = [-q.dx * p.s, 1, -q.dz * p.s], c = W(F + 8, 0, 8);
-      for (let j = 0; j + 1 < I.length; j++) { quad(I[j], I[j + 1], E[j + 1], E[j], OUT, PAINT, O4, 3); quad(I[j], I[j + 1], I2[j + 1], I2[j], c.map((v, k) => v - I[j][k]), PAINT, O4, 3); quad(E[j], E[j + 1], E2[j + 1], E2[j], c.map((v, k) => E[j][k] - v), PAINT, O4, 3); }
+      const I = R(-0.6, 0.5), E = R(2.2, 0.5), I2 = R(-0.6, -1.0), J2 = R(0.3, -1.0), E2 = R(2.2, -1.4), q = u(F), OUT: P3 = [-q.dx * p.s, 1, -q.dz * p.s], c = W(F + 8, 0, 8);
+      for (let j = 0; j + 1 < I.length; j++) { quad(I[j], I[j + 1], E[j + 1], E[j], OUT, PAINT, O4, 3); quad(I[j], I[j + 1], I2[j + 1], I2[j], c.map((v, k) => v - I[j][k]), PAINT, O4, 3); quad(I2[j], I2[j + 1], J2[j + 1], J2[j], OUT.map((v) => -v), PAINT, O4, 3); quad(E[j], E[j + 1], E2[j + 1], E2[j], c.map((v, k) => E[j][k] - v), PAINT, O4, 3); }
     }
     // ---- 洞口外的路面：接到外面的高架或地面道路（寬 25 m），隧道裡是 31 m
     const right = (d: number) => { const t = Math.min(1, d / 90); return 12.5 + 3 * t * t * (3 - 2 * t) + hatchW(p, d - F); }, left = (d: number) => -(right(d) - hatchW(p, d - F)), UP: P3 = [0, 1, 0];
@@ -110,13 +113,16 @@ export function buildPortals(at: (x: number, z: number) => Mesh | null, solid: S
           box(a - 0.22, a + 0.22, Math.min(ea + sg * 0.4, ea + sg * 0.8), Math.max(ea + sg * 0.4, ea + sg * 0.8), 1.6, 2.4, 6);
         } else {      // 路肩、W 形鋼護欄（南側照片）
           for (const [o0, h0, o1, h1, n] of [[0, 0, 2, -0.05, UP], [2, -0.05, 2.15, -0.5, S], [2.15, -0.5, 3.75, -0.5, UP], [3.75, -0.5, 3.9, 0.1, IN], [3.9, 0.1, 4.4, 0.1, UP], [4.4, 0.1, 4.4, -1.2, S]] as [number, number, number, number, P3][]) quad(W(a, ea + sg * o0, h0), W(b, eb + sg * o0, h0), W(b, eb + sg * o1, h1), W(a, ea + sg * o1, h1), n, PAINT, O4, 4);      // 路肩、水泥排水溝（南側照片護欄後面）
-          const g = 0.9; for (const [x0, y0, x1, y1, n] of [[0, 0.95, 0.14, 1.12, IN], [0.14, 1.12, 0.02, 1.27, IN], [0.02, 1.27, 0.14, 1.42, IN], [0.14, 1.42, 0, 1.6, IN]] as [number, number, number, number, P3][]) quad(W(a, ea + sg * (g + x0), y0), W(b, eb + sg * (g + x0), y0), W(b, eb + sg * (g + x1), y1), W(a, ea + sg * (g + x1), y1), n, PAINT, O4, 2, true);
+          const gAt = (d: number) => { const t = Math.min(1, d / 25); return -0.35 + 1.25 * t * t * (3 - 2 * t); }, g = gAt(a), gb = gAt(b);      // 接高架那一端收進來，對到高架護欄，不會前後錯開
+          for (const [x0, y0, x1, y1, n] of [[0, 0.95, 0.14, 1.12, IN], [0.14, 1.12, 0.02, 1.27, IN], [0.02, 1.27, 0.14, 1.42, IN], [0.14, 1.42, 0, 1.6, IN]] as [number, number, number, number, P3][]) quad(W(a, ea + sg * (g + x0), y0), W(b, eb + sg * (gb + x0), y0), W(b, eb + sg * (gb + x1), y1), W(a, ea + sg * (g + x1), y1), n, PAINT, O4, 2, true);
           box(a - 0.12, a + 0.12, ea + sg * (g + 0.14) - 0.12, ea + sg * (g + 0.14) + 0.12, -0.8, 1.5, 2);
         }
       }
       if (br) { for (const [x0, y0, x1, y1] of [[-0.9, -1.6, 4.2, -2.1], [4.2, -2.1, 7, -GIRDER]]) for (const sg of [-1, 1]) { const ea = sg < 0 ? La : Ra, eb = sg < 0 ? Lb : Rb; quad(W(a, ea - sg * x0, y0), W(b, eb - sg * x0, y0), W(b, eb - sg * x1, y1), W(a, ea - sg * x1, y1), [0, -1, 0], PAINT, O4, 4, true); }      // 箱形梁：外側薄、往中間厚
         quad(W(a, La + 7, -GIRDER), W(b, Lb + 7, -GIRDER), W(b, Rb - 7, -GIRDER), W(a, Ra - 7, -GIRDER), [0, -1, 0], PAINT, O4, 4, true); quad(W(a, La, -0.3), W(b, Lb, -0.3), W(b, Rb, -0.3), W(a, Ra, -0.3), UP, 1, O4, 0, true); }
     }
+    // 北側的護欄比洞壁窄 2～3 m：最後補一道矮牆，從護欄接到洞口的白邊，不會斷在半路
+    if (p.north) for (const sg of [-1, 1]) { const e = sg < 0 ? left(F) : right(F), a = e, b = sg * (HW + 0.4); box(F - 0.9, F + 0.3, Math.min(a, b), Math.max(a, b), -0.8, 1.6, 3, PAINT, true); }
     // 往八里那條在路堤盡頭接成高架：每 40 m 一座寬的方形橋墩（北側照片）
     if (p.north) for (let d = 20; d < p.fill; d += 40) { const g = Math.min(...[-7, 0, 7].map((o) => { const q = W(d, o, 0); return portalGrade(q[0], q[2], d03GroundY(q[0], q[2]) ?? 0) - q[1]; })); if (g < -GIRDER - 1.5) { box(d - 2.4, d + 2.4, -7.2, 7.2, g - 1.5, -GIRDER - 1.1, 4, PAINT, true); box(d - 2.8, d + 2.8, -7.6, 7.6, -GIRDER - 1.1, -GIRDER, 4, PAINT); } }
     // ---- 標線：左邊黃線、右邊白線由路面材質畫；南側往八里的右邊畫斜紋
@@ -162,7 +168,7 @@ export function onSlope(x: number, y: number, z: number): number | null {
 
 /** 南側有一條小路原本橫過兩條台64（路面上面只有 6～9 m）：改成從兩管隧道上方的山坡繞過去。兩側離得夠遠的地方不動 */
 /** 改過位置的路（樹不可以種在上面） */
-const MOVED: { p: Float32Array; hw?: number }[] = [];
+export const MOVED: { p: Float32Array; hw?: number }[] = [];
 /** 樹：洞口外的路面、洞口上方的草坡、改道的小路上不種（回傳 null）；其他的跟著整理過的山坡走。南側照片洞口四周是草坡，北側是矮的綠坡 */
 export function treeAt(x: number, y: number, z: number): number | null {
   let any = false;

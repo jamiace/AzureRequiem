@@ -154,9 +154,9 @@ void AAzrShotRunner::SavePerf()
 	// 真正的畫面大小：Windows 的顯示縮放會把視窗縮小（12-27 有兩批量到 1536×864 卻當成 1920×1080）
 	FVector2D View(0, 0);
 	if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->GetViewportSize(View);
-	const bool bHd = FMath::RoundToInt(View.X) == 1920 && FMath::RoundToInt(View.Y) == 1080;
-	R += FString::Printf(TEXT("實際畫面 %.0f×%.0f%s\n\n"), View.X, View.Y, bHd ? TEXT("") : TEXT("　**不是 1920×1080，這份數字不能用**"));
-	if (!bHd) UE_LOG(LogAzrPerf, Error, TEXT("實際畫面 %.0f×%.0f，不是 1920×1080"), View.X, View.Y);
+	const FIntPoint Got(FMath::RoundToInt(View.X), FMath::RoundToInt(View.Y)); const bool bHd = Got == FIntPoint(2560, 1600) || Got == FIntPoint(1920, 1080);      // 12-30 起以導演自己玩的 2560×1600 為準，1920×1080 只當參考
+	R += FString::Printf(TEXT("實際畫面 %.0f×%.0f%s\n\n"), View.X, View.Y, bHd ? TEXT("") : TEXT("　**不是 2560×1600 也不是 1920×1080，這份數字不能用**"));
+	if (!bHd) UE_LOG(LogAzrPerf, Error, TEXT("實際畫面 %.0f×%.0f，不是 2560×1600 也不是 1920×1080"), View.X, View.Y);
 	for (const FPerfSet& S : PerfSets) R += FString::Printf(TEXT("- %s：%s\n"), *S.Name, S.Cmds.Num() ? *FString::Join(S.Cmds, TEXT("；")) : TEXT("不改開關"));
 	R += TEXT("\n| 趟 | 組 | 輪 | 中位 | 平均 | 最慢 1% | 最慢一格 | 顯示卡中位 | 格數 | 起飛前等（秒） | 算數嗎 |\n|---|---|---|---|---|---|---|---|---|---|---|\n");
 	TArray<TArray<double>> Med;      // [組][輪]，沒有就是 0

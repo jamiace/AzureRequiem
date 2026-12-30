@@ -8,7 +8,7 @@
 import os, subprocess, sys, time
 HOME = r"D:\Azure_Unreal"; WORK = HOME + r"\_work"
 OURS = ("azr", "azure", "ue_", "sky_run", "sky_wt", "pkg", "_autolook", "playwright_chromium", "r2up")
-EPIC = ("AppData\\Local\\UnrealEngine", "AppData\\Local\\NVIDIA\\DXCache", "AppData\\LocalLow\\NVIDIA\\PerDriverVersion\\DXCache", "AppData\\Local\\D3DSCache", "AppData\\Local\\CrashReportClient")
+EPIC = ("AppData\\Local\\UnrealEngine", "AppData\\Local\\NVIDIA\\DXCache", "AppData\\LocalLow\\NVIDIA\\PerDriverVersion\\DXCache", "AppData\\Local\\D3DSCache", "AppData\\Local\\CrashReportClient", "AppData\\Local\\npm-cache")
 SAVES = "azurerequiem"      # AppData\Local\AzureRequiem：導演自己的存檔，遊戲會寫，不算
 def size(p):
     n = 0; todo = [p]

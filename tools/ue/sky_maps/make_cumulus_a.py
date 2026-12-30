@@ -4,7 +4,7 @@
 圖＝0～1 的起伏，UCov＝水面淹到哪：.38 一群群、.54 半天、.88～1 雲海。
 做法：四種大小的扭曲雜訊決定哪裡有雲 → 疊上自己模擬的積雲（5200 朵、大小懸殊、轉向不同）和鼓起來的碎團 → 用球把表面撐圓（尖峰變圓頂、凹縫留著）→ 再疊一層小的、再撐一次。數值【提案】"""
 import sys, numpy as np, numba as nb
-sys.path.insert(0, 'D:/Azure_Unreal/AzureRequiem/tools/ue')
+sys.path.insert(0, 'D:/Azure_Unreal/sky_wt/tools/ue')
 from scipy import ndimage as nd
 from make_sky_kit import grad, fbm, flat, N
 from make_storm import load_src

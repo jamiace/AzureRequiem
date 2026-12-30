@@ -6,7 +6,7 @@
  */
 import { D03_TUNNELS } from './d03Tunnels';
 /** main：Unreal 轉檔時由 t64_level.ts 給，這一點是不是在台64 主線的路面上 */
-export const UE_PORTALS: { on: boolean; main?: (x: number, z: number, y: number) => boolean } = { on: false };
+export const UE_PORTALS: { on: boolean; main?: (x: number, z: number, y: number) => boolean; noGrade?: (x: number, z: number) => boolean; top?: (x: number, z: number, y: number) => number | null } = { on: false };
 /** bi：0＝往五股（南管）、1＝往八里（北管）；e：0＝中心線起點端、1＝終點端；F：洞口的坡腳離中心線端點多遠；s：洞口坡面的斜率；
  *  top、s2：坡面過了拱頂之後再往上多少、多陡；fill：洞口外路面兩側填土到離端點多遠（1e9＝不填） */
 export interface Portal { bi: number; e: number; F: number; s: number; top: number; s2: number; fill: number; north: boolean }
