@@ -19,10 +19,11 @@ LIMITS = {
     "slowest_sec": None,        # 最慢的單一著色器幾秒
     # 導演 12-29 20:46「我不管你編譯怎樣，反正就是這個遊戲占用到的ＤＲＡＭ不能超過 20GB」（…VoxcfcMwVp14RuTwULzniu）、「顯存不能超過6GB」（…1VuykyAUBBukBgW3CdTn2A）
     # 取代他 20:32 說的編譯 4 GB。gate.py 的 VALUES 釘住。1 GB 算 1024 MB
-    # 怎麼量【我們的算法】：整個程序要過的最高記憶體（commit，含編譯），和 Windows 記的專用顯示記憶體；起飛、空戰、核爆、換時刻全部取最高，1920×1080
+    # 怎麼量【我們的算法】：整個程序要過的最高記憶體（commit，含編譯），和 Windows 記的專用顯示記憶體；起飛、空戰、核爆、換時刻全部取最高，2560×1600
     "peak_commit_mb": 20480,
     "vram_mb": 6144,
     "fps": 45,                 # 平飛一分鐘平均每秒至少幾張；60 才是目標【我們訂的】協調者 12-29
+    "frame_p99_ms": None,       # 平飛最慢的 1%，一張幾毫秒（平均看不出一陣一陣掉）。線等 Carmack 審查那組定
     "fly_sec": 60,              # 編完以後至少飛幾秒（協調者 12-29 訂的一分鐘）
     "white_after_sec": 3.0,     # 引爆後幾秒內允許全白（閃光；程式自己 1.8 秒退完，12-29 白天的錄影到 3.1 秒才低於一成）【我們訂的】
     "white_most": .10,          # 之後每一張死白的面積不可以超過幾成（好的停格最多 .008）【我們訂的】
@@ -31,10 +32,12 @@ LIMITS = {
 }
 TIMES = {"noon": 12.0, "dusk": 17.75, "night": 22.0}; ZH = {"noon": "白天", "dusk": "日落", "night": "夜裡"}
 NEAR = 14336      # 記憶體超過 14 GB 要寫出來給協調者看，不擋【我們訂的】：Blade15 只有 32 GB，0.60.5 吃 19～21 GB 就用光退出，接近 20 GB 不算安全
-OPEN = ("shaders_most", "compile_sec", "slowest_sec")      # 上限還沒定的：照量照列、標未定，協調者看過（r2_ue.py --seen=）才放行。別的沒填一律擋
+OPEN = ("shaders_most", "compile_sec", "slowest_sec", "frame_p99_ms")      # 上限還沒定的：照量照列、標未定，協調者看過（r2_ue.py --seen=）才放行。別的沒填一律擋
 FPS_GOAL = 60
 FLY = ["-AzrSkySet=1", "-AzrJetHour=12", "-AzrHoldTime"]      # 量張數固定同一片天、同一個時刻、同一個起點（程式預設的），平飛
-SHOW = ("compile_mem_mb", "frame_p99_ms", "frame_max_ms")      # 只列數字，不擋；沒量到還是擋。編譯多吃：導演 20:46 改成看總量。最慢那幾張：上限還沒訂
+VIEW, SCALE = "2560x1600", 67.5      # 照導演 12-30 自己玩 0.60.7 的樣子量（協調者 12-30 定的），1920×1080 不算數。67.5＝選單的縮放 100% 在 1600 高的螢幕真正畫的比例（AzrJetPawn.cpp FitResolution：1080／1600）
+BACK = "導演回來用電腦了，已經收掉，等他說空了再重跑"
+SHOW = ("compile_mem_mb", "frame_max_ms")      # 只列數字，不擋；沒量到還是擋。編譯多吃：導演 20:46 改成看總量。最慢那幾張：上限還沒訂
 WORKED_OUT = ("compile_mem_mb",)      # 兩個實測相減推算出來的，不可以拿來過關，所以只能放在 SHOW
 HOURS = (12, 17.75, 22); SCENE_SEC = 45      # 空戰＋核爆那一趟：三個時刻各幾秒，核彈第 15 秒引爆【我們訂的】
 ROOM = 1.10      # 新的一包比上一包大或慢超過一成就擋，要說明原因（協調者 12-29 訂的）
@@ -78,7 +81,7 @@ def failed(path, kind, pack):
     except FileNotFoundError: return []
     except (OSError, ValueError): return ["之前那份紀錄讀不到"]
     if old.get("kind") != kind or old.get("manifest_sha256") != pack: return []
-    return list(old.get("failed_before") or []) + ([str(old["error"])[:200]] if old.get("error") else [])
+    return list(old.get("failed_before") or []) + ([str(old["error"])[:200]] if old.get("error") and BACK not in old["error"] else [])
 def bumps(rec): return ["同一包之前有 %d 次沒跑完：%s" % (len(b), "；".join(b))] if (b := (rec or {}).get("failed_before")) else []
 def undecided(rec, lim=None):
     """上限還沒定的，列數字給協調者看"""
@@ -86,7 +89,7 @@ def undecided(rec, lim=None):
 def line(rec):
     """貼在下載連結旁邊的那一行。沒量到就寫沒量到"""
     n = numbers(rec or {}); g = lambda k: "沒量到" if n[k] is None else "%.1f GB" % (n[k] / (1000 if k in ("install_mb", "download_mb") else 1024)); s = lambda k, u: "沒量到" if n[k] is None else "%.0f %s" % (n[k], u)
-    return "%s：裝好 %s，下載 %s。第一次開 %s能飛，第二次 %s，最慢的著色器 %s（只算讀取時的運算著色器，材質的量不到）。記憶體最高 %s（編譯多吃 %s，相減推算的），顯示記憶體 %s。平飛每秒 %s%s，最慢的一張 %s。在 %s 量的，1920×1080 視窗，不是全螢幕；沒在 Blade15 量過。沒註明的都是實測" % ((rec or {}).get("version", "?"), g("install_mb"), g("download_mb"), s("first_sec", "秒"), s("second_sec", "秒"), s("slowest_sec", "秒"), g("peak_commit_mb"), g("compile_mem_mb"), g("vram_mb"), s("fps", "張"), "" if n["fps"] is None else "（目標 %d，%s）" % (FPS_GOAL, "到了" if n["fps"] >= FPS_GOAL - .5 else "還差 %.0f" % (FPS_GOAL - n["fps"])), s("frame_max_ms", "毫秒"), (rec or {}).get("pc") or "（沒寫哪台電腦）")
+    return "%s：裝好 %s，下載 %s。第一次開 %s能飛，第二次 %s，最慢的著色器 %s（只算讀取時的運算著色器，材質的量不到）。記憶體最高 %s（編譯多吃 %s，相減推算的），顯示記憶體 %s。平飛每秒 %s%s，最慢的一張 %s。在 %s 量的，2560×1600 主螢幕、縮放 100%%；沒在 Blade15 量過。沒註明的都是實測" % ((rec or {}).get("version", "?"), g("install_mb"), g("download_mb"), s("first_sec", "秒"), s("second_sec", "秒"), s("slowest_sec", "秒"), g("peak_commit_mb"), g("compile_mem_mb"), g("vram_mb"), s("fps", "張"), "" if n["fps"] is None else "（目標 %d，%s）" % (FPS_GOAL, "到了" if n["fps"] >= FPS_GOAL - .5 else "還差 %.0f" % (FPS_GOAL - n["fps"])), s("frame_max_ms", "毫秒"), (rec or {}).get("pc") or "（沒寫哪台電腦）")
 # 真的紀錄過了以後，故意把它改壞，看擋不擋得住；一個沒擋到，這份紀錄就不算過
 WRECK = {"first": [("記憶體 20 GB 多 1 MB", ("game", "peak_commit_mb"), lambda v: LIMITS["peak_commit_mb"] + 1), ("核爆時顯存多 1 MB", ("scene", "vram_mb"), lambda v: LIMITS["vram_mb"] + 1), ("每秒少到 44 張", ("game", "fps"), lambda v: LIMITS["fps"] - 1), ("只飛 59 秒", ("game", "fly_sec"), lambda v: 59), ("起飛後漏編一次", ("game", "late_shaders"), lambda v: 1), ("沒有正常離開", ("game", "clean_exit"), lambda v: False), ("裝好大 1 MB", ("size", "bytes"), lambda v: LIMITS["install_mb"] * 1e6 + 1e6), ("顯存沒量到", ("vram_mb",), lambda v: None), ("換成別包", ("manifest_sha256",), lambda v: "0" * 64)],
          "nuke": [("%s第 10 秒後一張全白" % ZH[t], ("runs", t, "frames"), lambda v: [[a, 1.0 if 10 <= a < 10.2 else w] for a, w in v]) for t in TIMES] + [("少拍夜裡", ("runs", "night"), lambda v: None), ("換成別包", ("manifest_sha256",), lambda v: "0" * 64)]}
@@ -125,7 +128,8 @@ def judge(rec, kind, pack, lim=None):
         sc = rec.get("scene") or {}
         for what, x, sky in (("第一次開", g, 2), ("第二次開", (rec.get("second") or {}).get("game") or {}, 2), ("空戰和核爆", sc.get("game") or {}, 3)):      # sky：第 0 份＝1、第 1 份＝2
             if x.get("skies") != sky: bad("%s飛的天空不對（%s，要 %d），不是玩家會看到的" % (what, x.get("skies"), sky))
-            if x.get("view") != "1920x1080": bad("%s不是用 1920×1080 量的（%s），記憶體和張數不算數" % (what, x.get("view")))
+            if x.get("view") != VIEW: bad("%s不是用 %s 量的（%s），記憶體和張數不算數" % (what, VIEW.replace("x", "×"), x.get("view")))
+            if abs((num(x, "scale_pct") or 0) - SCALE) > .1: bad("%s真正畫的比例是 %s%%，要 %g%%（選單的縮放要在 100%%）" % (what, x.get("scale_pct"), SCALE))
             late = num(x, "late_shaders")
             if late is None or late < 0: bad("%s沒有數到起飛後漏編幾次" % what)
             elif late: bad("%s，起飛後還在編著色器，漏了 %d 次。第一次：%s" % (what, late, x.get("late_first") or "?"))
@@ -218,6 +222,7 @@ def once(open_game, exe, note, tag, secs, say, beat, stuck, longest):
         if d and d.get("stage") != told: told = d.get("stage"); say("%s %4.0f 秒：%s" % (tag, t - t0, {"compile": "開始編著色器", "ready": "編完了，編了 %s 個、%s 秒，整個遊戲最高 %s MB" % (d.get("shaders_most"), d.get("compile_sec"), d.get("compile_peak_mb")), "fly": "在飛了"}.get(told, told)))
         if not g.alive(): r["error"] = "%s，遊戲自己不見了（停在 %s，還剩 %s 個著色器）" % (tag, (was or {}).get("stage", "還沒開始"), (was or {}).get("shaders_left", "?")); break
         if (num(d, "fly_sec") or 0) >= secs: g.close(); break
+        if g.back(): r["error"] = BACK; g.close(); break
         if t - seen > stuck: r["error"] = "%s，%d 秒沒有動靜，遊戲卡死了，沒有強關" % (tag, stuck); break
         if t - t0 > longest: r["error"] = "%s，超過 %d 秒還沒編完、飛滿" % (tag, longest); g.close(); break
     r["exit_code"] = g.code(); r["game"] = peek(note) or r.get("game"); return r
@@ -231,6 +236,7 @@ def scene(open_game, exe, note, tmp, say, beat, stuck, longest):
         time.sleep(beat); d = peek(note); t = time.time(); v = g.vram()
         if v: r["vram_mb"] = max(r["vram_mb"] or 0, v)
         if d and d != was: was, seen = d, t
+        if g.back(): r["error"] = BACK; g.close(); break
         if t - seen > stuck: r["error"] = "空戰和核爆，%d 秒沒有動靜，遊戲卡死了，沒有強關" % stuck; break
         if t - t0 > longest: r["error"] = "空戰和核爆，超過 %d 秒還沒跑完" % longest; g.close(); break
     r["exit_code"] = g.code(); r["game"] = peek(note); r["hours"] = [h for h, d in zip(HOURS, out) if len(os.listdir(d)) >= SCENE_SEC * .5 * .8]; say("空戰、核爆、換時刻跑完：%d 個時刻，顯示記憶體最高 %s MB" % (len(r["hours"]), r["vram_mb"] and round(r["vram_mb"])))
@@ -285,7 +291,7 @@ def nuke(open_game, man_path, root, tmp, exe, say=print, beat=2.0, stuck=STUCK, 
 # ---------- 自我測試 ----------
 FAKE = r'''
 import json,os,sys,time
-f=sys.argv[1]; how=sys.argv[2]; cache=sys.argv[3]; d={"format":"AzrRun1","stage":"compile","shaders_most":900,"shaders_left":900,"skies":2,"list_missing":0,"late_shaders":0,"compile_mem_mb":3900,"slowest_sec":4,"frame_p99_ms":20,"frame_max_ms":40,"peak_commit_mb":9000,"fps":60,"view":"1920x1080","compile_sec":-1,"fly_sec":0,"clean_exit":False}
+f=sys.argv[1]; how=sys.argv[2]; cache=sys.argv[3]; d={"format":"AzrRun1","stage":"compile","shaders_most":900,"shaders_left":900,"skies":2,"list_missing":0,"late_shaders":0,"compile_mem_mb":3900,"slowest_sec":4,"frame_p99_ms":20,"frame_max_ms":40,"peak_commit_mb":9000,"fps":60,"view":"2560x1600","scale_pct":67.5,"compile_sec":-1,"fly_sec":0,"clean_exit":False}
 if "-AzrBattle" in sys.argv:
     t=[a for a in sys.argv if "TestCmd" in a][0].split("=",1)[1]
     for l in open(t,encoding="utf-8"):
@@ -308,10 +314,10 @@ w(clean_exit=True)
 '''
 def test():
     import tempfile
-    globals()["machine"] = lambda: "ROG"; lost, n = [], [0]; full = dict(LIMITS, shaders_most=1000, compile_sec=120, slowest_sec=5)
+    globals()["machine"] = lambda: "ROG"; lost, n = [], [0]; full = dict(LIMITS, shaders_most=1000, compile_sec=120, slowest_sec=5, frame_p99_ms=33.4)
     def expect(name, why, want):
         n[0] += 1; ok = (not why) if want is None else any(want in x for x in why); print("  %s：%s%s" % ("擋住" if why else "放行", name, "" if ok else "　←不對 %s" % why)); ok or lost.append(name)
-    good = {"format": "AzrGate1", "kind": "first", "manifest_sha256": "a" * 64, "same_files": True, "exit_code": 0, "fresh": {"new_bytes": 9000, "new_name": True}, "pc": "ROG", "size": {"bytes": 1.5e9, "download": 1.3e9}, "to_fly_sec": 80, "vram_mb": 6000, "others": [], "second": {"to_fly_sec": 20, "exit_code": 0, "vram_mb": 6000, "game": {"skies": 2, "late_shaders": 0, "peak_commit_mb": 9000, "view": "1920x1080"}}, "scene": {"vram_mb": 6100, "exit_code": 0, "hours": list(HOURS), "game": {"skies": 3, "late_shaders": 0, "peak_commit_mb": 12000, "view": "1920x1080"}}, "version": "9", "game": {"skies": 2, "list_missing": 0, "late_shaders": 0, "frame_p99_ms": 20, "frame_max_ms": 40, "slowest_sec": 4, "peak_commit_mb": 9000, "fps": 60, "view": "1920x1080", "compile_mem_mb": 3900, "shaders_most": 900, "compile_sec": 80, "fly_sec": 66, "clean_exit": True}}
+    good = {"format": "AzrGate1", "kind": "first", "manifest_sha256": "a" * 64, "same_files": True, "exit_code": 0, "fresh": {"new_bytes": 9000, "new_name": True}, "pc": "ROG", "size": {"bytes": 1.5e9, "download": 1.3e9}, "to_fly_sec": 80, "vram_mb": 6000, "others": [], "second": {"to_fly_sec": 20, "exit_code": 0, "vram_mb": 6000, "game": {"skies": 2, "late_shaders": 0, "peak_commit_mb": 9000, "view": "2560x1600", "scale_pct": 67.5}}, "scene": {"vram_mb": 6100, "exit_code": 0, "hours": list(HOURS), "game": {"skies": 3, "late_shaders": 0, "peak_commit_mb": 12000, "view": "2560x1600", "scale_pct": 67.5}}, "version": "9", "game": {"skies": 2, "list_missing": 0, "late_shaders": 0, "frame_p99_ms": 20, "frame_max_ms": 40, "slowest_sec": 4, "peak_commit_mb": 9000, "fps": 60, "view": "2560x1600", "scale_pct": 67.5, "compile_mem_mb": 3900, "shaders_most": 900, "compile_sec": 80, "fly_sec": 66, "clean_exit": True}}
     def but(d, **k):
         d = json.loads(json.dumps(d))
         for a, v in k.items():
@@ -324,17 +330,17 @@ def test():
     expect("沒核對過是同一包", J(but(good, same_files=None)), "同一包"); expect("快取沒清（沒長出新檔）", J(but(good, fresh__new_bytes=0)), "全新狀態"); expect("用開過的執行檔", J(but(good, fresh__new_name=None)), "全新狀態"); expect("只飛 59 秒", J(but(good, game__fly_sec=59)), "只飛了"); expect("沒進到飛行", J(but(good, game__fly_sec=None)), "只飛了")
     expect("編到一半沒編完", J(but(good, game__compile_sec=-1)), "編多久"); expect("超過個數上限", J(but(good, game__shaders_most=4200)), "超過"); expect("超過時間上限", J(but(good, game__compile_sec=121)), "超過"); expect("編譯時整個遊戲吃到 21.2 GB（0.60.6 那種）", J(but(good, game__peak_commit_mb=21709)), "記憶體最高"); expect("編譯多吃 12 GB，但總量 19 GB", J(but(good, game__compile_mem_mb=12200, game__peak_commit_mb=19456)), None); [expect("沒量到" + NAME[k][0], J(but(good, **{w: None})), "沒有量到「" + NAME[k][0]) for k, w in (("install_mb", "size__bytes"), ("download_mb", "size__download"), ("first_sec", "to_fly_sec"), ("second_sec", "second__to_fly_sec"), ("slowest_sec", "game__slowest_sec"), ("peak_commit_mb", "game__peak_commit_mb"), ("vram_mb", "vram_mb"), ("vram_mb", "scene__vram_mb"), ("fps", "game__fps"), ("frame_p99_ms", "game__frame_p99_ms"), ("frame_max_ms", "game__frame_max_ms"), ("compile_mem_mb", "game__compile_mem_mb"))]
     set(WORKED_OUT) <= set(SHOW) or lost.append("推算的數字拿來過關了")
-    expect("平飛只有 40 張", J(but(good, game__fps=40)), "不到"); expect("飛行時顯示記憶體 6145 MB", J(but(good, vram_mb=6145)), "顯示記憶體最高"); expect("只有核爆時顯示記憶體超過", J(but(good, scene__vram_mb=6300)), "顯示記憶體最高"); expect("沒跑空戰和核爆", J(but(good, scene=None)), "空戰和核爆"); expect("只跑了白天", J(but(good, scene__hours=[12])), "三個時刻"); near(but(good, game__peak_commit_mb=15000)) and not near(good) or lost.append("14 GB 提醒寫錯"); expect("用小視窗量", J(but(good, game__view="960x540")), "1920"); expect("量的時候開著 Chrome", J(but(good, others=["chrome.exe"])), "chrome"); expect("沒查有沒有別的程式", J(but(good, others=None)), "沒有查"); expect("第二次開當掉", J(but(good, second__exit_code=3)), "第二次")
+    expect("平飛只有 40 張", J(but(good, game__fps=40)), "不到"); expect("飛行時顯示記憶體 6145 MB", J(but(good, vram_mb=6145)), "顯示記憶體最高"); expect("只有核爆時顯示記憶體超過", J(but(good, scene__vram_mb=6300)), "顯示記憶體最高"); expect("沒跑空戰和核爆", J(but(good, scene=None)), "空戰和核爆"); expect("只跑了白天", J(but(good, scene__hours=[12])), "三個時刻"); near(but(good, game__peak_commit_mb=15000)) and not near(good) or lost.append("14 GB 提醒寫錯"); expect("用小視窗量", J(but(good, game__view="960x540")), "2560×1600"); expect("用 1920×1080 量", J(but(good, game__view="1920x1080", game__scale_pct=100)), "2560×1600"); expect("只有核爆那趟用 1920×1080", J(but(good, scene__game__view="1920x1080")), "空戰和核爆不是用"); expect("縮放調低", J(but(good, game__scale_pct=50.0)), "真正畫的比例"); expect("沒記真正畫多少", J(but(good, game__scale_pct=None)), "真正畫的比例"); expect("最慢 1% 有線以後超過", J(but(good, game__frame_p99_ms=63.5), lim=dict(full, frame_p99_ms=33.4)), "最慢"); "1920" not in line(good) or lost.append("那一行還寫 1920"); expect("量的時候開著 Chrome", J(but(good, others=["chrome.exe"])), "chrome"); expect("沒查有沒有別的程式", J(but(good, others=None)), "沒有查"); expect("第二次開當掉", J(but(good, second__exit_code=3)), "第二次")
     expect("比上一包慢兩成", worse(but(good, to_fly_sec=96), good)[0], "第一次開"); expect("比上一包大一成二", worse(but(good, size__bytes=1.68e9), good)[0], "裝好"); expect("每秒少兩成", worse(but(good, game__fps=48), good)[0], "每秒"); expect("差半成", worse(but(good, to_fly_sec=84), good)[0], None)
     if "沒量到" in line(good) or "沒量到" not in line({}): lost.append("那一行寫錯")
-    expect("張數上限沒填", judge(good, "first", "p", dict(full, fps=None)), "還沒訂"); len(undecided(good)) == 3 and not undecided(good, full) or lost.append("未定的沒列出來")
+    expect("張數上限沒填", judge(good, "first", "p", dict(full, fps=None)), "還沒訂"); len(undecided(good)) == 4 and not undecided(good, full) or lost.append("未定的沒列出來")
     expect("名單少 3 個", J(but(good, game__list_missing=3)), "名單"); expect("名單沒數到", J(but(good, game__list_missing=-1)), "沒有數到"); expect("飛行時漏編", J(but(good, game__late_shaders=2)), "起飛後還在編"); expect("核爆時才漏編", J(but(good, scene__game__late_shaders=1)), "起飛後還在編"); expect("漏編沒數到", J(but(good, game__late_shaders=None)), "漏編")
     expect("Windows 計數器說 6 GB，遊戲自己說 6.2 GB", J(but(good, game__vram_mb=6349)), "顯示記憶體最高")
     expect("換時刻沒換天空", J(but(good, scene__game__skies=1)), "天空不對")
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "first.json"); bad1 = dict(good, error="卡死了"); json.dump(bad1, open(p, "w")); a = failed(p, "first", "a" * 64); json.dump(dict(good, failed_before=a), open(p, "w")); b = failed(p, "first", "a" * 64)
         a == b == ["卡死了"] and "卡死了" in undecided(dict(good, failed_before=b), full)[0] and failed(p, "first", "q") == [] and failed(p + "x", "first", "p") == [] or lost.append("重跑過了，之前卡死的那次要留著")
-    expect("44 張", J(but(good, game__fps=44)), "不到"); expect("裝好 1.7 GB", J(but(good, size__bytes=1.7e9)), "裝好"); expect("沒寫是哪台電腦", J(but(good, pc=None)), "哪台電腦"); "還差 12" in line(but(good, game__fps=48)) and "不是全螢幕" in line(good) and "材質" in line(good) or lost.append("那一行少寫")
+    expect("44 張", J(but(good, game__fps=44)), "不到"); expect("裝好 1.7 GB", J(but(good, size__bytes=1.7e9)), "裝好"); expect("沒寫是哪台電腦", J(but(good, pc=None)), "哪台電腦"); "還差 12" in line(but(good, game__fps=48)) and "2560×1600" in line(good) and "材質" in line(good) or lost.append("那一行少寫")
     expect("裝好上限沒填", J(good, lim=dict(full, install_mb=None)), "還沒訂")
     expect("結束碼不是 0", J(but(good, exit_code=3)), "正常離開"); expect("沒走到正常離開", J(but(good, game__clean_exit=False)), "正常離開"); expect("手寫一個 ok 就想過", J({"format": "AzrGate1", "kind": "first", "ok": True}), "別包"); expect("跑到一半逾時", J(but(good, error="超過 3600 秒")), "停了")
     film = [[i / 5, 1.0 if i < 8 else .005] for i in range(0, 741)]; nk = {"format": "AzrGate1", "kind": "nuke", "manifest_sha256": "a" * 64, "same_files": True, "exit_code": 0, "runs": {t: {"hour": h, "frames": film} for t, h in TIMES.items()}}
@@ -352,14 +358,15 @@ def test():
             def alive(s): return s.p.poll() is None
             def close(s): open(s.f + ".quit", "w").close()
             def vram(s): return 5000
+            def back(s): return how == "back"
             def code(s):
                 try: return s.p.wait(3)
                 except subprocess.TimeoutExpired: return None
-        for how, want in (("ok", None), ("crash", "不見了"), ("die", "不見了"), ("hang", "卡死"), ("cached", "全新狀態"), ("dirty", "正常離開"), ("twice", "第二次開，遊戲自己不見了"), ("boom", "空戰和核爆那一趟沒有正常離開")):
+        for how, want in (("ok", None), ("crash", "不見了"), ("die", "不見了"), ("hang", "卡死"), ("cached", "全新狀態"), ("dirty", "正常離開"), ("back", "導演回來用電腦"), ("twice", "第二次開，遊戲自己不見了"), ("boom", "空戰和核爆那一趟沒有正常離開")):
             open(os.path.join(cache, "old.nvph"), "w").write("別的遊戲的"); os.path.exists(os.path.join(cache, "new.nvph")) and os.remove(os.path.join(cache, "new.nvph"))
             r = first(lambda *a: G(how, *a), man, root, os.path.join(tmp, "t"), say=lambda s: 0, dirs=[cache], others=lambda: [], beat=.05, stuck=2 if how == "hang" else 30); expect("整段跑，遊戲 " + how, judge(r, "first", man_sha(man), full), want)
             if open(os.path.join(cache, "old.nvph")).read() != "別的遊戲的" or open(real, "rb").read() != b"game" * 1000 or os.path.exists(os.path.join(tmp, "t", "fresh")): lost.append("動到別的東西或沒收乾淨 " + how)
-        if len(set(used)) != 8: lost.append("執行檔名稱重複用了 %d" % len(set(used)))
+        if len(set(used)) != 9: lost.append("執行檔名稱重複用了 %d" % len(set(used)))
         def cannot(*a): raise SystemExit("90 秒沒有出現遊戲視窗")
         expect("視窗開不起來", judge(first(cannot, man, root, os.path.join(tmp, "t"), say=lambda s: 0, dirs=[cache]), "first", man_sha(man), full), "停了")
         open(real, "ab").write(b"!"); expect("開的那份和要上線的差一個位元組", judge(first(cannot, man, root, os.path.join(tmp, "t"), say=lambda s: 0, dirs=[cache]), "first", man_sha(man), full), "同一包")

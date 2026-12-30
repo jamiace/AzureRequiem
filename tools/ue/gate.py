@@ -64,7 +64,7 @@ RULES = {
     "R12": ("不准跳過檢查", ("檢查被跳過就等於沒有檢查", None), "看 git 指令", "直接從 repo 開的 Claude Code；雲端 thread 不讀這個", "git commit --no-verify", "能跑"),
     "R20": ("同一包要有「全新狀態開過、編完、飛一分鐘、正常離開」的機器紀錄，個數、時間、記憶體不超過上限", ("然後編譯了兩次，都在途中當掉退出", "2xAvCuDy5LCCJDp57iwq5z", "記憶體 20 GB、顯示記憶體 6 GB 是他定的，見 R22；其他做法是我們訂的"), "ROG 跑 release.py first，照清單內容的雜湊認包", "上線（r2_ue.py check --go）", "拿別包的紀錄、只飛 59 秒、飛行時漏編 2 次、名單少 3 個、整個遊戲吃到 21.2 GB", "能跑"),
     "R21": ("核爆閃光過後沒有整片死白", ("0.60.4 夜裡引爆整片死白還是上線了；幾秒、幾成是我們訂的", None), "ROG 跑 release.py nuke：白天、日落、夜裡連續存圖到火光退完，量死白面積", "上線（r2_ue.py check --go）", "夜裡 12 秒後全白、只交停格", "能跑"),
-    "R22": ("每包量「能不能玩」：裝好和下載多大、第一次和第二次幾秒能飛、最慢的著色器、記憶體、顯示記憶體、每秒幾張；比上一包大或慢超過一成要說明", ("沒把它當成一個要給人玩的遊戲來做", "EpH9KkSxQmZCgphEb66g5e", "記憶體上限是他說的「這個遊戲占用到的ＤＲＡＭ不能超過 20GB」（…TwULzniu）、「顯存不能超過6GB」（…W3CdTn2A）；量哪幾項是協調者訂的，其他上限也是協調者訂的，著色器秒數和個數還沒定，要他看過"), "release.py first 開三次（全新、第二次、空戰加核爆換三個時刻），1920×1080 量，取最高；上一包看線上的清單和紀錄", "上線（r2_ue.py check --go）", "沒量到、平飛 40 張、裝好 1.7 GB、開著 Chrome 量、比上一包慢兩成", "能跑"),
+    "R22": ("每包量「能不能玩」：裝好和下載多大、第一次和第二次幾秒能飛、最慢的著色器、記憶體、顯示記憶體、每秒幾張；比上一包大或慢超過一成要說明", ("沒把它當成一個要給人玩的遊戲來做", "EpH9KkSxQmZCgphEb66g5e", "記憶體上限是他說的「這個遊戲占用到的ＤＲＡＭ不能超過 20GB」（…TwULzniu）、「顯存不能超過6GB」（…W3CdTn2A）；量哪幾項是協調者訂的，其他上限也是協調者訂的，著色器秒數和個數還沒定，要他看過"), "release.py first 開三次（全新、第二次、空戰加核爆換三個時刻），2560×1600 主螢幕量，取最高；上一包看線上的清單和紀錄", "上線（r2_ue.py check --go）", "沒量到、平飛 40 張、裝好 1.7 GB、開著 Chrome 量、比上一包慢兩成", "能跑"),
     "R23": ("包裡不可以有遊戲讀不到的檔案：舊雲、選不到的天空、去雜訊 AI、匯入外掛等", WASTE, "讀 .utoc 的檔案清單，對 gate.py 的 UNUSED 名單", "打包好、切片前", "包裡有 Skies/2、有舊雲貼圖、有 onnxruntime.dll、清單讀不出來", "能跑"),
     "R30": ("檢查工具不見、逾時、當掉、沒跑，一律算沒過", ("沒查完就不能算過", None), "每支檢查有時限；結束碼不是 0 就擋", "上面每一處", "把檢查工具刪掉、讓它卡住", "擋得住"),
     "R31": ("改檢查標準和改遊戲不准在同一個 commit", ("協調者 12-29 訂的", None), "看這次動到哪些檔", "commit、push", "上限和雲的程式一起 commit", "擋得住"),
@@ -247,7 +247,7 @@ def mixed(files, bad, where="這次 commit"):
     """改檢查標準和改遊戲放在一起，就可能是為了讓自己過而改標準"""
     c, g = [f for f in files if CRIT.match(f)], [f for f in files if GAME.match(f)]
     if c and g: bad.add("R31", where, "同時改了檢查標準（%s）和遊戲（%s）" % ("、".join(c[:3]), "、".join(g[:3])), OURS("誰改檢查標準，不能在同一次順便改遊戲（協調者 12-29 訂的）"), "分成兩個 commit：git restore --staged 其中一邊，先 commit 標準，再 commit 遊戲")
-UP, DOWN = ("shaders_most", "compile_sec", "install_mb", "download_mb", "first_sec", "second_sec", "slowest_sec", "peak_commit_mb", "vram_mb", "white_after_sec", "white_most", "nuke_gap_sec"), ("fly_sec", "nuke_until_sec", "fps")
+UP, DOWN = ("shaders_most", "compile_sec", "install_mb", "download_mb", "first_sec", "second_sec", "slowest_sec", "frame_p99_ms", "peak_commit_mb", "vram_mb", "white_after_sec", "white_most", "nuke_gap_sec"), ("fly_sec", "nuke_until_sec", "fps")
 def looser(old, new):
     """old、new：讀檔的函式。機器看得出來的放寬：上限調鬆、規則少一條、多放行一個檔"""
     f, out = "tools/ue/pc/first_run.py", []; get = lambda t: dict(re.findall(r'^    "(\w+)":\s*(None|[\d.]+),', t, re.M)); a, b = get(old(f)), get(new(f))

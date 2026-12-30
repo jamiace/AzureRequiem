@@ -42,14 +42,26 @@ def listed():
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\AzureRequiemUnreal") as k: return tuple(winreg.QueryValueEx(k, n)[0] for n in ("InstallLocation", "DisplayVersion"))
     except OSError: return None
 
+def quiet_sec(u):
+    """滑鼠鍵盤多久沒動了"""
+    class L(ctypes.Structure): _fields_ = [("size", ctypes.c_uint), ("tick", ctypes.c_uint)]
+    l = L(ctypes.sizeof(L), 0); u.GetLastInputInfo(ctypes.byref(l)); return ((ctypes.windll.kernel32.GetTickCount() - l.tick) & 0xFFFFFFFF) / 1000
+def free(u):
+    """first 照玩家的開法蓋滿主螢幕 2560×1600（第二螢幕是直的，放不下）。只在導演說電腦空著時跑：--pc-free=他的原話；另外機器自己看滑鼠鍵盤是不是真的 5 分鐘沒動"""
+    if not O.get("pc-free", "").strip(): raise SystemExit("first 會蓋滿主螢幕，要導演說電腦空著才能跑：加 --pc-free=他的原話")
+    size = "%dx%d" % (u.GetSystemMetrics(0), u.GetSystemMetrics(1))
+    if size != fr.VIEW: raise SystemExit("主螢幕是 %s，不是 %s，量了也不算數" % (size, fr.VIEW))
+    if quiet_sec(u) < 300: raise SystemExit(fr.BACK)
 class Game:
     """開打包好的遊戲：小視窗放第二畫面下半部，不搶焦點、不送按鍵，用傳關閉訊息的方式正常退出。等不到就回報，不強關"""
     def __init__(self, root, *args, quiet=True, wide=1280, exe=None, full=False):
-        self.u = u = ctypes.windll.user32; u.SetProcessDPIAware(); u.GetForegroundWindow.restype = ctypes.c_void_p; idle(); self.root = os.path.abspath(root).lower(); self.pid = self.h = 0; r = second(u)
+        self.u = u = ctypes.windll.user32; u.SetProcessDPIAware(); u.GetForegroundWindow.restype = ctypes.c_void_p; idle(); self.root = os.path.abspath(root).lower(); self.pid = self.h = 0; r = second(u) or full and (0, 0, 0, 0)
         if not r: raise NoScreen()
-        w = min(wide, r[2] - r[0]); h = w * 9 // 16; x, y = r[0], max(r[1], r[3] - h - 60); w, h, x, y = (1920, 1080, r[0], r[1]) if full else (w, h, x, y); was = u.GetForegroundWindow(); self.t = time.time()
+        if full: free(u)      # 蓋滿主螢幕，要他說電腦空著
+        self.full = full
+        w = min(wide, r[2] - r[0]); h = w * 9 // 16; x, y = r[0], max(r[1], r[3] - h - 60); was = u.GetForegroundWindow(); self.t = time.time()
         si = subprocess.STARTUPINFO(); si.dwFlags = subprocess.STARTF_USESHOWWINDOW; self.exe = exe; si.wShowWindow = 4      # 4＝顯示但不啟用
-        self.p = subprocess.Popen([exe or os.path.join(root, "AzureRequiem.exe"), "-NotInstalled", *(["-nosound"] if quiet else []), "-windowed", *(["-ForceRes"] if full else []), "-ResX=%d" % w, "-ResY=%d" % h, "-WinX=%d" % x, "-WinY=%d" % y, *args], cwd=os.path.dirname(exe) if exe else root, startupinfo=si)
+        self.p = subprocess.Popen([exe or os.path.join(root, "AzureRequiem.exe"), "-NotInstalled", *(["-nosound"] if quiet else []), *([] if full else ["-windowed", "-ResX=%d" % w, "-ResY=%d" % h, "-WinX=%d" % x, "-WinY=%d" % y]), *args], cwd=os.path.dirname(exe) if exe else root, startupinfo=si)
         while not self.h:
             if self.p.poll() is not None and (exe or not self.pid): raise SystemExit("遊戲一開就不見了，結束碼 %s" % self.p.returncode)
             if time.time() - self.t > 90: raise SystemExit("90 秒沒有出現遊戲視窗，請看一下，我沒有強關")
@@ -59,7 +71,7 @@ class Game:
                 i, q = g.split("|", 1)
                 if q.lower().startswith(self.root) and "shipping" in q.lower(): self.pid = int(i); self.h = self.find()
         time.sleep(1); now = u.GetForegroundWindow(); took = now == self.h
-        if took and was: u.SetForegroundWindow(ctypes.c_void_p(was))
+        if took and was and not full: u.SetForegroundWindow(ctypes.c_void_p(was))
         say("%.1f 秒出現視窗%s" % (time.time() - self.t, "，它自己跳到最前面，已經把原本的視窗還回去：%s" % (u.GetForegroundWindow() == was) if took else "，沒有搶焦點"))
     def find(self):
         got = []; F = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
@@ -78,6 +90,7 @@ class Game:
         exe = os.path.join(TEST, "Hear.exe"); csc = os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
         if not os.path.exists(exe): run([csc, "/nologo", "/codepage:65001", "/out:" + exe, os.path.join(HERE, "Hear.cs")], "編聽聲音的小程式")
         v = float(run([exe, str(self.pid), "8"], "聽聲音").strip()); say("%s最大音量 %.4f：%s" % (what, v, "有聲音" if v > .001 else "沒有聲音")); return v > .001
+    def back(self): return self.full and quiet_sec(self.u) < 5 and time.time() - self.t > 20      # 他動了滑鼠或鍵盤；遊戲測試自己不送按鍵
     def vram(self):
         """這個程序現在用多少顯示記憶體（專用，MB）。讀 Windows 的計數器，英文名稱，中文 Windows 也能讀；讀不到回 None"""
         if not hasattr(self, "q"):
@@ -113,7 +126,7 @@ def gate(kind):
     wr = A[3]; idle(); dst = os.path.join(OUT, VER); root, man, tmp = os.path.join(dst, "Windows"), os.path.join(dst, "download", "manifest.json"), os.path.join(TEST, kind); os.makedirs(tmp, exist_ok=True)
     p = os.path.join(dst, kind + ".json"); pack = fr.man_sha(man); was = fr.failed(p, kind, pack)
     with open(p, "w", encoding="utf-8") as f: json.dump({"kind": kind, "manifest_sha256": pack, "error": "跑到一半，檢查程式自己被停掉", "failed_before": was}, f, ensure_ascii=False)      # 先寫，中途被停掉也留得下
-    if kind == "first": rec = fr.first(lambda exe, *a: Game(root, *a, exe=exe, full=True), man, root, tmp, say, others=busy); say("貼在下載連結旁：" + fr.line(rec)); fr.near(rec) and say(fr.near(rec)); say("上限還沒定，要拿給協調者看：" + "；".join(fr.undecided(rec)))
+    if kind == "first": rec = fr.first(lambda exe, *a: Game(root, *a, exe=exe, full=True), man, root, tmp, say, others=busy); rec["pc_free"] = O.get("pc-free", ""); say("貼在下載連結旁：" + fr.line(rec)); fr.near(rec) and say(fr.near(rec)); say("上限還沒定，要拿給協調者看：" + "；".join(fr.undecided(rec)))
     else:
         exe = os.path.join(TEST, "White.exe"); run([os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"), "/nologo", "/codepage:65001", "/r:System.Drawing.dll", "/out:" + exe, os.path.join(HERE, "White.cs")], "編量死白的小程式")
         rec = fr.nuke(lambda *a: Game(root, *a, wide=640), man, root, tmp, [exe], say); keep = os.path.join(TEST, "畫面"); os.makedirs(keep, exist_ok=True)
