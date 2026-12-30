@@ -20,6 +20,18 @@ if os.path.exists(OUT + "/roads_erase.json"):      # 改道的山路（portals.t
     import json
     road, mark = road.copy(), mark.copy(); g, RX0, RZ0 = 8.0, -16120.0, -9352.0      # src/world/d03RoadsMeta.ts
     for e in json.load(open(OUT + "/roads_erase.json")):
+        if e.get("t64"):      # 台64 主線自己有橋面（t64_level.ts）：地面上多畫的那一份擦掉；只擦中心線上連續畫了 80 m 以上的那幾段；窄的小路（半寬不到 7 m）留著
+            from scipy.ndimage import binary_dilation
+            c = np.array(e["p"], float).reshape(-1, 2); i, j = np.floor((c - [RX0, RZ0]) / g).astype(int).T; on = binary_dilation(road < 150, iterations=1)[j, i]; s = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]; run = np.zeros(len(c), bool); k = 0
+            while k < len(c):
+                q = k
+                while on[k] and q + 1 < len(c) and on[q + 1]: q += 1
+                if on[k] and s[q] - s[k] > 80: run |= (s > s[k] - 40) & (s < s[q] + 40)
+                k = q + 1
+            i0, j0 = i.min() - 8, j.min() - 8; i1, j1 = i.max() + 9, j.max() + 9; x = RX0 + (np.arange(i0, i1) + 0.5) * g; z = RZ0 + (np.arange(j0, j1) + 0.5) * g; c = c[run]; near = np.zeros((j1 - j0, i1 - i0), bool)
+            for q in range(0, len(c), 64): near |= (np.hypot(x[None, :, None] - c[q:q + 64, 0], z[:, None, None] - c[q:q + 64, 1]).min(2) < e["r"])
+            hw = (mark[j0:j1, i0:i1, 2] & 127) / 4.0; on = road[j0:j1, i0:i1] < 250; small = binary_dilation(on & (hw > 1) & (hw < 7), iterations=2) & (hw < 7); hit = near & on & ~small
+            road[j0:j1, i0:i1][hit] = 255; mark[j0:j1, i0:i1][hit] = (128, 0, 0); print("擦掉地面上多畫的台64", hit.sum(), "格，沿路", int(run.sum()), "點"); continue
         q = np.array(e["p"], float).reshape(-1, 2); s = np.r_[0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))]; m = 0 if e.get("all") else e["r"]; t = np.arange(m, s[-1] - m, 2.0); c = np.c_[np.interp(t, s, q[:, 0]), np.interp(t, s, q[:, 1])]
         i0, j0 = np.floor((c.min(0) - e["r"] - [RX0, RZ0]) / g).astype(int); i1, j1 = np.ceil((c.max(0) + e["r"] - [RX0, RZ0]) / g).astype(int); x = RX0 + (np.arange(i0, i1) + 0.5) * g; z = RZ0 + (np.arange(j0, j1) + 0.5) * g
         hit = (np.hypot(x[None, :, None] - c[:, 0], z[:, None, None] - c[:, 1]).min(2) < e["r"]); road[j0:j1, i0:i1][hit] = 255; mark[j0:j1, i0:i1][hit] = (128, 0, 0); print("擦掉改道的路", hit.sum(), "格")

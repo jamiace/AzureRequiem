@@ -122,6 +122,9 @@ def near(g, base, nrm, rock, wp, vn):
 
 def canopy_tex(name):
     """線性、BC7、有 mip；圖由 tools/ue/canopy_bake.py 產生"""
+    if not os.path.isfile(os.path.join(CANOPY, name + ".png")):      # 沒有原圖（雲端、別台電腦）：沿用已經匯入的那張。以前會接成空的，樹變成一片片黑板
+        x = bw.EAL.load_asset(bw.TEX_DIR + "/" + name) if bw.EAL.does_asset_exist(bw.TEX_DIR + "/" + name) else None
+        if x is not None: print("[build_island_real] 沒有 %s.png，沿用已經匯入的" % name); return x
     x = bw.import_texture(CANOPY, name + ".png", name)
     if x is not None:
         bw.set_texture_settings(x, gray=False, mips=True)
@@ -220,10 +223,10 @@ def card(g, s3=None):
     to = g.custom("樹圖片：往鏡頭", "return normalize(Cam - O - Az * (AZR_CARD_Z * 100.0));", [("Cam", cam), ("O", o), ("Az", ax[2])], F3, include=CAN)
     tl = g.custom("樹圖片：往鏡頭（樹叢座標）", "return normalize(float3(dot(To, Ax), dot(To, Ay), dot(To, Az)));", [("To", to), ("Ax", ax[0]), ("Ay", ax[1]), ("Az", ax[2])], F3, include=CAN)
     k = g.custom("樹圖片：淡入淡出", "return AzrCanopy_CardK(O * 0.01, Cam * 0.01, Up, Ridge);", [("Ridge", ridge), ("O", o), ("Cam", cam), ("Up", up)], F1, include=CAN)
-    up, to, tl, k = interp(g, up), interp(g, to), interp(g, tl), interp(g, k); none = canopy_tex("T_AzrCanopyNone")
+    up, to, tl, k = interp(g, up), interp(g, to), interp(g, tl), interp(g, k); sd = interp(g, g.custom("樹圖片：每棵一個亂數", "return frac(O.x * 0.000737 + O.y * 0.001291);", [("O", o)], F1)); none = canopy_tex("T_AzrCanopyNone")
     h = g.custom("樹圖片：取樣", SHUT + "float2 q = float2(UV.x - 0.5, 0.5 - UV.y); float3 T = normalize(To), U = normalize(Up); AzrCardHit C = AzrCard_At(TC, TCSampler, TT, TTSampler, q, ddx(q), ddy(q), normalize(ToL)); "
-                 "OutN = AzrCard_WorldN(C.n, T, U); OutThin = AzrCard_Thin(C, U, W, Cam, SunD.xyz, Shut); OutMask = C.cov * (K >= 0.999 || InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) < K ? 1.0 : 0.0); return AzrCard_Base(Map, MapSampler, C, OutN, U, W, Cam, SunD.xyz, Shut);".replace(*S3_TINT if s3 else ("", "")),
-                 [("Map", g.texobj(s3 or bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))), ("TC", g.texparam(none, "Card")), ("TT", g.texparam(none, "CardT")), ("UV", uv), ("To", to), ("Up", up), ("ToL", tl), ("K", k), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))] + isle_inputs(g), F3, include=[CAN, ISH], outputs=[("OutN", F3), ("OutMask", F1), ("OutThin", F1)])
+                 "OutN = AzrCard_WorldN(C.n, T, U); OutThin = AzrCard_Thin(C, U, W, Cam, SunD.xyz, Shut); OutMask = C.cov * AzrCard_Keep(q, K, Seed, C.open); return AzrCard_Base(Map, MapSampler, C, OutN, U, W, Cam, SunD.xyz, Shut);".replace(*S3_TINT if s3 else ("", "")),
+                 [("Map", g.texobj(s3 or bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))), ("TC", g.texparam(none, "Card")), ("TT", g.texparam(none, "CardT")), ("UV", uv), ("To", to), ("Up", up), ("ToL", tl), ("K", k), ("Seed", sd), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))] + isle_inputs(g), F3, include=[CAN, ISH], outputs=[("OutN", F3), ("OutMask", F1), ("OutThin", F1)])
     n = g.custom("樹圖片：取法線", "return X;", [("X", (h, "OutN"))], F3, include=USH)
     g.prop(g.custom("樹圖片：取形狀", "return X;", [("X", (h, "OutMask"))], F1, include=USH), MP.MP_OPACITY_MASK); g.prop(n, MP.MP_NORMAL)
     grove_look(g, wp, n, h, s3=s3, thin=g.custom("樹圖片：取透光", "return X;", [("X", (h, "OutThin"))], F1, include=USH))

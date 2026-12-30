@@ -290,6 +290,7 @@ void FAzrCombat::Planes(double Dt)
 	{
 		if (A == Sim->player || !A->active()) { Paths.Remove(A->id); continue; }
 		TUniquePtr<azrw::plane::PlanePath>& W = Paths.FindOrAdd(A->id); azrw::plane::PlaneState S = Pose(*A);
+		if (Sim->cine() && Sim->cine()->name == "intro" && A->faction == "ally") { const azrcine::Bob B = azrcine::Float(Sim->time - Sim->cine()->t0, A->id); const FVector F(S.fwd.x, S.fwd.y, S.fwd.z), U(S.up.x, S.up.y, S.up.z), Q = FVector(S.pos.x, S.pos.y, S.pos.z) + (U ^ F) * B.right + U * B.up; S.pos = {Q.X, Q.Y, Q.Z}; }
 		if (Wing > 0 && A->faction == "ally") { S = Pose(*Sim->player); const FVector F(S.fwd.x, S.fwd.y, S.fwd.z), R = FVector(S.up.x, S.up.y, S.up.z) ^ F, Q = FVector(S.pos.x, S.pos.y, S.pos.z) + F * Wing + R * ((WingN++ - 1) * 22.0); S.pos = {Q.X, Q.Y, Q.Z}; } if (!W) { W = MakeUnique<azrw::plane::PlanePath>(); W->Push(S); } W->Push(S);
 		const double Hurt = A->damagePct(); if (Hurt < 45 || !Boom.IsValid() || A->def->visualEffectsAnchors.engines.empty() || FMath::FRand() >= (Hurt >= 75 ? .9 : .45)) continue;      // GameView.ts:612：從第一具發動機後面 2 m 冒
 		const auto& E = A->def->visualEffectsAnchors.engines[0]; const double K = A->def->scale; const FVector At = FVector(S.pos.x, S.pos.y, S.pos.z) + Facing(S).RotateVector(FVector(-(E[2] - 2) * K, E[0] * K, E[1] * K)); Boom->Sim.DamageSmoke({At.X, At.Y, At.Z}, Hurt >= 75);

@@ -63,6 +63,11 @@ public:
 	const azr::ControlInput& AutoInput() const { return Sim->player->input; }
 	/** 代飛時玩家自己推的桿：每一軸推出去就用玩家的，放開 3 秒後目標和兵裝也還給 AI（main.ts:1904） */
 	void Hand(const azr::ControlInput& In) { Mine = In; }
+	/** 演出裡剛換鏡頭：前幾格留下來的畫面要丟掉。CineHome：演出的鏡頭已經滑回遊戲原本的位置，結束那一格不算換鏡頭 */
+	bool CineCut() { return CineCam.TookCut(); }
+	bool CineHome() const { return CineCam.Home(); }
+	/** 測試用（skip 秒 cine:名稱）：走到某一段演出開始 */
+	bool CineAt(const FString& What) const { return Sim && Sim->cine() && What == FString(TEXT("cine:")) + UTF8_TO_TCHAR(Sim->cine()->name.c_str()); }
 	/** 打完了（贏或輸），結尾的無線電講完、大字也演完，畫面已經全黑 */
 	bool Over() const { return EndSeq.black >= 0 && Sim->time >= EndSeq.black + .6; }
 	bool Won() const { return Sim && Sim->result == "victory"; }
