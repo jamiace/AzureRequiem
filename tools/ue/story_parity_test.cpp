@@ -31,6 +31,8 @@ struct Voice : RadioVoiceHost {
   void stop() override { now.reset(); }
   void setPaused(bool) override {}
 };
+#include "rec_digest.h"
+
 int main(int argc, char** argv) {
   if (argc < 3) { std::printf("用法：story_parity_test <參考值資料夾> <repo 根目錄>\n"); return 2; }
   const std::string dir = argv[1], root = argv[2];
@@ -63,6 +65,7 @@ int main(int argc, char** argv) {
       continue;
     }
     if (skip) continue;
+    if (!g["rec"].isNull()) { recDigest(g["rec"], sim->rec, c["name"].asString() + " 重播 "); continue; }
     Aircraft& pl = *sim->player; const std::string P = c["name"].asString() + " 第 " + std::to_string(i) + " 步 "; const double s = i / 60.0; const bool autoFly = c["auto"].asBool();
     if (!autoFly) { pl.input.pitch = 0; pl.input.roll = 0; pl.input.throttle = 0.7; pl.cmdFire = pl.weapons->hasLock() && i % 90 == 0; pl.cmdGun = std::fmod(s, 6) > 3; pl.cmdFlare = !pl.incoming.empty() && i % 45 == 0; }
     const Value& act = g["act"];

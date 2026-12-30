@@ -9,14 +9,15 @@
 #include "Input/AzrSticks.h"
 #include "Ui/AzrClockField.h"
 #include "Ui/AzrMenuSettings.h"
+#include "Ui/AzrReplayView.h"
 #include "Widgets/SLeafWidget.h"
 
-enum class EAzrPage : uint8 { None, Loading, Title, Pause, Settings, PadTest, Credits };
+enum class EAzrPage : uint8 { None, Loading, Title, Pause, Settings, PadTest, Credits, Debrief };
 
 /** 選單要遊戲做的事 */
 struct FAzrMenuHost
 {
-	TFunction<void()> Click, Start, Resume, Restart, ToTitle, Quit, Fullscreen, DebugPanel, Freeze, Elsewhere, Range, Battle, AutoFly, StickWizard, Shot, TakeoffFile, TestRumble, TestTriggers;
+	TFunction<void()> Click, Start, Resume, Restart, ToTitle, Quit, Fullscreen, DebugPanel, Freeze, Elsewhere, Range, Battle, AutoFly, StickWizard, Shot, TakeoffFile, TestRumble, TestTriggers, Again, Sortie, Menu;      // Again、Sortie、Menu：戰果報告的再戰、返回編成、主選單
 	TFunction<void(int32 Slot, int32 Dir)> Arm;      // 換標準飛彈（0）、特殊兵裝（1、2）
 	TFunction<void()> Changed;      // 設定改了：套用並存檔
 	TFunction<void(double Hour, int32 Weather, double SecPerHour, bool bAuto, bool bAutoWeather, bool bRandom)> Atmosphere;
@@ -28,6 +29,12 @@ struct FAzrMenuInfo
 	FString Arms[3];      // 現在帶的標準飛彈、特殊兵裝
 	double LoadPct = 0; FString LoadText = TEXT("正在載入 場景");      // 讀取畫面：0～100、下面那幾行字（用換行分開）
 	azr::ControlInput Input; double LookX = 0, LookY = 0; const std::vector<azr::StickState>* Sticks = nullptr;
+};
+/** 戰果報告要的數字，打完那一刻填 */
+struct FAzrDebrief
+{
+	FString Mission, Rank = TEXT("—"); bool bWin = false; double Score = 0, Time = 0, MslFired = 0, MslHits = 0, GunFired = 0, GunHits = 0, Damage = 0;
+	struct FWing { FString Call, Pilot; bool bAlive = true; int32 Kills = 0; }; TArray<FWing> Wing;
 };
 /** 這一格鍵盤按了什麼；上下左右是按住 */
 struct FAzrMenuKeys { bool bUp = false, bDown = false, bLeft = false, bRight = false, bOk = false, bBack = false, bAny = false, bErase = false; FString Typed; };      // Typed：這一格打的數字和冒號
@@ -41,6 +48,9 @@ public:
 
 	void Show(EAzrPage P);
 	EAzrPage Page() const { return Now; }
+	void ShowDebrief(FAzrDebrief R, TSharedPtr<const azr::sim::Recorder> Rec);
+	/** 每格叫一次：會自己動的（重播），視窗沒有焦點也走 */
+	void Animate(double Dt);
 	/** 每格叫一次：手把、鍵盤 */
 	void Input(double Dt, const FAzrMenuKeys& K);
 	/** 正在等鍵盤按一個鍵（改按鍵）；按了就交給 KeyCaptured */
@@ -71,6 +81,8 @@ private:
 	void Settings(FPainter& P, TArray<FItem>& Items) const;
 	void PadTest(FPainter& P, TArray<FItem>& Items) const;
 	void Credits(FPainter& P, TArray<FItem>& Items) const;
+	void Debrief(FPainter& P, TArray<FItem>& Items) const; void Rank(FPainter& P, const FString& Id, float X, float Y, float W, float H, float Alpha) const; FBox2f MapRect() const;
+	FAzrReplayView Replay; FAzrDebrief Report; bool bReportOpen = false;
 	/** 按鈕、開關、滑桿……：畫出來並登記成可以選的項目 */
 	void Button(FPainter& P, TArray<FItem>& Items, const FString& Id, float X, float Y, float W, float H, const FString& Text, float Px, int32 Look, TFunction<void()> Act, bool bPrimary = false) const;
 	void Ring(FPainter& P, const FBox2f& R, const FString& Id) const;

@@ -3,6 +3,7 @@
 #include "AzrBoom.h"
 #include "AzrPlanes.h"
 #include "AzrPrewarm.h"
+#include "Ui/SAzrMenu.h"
 #include "AzrWeatherDirector.h"
 #include "Engine/World.h"
 #include "Misc/CommandLine.h"
@@ -182,6 +183,18 @@ double FAzrCombat::Score() const { return Sim ? Sim->score : 0; }
 double FAzrCombat::Hull() const { return Sim && Sim->player->alive ? FMath::Clamp(Sim->player->hp / FMath::Max(1.0, Sim->player->maxHp), 0.0, 1.0) : 0; }
 double FAzrCombat::Slow(double Real) { const double T = HitStop; HitStop = FMath::Max(0.0, T - Real); return T <= 0 ? 1 : T > .08 ? .3 : .3 + .7 * (1 - T / .08); }
 
+TSharedPtr<const azr::sim::Recorder> FAzrCombat::Debrief(FAzrDebrief& O)
+{
+	if (!Sim) return nullptr; const azr::sim::Sim& S = *Sim; const Aircraft& Me = *S.player; O.bWin = Won(); O.Score = S.score; O.Time = S.resultTime; O.MslFired = Me.stats.mslFired; O.MslHits = Me.stats.mslHits; O.GunFired = Me.stats.gunFired; O.GunHits = Me.stats.gunHits; O.Damage = Me.damagePct();
+	const std::string Name = S.story.d1 && S.story.story() ? S.story.d1->missionName() : std::string(); O.Mission = Name.empty() ? FString(TEXT("FREE MISSION")) : FString(TEXT("MISSION ")) + UTF8_TO_TCHAR(Name.c_str());
+	for (const Aircraft* W : Sim->wingmen()) O.Wing.Add({UTF8_TO_TCHAR(W->callsign.c_str()), UTF8_TO_TCHAR(W->pilot.c_str()), W->alive, int32(W->stats.kills)});
+	if (O.bWin)      // 評價：玩家擊墜的比例 60%、完成時間 40%（7 分鐘內滿分、15 分鐘以上 0），受損超過一半扣一級（Debrief.ts buildResults）
+	{
+		int32 Air = 0; for (const azr::sim::RecKill& K : S.rec.kills) Air += K.victimSide == "enemy" && K.byPlayer && !K.ground; const double All = double(S.enemies().size()), Q = .6 * (All > 0 ? Air / All : 1) + .4 * FMath::Clamp((900 - O.Time) / 480, 0.0, 1.0) - (O.Damage > 50 ? .15 : 0);
+		O.Rank = Q >= .75 ? TEXT("S") : Q >= .6 ? TEXT("A") : Q >= .45 ? TEXT("B") : Q >= .3 ? TEXT("C") : TEXT("D");
+	}
+	return MakeShared<azr::sim::Recorder>(MoveTemp(Sim->rec));
+}
 void FAzrCombat::Jam(azr::ControlInput& In, double Dt) { if (Sim && !Range && !Sim->nukeWaves.empty()) In = Sim->nukeInput(*Sim->player, In, Dt); }
 void FAzrCombat::Knock(azr::AircraftState& Air, double Dt, bool bAfter)
 {

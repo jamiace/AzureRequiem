@@ -210,11 +210,11 @@ void Sim::destroy(Aircraft& victim, Aircraft* killer, const std::string& cause) 
   say(victim.faction == "enemy" ? "kill" : "loss", killer
     ? killer->name() + " 以 " + cause + " 擊墜 " + victim.callsign + (victim.pilot.empty() ? "" : "「" + victim.pilot + "」") + "（" + victim.def->shortName + "）"
     : victim.callsign + " " + cause);
-  SimEvent e = SimEvent::of("destroyed"); e.victim = &victim; e.killer = killer; e.cause = cause; e.pos = victim.pos(); e.vel = victim.vel(); emit(std::move(e));
+  SimEvent e = SimEvent::of("destroyed"); e.victim = &victim; e.killer = killer; e.cause = cause; e.pos = victim.pos(); e.vel = victim.vel(); emit(std::move(e)); rec.kill(*this, victim, killer, cause);
   for (auto* a : aircraft) if (a->target == &victim) { a->target = nullptr; a->weapons->locks.clear(); }
   for (auto* g : ground) if (g->target == &victim) g->target = nullptr;
   for (auto* m : missiles) if (m->target == &victim) m->target = nullptr;
-  story.onDestroyed(victim, killer);      // 【待接】rec.kill、sw.onKill
+  story.onDestroyed(victim, killer);      // 【待接】sw.onKill
 }
 /** 玩家因撞擊損失一定比例的耐久（不受飛彈傷害倍率影響）。回傳是否因此被擊墜 */
 bool Sim::hurtPlayer(double frac, const std::string& cause, Aircraft* other) {
@@ -400,8 +400,8 @@ void Sim::updateBooms(double dt) {
   }
 }
 void Sim::finish(const std::string& r, const std::string& reason) {
-  result = r; resultTime = time; resultReason = reason;
-  SimEvent e = SimEvent::of("result"); e.name = r; e.reason = reason; emit(std::move(e));      // 【待接】rec.finish
+  result = r; resultTime = time; resultReason = reason; rec.finish(*this, r);
+  SimEvent e = SimEvent::of("result"); e.name = r; e.reason = reason; emit(std::move(e));
   story.onResult(r, reason);
 }
 
@@ -416,7 +416,7 @@ void Sim::stepProjectiles(double dt) {
   std::vector<Missile*> flying;
   for (Missile* m : missiles) {
     if (m->alive) { flying.push_back(m); continue; }
-    SimEvent e = SimEvent::of("missileEnd"); e.missile = m; emit(std::move(e));      // 【待接】rec.missileEnd
+    SimEvent e = SimEvent::of("missileEnd"); e.missile = m; emit(std::move(e)); rec.missileEnd(*this, *m);
     if (!m->cineCut) story.onMissileEnd(*m);
   }
   missiles = std::move(flying);
@@ -572,7 +572,11 @@ void Sim::step(double dt) {
   for (Aircraft* ac : hitList) { ac->incoming.clear(); ac->lockedBy = 0; ac->lockingBy = 0; }
   for (Missile* m : missiles) if (m->target && m->alive && !m->swStealth) m->target->incoming.push_back(m);
   for (Aircraft* ac : aircraft) if (ac->active()) for (auto& l : ac->weapons->locks) { if (l.locked) l.target->lockedBy++; else l.target->lockingBy++; }
-  // ---- 作戰區邊界、勝敗（自由飛行不會結束）。【待接】rec.update
+  rules(dt); rec.update(*this);
+}
+// ---- 作戰區邊界、勝敗（自由飛行不會結束）
+void Sim::rules(double dt) {
+  Aircraft* pl = player;
   if (freeFlight || !result.empty()) return;
   if (s2) { s2Rules(); return; }
   if (pl->alive) {

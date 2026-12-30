@@ -1,5 +1,5 @@
 // src/game/nukeShape.ts：核爆的衝擊波半徑與蕈狀雲的判定形狀（Sim 的核爆傷害、蕈狀雲燒傷用）
-//   insideMushroom 在 AzrSimNuke.cpp；mushroomOutline 只有宣告（結算重播用，還沒接）
+//   insideMushroom 在 AzrSimNuke.cpp；mushroomOutline（結算重播用）在 AzrRecorder.cpp
 #pragma once
 #include "AzrSimMath.h"
 #include <optional>

@@ -5,6 +5,7 @@
  *   輸出 <輸出資料夾>/s2_golden.jsonl、islands_d02.bin（不進 repo）
  * 用法：AZR_ROUND_MATH=1 node tools/ue/run-ts.mjs tools/ue/export-s2.ts <輸出資料夾>
  */
+import { recDigest } from './rec-digest';
 import './stub-browser';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -114,6 +115,7 @@ for (const c of CASES) {
     });
     ev = [];
   }
+  w({ rec: recDigest(sim.rec) });
   console.log(`${c.name}：${i} 步，結果 ${sim.result ?? '還沒分勝負'}（${sim.resultReason}），部件剩 ${s2.parts.filter((p: any) => p.alive).length}／${s2.parts.length}，本體 ${s2.hull.hp.toFixed(0)}，攔截 ${s2.intercepts}，補給 ${supplies}`);
   console.log('  階段 ' + stages.join(' → '));
   console.log('  事件 ' + Object.entries(count).map(([k, v]) => k + ' ' + v).join('、'));

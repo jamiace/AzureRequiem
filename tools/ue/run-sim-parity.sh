@@ -17,7 +17,7 @@ for t in export-enemies export-story export-s2; do AZR_ROUND_MATH=1 run $t & P="
 for p in $P; do wait $p; done
 cat "$OUT/export-enemies.log" "$OUT/export-story.log" "$OUT/export-s2.log"
 echo "== 編譯"
-CORE="AzrSim AzrSimNuke AzrAIController AzrAIDemo AzrAIStage2 AzrSimS2 AzrStingray AzrStingrayBoss AzrDirector AzrRadio AzrGround AzrMissionScript AzrHudRange AzrAircraft AzrWeaponSystem AzrTerrain AzrSimData AzrJson AzrFlightBridge AzrRange"
+CORE="AzrSim AzrRecorder AzrSimNuke AzrAIController AzrAIDemo AzrAIStage2 AzrSimS2 AzrStingray AzrStingrayBoss AzrDirector AzrRadio AzrGround AzrMissionScript AzrHudRange AzrAircraft AzrWeaponSystem AzrTerrain AzrSimData AzrJson AzrFlightBridge AzrRange"
 mkdir -p "$OUT/o" "$OUT/r"      # o = 一般；r = 超越函式換成 round_math（要 -fno-builtin）
 { for f in $CORE; do echo "-c $S/$f.cpp -o $OUT/o/$f.o"; echo "-fno-builtin -c $S/$f.cpp -o $OUT/r/$f.o"; done
   echo "-c ue/Source/AzureRequiem/Flight/AzrFlightCore.cpp -o $OUT/o/AzrFlightCore.o"; echo "-fno-builtin -c ue/Source/AzureRequiem/Flight/AzrFlightCore.cpp -o $OUT/r/AzrFlightCore.o"

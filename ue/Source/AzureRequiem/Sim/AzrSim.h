@@ -3,7 +3,6 @@
 //   省略（第三關 D03）：m3（HasturDirector）、destructOn／centerGround／centerSlot／centerTop／registerCenter 的建築部分、
 //     tunnelBounce、hasturDodges（第一、二關永遠 false，保留函式回傳 false）、d03Ground、ysTrueAlly。
 //   省略（畫面）：PERF、perfRun、traceSection、STALL、TREE_BURN（第一、二關只有 reset）、viewDir 以外的鏡頭欄位。
-//   Recorder（重播紀錄）：只宣告 Sim 會呼叫的介面（AzrRecorder 為空殼，重播 UI 之後再移植）。
 //   物件擁有權：pools（見 AzrSimTypes.h 開頭）；make<T>(…) 建立並放進 pool，回傳裸指標。
 #pragma once
 #include "AzrAircraft.h"
@@ -13,6 +12,7 @@
 #include "AzrStingray.h"
 #include "AzrSpecialWeapons.h"
 #include "AzrNukeShape.h"
+#include "AzrRecorder.h"
 #include <unordered_set>
 
 namespace azr {
@@ -30,16 +30,6 @@ inline Cheats defaultCheats() { return Cheats(); }
 const std::map<std::string, std::string>& WING_ORDER_LABEL();
 /** 第二關部件的目標排序（aagun 0、sam 1、ciws 2、engine 3、mainEngine 4、core 5、emitter 5） */
 const std::map<std::string, int>& S2_TARGET_RANK();
-
-/** Recorder（game/Recorder.ts）：重播紀錄。只放 Sim 呼叫的介面；內容待移植（約 250 行） */
-class Recorder {
-public:
-  void update(Sim& sim);
-  void missileEnd(Sim& sim, Missile& m);
-  void gone(Sim& sim, Aircraft& a);
-  void kill(Sim& sim, Aircraft& victim, Aircraft* killer, const std::string& cause);
-  void finish(Sim& sim, const std::string& r);
-};
 
 /**
  * 劇情導演的介面（網頁版 story: Director，第二關時是 StingrayDirector 硬轉型）。
@@ -258,6 +248,7 @@ public:
   void stepProjectiles(double dt);
   void step(double dt);
 private:
+  void rules(double dt);      // 作戰區邊界、勝敗
   struct Boom { double t; Vector3 p; };
   std::vector<Boom> lastBooms;
   void updateBooms(double dt);

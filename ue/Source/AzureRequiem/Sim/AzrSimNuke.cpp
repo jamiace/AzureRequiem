@@ -49,6 +49,7 @@ void Sim::nuke(const Vector3& pos, Aircraft* owner, double waveR, const WeaponDe
   addNukeScar(pos.x, pos.z, pos.y - groundHeight(pos.x, pos.z), time);
   NukeWave w; w.p = pos; w.t = 0; w.owner = owner; w.def = def; w.radius = r; nukeWaves.push_back(w);
   SimEvent e = SimEvent::of("nuke"); e.pos = pos; e.r = r; emit(std::move(e));
+  rec.nukes.push_back({ time, pos.x, pos.y, pos.z, r, owner ? (owner->isPlayer ? "player" : owner->faction == "ally" ? "ally" : "enemy") : "enemy" });
   mushrooms.push_back({ pos, 0, 1, owner ? owner->faction : Faction("ally"), owner });
 }
 void Sim::nukeStrike(const Vector3& pos, Aircraft& owner, const WeaponDefinition& def) {

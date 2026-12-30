@@ -5,6 +5,7 @@
  *   輸出 <輸出資料夾>/story_golden.jsonl、islands.bin、mission-script.json、radio-lines.json（不進 repo）
  * 用法：AZR_ROUND_MATH=1 node tools/ue/run-ts.mjs tools/ue/export-story.ts <輸出資料夾>
  */
+import { recDigest } from './rec-digest';
 import './stub-browser';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -112,6 +113,7 @@ for (const c of CASES) {
     });
     ev = [];
   }
+  w({ rec: recDigest(sim.rec) });
   console.log(`${c.name}：${i} 步，結果 ${sim.result ?? '還沒分勝負'}（${sim.resultReason}），第 ${sim.wave} 波，擊落敵機 ${sim.enemies.filter((e: any) => !e.alive).length}／${sim.enemies.length}，地面 ${sim.ground.filter((e: any) => !e.alive).length}／${sim.ground.length}，配樂 ${sim.story.music}`);
   console.log('  事件 ' + Object.entries(count).map(([k, v]) => k + ' ' + v).join('、'));
   console.log(`  無線電講了 ${spoke} 段`);
