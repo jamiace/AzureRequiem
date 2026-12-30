@@ -1,7 +1,7 @@
 # 試作：把真實空拍的雲的分布做成擺位圖，改寫 AzrCloudReal.ush 的擺位表（AzrCloudRealStorm.ush 就是它產生後再接上積雨雲）。用法：python make_cloud_map.py <來源.ush> <輸出.ush> <T_AzrPlace.png> <種子> <倍率> [sc]
 # mkmap.py <src.ush> <dst.ush> <place.png> <seed>   cloud banks + lookup map
 import sys, numpy as np
-sys.path.insert(0,'D:/Azure_Unreal/AzureRequiem/tools/ue')
+sys.path.insert(0,'D:/Azure_Unreal/sky_wt/tools/ue')
 from make_soft_maps import write_png16
 src,dst,png,seed=sys.argv[1:5]; r=np.random.default_rng(int(seed))
 t=open(src,encoding='utf-8',newline='').read(); nl='\r\n' if '\r\n' in t else '\n'; t=t.replace('\r\n','\n')
