@@ -197,6 +197,11 @@ void FAzrCombat::AnzuTest()
 	if (Go.Len() && FMath::Fmod(Sim->time, 2) < 1 / 60.) UE_LOG(LogTemp, Display, TEXT("ANZU %.1f 秒：%s %s，北 %.0f 東 %.0f 高 %.0f，匿蹤 %.2f，充能 %.2f，開火 %d，墜落 %.1f"), Sim->time, UTF8_TO_TCHAR(S.stage.c_str()), UTF8_TO_TCHAR(S.sub.c_str()), -S.pos.z, S.pos.x, S.pos.y, S.cloakK, S.beam.charge, int32(S.beam.firing), S.crashT);
 }
 
+bool FAzrCombat::HasturLaserAhead() const
+{
+	if (!Sim || !Sim->m3 || !Sim->m3->laser || !Sim->m3->hastur || Sim->m3->laser->until <= Sim->time) return false;
+	Vector3 To; To.subVectors(Sim->m3->hastur->pos(), Sim->player->pos()); const double D = To.length(); return D > 1 && D < 4000 && To.dot(Sim->player->state.fwd) / D > .95;
+}
 bool FAzrCombat::HasturDrawn(FVector& AtM, FVector& Fwd) const { if (!HasturBody) return false; AtM = HasturBody->GetLocation(); if (Sim && Sim->m3 && Sim->m3->hastur) { const Vector3& Q = Sim->m3->hastur->pos(); AtM = FVector(-Q.z, Q.x, Q.y); } Fwd = HasturBody->GetRotation().GetForwardVector(); return true; }
 double FAzrCombat::Interference() const { return FMath::Max(Sim->nukeInterference(*Sim->player), FAzrHasturView::Jam(*Sim)); }
 /** 測試：-AzrHasturFollow。代飛鑽不過隧道，這個開關讓飛機從 Hastur 往隧道飛開始，照它 2 秒前的位置跟著，出隧道後還給代飛。撞牆、撞地照常判，正好驗真的地圖 */
