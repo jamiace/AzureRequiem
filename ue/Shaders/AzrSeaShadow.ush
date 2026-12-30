@@ -29,6 +29,8 @@ float AzrSea_Tau(float3 M, float3 L, AZRV_ARGS)
 	}
 	return od;
 }
+// 陰雨（HiKind 帶小數）：上面那層已經把陽光散成一片，低雲不會再投出有邊的影子，整片一樣暗；.34＝低雲幾乎蓋滿時 AzrSea_Through 的平均。也省掉往太陽走的那幾十步【提案】
+float AzrSea_Low(float3 M, float3 L, float HiKind, AZRV_ARGS) { if (HiKind > 1.001 && HiKind < 1.5) return 0.34; return AzrSea_Through(AzrSea_Tau(M, L, AZRV_PASS), L.z); }
 // ---- 雲影圖：雲底以下，照到這一點的陽光只看它從哪裡穿過雲，跟這一點多高無關。所以先把「穿過 AZRSM_ZA 高度的哪一點 → 剩幾成陽光」畫成圖（M_AzrCloudShadowMap），每點查一次，不必各自走 14～94 步。
 //   圖固定在雲上（座標已扣掉風），一格 21 m、外圈 85 m 和 170 m。離線比過（正午、太陽 15 度）：21 m 查圖和逐步走差 .005，跟逐步走自己的誤差一樣大；42 m 就差到 .012 以上
 //   導演程式（AzrCloudShadowMap.cpp）每格畫一小塊，三張輪流，前後兩張之間慢慢混。數字和 AzrCloudShadowMap.cpp 一起改
@@ -53,7 +55,7 @@ float3 AzrSM_At(float2 Uv, float4 Sq, float3 L)
 float AzrSM_Draw(float2 Uv, float4 Sq, float3 L, float VolOn, Texture3D VolS, Texture3D VolV, AZRH_ARGS)
 {
 	float3 M = AzrSM_At(Uv, Sq, L);
-	float lit = AzrSea_Through(AzrSea_Tau(M, L, AZRV_PASS), L.z); if (VolOn > 1.5) lit *= AzrHi_Through(M, L, AZRH_PASS);
+	float lit = AzrSea_Low(M, L, HiKind, AZRV_PASS); if (VolOn > 1.5) lit *= AzrHi_Through(M, L, AZRH_PASS);
 	return lit;
 }
 // 圖的排法：4096×6144，上面 4096×4096 是內圈，下面左右各 2048×2048 是中圈、外圈
@@ -73,7 +75,7 @@ float AzrSun_Vol(float3 M, float3 L, float VolOn, float K, float2 Up, Texture3D 
 {
 	K *= smoothstep(0.02, 0.05, L.z); if (K <= 0.0) return 1.0;
 	float2 p = M.xy + L.xy * ((AZRSM_ZA - M.z) / L.z); float4 q = abs(float4(AzrSM_Rot(p - ShC.xy, ShW.z), AzrSM_Rot(p - ShC.zw, ShW.w))); float w = max(max(q.x, q.y), max(q.z, q.w)) > 0.48 * AZRSM_S2 ? 0.0 : ShW.y * saturate((AZRV_Z0 - M.z) / 60.0), lit = 1.0;      // 高過雲底的山頂上面只剩一部分的雲，圖不能用；雲底下 60 m 內慢慢換，山坡上才沒有一條線
-	[branch] if (w < 1.0 && Up.y < 1.0) { lit = AzrSea_Through(AzrSea_Tau(M, L, AZRV_PASS), L.z); if (VolOn > 1.5) lit *= AzrHi_Through(M, L, AZRH_PASS); }
+	[branch] if (w < 1.0 && Up.y < 1.0) { lit = AzrSea_Low(M, L, HiKind, AZRV_PASS); if (VolOn > 1.5) lit *= AzrHi_Through(M, L, AZRH_PASS); }
 	lit = lerp(lit, Up.x, Up.y);
 	[branch] if (w > 0.0) lit = lerp(lit, lerp(AzrSM_Read(ShA, Smp, p - ShC.xy, ShW.z), AzrSM_Read(ShB, Smp, p - ShC.zw, ShW.w), ShW.x), w);
 	return lerp(1.0, lit, K);
@@ -88,7 +90,7 @@ float2 AzrIC_Draw(float2 Uv, float4 Box, float2 WindM, float3 L, Texture2D H, fl
 {
 	float z = H.SampleLevel(View.SharedPointClampedSampler, Uv, 0).r; if (z < AZRV_Z0 - 160.0) return float2(1.0, z);      // 雲底以下查大張的雲影圖
 	float2 p = Box.xy + (Uv - 0.5) * Box.z; float3 M = F3(p.y - WindM.x, p.x - WindM.y, z);
-	float lit = AzrSea_Through(AzrSea_Tau(M, L, AZRV_PASS), L.z); if (VolOn > 1.5) lit *= AzrHi_Through(M, L, AZRH_PASS);
+	float lit = AzrSea_Low(M, L, HiKind, AZRV_PASS); if (VolOn > 1.5) lit *= AzrHi_Through(M, L, AZRH_PASS);
 	return float2(lit, z);
 }
 // P＝引擎座標（X 北、Y 東、高，m）。回傳：幾成陽光、信幾成。IcW.x＝第二張佔幾成、IcW.y＝圖能用幾成
