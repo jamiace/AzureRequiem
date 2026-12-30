@@ -24,7 +24,7 @@
 - `-AzrMission=D03M`：空戰直接打第三關的任務（D03 是沒有任務的自由空戰）。
 - `-AzrHasturPhase=ys1|tunnel|city|final`：第 1 秒跳到那一段。
 - `-AzrHasturFx=hud+radar+gauge+visual+blind+sensor+cloak+laser+pulse`：第 3 秒起每 5 秒換一種強制打開。
-- `-AzrHasturEye=前,右,上`（公尺）：鏡頭掛在 Hastur 旁邊。遊戲開著要換：主控台 `azr.HasturEye`、`azr.HasturFx`。
+- `-AzrHasturEye=前,右,上`（公尺）：鏡頭掛在 Hastur 旁邊。遊戲開著要換：主控台 `azr.HasturEye`、`azr.HasturFx`；`azr.HasturStop 秒`＝這一輪拍到第幾秒起鏡頭停在原地。
 - `-AzrHasturFollow`：電腦代飛鑽不了隧道，這個開關讓玩家在追擊和隧道兩段沿著 Hastur 2 秒前的位置飛（只給測試用）。
 - `-AzrHasturWeak=15`：一進城市段就把 Hastur 的血改成 15%，從起飛走到成功用（電腦代飛打太慢，會議中心會先垮）。
 - `-AzrStage3Test`：第一秒自己試撞樓、進隧道、打垮大樓、橋段和情人橋，結果寫在記錄裡。
@@ -38,3 +38,7 @@
 - 【我們訂的】Hastur 不鑽地（`HasturDirector::keepAbove`，遊戲裡開、和網頁版比對時關）：Mach 6 脈衝時離地不低於 120 m；往觀音山隧道飛、還沒到洞口前 1.5 km 時不低於 40 m。網頁版都沒有擋：脈衝最深鑽到地下 16,461 m，往隧道那段 32 場有 18 場在洞外鑽地或入海、最深 7,612 m。打開以後各跑 8 場、32 場，都沒有再鑽，32 場也都照樣進得了隧道。難度：衝刺快鑽地時只把機頭壓平，它會飛得比網頁版遠，代飛最後一段（Hastur 剩 15%）的勝率 48%（200 場），網頁版 53%（177 場）；改成機頭拉起約 17 度以後 53%（333 場）。整場不改血，代飛兩邊都是 0 勝（`tools/ue/playthrough/hastur_duel.ts`、`.cpp`，同一個亂數打出來每個數字都一樣，24 場）。
 - 第三關玩家自己的飛行仍由 `AAzrJetPawn` 算；撞建築、橋、隧道反彈照網頁版的規則，在 `FAzrStage3World::Hit`。
 - 台北 101 在地圖範圍外（導演 12-21：淡水到三重、板橋），101 相關的不做。
+
+## 電漿殼只畫最外層：怎麼做的
+
+半透明材質不會自己寫自訂深度（引擎會直接略過，不報錯），`SetRenderCustomDepth` 開在殼上沒有用，結果是每一層都畫出來、疊成碎三角形。現在另放一份同樣的網格、用不透明的預設材質、不上主畫面、也不進深度預畫（漏了會擋掉後面的機身）、只寫自訂深度；殼的材質只留下跟它一樣遠的那一層。

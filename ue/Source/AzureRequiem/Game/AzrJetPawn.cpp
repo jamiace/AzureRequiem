@@ -350,7 +350,7 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 				else if (W[0] == TEXT("run") && W.Num() >= 5)
 				{
 					ShotFps = FCString::Atod(*W[2]); Secs = FCString::Atod(*W[3]); Dir = W[4]; bTestEye = W.Num() > 5; TestEyeAt.Reset(); static const FDelegateHandle Begin = FCoreDelegates::OnBeginFrame.AddLambda([] { if (Step > 0.0) { FApp::SetFixedDeltaTime(Step); Step = 0.0; } }); Step = 1 / ShotFps; IFileManager::Get().MakeDirectory(*Dir, true);
-					if (AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(GetWorld())) Sky->SetParam(azrw::P::TimeHour, FCString::Atod(*W[1])); TestAt = 0; Respawn(false); if (SkipSec > 0) { double Went = 0; while (Went < SkipSec && !Combat.AnzuAt(SkipTo)) { if (!SimOnce()) break; Went += SimStep; } Revive = 0; UE_LOG(LogTemp, Display, TEXT("測試：先走 %.1f 秒（%s）"), Went, *SkipTo); SkipSec = 0; } break;
+					if (AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(GetWorld())) Sky->SetParam(azrw::P::TimeHour, FCString::Atod(*W[1])); TestAt = 0; Respawn(false); if (SkipSec > 0) { double Went = 0; while (Went < SkipSec && !Combat.AnzuAt(SkipTo)) { if (!SimOnce()) break; Went += SimStep; } Revive = 0; ScoutAt.Reset(); UE_LOG(LogTemp, Display, TEXT("測試：先走 %.1f 秒（%s）"), Went, *SkipTo); SkipSec = 0; } break;
 				}
 				else GEngine->Exec(GetWorld(), *L);
 			}
@@ -773,7 +773,11 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	const FVector AnzuEye = [] { TArray<FString> W; CVarAnzuEye.GetValueOnGameThread().ParseIntoArray(W, TEXT(",")); return W.Num() > 2 ? FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2])) : FVector(0); }();
 	const FVector HasturEye = [] { static const FString Arg = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrHasturEye="), V, false); return V; }(); const FString Now = CVarHasturEye.GetValueOnGameThread(); TArray<FString> W; (Now.IsEmpty() ? Arg : Now).ParseIntoArray(W, TEXT(",")); return W.Num() > 2 ? FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2])) : FVector(0); }();
 	FVector HasturAt, HasturFwd; const bool bHasturEye = bReady && !HasturEye.IsZero() && Combat.HasturDrawn(HasturAt, HasturFwd);      // 測試用：鏡頭掛在 Hastur 旁邊（前、右、上，公尺）
-	if (bHasturEye) { const FVector Eye = HasturAt + FRotator(0, HasturFwd.Rotation().Yaw, 0).RotateVector(HasturEye); P = {Eye.X, Eye.Y, Eye.Z}; R = (HasturAt - Eye).Rotation(); const FVector Fe = R.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1}; }
+	if (bHasturEye)
+	{
+		static FVector Eye, At; static FAutoConsoleVariable Stop(TEXT("azr.HasturStop"), 99999.f, TEXT("測試用：這一輪拍到第幾秒起，azr.HasturEye 的鏡頭停在原地不跟（看脈衝那圈水氣用）"));
+		if (TestAt < Stop->GetFloat()) { At = HasturAt; Eye = HasturAt + FRotator(0, HasturFwd.Rotation().Yaw, 0).RotateVector(HasturEye); }
+		P = {Eye.X, Eye.Y, Eye.Z}; R = (At - Eye).Rotation(); const FVector Fe = R.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1}; }
 	const auto* Boss = Combat.Boss(); const bool bAnzuEye = bReady && Boss && !AnzuEye.IsZero();      // 測試用：鏡頭掛在 ANZU 旁邊（前、右、上，公尺），只跟它的航向
 	if (bAnzuEye) { const FVector At(-Boss->pos.z, Boss->pos.x, Boss->pos.y); const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(Boss->fwd.x, -Boss->fwd.z)); FVector Eye = At + FRotator(0, Yaw, 0).RotateVector(AnzuEye); Eye.Z = FMath::Max(Eye.Z, 40.0); P = {Eye.X, Eye.Y, Eye.Z}; R = (At - Eye).Rotation(); const FVector Fe = R.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1}; }
 	if (bTestEye && bReady)      // 測試用（-AzrTestEye）：鏡頭停在引爆那一刻的位置、對著爆心，飛機照飛但不畫；核爆每一版從同一個地方比

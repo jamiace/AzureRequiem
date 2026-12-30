@@ -22,8 +22,8 @@ def S(g, n, v=0.0): return (n, f.scalar(g, n, v))
 
 def shell():
     m, g = new("M_AzrHasturShell", shading_model=U.MaterialShadingModel.MSM_UNLIT, blend_mode=U.BlendMode.BLEND_ALPHA_COMPOSITE, apply_cloud_fogging=True, two_sided=False)
-    # 殼自己疊好幾層，只畫最外面那一層（網頁先畫一次只寫深度的；這裡看自訂深度）。容差只夠蓋掉數值誤差：放到 20 公分就會透出後面幾層，變成碎三角形
-    c = g.custom("電漿殼", "if (Parameters.SvPosition.w > Front.r * 1.00002 + 1.0) { Cover = 0.0; return 0.0; }\nconst float4 c = Keep * AzrHas_Shell(float3(T1.y, T2.x, -T1.x) * 0.01, N, V, K, T); Cover = c.a; return c.rgb * AzrFx_FlameNits(View.OneOverPreExposure);",
+    # 殼自己疊好幾層，只畫最外面那一層（網頁先畫一次只寫深度的；這裡看自訂深度，由 AzrHasturFx 另一份不上畫面的網格寫）。容差只夠蓋掉數值誤差：放到 20 公分就會透出後面幾層，變成碎三角形
+    c = g.custom("電漿殼", "if (Parameters.SvPosition.w > Front.r * 1.000005 + 0.2) { Cover = 0.0; return 0.0; }\nconst float4 c = Keep * AzrHas_Shell(float3(T1.y, T2.x, -T1.x) * 0.01, N, V, K, T); Cover = c.a; return c.rgb * AzrFx_FlameNits(View.OneOverPreExposure);",
         [("Front", scene(g, U.SceneTextureId.PPI_CUSTOM_DEPTH)), ("T1", uv(g, 1)), ("T2", uv(g, 2)), ("N", g.node(U.MaterialExpressionVertexNormalWS, -1900)), ("V", g.node(U.MaterialExpressionCameraVectorWS, -1900)), S(g, "K"), S(g, "T"), ("Keep", f.keep(g))], F3, include=USH, outputs=[("Cover", F1)])
     g.prop(c, P.MP_EMISSIVE_COLOR); g.prop(c, P.MP_OPACITY, "Cover"); f.finish(m)
 

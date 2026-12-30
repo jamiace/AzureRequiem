@@ -211,7 +211,7 @@ void FAzrCombat::HasturTest()      // 測試：-AzrHasturPhase=ys1／tunnel／ci
 		const FString& F = Force[int32(S / 5) % Force.Num()]; UE_LOG(LogTemp, Display, TEXT("Hastur 測試：%.1f 秒強制 %s"), T, *F);
 		if (F == TEXT("hud")) M.fx.hud = T + 4; else if (F == TEXT("radar")) { M.fx.radar = T + 4; if (M.fakes.empty()) for (int32 I = 0; I < 4; I++) M.fakes.push_back(Vector3(FMath::Cos(I * 1.7) * 900, 0, FMath::Sin(I * 1.7) * 900)); } else if (F == TEXT("gauge")) { M.fx.gauge = T + 4; M.gaugeOff.spd = 300; M.gaugeOff.alt = 2500; }
 		else if (F == TEXT("visual")) M.fx.visual = T + 10; else if (F == TEXT("blind")) { M.fx.blindWarn = T + 2; M.fx.blind = T + 4.6; } else if (F == TEXT("sensor")) M.fx.sensor = T + 4; else if (F == TEXT("cloak") && M.hastur) M.hastur->cloakT = 4;
-		else if (F == TEXT("laser") && M.hastur) M.laser = HasturDirector::Laser{M.hastur->pos(), Sim->player->pos(), T + 1}; else if (F == TEXT("pulse") && M.hastur) { SimEvent E = SimEvent::of("m3Pulse"); E.ac = M.hastur; Sim->emit(MoveTemp(E)); }
+		else if (F == TEXT("laser") && M.hastur) M.laser = HasturDirector::Laser{M.hastur->pos(), Sim->player->pos(), T + 1}; else if (F == TEXT("pulse") && M.hastur) { M.pulseUntil = T + 1.5; M.hastur->cloakT = 0; SimEvent E = SimEvent::of("m3Pulse"); E.ac = M.hastur; Sim->emit(MoveTemp(E)); }
 	}
 	if (FMath::Fmod(T, 2) < 1 / 60.) UE_LOG(LogTemp, Display, TEXT("Hastur %.1f 秒：%s 剩 %.0f%%、會議中心 %.0f%%、離我 %.0f m、電漿 %.1f 秒"), T, UTF8_TO_TCHAR(M.phase.c_str()), M.hasturFrac() * 100, M.centerFrac() * 100, M.hastur ? M.hastur->pos().distanceTo(Sim->player->pos()) : -1.0, M.hastur ? M.hastur->cloakT : 0.0);
 }
