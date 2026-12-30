@@ -88,9 +88,9 @@ void SAzrMenu::SortieTool(int32 I)
 }
 void SAzrMenu::PickOpen(int32 Slot)
 {
-	if (SStep != 1 || bPick) return; SRow = Slot; bPick = true; Host.Click(); const TArray<FPickItem> L = PickItems(Slot); PickAt = FMath::Max(0, L.IndexOfByPredicate([&](const FPickItem& I) { return I.Id == Opt->arms[Slot]; }));
+	if ((SStep != 1 && Now != EAzrPage::Supply) || bPick) return; SRow = Slot; bPick = true; Host.Click(); const TArray<FPickItem> L = PickItems(Slot); PickAt = FMath::Max(0, L.IndexOfByPredicate([&](const FPickItem& I) { return I.Id == Arm(Slot); }));
 }
-void SAzrMenu::PickTake(int32 I) { const TArray<FPickItem> L = PickItems(SRow); Host.Click(); bPick = false; if (L.IsValidIndex(I)) { Opt->arms[SRow] = L[I].Id; Host.Carry(); Say(FString()); } }
+void SAzrMenu::PickTake(int32 I) { const TArray<FPickItem> L = PickItems(SRow); Host.Click(); bPick = false; if (L.IsValidIndex(I)) { Arm(SRow) = L[I].Id; if (Now == EAzrPage::Sortie) Host.Carry(); Say(FString()); } }
 void SAzrMenu::PickTo(int32 I) { I = FMath::Clamp(I, 0, PickItems(SRow).Num() - 1); if (I != PickAt) { PickAt = I; Host.Click(); } }
 /** 滑鼠真的移動時，清單跟著選到底下那一格 */
 void SAzrMenu::SortieHover() { if (!bPick) return; const TArray<FPickItem> L = PickItems(SRow); for (int32 I = 0; I < L.Num(); I++) if (L[I].R.IsInside(Mouse)) PickTo(I); }
@@ -238,10 +238,22 @@ void SAzrMenu::Sortie(FPainter& P, TArray<FItem>& Items) const
 	if (bPick) PickList(P, Items);
 }
 
+FString& SAzrMenu::Arm(int32 Slot) const { return Now == EAzrPage::Supply && Slot ? M->Supplies.Sp[Slot - 1] : Opt->arms[Slot]; }
+
+// ================================================================= 第二關飛出戰場的補給（Screens.ts resupplyPage）
+void SAzrMenu::Supply(FPainter& P, TArray<FItem>& Items) const
+{
+	const float X0 = (Wide - 380) / 2, X = X0 + 25; TArray<FItem> Mine; P.Box(0, 0, Wide, 1080, FColor(8, 14, 22), .72f); P.Round(X0, 353.9f, 380, 372.3f, 3, Panel, 1, Line); P.Box(X0, 353.9f, 380, 4, Signal);
+	P.Text(TEXT("補給｜RESUPPLY"), X, 401.4f, 30, Bold, Ink, 1, .3f); P.Para(TEXT("已離開戰場。彈藥、機砲、熱焰彈、機體耐久全部補滿，可以更換特殊兵裝。補給不花時間：回到戰場時，ANZU 與所有單位都在離開時的位置。"), X, 439.4f, 330, 16, 23.2f, Muted);
+	for (int32 I = 0; I < 2; I++) Button(P, Mine, FString::Printf(TEXT("su%d"), I + 1), X, 548.1f + 55 * I, 330, 45, FString::Printf(TEXT("SP%d 特殊兵裝：%s　≡"), I + 1, *Label(Supplies.Sp[I])), 16, LookNormal, I < Supplies.Slots ? TFunction<void()>([this, I]() { M->PickOpen(I + 1); }) : TFunction<void()>());
+	Button(P, Mine, TEXT("su:go"), X, 658.1f, 330, 45, TEXT("補給完成，返回戰場"), 16, LookPrimary, [this]() { Host.SupplyDone(); }, true);
+	if (bPick) PickList(P, Items); else Items.Append(MoveTemp(Mine));
+}
+
 /** 清單的內容和每一格的位置。分組：不掛載、標準飛彈／特殊兵裝；Top、Height 傳回整個視窗的上緣和高度 */
 TArray<SAzrMenu::FPickItem> SAzrMenu::PickItems(int32 Slot, float* Top, float* Height) const
 {
-	TArray<FPickItem> L; TArray<FString> C = Host.Choices(Slot); if (Slot && !Opt->arms[3 - Slot].IsEmpty()) C.Remove(Opt->arms[3 - Slot]);
+	TArray<FPickItem> L; TArray<FString> C; if (Now == EAzrPage::Supply) { C = Supplies.Allowed; C.Add(FString()); } else C = Host.Choices(Slot); if (Slot && !Arm(3 - Slot).IsEmpty()) C.Remove(Arm(3 - Slot));
 	for (const FString& Id : C) if (const WeaponDefinition* D = Weapon(Id)) L.Add({Id, U(D->label), TEXT("彈數 ") + Num(D->ammo), D->category == "standard" ? TEXT("標準飛彈") : TEXT("特殊兵裝"), U(D->description)}); else L.Insert({FString(), TEXT("— 不掛載"), FString(), TEXT("不掛載"), TEXT("這個槽位不掛載兵裝")}, 0);
 	const float Dw = FMath::Min(1180.f, Wide * .96f), Gw = Dw - 48, X0 = (Wide - Dw) / 2 + 21; const int32 Cols = FMath::Max(1, int32((Gw + 6) / 206)); const float Iw = (Gw - 6 * (Cols - 1)) / Cols; float Y = 60; int32 K = 0;
 	for (int32 I = 0; I < L.Num(); I++)
@@ -259,7 +271,7 @@ void SAzrMenu::PickList(FPainter& P, TArray<FItem>& Items) const
 	P.Round(X0 + Dw - 87, Y0 + 20, 66, 40, 3, FColor(0xff, 0x6a, 0x55), 1, FColor(0xff, 0x8a, 0x78)); P.Text(TEXT("關閉"), X0 + Dw - 54, Y0 + 40, 16, Bold, FColor(0x1a, 5, 0), 1, 0, 0); Items.Add({TEXT("close"), FBox2f(FVector2f(X0 + Dw - 87, Y0 + 20), FVector2f(X0 + Dw - 21, Y0 + 60)), [this]() { M->SortieBack(); }});
 	for (int32 I = 0; I < L.Num(); I++)
 	{
-		const FPickItem& Q = L[I]; const FVector2f A = Q.R.Min, Z = Q.R.GetSize(); const bool bOn = I == PickAt, bCur = Q.Id == Opt->arms[SRow]; if (!I || Q.Group != L[I - 1].Group) P.Text(Q.Group, X, A.Y - 12.9f, 12, Bold, Muted, 1, .72f);
+		const FPickItem& Q = L[I]; const FVector2f A = Q.R.Min, Z = Q.R.GetSize(); const bool bOn = I == PickAt, bCur = Q.Id == Arm(SRow); if (!I || Q.Group != L[I - 1].Group) P.Text(Q.Group, X, A.Y - 12.9f, 12, Bold, Muted, 1, .72f);
 		P.Round(A.X, A.Y, Z.X, Z.Y, 3, Panel2, 1, Line); if (bOn) { P.Box(A.X, A.Y, Z.X, Z.Y, Signal, .14f); P.Frame(A.X - 2, A.Y - 2, Z.X + 4, Z.Y + 4, 3, Signal); } if (bCur) P.Box(A.X, A.Y, 4, Z.Y, Ok); const float Tx = A.X + (bCur ? 14 : 11);
 		P.Text(Q.Label, Tx, A.Y + 18, 14, Bold, Ink); if (!Q.Sub.IsEmpty()) P.Text(Q.Sub, Tx, A.Y + 38.5f, 11, Regular, Muted); Items.Add({TEXT("pick"), Q.R, [this, I]() { M->PickTake(I); }});
 	}

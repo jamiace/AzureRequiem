@@ -12,7 +12,7 @@
 #include "Ui/AzrReplayView.h"
 #include "Widgets/SLeafWidget.h"
 
-enum class EAzrPage : uint8 { None, Loading, Title, Pause, Settings, PadTest, Credits, Debrief, Sortie };
+enum class EAzrPage : uint8 { None, Loading, Title, Pause, Settings, PadTest, Credits, Debrief, Sortie, Supply };
 
 /** 選單要遊戲做的事 */
 struct FAzrMenuHost
@@ -21,6 +21,7 @@ struct FAzrMenuHost
 	TFunction<void(int32 Slot, int32 Dir)> Arm;      // 換標準飛彈（0）、特殊兵裝（1、2）
 	TFunction<void(bool bFree)> Go;      // 出擊準備頁按「出擊」或「自由飛行」；選了什麼在 FSettings
 	TFunction<void()> Carry;      // 換了兵裝：檢查名字
+	TFunction<void()> SupplyDone;      // 補給頁按「返回戰場」；選了什麼在 FAzrSupply
 	TFunction<TArray<FString>(int32 Slot)> Choices;      // 這一格可以帶哪些；空字串＝不掛載
 	TFunction<void()> Changed;      // 設定改了：套用並存檔
 	TFunction<void(double Hour, int32 Weather, double SecPerHour, bool bAuto, bool bAutoWeather, bool bRandom)> Atmosphere;
@@ -40,6 +41,8 @@ struct FAzrDebrief
 	FString Mission, Rank = TEXT("—"); bool bWin = false; double Score = 0, Time = 0, MslFired = 0, MslHits = 0, GunFired = 0, GunHits = 0, Damage = 0;
 	struct FWing { FString Call, Pilot; bool bAlive = true; int32 Kills = 0; }; TArray<FWing> Wing;
 };
+/** 第二關飛出戰場的補給頁：可以選的特殊兵裝、有幾格、現在選的（空字串＝不掛載） */
+struct FAzrSupply { TArray<FString> Allowed; int32 Slots = 2; FString Sp[2]; };
 /** 這一格鍵盤按了什麼；上下左右是按住 */
 struct FAzrMenuKeys { bool bUp = false, bDown = false, bLeft = false, bRight = false, bOk = false, bBack = false, bAny = false, bErase = false, bList = false, bPrev = false, bNext = false, bHome = false, bEnd = false; FString Typed, Letters; };      // Typed：這一格打的數字和冒號；Letters：這一格打的英文字母；bList 以後都是剛按下那一格（Tab、PageUp、PageDown、Home、End）
 
@@ -62,7 +65,8 @@ public:
 	void KeyCaptured(const FString& Code);
 	/** 標題畫面停在選單那一步，不從 Press Any Key 開始 */
 	bool bTitleMenu = false;
-	FAzrMenuInfo Info;
+	FAzrMenuInfo Info; FAzrSupply Supplies;
+	void SupplyDone() { Host.SupplyDone(); }
 
 	virtual int32 OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const override;
 	virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(1920, 1080); }
@@ -90,6 +94,7 @@ private:
 	void Sortie(FPainter& P, TArray<FItem>& Items) const; void PickList(FPainter& P, TArray<FItem>& Items) const;
 	void SortieMove(int32 Dx, int32 Dy); void SortieOk(); void SortieBack(); void SortieKeys(const FAzrMenuKeys& K); void SortieReset(); void SortieHover();
 	void SortieStep(int32 To, int32 ToRow); void SortieChange(int32 D); void SortieTool(int32 I); void SortieGo(bool bFree); void PickOpen(int32 Slot); void PickTake(int32 I); void PickTo(int32 I);
+	void Supply(FPainter& P, TArray<FItem>& Items) const; FString& Arm(int32 Slot) const;      // Arm：兵裝清單現在改的是哪一份，出擊準備改設定，補給頁改 Supplies
 	struct FPickItem { FString Id, Label, Sub, Group, Desc; FBox2f R; }; TArray<FPickItem> PickItems(int32 Slot, float* Top = nullptr, float* Height = nullptr) const;
 	int32 SStep = 0, SRow = 0, STool = 0, PickAt = 0; bool bPick = false, bMoreWas[3] = {true, true, true};
 	FAzrReplayView Replay; FAzrDebrief Report; bool bReportOpen = false;
