@@ -165,8 +165,8 @@ const MOVED: { p: Float32Array; hw?: number }[] = [];
 export function treeAt(x: number, y: number, z: number): number | null {
   let any = false;
   for (const l of L) { const a = portalAt(l, x, z); if (!a) continue; any = true; const [d, o] = a, v = d - l.p.F, w = HW + (l.p.north ? 16 : 34); if (d > -12 && v < 6 && Math.abs(o) < HW + 9 + (o > 0 ? hatchW(l.p, v) : 0)) return null; if (v > -70 && v < 62 && Math.abs(o) < w) return null; if (l.p.north && d > -12 && v < 78 && o > (l.p.bi && v < 0 ? -HW - 16 : -HW - 45) && o < HW + 45) return null; }      // 北側照片：洞口上方的階梯坡、右邊的擋土牆上下都是矮的綠藤
+  for (const m of MOVED) { const P = m.p, r = ((m.hw ?? 10) + 7) ** 2; for (let k = 0; k + 3 < P.length; k += 2) { const dx = P[k + 2] - P[k], dz = P[k + 3] - P[k + 1], t = Math.max(0, Math.min(1, ((x - P[k]) * dx + (z - P[k + 1]) * dz) / (dx * dx + dz * dz || 1))); if ((x - P[k] - dx * t) ** 2 + (z - P[k + 1] - dz * t) ** 2 < r) return null; } }      // 改道的路上不種樹（改道的地方可能離洞口很遠，所以先查這個）
   if (!any) return y;
-  for (const m of MOVED) { const P = m.p, r = ((m.hw ?? 10) + 7) ** 2; for (let k = 0; k + 3 < P.length; k += 2) { const dx = P[k + 2] - P[k], dz = P[k + 3] - P[k + 1], t = Math.max(0, Math.min(1, ((x - P[k]) * dx + (z - P[k + 1]) * dz) / (dx * dx + dz * dz || 1))); if ((x - P[k] - dx * t) ** 2 + (z - P[k + 1] - dz * t) ** 2 < r) return null; } }
   const g = d03GroundY(x, z) ?? y, r = y + portalGrade(x, z, g) - g;
   for (const l of L) { const a = portalAt(l, x, z); if (a && a[0] > l.p.F && Math.abs(a[1]) < HW + 14 && r - a[2] < archAt(Math.min(HW, Math.max(0, Math.abs(a[1]) - 12))) + 6) return null; }      // 土只蓋薄薄一層的地方：樹根、旁邊的樹冠會穿進隧道裡
   return r;
@@ -179,8 +179,21 @@ function aside(l: { p: Float32Array; hw?: number }, B: (typeof L)[0], sd = 1, cl
   for (let i = 0; i < 40; i++) { const Q = S.slice(); for (let k = 1; k + 1 < n; k++) S[k] = Math.max(Q[k], (Q[k - 1] + Q[k + 1]) / 2 * 0.97); }
   const ux = -(B.z[10] - B.z[0]) * sd, uz = (B.x[10] - B.x[0]) * sd, q = Math.hypot(ux, uz); for (let k = 0; k < n; k++) { o[k * 2] += ux / q * S[k]; o[k * 2 + 1] += uz / q * S[k]; } l.p = Float32Array.from(o); MOVED.push(l);
 }
+/** 北側洞口外的山路：原本貼地橫過台64，新的引道和填土把它切成兩截（路端斜斜斷在草地上）。改成往北 110 m，從兩座高架底下穿過去（離橋墩 26 m 以上），再接回西邊原來的路。
+    from、to＝原本那條路上換掉的那一段的兩端；ERASED＝原本畫在地面上的那一段，roads.py 把它從道路圖裡擦掉（<輸出>/roads_erase.json） */
+const REROUTE = [{ from: [-1403, 11037], to: [-1600, 11088], via: [-1427, 11034, -1455, 11040, -1492, 11064, -1530, 11085, -1566, 11091] }];
+export const ERASED: { p: number[]; r: number }[] = [];
+function reroute(lines: { p: Float32Array; hw?: number }[]): number {
+  let n = 0;
+  for (const R of REROUTE) for (const l of lines) {
+    const P = l.p, at = (q: number[]) => { let b = 25, i = -1; for (let k = 0; k < P.length; k += 2) { const d = Math.hypot(P[k] - q[0], P[k + 1] - q[1]); if (d < b) { b = d; i = k / 2; } } return i; }, a = at(R.from), b = at(R.to); if (a < 0 || b < 0 || a >= b) continue;
+    const o = [P[a * 2], P[a * 2 + 1], ...R.via, P[b * 2], P[b * 2 + 1]]; for (let i = 0; i < 3; i++) { const q = o.slice(0, 2); for (let k = 0; k + 3 < o.length; k += 2) for (const t of [0.25, 0.75]) q.push(o[k] + (o[k + 2] - o[k]) * t, o[k + 1] + (o[k + 3] - o[k + 1]) * t); q.push(o[o.length - 2], o[o.length - 1]); o.splice(0, o.length, ...q); }
+    ERASED.push({ p: Array.from(P.slice(a * 2, b * 2 + 2)), r: (l.hw ?? 10) + 8 }); l.p = Float32Array.from([...P.slice(0, a * 2), ...o, ...P.slice(b * 2 + 2)]); MOVED.push(l); n++;
+  }
+  return n;
+}
 export function detour(lines: { p: Float32Array }[]): string {
-  const A = L.find((l) => l.p.bi === 0 && l.p.e === 1)!, B = L.find((l) => l.p.bi === 1 && l.p.e === 0)!, B0 = B, need = (c: number[]) => Math.max(A.p.F + 66 - c[4], B0.p.F + 66 - c[5]); let n = 0;
+  const A = L.find((l) => l.p.bi === 0 && l.p.e === 1)!, B = L.find((l) => l.p.bi === 1 && l.p.e === 0)!, B0 = B, need = (c: number[]) => Math.max(A.p.F + 66 - c[4], B0.p.F + 66 - c[5]); let n = 0; const nr = reroute(lines);
   const loc = (x: number, z: number) => { const a = portalAt(A, x, z), b = portalAt(B, x, z); return a && b ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[1], b[1], a[0], b[0]] : null; };
   for (const l of lines) {
     const P = l.p; let cross = false; for (let k = 0; k < P.length; k += 2) { const c = loc(P[k], P[k + 1]); if (c && c[0] > 0 && c[0] < B.p.F && (Math.abs(c[2]) < HW || Math.abs(c[3]) < HW)) cross = true; } if (!cross) { aside(l, B); aside(l, A, -1, HW + 62, HW + 90); continue; } n++; let UP = 0; for (let k = 0; k < P.length; k += 2) { const c = loc(P[k], P[k + 1]); if (c && c[0] > -60 && (Math.abs(c[2]) < HW + 24 || Math.abs(c[3]) < HW + 24)) UP = Math.max(UP, need(c)); }
@@ -190,5 +203,5 @@ export function detour(lines: { p: Float32Array }[]): string {
     for (let i = 0; i < 24; i++) { const q = o.slice(); for (let k = 2; k + 3 < o.length; k += 2) if (loc(q[k], q[k + 1])) { o[k] = (q[k - 2] + 2 * q[k] + q[k + 2]) / 4; o[k + 1] = (q[k - 1] + 2 * q[k + 1] + q[k + 3]) / 4; } }      // 轉角磨圓
     l.p = Float32Array.from(o); MOVED.push(l); aside(l, B); aside(l, A, -1, HW + 62, HW + 90);
   }
-  return `南側橫過洞口的小路改道 ${n} 條`;
+  return `南側橫過洞口的小路改道 ${n} 條；北側從高架底下穿過去 ${nr} 條`;
 }
