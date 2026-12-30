@@ -73,13 +73,13 @@ def uv_of(e, n, L=87100.):
 
 if __name__ == "__main__":
     # ce、cn＝這一圈的中心（東、北 m）：接縫就在離它半圈（43 km）的地方；band＝接縫兩邊的雲慢慢換過去的寬度（m）
-    o = dict(n=256, z0=500., nz=100, dz=72., camz=610., camhi=6096., zlo=1170., zhi=1260., far=3000., look=0, ce=-5000., cn=-5000., band=5000., L=87100., sunaz=240.7, sunel=46.1); o.update({k: float(v) for k, v in (x.split("=") for x in sys.argv[3:])}); n, nz, L = int(o["n"]), int(o["nz"]), o["L"]
+    o = dict(n=256, z0=500., nz=100, dz=72., camz=610., camhi=6096., zlo=1170., zhi=1260., far=3000., look=0, raw=0, ce=-5000., cn=-5000., band=5000., L=87100., sunaz=240.7, sunel=46.1); o.update({k: float(v) for k, v in (x.split("=") for x in sys.argv[3:])}); n, nz, L = int(o["n"]), int(o["nz"]), o["L"]
     t = open(sys.argv[1]).read().rstrip(); p = json.loads(t if t.endswith("]") else t + "]")[0]["p"]; kr.textures(); d, names = shader()
     E = np.zeros(260, "f4"); a, e = np.radians(o["sunaz"]), np.radians(o["sunel"]); E[:11] = [nz, o["z0"], o["dz"], o["camz"], o["far"], np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e), o["camhi"], o["zlo"], o["zhi"]]
     E[140:140 + len(names)] = [p.get("CloudRealKit" + k, kr.KIT.get(k, 0.)) for k in names]
     light(E, o["sunel"], p["SunIntensity"]); cu, cv = uv_of(o["ce"], o["cn"]); g = (np.arange(n) + .5) / n; V = np.lib.format.open_memmap(sys.argv[2], "w+", "f2", (nz, n, n)); W = np.lib.format.open_memmap(sys.argv[2].replace(".npy", "_look.npy"), "w+", "f4", (2, nz, n, n)) if o["look"] else None; t0 = time.time(); b = o["band"] / L
     pos = lambda x, c: (x - c + .5) % 1      # 0～1，0 和 1 就是接縫
-    jobs, meta = [], []
+    jobs, meta, flag = [], [], []
     for j, y in enumerate(g):
         for dv in ((0, 1) if pos(y, cv) < b else (0,)):
             wv = 1. if pos(y, cv) >= b else (pos(y, cv) / b if dv == 0 else 1 - pos(y, cv) / b)
@@ -87,7 +87,18 @@ if __name__ == "__main__":
                 if not len(idx): continue
                 q = np.stack(world(g[idx], np.full(len(idx), y), cu, cv), -1); q += np.array([-.907044, .421036]) * du * L + np.array([.421036, .907044]) * dv * L
                 pu = pos(g[idx], cu) / b; wu = np.where(pu >= 1, 1., pu) if du == 0 else 1 - pu
-                jobs.append((d, E, q.astype("f4"))); meta.append((j, idx, (wu * wv * wu ** 0).astype("f4")))
+                jobs.append((d, E, q.astype("f4"))); flag.append((du, dv)); meta.append((j, idx, (wu * wv * wu ** 0).astype("f4")))
+    if o["raw"]:      # 接縫兩邊的兩份雲分開存（own、往東一圈的那份、往北的、斜對面的），由 kit_to_vol.py 混「離雲面多遠」。混濃度的話，雲底高度不同的兩份一過門檻就跳一階，會留一道直的崖（12-30）
+        nb = int(np.ceil(n * b)) + 1; bi = lambda x, c: np.round(pos(x, c) * n - .5).astype(int); St = {}
+        for k, sh in (("x", (nz, n, nb)), ("y", (nz, nb, n)), ("xy", (nz, nb, nb))): St[k] = np.lib.format.open_memmap(sys.argv[2].replace(".npy", "_%s.npy" % k), "w+", "f2", sh)
+        with get_context("spawn").Pool(int(os.environ.get("AZR_J", 4))) as P:
+            for (j, idx, _), (du, dv), r in zip(meta, flag, P.imap(work, jobs, chunksize=2)):
+                e = r[..., 0].T; jb = bi(g[j], cv)
+                if not du and not dv: V[:, j, idx] = e
+                elif du and not dv: St["x"][:, j, bi(g[idx], cu)] = e
+                elif dv and not du: St["y"][:, jb, idx] = e
+                else: St["xy"][:, jb, bi(g[idx], cu)] = e
+        np.save(sys.argv[2].replace(".npy", "_seam.npy"), np.array([cu, cv, b])); print("秒", round(time.time() - t0, 1), V.shape); sys.exit()
     with get_context("spawn").Pool(int(os.environ.get("AZR_J", 4))) as P:
         for i, r in enumerate(P.imap(work, jobs, chunksize=2)): j, idx, w = meta[i]; V[:, j, idx] += (r[..., 0] * w[:, None]).T.astype("f2"); W is None or [W[c].__setitem__((slice(None), j, idx), W[c][:, j, idx] + (r[..., 0].astype("f4") * r[..., 1 + c] * w[:, None]).T) for c in (0, 1)]
     print("秒", round(time.time() - t0, 1), V.shape)
