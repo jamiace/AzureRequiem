@@ -975,7 +975,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 				float3 e1 = 0.0; [branch] if (any(E1 > 0.0)) e1 = E1 * GetAtmosphereTransmittance(pc, l1, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 				AzrVolSunPt s = AzrVolSun_High(h, d, dot(sm, SunDir), SunDir.z, Six); float th = AzrHi_Through(qs, SunDir, P_HI) * AzrVolSun_Limb(q.z, SunDir) * AzrP_Plane(q, pix, true), alb = s.Alb * th, x0 = 0.0, x1 = 0.0;
 #if AZR_DISTURB
-				if (DisFire.x > 0.0 && te < 105000.0) s.Sky += AzrVol_FireK(q, d, 0, P_VOL) * (1.0 - smoothstep(60000.0, 105000.0, te));      // 這裡在低雲上面，233 m 內沒有低雲擋火光。卷雲只畫到 107 km：平常很淡看不出來，火光一照就在天邊切出一條直線，所以火光先淡完（12-29 雲端 17:45 第 4 秒）
+				if (DisFire.x > 0.0 && te < 105000.0) s.Sky += AzrVol_FireK(q, d, 0, 0.0, P_VOL) * (1.0 - smoothstep(60000.0, 105000.0, te));      // 這裡在低雲上面，233 m 內沒有低雲擋火光。卷雲只畫到 107 km：平常很淡看不出來，火光一照就在天邊切出一條直線，所以火光先淡完（12-29 雲端 17:45 第 4 秒）
 				if (LampN > 0) s.Sky += AzrVol_Lamps(q);
 #endif
 				if (band == 1) { [loop] for (int k = 0; k < 2; k++) { const bool b = k == 0; if (!any((b ? e0 : e1) > 1e-6)) continue; const float x = AzrP_MidTauX(qs, rel, b ? L0 : L1, b == bMain0); if (b) x0 = x; else x1 = x; } }
@@ -1074,7 +1074,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			AzrVolSunPt o = AzrP_LitAt(q, pl, pit, Six, dir * (tl * 100.0) + cam - ResolvedView.TranslatedWorldCameraOrigin, d, th);
 #if AZR_DISTURB
 			// 核爆火光。遠到最多也不到天光千分之四的地方看不出來，不算
-			if (DisFire.x > 0.0) { const float3 v = DisFireAt - q; if (max(DisFire.x, max(DisFire.y, DisFire.z)) * DisFireW * AZRD_FIRE_CD * (0.7 * 3.0 * AZRD_FIRE_GAIN) / (1.0 + dot(v, v) / 380000000.0) > 0.004 * max(o.Sky.x, max(o.Sky.y, o.Sky.z))) o.Sky += AzrVol_Fire(q, d, P_VOL) * max(1.0 + AZRD_FIRE_RELIEF * AzrVolSun_Detail(pit, AzrPNear), 0.0); }      // 火光讀的是糊掉的雲形，小鼓包亮、凹處暗照天光、陽光同一條補上；不補的話，火光一蓋上去，近處的雲就變成一顆顆光滑的氣球（12-29 驗收）
+			if (DisFire.x > 0.0) { const float3 v = DisFireAt - q; if (max(DisFire.x, max(DisFire.y, DisFire.z)) * DisFireW * AZRD_FIRE_CD * (0.7 * 3.0 * AZRD_FIRE_GAIN) / (1.0 + dot(v, v) / 380000000.0) > 0.004 * max(o.Sky.x, max(o.Sky.y, o.Sky.z))) o.Sky += AzrVol_Fire(q, d, pl, P_VOL) * max(1.0 + AZRD_FIRE_RELIEF * AzrVolSun_Detail(pit, AzrPNear), 0.0); }      // 火光讀的是糊掉的雲形，小鼓包亮、凹處暗照天光、陽光同一條補上；不補的話，火光一蓋上去，近處的雲就變成一顆顆光滑的氣球（12-29 驗收）
 			if (LampN > 0) o.Sky += AzrVol_Lamps(q);      // 爆炸、飛彈尾焰
 			AZRP_HERE(false)
 #endif
@@ -1107,7 +1107,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			[branch] if (DisFire.x > 0.0)
 			{
 				const float4 m = RingBS.SampleLevel(RingSmp, AzrP_RingUv(d, RingBO), 0.0); const float3 lw = float3(0.3, 0.6, 0.1); const float rel = dot(r.rgb, lw) * max(1.0 - m.a, 0.02) / max(dot(m.rgb, lw) * max(1.0 - r.a, 0.02), 1e-5);
-				A.Lum += (w * k * 0.6 * clamp(rel, 0.55, 1.6)) * AzrVol_FireK(AzrP_At(d, tb), d, 0, P_VOL);
+				A.Lum += (w * k * 0.6 * clamp(rel, 0.55, 1.6)) * AzrVol_FireK(AzrP_At(d, tb), d, 0, 0.0, P_VOL);
 			}
 #endif
 			hz = (hz * (1.0 - A.T) + k * w) / max(1.0 - A.T + w, 1e-6); A.WT += w * tb; A.WSum += w; A.T *= r.a; }
