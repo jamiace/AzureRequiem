@@ -41,6 +41,7 @@ bool OnBuilding(const Vector3& At)
 FString Kind(const Aircraft& A) { return FString(UTF8_TO_TCHAR(A.def->id.c_str())); }
 }
 
+static FAutoConsoleVariable CVarFace(TEXT("azr.AnzuFace"), 0, TEXT("測試拍攝用：代飛時機頭一直對著 ANZU，跟在幾公尺外（0＝不管）"));
 void FAzrCombat::Init(UWorld* InWorld, AAzrBoom* InBoom, std::function<double(double, double)> GroundNE, azr::ChaseCamera* InCam, azr::RumbleMix* InShake, AAzrF14* Jet)
 {
 	World = InWorld; Boom = InBoom; Cam = InCam; Shake = InShake; InitSimData(); LoadStory();
@@ -162,6 +163,7 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 			if (F.throttle > Dead || F.brake > Dead) { Q.throttle = F.throttle; Q.brake = F.brake; }
 			Q.highG |= F.highG; Q.psm |= F.psm; Q.autoLevel |= F.autoLevel; A.cmdGun |= K.bGun; A.cmdFire |= K.bFire; A.cmdFireHeld = K.bFireHeld; A.cmdFlare |= K.bFlare;
 #if !UE_BUILD_SHIPPING
+			if (CVarFace->GetInt() > 0 && Tester && Sim->s2) Tester->Face(*Sim, A, CVarFace->GetInt()); else
 			if (static const bool bHuman = FParse::Param(FCommandLine::Get(), TEXT("AzrHuman")); bHuman && Tester) { Tester->Step(*Sim, A); static double Said = 0; if (FMath::Abs(Sim->time - Said) > 15) { Said = Sim->time; UE_LOG(LogTemp, Display, TEXT("測試代飛：%.0f 秒 %s，機體 %.0f"), Sim->time, UTF8_TO_TCHAR(Tester->note.c_str()), A.hp); } }
 #endif
 		};

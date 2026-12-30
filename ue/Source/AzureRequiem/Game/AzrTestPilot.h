@@ -25,6 +25,12 @@ public:
     if (s.m3) Stage3(*s.m3); else if (s.s2) Stage2(*s.s2);
   }
 
+  /** 拍第二關用（azr.AnzuFace）：機頭一直對著 ANZU，跟在 Keep 公尺外 */
+  void Face(Sim& s, Aircraft& a, double Keep) {
+    dt = clamp(s.time - was, 1e-3, 0.1); was = s.time; sim = &s; ac = &a; if (!s.s2 || !s.s2->hull || s.cine() || s.s2->sinking) return;
+    Vector3 to; to.subVectors(s.s2->pos, a.pos()); const double d = to.length(); Steer(to.normalize(), true); Speed(s.s2->vel.length() + clamp((d - Keep) / 10, -60, 200));
+  }
+
 private:
   Sim* sim = nullptr; Aircraft* ac = nullptr; double was = 0, dt = 1. / 60, sP = 0, sR = 0, sY = 0, thr = .5, shotAt = -9; int leg = 0;
 
