@@ -64,7 +64,7 @@ struct Play {
     if (map == "D03") { r.settings.d03Mission = true; r.settings.groundDefenses = true; }
     if (radio) radio->reset(); radio.reset(); voice.now.reset();      // 照遊戲的順序：先清無線電，再換 Sim
     if (map == "D03") { sim.reset(); setTerrainMap("D03"); ResetCity(); }
-    azr3::Random::seed(seed); sim = std::make_unique<Sim>(r); sim->empLate = true; if (sim->m3) sim->m3->keepAbove = !std::getenv("AZR_WEB");      /* 遊戲裡 Hastur 不鑽地；AZR_WEB=1＝照網頁版 */ azr3::Random::seed(seed + 1000);
+    azr3::Random::seed(seed); sim = std::make_unique<Sim>(r); sim->empLate = true; if (sim->m3) { sim->m3->keepAbove = !std::getenv("AZR_WEB"); sim->m3->stepOnce = !std::getenv("AZR_WEB"); }      /* 遊戲裡 Hastur 不鑽地、每步只移動一次；AZR_WEB=1＝照網頁版 */ azr3::Random::seed(seed + 1000);
     radio = std::make_unique<Radio>(RadioSettings()); voice.R = this; radio->audio = &voice; last = 0; digest = 1469598103934665603ull;
   }
   std::string subtitle; double subAt = 0; int subs = 0; std::string fileWas; std::string cineWas; double cineAt = 0; int wrongFrames = 0;
@@ -115,6 +115,12 @@ struct Play {
   }
   /** follow：第三關追擊到出隧道，把玩家放在 Hastur 2 秒前的位置和方向（代飛鑽不過隧道），出來後交還代飛 */
   /** human：Game/AzrTestPilot.h 的打法，不開不死、不加彈藥。AZR_LOAD=QAAM,TLS 換兩格特殊兵裝；AZR_TRACE=1 每幾秒記一行 */
+  /** 第三關各段：玩家離 Hastur 6,000 ft 以內的秒數、總秒數、最長連續在外 */
+  struct Near { double in = 0, all = 0, out = 0, worst = 0; }; std::map<std::string, Near> nearBy;
+  void Close(double dt) {
+    if (!sim->m3 || !sim->m3->hastur || !sim->m3->hastur->active() || !sim->result.empty() || !sim->player->active()) return; Near& n = nearBy[sim->m3->phase]; n.all += dt;
+    if (sim->m3->hastur->pos().distanceTo(sim->player->pos()) <= 6000 * .3048) { n.in += dt; n.out = 0; } else { n.out += dt; n.worst = std::max(n.worst, n.out); }
+  }
   std::unique_ptr<TestPilot> human; double traced = -9; Vector3 hWas;
   void Trace() {
     static const double Every = std::getenv("AZR_TRACE") ? std::atof(std::getenv("AZR_TRACE")) : 5; if (!human || !std::getenv("AZR_TRACE") || sim->time - traced < Every) return; traced = sim->time; const Aircraft& p = *sim->player; std::string s = human->note + "｜" + p.ai->note + " 血" + f1(p.hp) + " 速" + f1(p.state.speed) + " 高" + f1(p.pos().y) + " 砲" + f1(p.weapons->gunAmmo);
@@ -130,8 +136,7 @@ struct Play {
   }
   bool Step(double dt) {      // false＝這場結束
     radio->emp = sim->nukeInterference(*sim->player); radio->update(dt, *sim); Follow(); Outside(dt); HudHides(); if (sim->m3 && sim->m3->hastur) hWas = sim->m3->hastur->pos(); sim->step(dt);
-    { static const bool Once = std::getenv("AZR_ONCE") != nullptr; if (Once && sim->m3 && sim->m3->hastur && sim->m3->hastur->active() && sim->m3->hastur->pos().distanceTo(hWas) > 1.5 * sim->m3->hastur->state.speed * dt) sim->m3->hastur->pos().addScaledVector(sim->m3->hastur->state.vel, -dt); }      // 試驗用：Hastur 每一步被移動兩次（stepFlight 一次、pilot 一次），這裡扣回一次，看照設定的速度飛打不打得贏
-    Trace();
+    Trace(); Close(dt);
     if (voice.now && sim->time >= voice.now->at) { const auto fn = std::move(voice.now->f); voice.now.reset(); if (fn) fn(); }
     for (size_t i = 0; i < sim->events.size(); i++) {
       const SimEvent e = sim->events[i]; radio->onEvent(e, *sim); const std::string& t = e.type;
@@ -176,7 +181,7 @@ int main(int n, char** v) {
       if (R.sim->result.empty()) R.Bad("時間到還沒打完", "第 " + std::to_string(R.sim->wave) + " 波，剩 " + std::to_string(R.sim->enemiesOnField()) + " 架");
       for (auto& w : R.deep) for (int b = 0; b < 2; b++) { const auto& d = b ? w.second.second : w.second.first; if (d.n) R.Bad(b ? "飛機在建築裡面" : "飛機在山或海裡面", w.first + " 共 " + f1(d.n / 60.) + " 秒，最深 " + f1(d.m) + " m（" + f1(d.t) + " 秒，東 " + f1(d.x) + " 南 " + f1(d.z) + "）"); }
     } catch (const std::exception& e) { R.Bad("程式丟出錯誤", e.what()); }
-    const Sim& S = *R.sim; std::string o = "{\"map\":" + q(map) + ",\"mode\":" + q(mode) + ",\"diff\":" + q(diff) + ",\"seed\":" + std::to_string(seed) + ",\"result\":" + q(S.result) + ",\"reason\":" + q(S.resultReason) + ",\"sec\":" + f1(S.result.empty() ? S.time : S.resultTime) + ",\"wave\":" + std::to_string(S.wave) + ",\"score\":" + f1(S.score) + ",\"subs\":" + std::to_string(R.subs) + ",\"voices\":" + std::to_string(R.voice.played) + ",\"digest\":\"" + std::to_string(R.digest) + "\",\"bad\":[";
+    const Sim& S = *R.sim; std::string o = "{\"map\":" + q(map) + ",\"mode\":" + q(mode) + ",\"diff\":" + q(diff) + ",\"seed\":" + std::to_string(seed) + ",\"result\":" + q(S.result) + ",\"reason\":" + q(S.resultReason) + ",\"sec\":" + f1(S.result.empty() ? S.time : S.resultTime) + ",\"wave\":" + std::to_string(S.wave) + ",\"score\":" + f1(S.score) + ",\"subs\":" + std::to_string(R.subs) + ",\"voices\":" + std::to_string(R.voice.played) + ",\"digest\":\"" + std::to_string(R.digest) + "\",\"near\":{"; { bool first = true; for (auto& [k2, v2] : R.nearBy) { o += (first ? "" : ",") + q(k2) + ":[" + f1(v2.in) + "," + f1(v2.all) + "," + f1(v2.worst) + "]"; first = false; } } o += "},\"bad\":[";
     for (size_t i = 0; i < R.bad.size(); i++) o += (i ? "," : "") + R.bad[i]; o += "],\"log\":["; for (size_t i = 0; i < R.log.size(); i++) o += (i ? "," : "") + R.log[i]; std::printf("%s]}\n", o.c_str()); std::fflush(stdout);
   }
 }

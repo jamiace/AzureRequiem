@@ -135,19 +135,22 @@ private:
   /** 他比自己快很多、追不到時：待在他繞的圈子裡面，不追，只轉機頭，用雷射（不用算前置量）打；帶飛彈的迎面近了才射 */
   void Inside(Aircraft& h, HasturDirector& m) {
     const Vector3& p = ac->pos(); Vector3 r; r.subVectors(h.pos(), p); const double R = r.length(); r.normalize(); Vector3 c(m.center->pos()); c.y += 900; const double out = std::hypot(p.x - c.x, p.z - c.z);
-    WeaponSystem& w = *ac->weapons; const int L = Slot("TLS"); const bool on = w.laser.on; ac->cmdFlare = !ac->incoming.empty() && Danger();
-    Pick(&h, L);
-    bool low = false; Vector3 dir(r); const bool shoot = R < 4600 && !h.plasmaOn() && out < 6000;
+    WeaponSystem& w = *ac->weapons; const int L = Slot("TLS"), Q = Slot("QAAM"), S = Slot("MSL"), A4 = Slot("4AAM"); const bool beam = L >= 0; const bool on = w.laser.on; ac->cmdFlare = !ac->incoming.empty() && Danger();
+    Pick(&h, beam ? L : Q >= 0 ? Q : S >= 0 ? S : A4);
+    bool low = false; Vector3 dir(r); const bool shoot = R < (beam ? 4600 : 5500) && !h.plasmaOn() && out < 6000;
     if (!shoot && !on) { Vector3 v(h.pos()); v.addScaledVector(h.state.vel, 2).sub(c); v.y = 0; v.normalize().multiplyScalar(-800); dir.copy(c).add(v).sub(p).normalize(); if (out < 1800) dir.lerp(r, .7).normalize(); }
     for (double t = .5; t < 4; t += .5) { Vector3 q(p); q.addScaledVector(ac->state.vel, t); const double need = std::max(0., groundHeight(q.x, q.z)) + 150 - q.y; if (need > 0) { dir.y = std::max(dir.y, clamp(need / (ac->state.speed * t) + .1, .1, .8)); low = true; } } dir.normalize();
-    Vector3 los; { Vector3 rel(h.state.vel); rel.multiplyScalar(real / std::max(100., h.state.speed)).sub(ac->state.vel); los.copy(rel).addScaledVector(r, -rel.dot(r)).divideScalar(std::max(200., R)); }
+    Vector3 los; { Vector3 rel(h.state.vel); rel.multiplyScalar(real / std::max(100., h.state.vel.length())).sub(ac->state.vel); los.copy(rel).addScaledVector(r, -rel.dot(r)).divideScalar(std::max(200., R)); }
     if (!low && (shoot || on) && Off(r) < .35) Rate(los, dir); else Steer(dir, true);
     Speed(out > 4000 ? 400 : cornerSpeed(*ac->def)); if (shoot && Off(r) > .5) { ac->input.highG = true; ac->input.throttle = ac->input.brake = 1; }
-    if (shoot && !on && Off(r) < .05) ac->cmdFire = true;
+    if (beam) { if (shoot && !on && Off(r) < .05) ac->cmdFire = true; }
+    else if (shoot && w.hasLock(&h) && w.readyRails() > 0 && Flying(h) < 4 && sim->time - shotAt > .4) {      // 飛彈：他往自己這邊來、或從前面橫過才射；飛開的追不上
+      const double away = h.state.fwd.dot(r); if (R < (away < -.3 ? 3200 : away < .35 ? 2200 : 900)) { ac->cmdFire = true; shotAt = sim->time; }
+    }
     if (R < 1300) Gun(h, R); note = "圈內 " + std::to_string(int(R)) + " 偏 " + std::to_string(int(Off(r) * 57)) + (on ? " 照射" : "");
   }
   void Hunt(Aircraft& h, HasturDirector& m) {
-    if (real > 450 && Slot("TLS") >= 0) { Inside(h, m); return; }
+    if (real > 450) { Inside(h, m); return; }
     if (Danger() || ac->ai->note == "PULL UP") { note = "閃飛彈或拉起"; return; }
     Vector3 r; r.subVectors(h.pos(), ac->pos()); const double R = r.length(); r.normalize(); const Vector3& p = ac->pos();
     Vector3 lead; gunSolution(*ac, h, lead); lead.sub(p).normalize(); const double off = Off(lead), hisSpeed = h.state.speed;
