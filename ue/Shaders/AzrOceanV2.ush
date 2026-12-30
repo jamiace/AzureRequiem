@@ -1383,7 +1383,9 @@ float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float Rough, float4 L, flo
 	// 散射的上限跟著浪面走（浪背仍是暗的），白天水面幾乎不散射，只留很小的底；反光只給朝火球的浪面【提案：份量】。離線對照：tools/ue/sea_flash/near.py
 	const float E = top * (q * q / d2 * 0.3183) * (0.75 * View.PreExposure), ed = E * face * lerp(0.3, 0.05, noon), cap = lerp(1.1 * (0.03 + face), 0.015, noon);
 	const float toFire = smoothstep(0.0, 0.35, face), es = E * spec * lerp(1.0, 0.6, noon) * lerp(0.35 + 0.65 * toFire, toFire, noon);
-	const float e = min(ed / (1.0 + ed / cap) + es / (1.0 + es / knee), knee), hot = e / knee;
+	// 反光的上限也跟著浪面走：越正對火球的浪越亮，白天船前面那片才有深淺，不會每個浪都頂到同一個淡橘色（12-30，420 公尺仍有 28% 像沙）。夜裡照舊【提案】
+	const float top2 = lerp(1.0, 0.02 + 0.98 * pow(max(mirror, 1e-4), 25.0) * (1.0 - exp(-3.0 * face)), noon);
+	const float e = min(ed / (1.0 + ed / cap) + es / (1.0 + es / (knee * top2)), knee), hot = e / knee;
 	const float3 deep = tint * tint * tint, gold = float3(pow(tint.x, 1.8), pow(tint.y, 1.8), pow(tint.z, 1.8)), pale = float3(pow(tint.x, 0.6), pow(tint.y, 0.6), tint.z);
 	return lerp(lerp(deep, gold, hot * hot), pale, min(1.0, close * hot * 1.3)) * (e / View.PreExposure * lerp(0.55, 1.1, close));
 }

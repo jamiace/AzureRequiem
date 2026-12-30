@@ -27,7 +27,7 @@ def shade(g,cz,S,ex,noon,fade,new):
         # 散射和反光分開收：散射白天的上限低
         ed=E*face*(.3+(.05-.3)*noon); es=E*spec*(1+(.6-1)*noon); kd=(KN*(.03+face)+(NEWKD-KN*(.03+face))*noon)
         gate=G0+(1-G0)*sm(0.0,.35,face); gate=gate+(sm(0,.35,face)-gate)*noon; es=es*gate
-        e=ed/(1+ed/kd)+es/(1+es/knee); e=np.minimum(e,knee)
+        e=ed/(1+ed/kd)+es/(1+es/(knee*(1+(.02+.98*np.maximum(mir,1e-4)**25*(1-np.exp(-3*face))-1)*noon))); e=np.minimum(e,knee)
     else:
         e=E*(face*(.3+(.05-.3)*noon)+spec*(1+(.6-1)*noon)); e=e/(1+e/knee)
     hot=(e/knee)[...,None]; deep=tint**3; gold=tint**1.8; pale=np.array([tint[0]**.6,tint[1]**.6,tint[2]])
