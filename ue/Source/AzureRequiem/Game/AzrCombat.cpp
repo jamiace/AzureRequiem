@@ -271,6 +271,7 @@ void FAzrCombat::Hear(bool bActive)      // src/main.ts「持續音」那一段
 void FAzrCombat::Feel(double Real, bool bActive)
 {
 	const double To = bActive && Sim && Sim->player->alive && !Sim->player->incoming.empty() ? .10 : 0; Red += (To - Red) * FMath::Min(1.0, Real * (To > Red ? 30 : 6)); Flash = FMath::Max(0.0, Flash - Real * 2.6);      // 網頁的 .32 跟著嗶聲跳，只在用舊的單發警報檔時才有；現在三段循環警報，網頁也只有 .10
+	if ((Buzz -= Real) <= 0 && bActive && Sim && Sim->player->alive && !InCine()) { Buzz = .36; if (!Sim->player->incoming.empty()) Shake->Pulse(.3, .15, .11, false, FPlatformTime::Seconds()); }      // 飛彈追著自己：手把每 .36 秒震一下（main.ts:2254）
 }
 
 void FAzrCombat::Voices(const azr::sim::SimEvent& E) const      // src/main.ts dispatch() 裡的 audio.play
@@ -386,7 +387,7 @@ void FAzrCombat::Events()
 			}
 			if (const double Far = FVector::Dist(D(*E.pos), Eye); Far < 1500) { Cam->AddShake(.7 * (1 - Far / 1500)); Flash = FMath::Max(Flash, .32 * (1 - Far / 1500)); }
 		}
-		else if (T == "damage") { if (E.target == Me) { const bool bGun = E.cause == "GUN"; if (const auto L = HIT_ZONE_LABEL().find(E.part); L != HIT_ZONE_LABEL().end()) Hud.Toast("DAMAGE  " + L->second + (E.part == "cockpit" ? "  DIRECT HIT" : "")); Cam->AddShake(bGun ? .35 : 1.2); } }
+		else if (T == "damage") { if (E.target == Me) { const bool bGun = E.cause == "GUN"; if (const auto L = HIT_ZONE_LABEL().find(E.part); L != HIT_ZONE_LABEL().end()) Hud.Toast("DAMAGE  " + L->second + (E.part == "cockpit" ? "  DIRECT HIT" : "")); Cam->AddShake(bGun ? .35 : 1.2); if (bGun) Shake->Pulse(COMMON().rumbleGunHit, COMMON().rumbleGunHit, .17, false, Now); else Shake->Pulse(COMMON().rumbleMslHit, COMMON().rumbleMslHit, .55, true, Now); } }
 		else if (T == "decoyed") { if (E.by == Me) Hud.Toast("熱焰彈誘開了來襲飛彈"); }
 		else if (T == "noFire") { if (E.reason != "EMPTY" && E.reason != "RELOADING") Hud.Toast(E.reason, 1.6); }      // 沒彈、裝填中：網頁版只有聲音，兵裝清單的 --- 和百分比就看得出來
 		else if (T == "railHit") { if (E.owner == Me) Hud.Band(E.target && E.target->alive ? "HIT" : "DESTROYED", true); }
