@@ -118,7 +118,8 @@ private:
     if (leg >= 4) { Vector3 a = ahead(v * .1), b = ahead(v * .6), c = ahead(v * 1.1), w, x; w.subVectors(c, b).normalize(); x.subVectors(b, a).normalize(); w.sub(x).multiplyScalar(2); Rate(w, dir); }      // 隧道裡：連彎道的轉彎率一起帶
     else Steer(dir, true);
     const double far = p.distanceTo(T[0]);      // 算好時間：他到洞口時自己在洞口外 600 m；他進去之後 345（彎道半徑 1,800 m，再快 F-14 轉不過）
-    Speed(leg >= 4 || far < 900 ? 345 : his < 1 ? std::sqrt(345. * 345 + 2 * 12 * (far - 900)) : clamp((far - 600) / his, 190, 500)); ac->cmdFlare = false;
+    const double in = clamp(real + (R - 800) / 8, 170, 345);      // 隧道裡離他約 800 m：貼到一百多公尺，王牌難度會被他打下來；1,200 m 會被彎道擋住視線超過 15 秒，算跟丟
+    Speed(leg >= 4 || far < 900 ? in : his < 1 ? std::sqrt(345. * 345 + 2 * 12 * (far - 900)) : clamp((far - 600) / his, 190, 500)); ac->cmdFlare = false;
     note = "線 " + std::to_string(leg) + "/" + std::to_string(last) + " 離洞 " + std::to_string(int(far)) + " 目標高 " + std::to_string(int(aim.y)) + " 他還有 " + std::to_string(int(his)) + " 偏 " + std::to_string(int(100 * Off(dir)));
     Shoot(h, R, leg < 4);
   }
@@ -150,7 +151,7 @@ private:
     if (R < 1300) Gun(h, R); note = "圈內 " + std::to_string(int(R)) + " 偏 " + std::to_string(int(Off(r) * 57)) + (on ? " 照射" : "");
   }
   void Hunt(Aircraft& h, HasturDirector& m) {
-    if (real > 450) { Inside(h, m); return; }
+    if (real > 500) { Inside(h, m); return; }
     if (Danger() || ac->ai->note == "PULL UP") { note = "閃飛彈或拉起"; return; }
     Vector3 r; r.subVectors(h.pos(), ac->pos()); const double R = r.length(); r.normalize(); const Vector3& p = ac->pos();
     Vector3 lead; gunSolution(*ac, h, lead); lead.sub(p).normalize(); const double off = Off(lead), hisSpeed = h.state.speed;
