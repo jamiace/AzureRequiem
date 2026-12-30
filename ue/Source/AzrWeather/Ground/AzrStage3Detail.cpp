@@ -270,13 +270,14 @@ void AAzrStage3Detail::LoadStreet()
 void AAzrStage3Detail::StepStreet(const FVector& Eye, bool bOn, double PerM)
 {
 	int32 Budget = 2;      // 一格最多放兩批，免得一次放太多卡一下
+	const double T0 = FPlatformTime::Seconds(); int32 Put = 0, Held = 0;
 	for (FStreetCell& C : StreetCells)
 	{
 		const double Near = FMath::Sqrt(C.Box.ComputeSquaredDistanceToPoint(Eye)) * .01;
 		if (C.Slot >= 0 && Near > StreetFarM * 1.15) { StreetPole[C.Slot]->ClearInstances(); StreetGlow[C.Slot]->ClearInstances(); if (Data->Halo) StreetHalo[C.Slot]->ClearInstances(); FreeSlot.Add(C.Slot); C.Slot = -1; }
 		if (C.Slot < 0)
 		{
-			if (Near > StreetFarM || Budget <= 0) continue; Budget--;
+			if (Near > StreetFarM || (Budget <= 0 && Near > 1500)) continue; Budget--; Put++;      // 剛進關、切鏡頭：1.5 公里內的當場放齊
 			if (FreeSlot.Num() == 0)
 			{
 				const auto New = [&](UStaticMesh* M) { UInstancedStaticMeshComponent* P = Part<UInstancedStaticMeshComponent>(this, M, FVector::ZeroVector, false); P->RegisterComponent(); return P; };
@@ -296,6 +297,9 @@ void AAzrStage3Detail::StepStreet(const FVector& Eye, bool bOn, double PerM)
 		C.SizeM = Size; TArray<FTransform> X; X.SetNum(C.Num); for (int32 J = 0; J < C.Num; J++) { StreetGlow[C.Slot]->GetInstanceTransform(J, X[J], true); X[J].SetScale3D(FVector(Size)); }
 		StreetGlow[C.Slot]->BatchUpdateInstancesTransforms(0, X, true, true, true);
 	}
+	if (!UE_LOG_ACTIVE(LogAzrStage3Detail, Verbose)) return;      // -LogCmds="LogAzrStage3Detail Verbose"：看同時放著幾盞、這一格花多久
+	int32 PoleN = 0; for (const FStreetCell& C : StreetCells) if (C.Slot >= 0) { Held += C.Num; if (StreetPole[C.Slot]->IsVisible()) PoleN += C.Num; }
+	UE_LOG(LogAzrStage3Detail, Verbose, TEXT("街道路燈 新放 %d 格、放著 %d 盞（畫燈桿 %d 盞）、%.2f 毫秒"), Put, Held, PoleN, (FPlatformTime::Seconds() - T0) * 1000);
 }
 
 void AAzrStage3Detail::Tick(float DeltaSeconds)
