@@ -28,7 +28,7 @@ if __name__ == "__main__":
     if sys.argv[1] == "merge":      # merge <雲底.npy> <雲頂.npy> <輸出.png>
         from PIL import Image; from scipy import ndimage as nd; a, b = np.load(sys.argv[2]), np.load(sys.argv[3]); k = a.shape[1] // b.shape[1]; w = k; u = lambda x: nd.zoom(np.pad(x, w, "wrap"), k, order=1, grid_mode=True, mode="nearest")[w * k:-w * k, w * k:-w * k] if k > 1 else x
         Image.fromarray(np.dstack([a[0], u(b[0]), u(b[1]), a[1]])).save(sys.argv[4], compress_level=1); sys.exit()
-    pj, d3, out = sys.argv[1:4]; o = dict(n=4096, camz=610., camhi=6096., zlo=1170., zhi=1260., far=1000., farhi=3000., ns=8, dz=28., zin=-20., r0=0, r1=0, face=-1, ce=-5000., cn=-5000., band=5000., L=87100., sunaz=240.7, sunel=46.14); o.update({k: float(v) for k, v in (x.split("=") for x in sys.argv[4:])}); n = int(o["n"]); L = o["L"]; NS, DZ, Z0 = int(o["ns"]), o["dz"], o["zin"]; r0, r1 = int(o["r0"]), int(o["r1"]) or n      # r0、r1＝只算這幾列，存成 .npy（試算用）
+    pj, d3, out = sys.argv[1:4]; o = dict(n=4096, camz=610., camhi=6096., zlo=1170., zhi=1260., far=1000., farhi=3000., ns=8, dz=28., zin=-20., r0=0, r1=0, face=-1, nofine=0, ce=-5000., cn=-5000., band=5000., L=87100., sunaz=240.7, sunel=46.14); o.update({k: float(v) for k, v in (x.split("=") for x in sys.argv[4:])}); n = int(o["n"]); L = o["L"]; NS, DZ, Z0 = int(o["ns"]), o["dz"], o["zin"]; r0, r1 = int(o["r0"]), int(o["r1"]) or n      # r0、r1＝只算這幾列，存成 .npy（試算用）
     from scipy import ndimage as nd; from PIL import Image
     S = np.fromfile(d3 + "/S.u8", "u1").reshape(64, 2048, 2048); m = S > 153; has = m.any(0); f = S.astype("f4") - 153.5
     def face(rev):
@@ -36,6 +36,10 @@ if __name__ == "__main__":
     zb, zt = face(False), face(True); mean = zb[has].mean(); up = lambda a: nd.zoom(np.pad(a, 1, "wrap"), n / 2048, order=1, grid_mode=True, mode="nearest")[n // 2048:-(n // 2048), n // 2048:-(n // 2048)]
     H = up(has.astype("f4")) > .5; ZB, ZT = up(np.where(has, zb, mean)), up(np.where(has, zt, mean)); print("雲底、雲頂 m", np.percentile(zb[has], [5, 50, 95]), np.percentile(zt[has], [5, 50, 95]), flush=True); del S, m, f
     p = json.loads((lambda t: t if t.endswith("]") else t + "]")(open(pj).read().rstrip()))[0]["p"]; kr.textures(); d, names = kv.shader(); s = open(d + "/v.slang", encoding="utf-8").read()
+    if o["nofine"]:      # 抬頭看的三層小團（50～260 m，立體的）不烤進平面圖：斜著看會被拉成長條。AzrCloudPass.usf 的 AzrP_OldUp 照原式現算、乘回去（離線：三層乘回去和原式相關 1.00）
+        f, t = d + "/AzrSkyKit.ush", open(d + "/AzrSkyKit.ush", encoding="utf-8").read()
+        for w in ("nearSky += mk * lerp(0.35", "nearSky += fk * 0.42 * (0.52 - u1)", "nearSky += uk * 0.9 * (0.47 - u1)"): assert t.count(w) == 1, w; t = t.replace(w, w.replace("nearSky", "fineSky"))
+        open(f, "w", encoding="utf-8").write(t)
     s = s.replace("RWStructuredBuffer<float> OutV;", "RWStructuredBuffer<float> OutV; StructuredBuffer<float> Pz;").replace("E[1] + (float(id.y) + 0.5) * E[2]", "Pz[id.x]"); assert "Pz[id.x]" in s
     s = s.replace("OutV[q] = e; OutV[q + 1] = e > 0.0 ? a : 0.0;", "OutV[q] = a; OutV[q + 1] = e;"); open(d + "/p.slang", "w", encoding="utf-8").write(s)
     E = np.zeros(260, "f4"); a, e = np.radians(o["sunaz"]), np.radians(o["sunel"]); E[:11] = [1, 0, 0, o["camz"], o["far"], np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e), o["camhi"], o["zlo"], o["zhi"]]; E[140:140 + len(names)] = [p.get("CloudRealKit" + k, kr.KIT.get(k, 0.)) for k in names]
