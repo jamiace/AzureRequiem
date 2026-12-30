@@ -3,7 +3,7 @@
  *   1. 隧道中心線（src/world/d03Tunnels.ts，含其他國道、快速道路的隧道）
  *   2. 地面與艦艇單位：直接跑網頁版的 d03Ground(0)（要真的地形、水面、建築資料，才會放在同樣的位置）
  * 用法：AZR_ASSETS=<素材包的 assets> node tools/ue/run-ts.mjs tools/ue/export-s3-data.ts
- *   素材包：R2 私人空間 azr-private 的 stage3/web_assets_1230.tar.gz（不進 repo）
+ *   素材包：共用資料夾 Azure_Requiem/雲端素材_一二三關/web_assets_1230.tar.gz（不進 repo；R2 只放遊戲安裝檔）
  */
 import './stub-browser';
 import * as fs from 'fs';
