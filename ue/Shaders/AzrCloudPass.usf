@@ -815,7 +815,7 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 		[branch] if (fl > 2.0 * AZRP_OLDPX) { [unroll] for (int k = 0; k < 4; k++) h += 0.25 * VolHi.SampleLevel(HiSmp, AzrVol_Uvw(qs + float3(d.xy * (fl * (0.25 * float(k) - 0.375)), 0.0)).xy, hl); } else h = VolHi.SampleLevel(HiSmp, AzrVol_Uvw(qs).xy, hl);
 		const float side = smoothstep(60.0, 180.0, h.a * AZRV_H + AZRV_Z0 - z) * smoothstep(1400.0, 1550.0, z);      // 比雲頂低 60～180 m＝雲塔、雲堆的側面：雲頂那張平面圖往下投會變一條條直紋，改讀立體的那份（最多比平面圖亮兩成：立體的很粗，低處會混到稀薄雲邊的亮色，變成一小點白）。1,400 m 以下是平的雲海，上面常飄著一小片薄雲，「雲頂」是那片的，不能算側面，不然雲海上會出現一灘灘硬邊的水
 		// 人在雲裡面：前面幾百公尺的雲不是一個面，平面圖水平看過去會變成一根根直條（飛行影片第 9 秒）。近的、又平著看或已經在雲面底下深處的，改讀立體的那份
-		const float nr = 1.0 - smoothstep(150.0, 500.0, dm), nf = (1.0 - smoothstep(1500.0, 4000.0, dm)) * (1.0 - smoothstep(0.15, 0.45, abs(d.z))), mapk = (1.0 - nf) * (1.0 - nr * smoothstep(60.0, 160.0, s0));      // 平著看的放寬到 1.5～4 公里：500 公尺外的雲堆側面也會變成一塊方方的，還會有細點
+		const float nr = 1.0 - smoothstep(150.0, 500.0, dm), nf = lerp(1.0 - smoothstep(1500.0, 4000.0, dm), nr, w.x) * (1.0 - smoothstep(0.15, 0.45, abs(d.z))), mapk = (1.0 - nf) * (1.0 - nr * smoothstep(60.0, 160.0, s0));      // 平著看的放寬到 1.5～4 公里：500 公尺外的雲堆側面也會變成一塊方方的，還會有細點；從下面看雲底不放寬，那裡的紋路要留著
 		float up = 1.0; [branch] if (w.x > 0.0) up = AzrP_OldUp(AzrVol_Q(q), pl);
 		// 天光的顏色照當時的算式量的（kit_render 跑 AzrKit_Media，雷雨 14:30）：雲底幾乎是灰的，1,170～1,260 m 以上（換成從高空看的那一套）偏藍
 		float av = a * a; [branch] if (mapk < 1.0) { const float gl = VolHi.SampleLevel(HiSmp, u.xy, 5.0).g; av = lerp(av, min(av, 1.15 * gl * gl), (1.0 - w.x) * smoothstep(1170.0, 1260.0, z)); }      // 立體的那份在平的雲頂附近偏亮（混到雲外），近處用它時不要比附近 340 m 的平面圖平均亮太多，不然剛出雲頂時腳下亮一塊
