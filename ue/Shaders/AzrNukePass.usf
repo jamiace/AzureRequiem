@@ -123,8 +123,8 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 	}
 	if (T > 0.996) discard;
 	const float mist = dist + (deep / (1.0 - T) + 0.5) * st * Scale.x;      // 水霧真正在的距離；殼的距離比它近，拿殼去比，會畫到雲牆前面
-	a = K0.x * (1.0 - T) * AzrN_S(0.0, 0.35, nd) * AzrN_S(300.0, 5000.0, dist);      // 快撲到鏡頭時先淡掉，不要整張蓋白
-	const float li = lit / (1.0 - T), fi = fire / (1.0 - T); c = 0.62 * AzrN_Steam(li * li, fi * (0.7 + 1.1 * fi) / (1.0 + Scale.x * Scale.x / 2.5e8), 1.0) * float3(1.0, 0.80, 0.60);      // 圈越大離火越遠，照到的火光越弱
+	a = K0.x * (1.0 - T) * AzrN_S(0.05, 0.60, nd) * AzrN_S(300.0, 5000.0, dist);      // 快撲到鏡頭時先淡掉，不要整張蓋白
+	const float li = lit / (1.0 - T), fi = fire / (1.0 - T); c = 0.62 * AzrN_Steam(li * li, fi * (0.7 + 1.1 * fi) / (1.0 + Scale.x * Scale.x / 2.5e8), 1.0);      // 圈越大離火越遠，照到的火光越弱
 #elif AZRN_KIND == K_RING
 	// 薄雲凝成的環：沿著圈拉長的絲、有厚有薄、有的地方斷開，外緣撕破、內側慢慢淡掉（照 Castle Bravo 第 36.6 秒）
 	const float R = Scale.x, wy = Scale.y, wr = Scale.z; const float3 dl = float3(-V.y, -V.z, V.x), p0 = float3(I.P.x * R, I.P.y * wy, I.P.z * R);
@@ -156,7 +156,7 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 	// 白色半圓：最外緣一道亮邊，往內是有厚度的一層霧，貼海那一段最濃（導演 12-29 准的第 4 項）
 	// 不是玻璃泡泡：被壓緊的濕空氣凝成一片片水氣，有的地方厚有的地方幾乎沒有，破成一塊塊；最外緣也是霧，不是一條細白線（協調者 12-29）
 	const float big = AzrN_N3(I.P.xyz * 3.1 + float3(0.0, K0.y * 0.10, 0.0)) * 0.6 + AzrN_N3(I.P.xyz * 7.3 + K0.y * 0.12) * 0.4, vap = AzrN_S(0.34, 0.68, big), wisp = AzrN_N3(I.P.xyz * 19.0 - float3(0.0, K0.y * 0.25, 0.0)) * 0.6 + AzrN_N3(I.P.xyz * 43.0) * 0.4, mist = vap * (0.35 + 0.9 * wisp * (0.5 + n));
-	a = K0.x * ((0.62 * exp(-edge / 0.020) * lerp(0.85, 1.25, vap) + 0.52 * exp(-edge / 0.110) * (0.20 + 1.10 * mist) + 0.24 * exp(-edge / 0.45) * mist) * AzrN_S(0.0, 0.004 + 0.020 * n, edge + 0.002) + 0.02 + AzrN_S(0.32, 0.0, I.P.y) * 0.42 * (0.4 + mist) * n) * AzrN_S(-0.01, 0.06, I.P.y); c = lerp(0.62 * AzrN_Steam(0.5, 0.5, 1.0), lerp(float3(1.06, 1.05, 1.03), float3(1.16, 0.93, 0.66), 0.30 * K0.z), AzrN_S(0.05, 0.45, I.P.y));      // 貼海那一段和水霧環受一樣的光：不然低空看是水霧上面一塊白方塊。上面的半圓照舊是白的。      // 水氣被裡面的火照亮，帶一點金，還是白的【提案】
+	a = K0.x * ((0.62 * exp(-edge / 0.020) * lerp(0.85, 1.25, vap) + 0.52 * exp(-edge / 0.110) * (0.20 + 1.10 * mist) + 0.24 * exp(-edge / 0.45) * mist) * AzrN_S(0.0, 0.004 + 0.020 * n, edge + 0.002) + 0.02 + AzrN_S(0.32, 0.0, I.P.y) * 0.42 * (0.4 + mist) * n) * AzrN_S(-0.01, lerp(0.60, 0.06, AzrN_S(1500.0, 5000.0, eye.z * 0.01 + I.P.y * Scale.y)), I.P.y); c = lerp(0.62 * AzrN_Steam(0.5, 0.5, 1.0), lerp(float3(1.06, 1.05, 1.03), float3(1.16, 0.93, 0.66), 0.30 * K0.z), AzrN_S(0.05, 0.45, I.P.y));      // 貼海那一段和水霧環受一樣的光：不然低空看是水霧上面一塊白方塊。上面的半圓照舊是白的。鏡頭低的時候（比爆心高不到 1,500 公尺）上半被雲底切掉，剩下的亮邊像兩根直柱，所以下面那截慢慢淡掉；從高處看不變【提案】      // 水氣被裡面的火照亮，帶一點金，還是白的【提案】
 	 a = min(a, 0.95);
 #else
 	const float r = dot(I.P.xy, I.P.xy);

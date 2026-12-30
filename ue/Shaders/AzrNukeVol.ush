@@ -26,7 +26,7 @@ float NvStem(FNv N, float3 p)
 // 火牆：貼著海往外衝的一圈，截面是會往前翻的圓滾，後面拖一層矮矮的餘火；g（0～1）讓前緣有的跑得遠、有的落後
 float NvSurge(FNv N, float r, float z, float R, float g, float g2)
 {
-	if (N.surgeR < 0.05) return 9.0; const float b = N.surgeH * (0.24 + 0.92 * g), qx = r - R, qz = (z - b * 0.80) * (z < b * 0.80 ? 1.15 : 1.0); const float roll = sqrt(qx * qx * (qx < 0.0 ? 0.16 : 1.0) + qz * qz) - b;      // 腳往裡面捲，不是一面直牆；裡面那側是長長的緩坡
+	if (N.surgeR < 0.05) return 9.0; const float b = N.surgeH * (0.24 + 0.92 * g), qx = r - R + max(z - b * 0.10, 0.0), qz = (z - b * 0.80) * (z < b * 0.80 ? 0.6 : 1.0); const float roll = sqrt(qx * qx * (qx < 0.0 ? 0.16 : 1.0) + qz * qz) - b;      // 前面是斜的：貼海那裡衝在最前、越高越往後倒，從旁邊看才不是一刀切（12-30）；裡面那側是長長的緩坡
 	const float skirt = N.surgeH * 0.8 * exp(-r / max(N.surgeR * 0.16, 0.05)); return NvMin(roll, max(z - skirt - N.surgeH * (1.3 * (g2 - 0.62) - 0.9 * NvS(0.6, 0.25, r / R)), r - R + b * 0.35 + 0.9 * max(z, 0.0)), 0.10) * 0.7;      // 餘火的外緣跟著高度往裡退；直的話從旁邊看就是一刀切（12-30）
 }
 // 疙瘩：圓鼓鼓往外、縫是細的（花椰菜）。o＝幾層
