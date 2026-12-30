@@ -12,6 +12,7 @@
 #include "Core/AzrDuskKeys.h"
 #include "Core/AzrSkyVariation.h"
 #include "Core/AzrSunMoon.h"
+#include "Core/AzrTakeoff.h"
 #include "Core/AzrWeatherParams.h"
 #include "AzrWeatherDirector.generated.h"
 
@@ -30,6 +31,9 @@ class UTextureRenderTarget2D;
 class UMaterialInstanceDynamic;
 
 class UPointLightComponent;
+
+/** 上層雲用哪一種（azr.CloudHigh 0～3）；陰雨那份天空帶小數＝加厚幾倍（AzrCloudVolHigh.ush 的 AZRH_MID_THICK）。畫雲、雲影圖、海、島都要用這一個 */
+AZRWEATHER_API float AzrHighKind();
 
 UCLASS(Config = Game)
 class AZRWEATHER_API AAzrWeatherDirector : public AActor
@@ -321,6 +325,7 @@ private:
 	// 核彈推開雲（AzrCloudNuke.cpp）
 	struct FCloudNuke { double East, North, Alt, Age; };      // 世界座標（m）。洞和蕈狀雲都固定在爆心，雲從旁邊飄過去（同網頁版 cloudBlast.ts 的 worldXZ）
 	TArray<FCloudNuke, TInlineAllocator<3>> CloudNukes;      // [0]＝最新的
+	double LowCloudUpM = 0.0;      // 這份天空的低雲整片移高了幾公尺，要跟 FAzrCloudInputs::LookUp 同一個數字；推雲的高度跟著移（NukeHole 的 up）
 	FVector4f DisA[2], DisB[2], DisFireAt, DisFire;
 	float BlastDust = 0.f;      // 核爆時空氣裡的塵土把火光散到整片天空多少
 	FVector2f BlastEn = FVector2f(0.f, 0.f);      // 火光裡閃光、火球各多少（引擎那盞燈用）
@@ -364,6 +369,9 @@ private:
 	double LastTrueSunHaze = -1.0, LastTrueSunDayHaze = -1.0, LastTrueSunClear = -1.0, LastTrueSunTwilight = -1.0, LastTrueSunOzone = -1.0, LastTrueSunSet = -1.0, LastTrueSunSetViolet = -1.0, LastTrueSunDisc = -1.0;
 	float LastAirShadow = -1.f;
 	FLinearColor TrueSunLid[6] = {};      // 只給低雲的光（azrw::TrueSunLight::lid）
+	double StormSeaWas[6] = {};      // 換成陰雨之前的海（ChooseSky）
+	FLinearColor StormFog = FLinearColor::Black;      // 陰雨：遠處化進去的那片灰（nits，RenderClouds 用）
+	void StepStormRain(const FVector4f& Lid, const FVector4f& Sky); FVector RainVel = FVector::ZeroVector, RainCamWas = FVector::ZeroVector, RainDrift = FVector::ZeroVector; bool bRainWas = false;      // 陰雨的雨絲
 	FLinearColor TrueSunSkyE = FLinearColor::Black;      // 天空照在水平面上的照度（lux）
 	int32 OrigMsHQ = -1, OrigMsSamples = -1;
 	FLinearColor LastSunCloudK = FLinearColor(-1, -1, -1), LastMoonCloudK = FLinearColor(-1, -1, -1);
