@@ -320,15 +320,19 @@ void AAzrStage3Detail::Tick(float DeltaSeconds)
 		{
 			const FVector4& F = Data->Fires[I]; if (ConfDmg < F.W) continue; const FVector P = Data->ConferenceCm * .01 + FVector(F.X, F.Y, F.Z * (1 - .86 * ConfK));
 			const double Size = Data->FireSize.IsValidIndex(I) ? Data->FireSize[I] : 1.5, Dens = FMath::Min(1.0, (ConfDmg - F.W) * 4 + .35);
-			// 開關（預設關＝照網頁版：一直從五個定點往上冒，倒了以後是幾根圓頭柱子）。開：倒了以後每一處 5 秒換一個位置，一團只有一種灰（三團裡一團中灰），再加一層貼著地的薄煙蓋住整片瓦礫【提案】
-			const double Sp = Boom->Sim.neutral ? ConfK : 0, Now = Boom->Sim.clock + I * 1.7, Slot = FMath::FloorToDouble(Now / 5), A = azrw::fx::Sim::CellHash(I * 35.0, 0, 0, Slot) * UE_DOUBLE_TWO_PI, Rad = Sp * FMath::Sqrt(azrw::fx::Sim::CellHash(0, I * 35.0, 0, Slot));
-			const double GroundZ = Data->ConferenceCm.Z * .01, Jit = 9 * Sp; const FVector Mid = FMath::Lerp(P, FVector(Data->ConferenceCm.X * .01, Data->ConferenceCm.Y * .01 - 15, FMath::Min(P.Z, GroundZ + 2)), Sp);      // 煙往東飄，出煙的中心往西讓 15 公尺；瓦礫東西約 190、南北約 120 公尺
-			Boom->Sim.bld = true; if (Sp > .5) Boom->Sim.tone = FMath::Fmod(Slot + I * 2, 3.0) < .5 ? 1 : 0;
-			Boom->Sim.SmokeColumn({Mid.X + 46 * Rad * FMath::Cos(A) + Jit * FMath::FRandRange(-1.0, 1.0), Mid.Y + 74 * Rad * FMath::Sin(A) + Jit * FMath::FRandRange(-1.0, 1.0), Mid.Z}, Size * FMath::Lerp(1.0, FMath::FRandRange(.5, 1.0), Sp), DeltaSeconds, Dens, true);
-			if (Sp > .5 && FMath::FRand() < DeltaSeconds * .9)      // 貼地：一次排成一長條、同一種灰，疊成連著的薄煙，不是一顆一顆
+			// 開關（預設關＝照網頁版：一直從五個定點往上冒，倒了以後是幾根圓頭柱子）。開：倒了以後改從散在整片瓦礫上的 15 處冒，每 6 秒換一下位置，一片一片同一種灰（三片裡一片中灰），再加一層貼著地的薄煙蓋住瓦礫【提案】
+			Boom->Sim.bld = true; using FSim = azrw::fx::Sim; const auto Rnd = [](double A, double B) { return A + (B - A) * FMath::FRand(); };
+			if (!Boom->Sim.neutral || ConfK <= .5) Boom->Sim.SmokeColumn({P.X, P.Y, P.Z}, Size, DeltaSeconds, Dens, true);
+			else
 			{
-				const double A2 = FMath::FRand() * UE_DOUBLE_TWO_PI, R2 = FMath::Sqrt(FMath::FRand()), Dir = FMath::FRand() * UE_DOUBLE_TWO_PI; const FVector2D C(Data->ConferenceCm.X * .01 + 58 * R2 * FMath::Cos(A2), Data->ConferenceCm.Y * .01 - 12 + 90 * R2 * FMath::Sin(A2));
-				for (int32 J = -2; J <= 2; J++) Boom->Sim.Emit(azrw::fx::Smoke, {C.X + J * 13 * FMath::Cos(Dir), C.Y + J * 13 * FMath::Sin(Dir), GroundZ + 3}, {.6 * FMath::Cos(Dir), .6 * FMath::Sin(Dir) + 1.2, FMath::FRandRange(.1, .5)}, FMath::FRandRange(12.0, 18.0), FMath::FRandRange(16.0, 24.0), FMath::FRandRange(44.0, 64.0), 1, 1, 1, FMath::FRandRange(.2, .32), .2, .06);
+				const FVector Mid = Data->ConferenceCm * .01; const int32 Q = I + 5 * FMath::RandHelper(3); const double Now = Boom->Sim.clock, Slot = FMath::FloorToDouble((Now + Q * 1.3) / 6), H1 = FSim::CellHash(Q * 35.0, 0, 0, Slot), H2 = FSim::CellHash(0, Q * 35.0, 0, Slot);
+				const double A = Q * 2.39996 + H1 * .9, Rad = FMath::Sqrt((Q + .5) / 15) * (.85 + .3 * H2); Boom->Sim.tone = FMath::Fmod(FMath::FloorToDouble(Now / 6) + Q / 5, 3.0) < .5 ? 1 : 0;      // 煙往東飄，出煙的中心往西讓 15 公尺；瓦礫東西約 190、南北約 120 公尺
+				Boom->Sim.SmokeColumn({Mid.X + 50 * Rad * FMath::Cos(A) + Rnd(-6, 6), Mid.Y - 15 + 80 * Rad * FMath::Sin(A) + Rnd(-6, 6), Mid.Z + 4}, Size * .55 * (.6 + .8 * H2) * Rnd(.8, 1.2), DeltaSeconds * 2.2, Dens * (Boom->Sim.tone ? 1 : .5), true);
+				if (FMath::FRand() < DeltaSeconds * 1.1)      // 貼地：一次排成一長條、同一種灰，疊成連著的薄煙，不是一顆一顆
+				{
+					const double A2 = Rnd(0, UE_DOUBLE_TWO_PI), R2 = FMath::Sqrt(FMath::FRand()), Dir = Rnd(0, UE_DOUBLE_TWO_PI), Cx = Mid.X + 16 + 50 * R2 * FMath::Cos(A2), Cy = Mid.Y + 22 + 80 * R2 * FMath::Sin(A2);
+					for (int32 J = -2; J <= 2; J++) Boom->Sim.Emit(azrw::fx::Smoke, {Cx + J * 13 * FMath::Cos(Dir), Cy + J * 13 * FMath::Sin(Dir), Mid.Z + 12}, {.6 * FMath::Cos(Dir), .6 * FMath::Sin(Dir) + 1.2, Rnd(.1, .5)}, Rnd(12, 18), Rnd(20, 28), Rnd(48, 68), 1, 1, 1, Rnd(.16, .28), .2, .06);
+				}
 			}
 			Boom->Sim.tone = -1;
 			Boom->Sim.bld = false;
