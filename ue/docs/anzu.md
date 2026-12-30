@@ -17,7 +17,7 @@
 
 測試用的主控台變數：`azr.AnzuStage`（search、reveal、1～4、end：第 6 秒跳段）、`azr.AnzuKill 3+7`（那幾個部件當作已經打掉）、`azr.AnzuEye 前,右,上`（公尺，鏡頭掛在 ANZU 旁邊）。
 
-`azr.AnzuStage` 前面加 `nocine+` 就不看 15 秒的現身演出（演出中機身照全新的畫，不拖煙）；`nocine+4+end`＝第四階段打下來，看墜落。`azr.AnzuFace 2200`＝代飛時機頭一直對著 ANZU、跟在 2,200 公尺外（配 `skip 500 seebeam` 拍得到充能到開火；0＝不管）。清掉變數要寫 `azr.AnzuEye ""`，不寫引號只會印出現在的值。
+`azr.AnzuStage` 前面加 `nocine+` 就不看 15 秒的現身演出（演出中機身照全新的畫，不拖煙）；`nocine+4+end`＝第四階段打下來，看墜落。`azr.AnzuFace 2200`＝代飛時跟在 ANZU 後下方 2,200 公尺、平行飛（配 `skip 1500 seebeam` 拍得到充能到開火；0＝不管）。清掉變數要寫 `azr.AnzuEye ""`，不寫引號只會印出現在的值。
 雲端連拍（`-AzrTestCmd`）：`run` 前面加一行 `skip 秒 [beam／aim／fire／sink]`，先不畫、直接走到那一刻。一定要加 `-AzrTestStep=0.4`，不然每輪開頭的黑幕要好幾十格才退。一格走超過 0.1 秒時，帶著機身速度的煙會跑到機身前面，那是拍法造成的。
 
 ## 素材（不進 repo）
