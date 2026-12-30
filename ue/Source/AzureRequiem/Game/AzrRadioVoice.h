@@ -15,8 +15,8 @@ public:
 	bool Load();
 	bool HasPack() const { return Lines.Num() > 0; }
 	void Speaker(UAzrFlightSound* S);
-	/** 每格叫：這一段播完了就通知無線電說下一句 */
-	void Tick();
+	/** 每格叫：這一段播完了就通知無線電說下一句。沒有音效裝置（或 -nosound）時沒人會回報播完，照錄音的長度算 */
+	void Tick(double Dt);
 	virtual bool hasRecording(const std::string& File) const override { return Find(File) != nullptr; }
 	virtual double duration(const std::string& File) const override { const FLine* L = Find(File); return L ? L->Sec : 0; }
 	virtual bool play(const std::string& File, double Vol, double Glitch, std::function<void()> OnEnd) override;
@@ -28,5 +28,5 @@ public:
 private:
 	struct FLine { int64 At; int32 Size; double Sec; }; const FLine* Find(const std::string& File) const;
 	void Send();
-	TMap<FString, FLine> Lines; TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> Pack; TWeakObjectPtr<UAzrFlightSound> Sound; azrsnd::VoiceWant Want; std::function<void()> End;
+	TMap<FString, FLine> Lines; TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> Pack; TWeakObjectPtr<UAzrFlightSound> Sound; azrsnd::VoiceWant Want; std::function<void()> End; double Left = 0;
 };

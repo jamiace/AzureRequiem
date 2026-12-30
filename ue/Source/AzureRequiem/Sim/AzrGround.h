@@ -1,6 +1,5 @@
 // src/game/Ground.ts：地面與艦艇單位（防空砲、SAM 發射車、我方 DDG-1000 艦艇；Stingray 的部件也是 GroundUnit）
 //   只有宣告（實作待寫：約 220 行）。單位沿用 Aircraft（不放進 sim.aircraft、不跑飛行物理）
-//   第三關用的 forceTarget／ysReach／m3Center、hasturDodges 分支：C++ 版省略（第一、二關永遠不成立）
 #pragma once
 #include "AzrAircraft.h"
 
