@@ -35,7 +35,7 @@ namespace
 	const TCHAR* StreetFile = TEXT("AzrWeather/Stage3Data/stage3_street_lamps.bin");
 	const TCHAR* const WarmLamp = TEXT("第三關路燈");
 	const TCHAR* const WarmChunk = TEXT("第三關倒塌的碎片");
-	constexpr double PoleCm = 1800, PoleCullCm = 400000, LampCellM = 1000, HaloM = 2.6, HaloFarM = 1500, StreetPoleM = 2200, StreetFarM = 4500;      // 燈桿 18 m；4 km 外燈桿不到一個像素，不畫【提案】
+	constexpr double PoleCm = 1800, PoleCullCm = 400000, LampCellM = 1000, HaloM = 2.6, HaloFarM = 1500, StreetPoleM = 2200, StreetFarM = 4500, OwnSizeM = 900;      // 燈桿 18 m；4 km 外燈桿不到一個像素，不畫【提案】
 
 	template <class T> T* Part(AActor* Owner, UStaticMesh* Mesh, const FVector& At, bool bShadow)
 	{
@@ -226,6 +226,9 @@ void AAzrStage3Detail::DrawChunks()
 }
 
 // 路燈的光點：畫面上至少約兩個像素寬，遠處才看得到一整排；一個像素大到 6～20 公尺時縮掉（網頁同一個距離，之後只剩路面的光圈）。每 1 公里一批，大小差一成二才改
+/** 這盞燈的光點多大（公尺）：真的燈頭大小，遠到不滿一個多像素就放大到剛好看得見 */
+static double OwnSize(const FVector& At, const FVector& Eye, double PerM, double MinM) { return FMath::Max(MinM, FVector::Dist(At, Eye) * .01 * PerM * 1.2); }
+
 void AAzrStage3Detail::StepLamps(bool bWarm)
 {
 	if (Glow.Num() == 0) return;
@@ -241,12 +244,12 @@ void AAzrStage3Detail::StepLamps(bool bWarm)
 	const FVector Eye = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector; const double PerM = 2 * FMath::Tan(FMath::DegreesToRadians((PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 60) / 2)) / FMath::Max(1.0, V.X);
 	for (int32 I = 0; I < Cells.Num(); I++)
 	{
-		FLampCell& C = Cells[I]; const double Near = FMath::Sqrt(C.Box.ComputeSquaredDistanceToPoint(Eye)) * .01, Px = Near * PerM;      // 照這一批最近的那盞算；照中心算的話，眼前的燈會變成一顆大菱形
+		FLampCell& C = Cells[I]; const double Near = FMath::Sqrt(C.Box.ComputeSquaredDistanceToPoint(Eye)) * .01, Px = FMath::Max(Near, FVector::Dist(Eye, C.Box.GetCenter()) * .01) * PerM; const bool bOwn = Near < OwnSizeM;      // 近的一批一盞一盞照自己的距離算：整批同一個大小的話，不是眼前的變成大菱形，就是幾百公尺外的小到看不見
 		const double Size = FMath::Max(Near < 300 ? .35 : .6, Px) * (1 - FMath::SmoothStep(6.0, 20.0, Px)); const bool bShow = (bOn && Size > .05) || (bWarm && I == 0);
 		if (Halo.IsValidIndex(I)) Halo[I]->SetVisibility((bOn && Near < HaloFarM) || (bWarm && I == 0));
-		Glow[I]->SetVisibility(bShow); if (!bShow || (C.SizeM > 0 && FMath::Abs(Size - C.SizeM) < .12 * C.SizeM)) continue;
-		TArray<FTransform> X; X.Reserve(C.Lamps.Num()); C.SizeM = Size;
-		for (int32 J : C.Lamps) { const bool bOut = RegionLamps.ContainsByPredicate([&](const TArray<int32>& Q) { return RegionK[int32(&Q - RegionLamps.GetData())] > 0 && Q.Contains(J); }); X.Add(FTransform(FQuat::Identity, LampHead[J], FVector(bOut ? .001 : Size))); }
+		Glow[I]->SetVisibility(bShow); if (!bShow || (bOwn ? C.SizeM > 0 && (I + GFrameCounter) % 8 != 0 : C.SizeM > 0 && !C.bOwn && FMath::Abs(Size - C.SizeM) < .12 * C.SizeM)) continue;
+		TArray<FTransform> X; X.Reserve(C.Lamps.Num()); C.SizeM = Size; C.bOwn = bOwn;
+		for (int32 J : C.Lamps) { const bool bOut = RegionLamps.ContainsByPredicate([&](const TArray<int32>& Q) { return RegionK[int32(&Q - RegionLamps.GetData())] > 0 && Q.Contains(J); }); X.Add(FTransform(FQuat::Identity, LampHead[J], FVector(bOut ? .001 : bOwn ? OwnSize(LampHead[J], Eye, PerM, .35) : Size))); }
 		Glow[I]->BatchUpdateInstancesTransforms(0, X, true, true, true);
 	}
 	StepStreet(Eye, bOn, PerM); if (bWarm) FAzrPrewarm::Get().Mark(WarmLamp);
@@ -283,7 +286,7 @@ void AAzrStage3Detail::StepStreet(const FVector& Eye, bool bOn, double PerM)
 				const auto New = [&](UStaticMesh* M) { UInstancedStaticMeshComponent* P = Part<UInstancedStaticMeshComponent>(this, M, FVector::ZeroVector, false); P->RegisterComponent(); return P; };
 				FreeSlot.Add(StreetPole.Add(New(Data->Pole))); StreetGlow.Add(New(Data->Glow)); if (Data->Halo) StreetHalo.Add(New(Data->Halo));
 			}
-			C.Slot = FreeSlot.Pop(); C.SizeM = .3; TArray<FTransform> P, G, A;
+			C.Slot = FreeSlot.Pop(); C.SizeM = .3; C.bOwn = false; TArray<FTransform> P, G, A;
 			for (int32 J = 0; J < C.Num; J++)
 			{
 				const FStreetLamp& L = Street[C.First + J]; const double H = L.H * .1; const FQuat Q(FVector::UpVector, L.Yaw / 256. * UE_DOUBLE_TWO_PI);
@@ -292,9 +295,9 @@ void AAzrStage3Detail::StepStreet(const FVector& Eye, bool bOn, double PerM)
 			}
 			StreetPole[C.Slot]->AddInstances(P, false); StreetGlow[C.Slot]->AddInstances(G, false); if (Data->Halo) StreetHalo[C.Slot]->AddInstances(A, false);
 		}
-		const double Px = Near * PerM, Size = FMath::Max(Near < 300 ? .3 : .5, Px) * (1 - FMath::SmoothStep(StreetFarM * .7, StreetFarM, Near)); const bool bShow = bOn && Size > .05;
-		StreetPole[C.Slot]->SetVisibility(Near < StreetPoleM); if (Data->Halo) StreetHalo[C.Slot]->SetVisibility(bOn && Near < HaloFarM); StreetGlow[C.Slot]->SetVisibility(bShow); if (!bShow || FMath::Abs(Size - C.SizeM) < .12 * C.SizeM) continue;
-		C.SizeM = Size; TArray<FTransform> X; X.SetNum(C.Num); for (int32 J = 0; J < C.Num; J++) { StreetGlow[C.Slot]->GetInstanceTransform(J, X[J], true); X[J].SetScale3D(FVector(Size)); }
+		const double Px = FMath::Max(Near, FVector::Dist(Eye, C.Box.GetCenter()) * .01) * PerM, Size = FMath::Max(Near < 300 ? .3 : .5, Px) * (1 - FMath::SmoothStep(StreetFarM * .7, StreetFarM, Near)); const bool bShow = bOn && Size > .05;
+		StreetPole[C.Slot]->SetVisibility(Near < StreetPoleM); if (Data->Halo) StreetHalo[C.Slot]->SetVisibility(bOn && Near < HaloFarM); StreetGlow[C.Slot]->SetVisibility(bShow); const bool bOwn = Near < OwnSizeM; if (!bShow || (bOwn ? C.bOwn && (C.Slot + GFrameCounter) % 8 != 0 : !C.bOwn && FMath::Abs(Size - C.SizeM) < .12 * C.SizeM)) continue;
+		C.SizeM = Size; C.bOwn = bOwn; TArray<FTransform> X; X.SetNum(C.Num); for (int32 J = 0; J < C.Num; J++) { StreetGlow[C.Slot]->GetInstanceTransform(J, X[J], true); X[J].SetScale3D(FVector(bOwn ? OwnSize(X[J].GetLocation(), Eye, PerM, .3) : Size)); }
 		StreetGlow[C.Slot]->BatchUpdateInstancesTransforms(0, X, true, true, true);
 	}
 	if (!UE_LOG_ACTIVE(LogAzrStage3Detail, Verbose)) return;      // -LogCmds="LogAzrStage3Detail Verbose"：看同時放著幾盞、這一格花多久

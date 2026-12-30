@@ -69,11 +69,11 @@ private:
 	void LoadStreet();
 	void StepStreet(const FVector& Eye, bool bOn, double PerM);
 	/** 路燈：每一盞的燈桿、燈頭位置（公分）；1 公里一批的光點現在多大；每一段橋有哪幾盞、那一段現在倒幾成 */
-	struct FLampCell { TArray<int32> Lamps; FBox Box = FBox(ForceInit); double SizeM = 0; };
+	struct FLampCell { TArray<int32> Lamps; FBox Box = FBox(ForceInit); double SizeM = 0; bool bOwn = false; };
 	TArray<FTransform> LampAt; TArray<FVector> LampHead; TArray<FLampCell> Cells; TArray<TArray<int32>> RegionLamps; TArray<double> RegionK;
 	/** 街道的路燈（二十多萬盞）：每盞 8 bytes 放在電腦記憶體，飛近才把那 1 公里的燈桿、燈頭放出來，飛遠就收掉 */
 	struct FStreetLamp { uint16 N, E; int16 Z; uint8 Yaw, H; };
-	struct FStreetCell { int32 N, E, First, Num; FBox Box; double SizeM = 0; int32 Slot = -1; };
+	struct FStreetCell { int32 N, E, First, Num; FBox Box; double SizeM = 0; int32 Slot = -1; bool bOwn = false; };
 	TArray<FStreetLamp> Street; TArray<FStreetCell> StreetCells; TArray<int32> FreeSlot;
 	UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> StreetPole;
 	UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> StreetGlow;
