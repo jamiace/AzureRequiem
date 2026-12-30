@@ -177,6 +177,9 @@ void AAzrIslandActor::SpawnMates()
 		M->FinishSpawning(FTransform::Identity);
 		if (M->RebuildIsland()) Mates.Add(M); else M->Destroy();
 	}
+	// 每座島要有自己的樹木分布圖；共用一張就會有樹影沒有樹（12-30 出過一次）
+	TSet<const UTexture2D*> Seen; Seen.Add(CanopyCells);
+	for (const AAzrIslandActor* M : Mates) { if (!M->CanopyCells) continue; bool bHad = false; Seen.Add(M->CanopyCells, &bHad); if (bHad) UE_LOG(LogAzrIsland, Error, TEXT("第 %d 座島和別座島用到同一張樹木分布圖：樹影和遠處林色會是別座島的"), M->IslandIndex); }
 }
 
 FString AAzrIslandActor::HeightFile() const
@@ -607,7 +610,7 @@ namespace
 	/** 開場時在記憶體裡建一張 RGBA 圖（線性）。bMips＝遠看要平均的，存成 R5G6B5（一半大；A 沒有用到，G 是 0 才跳過，所以不是 0 的不能捨成 0） */
 	UTexture2D* MakeTexture(const TCHAR* Name, const std::vector<uint8_t>& Rgba, int32 N, bool bMips)
 	{
-		UTexture2D* T = UTexture2D::CreateTransient(N, N, bMips ? PF_R5G6B5_UNORM : PF_R8G8B8A8, Name);
+		UTexture2D* T = UTexture2D::CreateTransient(N, N, bMips ? PF_R5G6B5_UNORM : PF_R8G8B8A8, MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), Name));      // 同名會蓋掉前一座島的那張：每座島都變成最後一座的樹影、遠處林色
 		if (!T || !T->GetPlatformData() || T->GetPlatformData()->Mips.Num() == 0 || Rgba.size() != size_t(N) * N * 4) return nullptr;
 		T->SRGB = false; T->Filter = bMips ? TF_Trilinear : TF_Nearest; T->AddressX = TA_Clamp; T->AddressY = TA_Clamp; T->CompressionSettings = TC_VectorDisplacementmap; T->NeverStream = true;
 		std::vector<uint8_t> Lv = Rgba;

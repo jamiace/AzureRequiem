@@ -7,6 +7,7 @@
 - 影子圖、岸邊距離場、倒影山高表：全部的島拼成一張，每座島的大小照「誤差和主島差不多」決定（`kIsleShadowCellM` 等，12/30 起，以前其他島一律縮一半）：影子 La Gomera、Fogo 改 1536，岸邊一格 38.5 m 以內，倒影維持 128（加細到 240 對正解沒有變準）。位置由 `PackIsles` 排，寫在圖裡，著色器照圖上寫的找。第一關：影子 162 MB、岸邊 37、倒影 80【計算，ROG 沒量】。樹冠蓋住圖（CanopyCover）改存 R5G6B5，七座島省約 41 MB。著色器用 `ShoreBox.w`（幾座島）> 1.5 走拼圖。
 - 削緩（`soften_islands.py`）：第二關六座和 Santorini 在稜線會少 8 m 以上的地方保持網頁版的高度，只收 68° 以上（`RIDGE`、`restore`）；其他島和主島一樣削到 57° 左右。`island_rock.py` 也把被攤平的山頂補回。最高點（網頁版／現在，陸地墊高約 14 m 已含）：Lord Howe 804／804、Boreray 333／358、Hirta 405／420、Pitcairn 329／343、Malpelo 206／220、Redonda 268／283、Santorini 570／588。
 - 核爆、雲影：`AzrIsleCloudMap` 只有一份，跟著離鏡頭（有核爆時離爆心）最近的島。
+- 在記憶體裡建圖時名字要唯一（`MakeUniqueObjectName`）：同名的 `CreateTransient` 會蓋掉前一張，12/30 之前七座島都用到最後一座島的樹木分布圖（有樹影沒有樹、樹底下沒有影子，主島也是）。現在共用同一張會記錯誤。
 - 已知限制：雲底被島照亮的反光只算主島；`azr.IsleAmbient`（預設關）的圖只有主島。
 
 ## 檔案
