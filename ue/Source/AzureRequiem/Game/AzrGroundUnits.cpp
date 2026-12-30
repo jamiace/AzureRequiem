@@ -24,7 +24,7 @@ const TCHAR* const WarmTrail = TEXT("艦艇的航跡");
 enum { Gun, Sam, Ship, Kinds };
 const TCHAR* const Names[Kinds] = {TEXT("AaGun"), TEXT("Sam"), TEXT("Ship")};
 constexpr int32 MainCap = 640, SideCap = 64, VertCap = (MainCap + 2 * SideCap) * 2;      // 一條航跡：中央 601～602 點、兩側各 54 點左右；頂點數固定，只更新內容
-constexpr double WakeZ = .35, WakeLift = 4;      // 帶子平躺在 .35 m，海浪會高過它。整片以鏡頭為中心縮近，縮到離海 4 m 高【提案】：畫面上的位置一點都不變，只有前後關係往前，浪蓋不掉、船身照樣擋得住
+constexpr double WakeZ = .35, WakeLift = 7;      // 帶子平躺在 .35 m，海浪會高過它。整片以鏡頭為中心縮近，縮到離海 7 m 高【提案】（4 m 時浪頭還會戳出來）：畫面上的位置一點都不變，只有前後關係往前，浪蓋不掉、船身照樣擋得住
 constexpr float Rough[Kinds] = {1.f, .5f, 1.f}, Bump[Kinds] = {1.f, 1.f, .5175f}, Glow[Kinds] = {0.f, 0.f, .2694f};      // glb 裡的係數；金屬感網頁版一律壓到 .35 以下
 FVector D(const Vector3& V) { return FVector(-V.z, V.x, V.y); }      // 網頁座標（東、上、南）→ 北、東、上
 azrw::fx::P3 P(double X, double Y, double Z) { return {-Z, X, Y}; }
@@ -32,8 +32,8 @@ int32 KindOf(const GroundUnit& G) { return G.kind == "ship" ? Ship : G.kind == "
 void Plain(UPrimitiveComponent* C) { C->SetMobility(EComponentMobility::Movable); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->bVisibleInRealTimeSkyCaptures = false; C->bVisibleInReflectionCaptures = false; C->bAffectDistanceFieldLighting = false; }
 // 測試、錄影用，平常都是空的。「種類 第幾台」：gun／sam／ship，0 起算
 TAutoConsoleVariable<FString> CVarLook(TEXT("azr.TestGround"), TEXT(""), TEXT("鏡頭盯著一台：種類 第幾台 距離m 方位度 仰角度，例如 sam 0 120 40 15"));
-TAutoConsoleVariable<FString> CVarHit(TEXT("azr.TestGroundHit"), TEXT(""), TEXT("打壞一台：種類 第幾台"));
-TAutoConsoleVariable<FString> CVarNuke(TEXT("azr.TestGroundNuke"), TEXT(""), TEXT("在一台旁邊引爆核彈：種類 第幾台 往東幾m 高度m"));
+TAutoConsoleVariable<FString> CVarHit(TEXT("azr.TestGroundHit"), TEXT(""), TEXT("打壞一台：種類 第幾台 開場第幾秒"));
+TAutoConsoleVariable<FString> CVarNuke(TEXT("azr.TestGroundNuke"), TEXT(""), TEXT("在一台旁邊引爆核彈：種類 第幾台 往東幾m 高度m 開場第幾秒"));
 TAutoConsoleVariable<FString> CVarFly(TEXT("azr.TestGroundFly"), TEXT(""), TEXT("把自機搬到離一台這麼遠、對準它飛：種類 第幾台 距離m 比它高幾m 從哪個方位來（度）"));
 int32 KindNamed(const FString& S) { return S == TEXT("gun") ? Gun : S == TEXT("sam") ? Sam : S == TEXT("ship") ? Ship : INDEX_NONE; }
 TArray<FString> Words(const TAutoConsoleVariable<FString>& V, bool bOnce) { TArray<FString> W; const FString S = V.GetValueOnGameThread(); if (S.IsEmpty()) return W; S.ParseIntoArrayWS(W); if (bOnce) const_cast<TAutoConsoleVariable<FString>&>(V)->Set(TEXT(""), ECVF_SetByConsole); while (W.Num() < 5) W.Add(TEXT("0")); return W; }
@@ -197,8 +197,8 @@ bool AAzrGroundUnits::TestLook(FVector& EyeM, FRotator& Rot) const
 bool AAzrGroundUnits::TestStep(azr::sim::Sim& Sim, FVector& PosM, double& HeadingDeg)
 {
 	const auto Find = [this](const TArray<FString>& W) -> GroundUnit* { int32 N = FCString::Atoi(*W[1]); const int32 K = KindNamed(W[0]); for (const FUnit& U : Units) if (U.Kind == K && N-- == 0) return U.G; return nullptr; };
-	if (const TArray<FString> W = Words(CVarHit, true); W.Num()) if (GroundUnit* G = Find(W)) Sim.damage(*G, 1e6, Sim.player, "missile");
-	if (const TArray<FString> W = Words(CVarNuke, true); W.Num()) if (const GroundUnit* G = Find(W)) Sim.nukeStrike(Vector3(G->pos().x + FCString::Atod(*W[2]), FCString::Atod(*W[3]), G->pos().z), *Sim.player, *azr::sim::WEAPONS("NUKE"));
+	if (const TArray<FString> W = Words(CVarHit, false); W.Num() && Sim.time >= FCString::Atod(*W[2])) { CVarHit->Set(TEXT(""), ECVF_SetByConsole); if (GroundUnit* G = Find(W)) Sim.damage(*G, 1e6, Sim.player, "missile"); }
+	if (const TArray<FString> W = Words(CVarNuke, false); W.Num() && Sim.time >= FCString::Atod(*W[4])) { CVarNuke->Set(TEXT(""), ECVF_SetByConsole); if (const GroundUnit* G = Find(W)) Sim.nukeStrike(Vector3(G->pos().x + FCString::Atod(*W[2]), FCString::Atod(*W[3]), G->pos().z), *Sim.player, *azr::sim::WEAPONS("NUKE")); }
 	const TArray<FString> W = Words(CVarFly, true); const GroundUnit* G = W.Num() ? Find(W) : nullptr; if (!G) return false;
 	const double Az = FMath::DegreesToRadians(FCString::Atod(*W[4])), Far = FCString::Atod(*W[2]); PosM = FVector(-G->pos().z + FMath::Cos(Az) * Far, G->pos().x + FMath::Sin(Az) * Far, G->pos().y + FCString::Atod(*W[3])); HeadingDeg = FRotator::ClampAxis(FCString::Atod(*W[4]) + 180); return true;
 }
