@@ -78,9 +78,9 @@ def lights(g, mpc3):
 
 
 def finish(g, base, rough=0.9, spec=0.2, glow=None, n=None, keep=None, screen=None):
-    """底色、法線、粗糙；夜裡的環境光和第一關的島同一條式子（build_island_real.py 的 night）。keep：外面的光留幾成；screen：直接指定螢幕上的亮度（隧道裡）"""
+    """底色、法線、粗糙；夜裡的環境光和第一關的島同一條式子（build_island_real.py 的 night）。keep：外面的光留幾成；glow：燈光，1＝畫面剛好白（網頁的單位；不換算的話夜裡整個畫面會死白）；screen：直接指定螢幕上的亮度（隧道裡）"""
     n = n or g.node(U.MaterialExpressionVertexNormalWS, -1800)
-    nl = g.custom("夜間環境光", "float K = 1.0 - exp(-length(W - Cam) * 0.01 * NA.w); float Tw = smoothstep(-0.26, -0.12, SunD.z); float3 Bn = lerp(Base, dot(Base, float3(0.2126, 0.7152, 0.0722)), 0.55 * Tw) * lerp(1.0, 0.42, Tw); return lerp(AzrHaze_WebGroundAmbient(Bn, N, Sky, Ground), NA.rgb * lerp(float3(3.4, 3.4, 3.4), float3(1.75, 0.80, 0.85), Tw), K) + AzrS3_Bounce(Base, N, MaterialExpressionSkyAtmosphereLightIlluminanceOnGround(Parameters, 0), SunD.z)%s;" % (" + Glow" if glow else ""),
+    nl = g.custom("夜間環境光", "float K = 1.0 - exp(-length(W - Cam) * 0.01 * NA.w); float Tw = smoothstep(-0.26, -0.12, SunD.z); float3 Bn = lerp(Base, dot(Base, float3(0.2126, 0.7152, 0.0722)), 0.55 * Tw) * lerp(1.0, 0.42, Tw); return lerp(AzrHaze_WebGroundAmbient(Bn, N, Sky, Ground), NA.rgb * lerp(float3(3.4, 3.4, 3.4), float3(1.75, 0.80, 0.85), Tw), K) + AzrS3_Bounce(Base, N, MaterialExpressionSkyAtmosphereLightIlluminanceOnGround(Parameters, 0), SunD.z)%s;" % (" + Glow * View.OneOverPreExposure" if glow else ""),
                   [("W", g.node(U.MaterialExpressionWorldPosition, -1800)), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("NA", g.param("CloudNightAmbient")), ("SunD", g.param("SunDirection")), ("Base", base), ("N", n), ("Sky", g.param("GroundWebAmbientSky")), ("Ground", g.param("GroundWebAmbientGround"))] + ([("Glow", glow)] if glow else []), F3, include=[HAZE, S3])
     if keep: nl = g.custom("隧道裡", "return E * K + S * View.OneOverPreExposure;", [("E", nl), ("K", keep), ("S", screen)], F3); base = g.custom("隧道裡照不到外面", "return B * K;", [("B", base), ("K", keep)], F3)
     g.prop(base, MP.MP_BASE_COLOR); g.prop(n, MP.MP_NORMAL); g.prop(nl, MP.MP_EMISSIVE_COLOR)
