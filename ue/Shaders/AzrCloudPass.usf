@@ -759,6 +759,13 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 	if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0) * kit; o.Sky += kit * AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc)); }
 	return o;
 }
+// 雨下在哪裡：導演選的那張（12-26 凌晨）讀的是雲分布圖的粗階，一道一道、中間透亮；晚幾小時改成幾道長波，變成整片濃雨，不是他選的樣子。表在 AzrOldRain.inc
+StructuredBuffer<float> OldRain;
+float AzrP_RainMap(float2 u, uint o)
+{
+	const float2 p = frac(u) * 64.0 + 63.5, f = frac(p); const uint2 i = uint2(p) & 63, j = (i + 1) & 63;
+	return lerp(lerp(OldRain[o + i.y * 64 + i.x], OldRain[o + i.y * 64 + j.x], f.x), lerp(OldRain[o + j.y * 64 + i.x], OldRain[o + j.y * 64 + j.x], f.x), f.y);
+}
 // 舊陰雨天的雨幕：雲底到海面之間一塊一塊的灰，式子、數字照 AzrSkyKit.ush 的 AzrKit_RainAt、AzrKit_RainMedia（當時是引擎一步步走的雲材質，這裡一條視線走 12 步）。近處 1.5～7 公里慢慢出現，再近交給鏡頭前的雨絲
 void AzrP_Rain(inout AzrPAcc A, float3 d, float tEnd, float xi)
 {
@@ -766,9 +773,8 @@ void AzrP_Rain(inout AzrPAcc A, float3 d, float tEnd, float xi)
 	const float th = lerp(0.70, 0.44, saturate(KitRain.x)), g = log(t1 / t0) / 12.0, lum = dot(KitSky, float3(0.2126, 0.7152, 0.0722)); float3 L = 0.0; float T = 1.0, w = 0.0, ws = 0.0; float a = t0;      // w、ws：當時引擎算「中間隔多少空氣」是照走過的長度平均（VolumetricCloud.usf 的 tAPWeight），遠處的雨才會罩上一層亮的霧
 	[loop] for (int i = 0; i < 12; i++)
 	{
-		const float b = t0 * exp(g * float(i + 1)), t = lerp(a, b, xi); const float3 m = AzrP_At(d, t); const float h = saturate(m.z / KitRain.y); const float2 p = m.xy + float2(0.8, 0.6) * (0.35 * (KitRain.y - m.z)), q = p * 0.001;
-		const float2 v = q + 2.6 * float2(sin(dot(q, float2(0.131, 0.217)) + 1.7), sin(dot(q, float2(-0.243, 0.109)) + 4.1)) + 0.9 * float2(sin(dot(q, float2(0.457, -0.371)) + 0.6), sin(dot(q, float2(0.319, 0.523)) + 2.9));
-		const float r = 0.5 + 0.17 * sin(dot(v, float2(0.236, 0.171)) + 0.4) + 0.15 * sin(dot(v, float2(-0.198, 0.327)) + 2.2) + 0.09 * sin(dot(v, float2(0.541, 0.263)) + 5.0), k = 0.10 + 0.90 * smoothstep(th - 0.20, th + 0.28, r);
+		const float b = t0 * exp(g * float(i + 1)), t = lerp(a, b, xi); const float3 m = AzrP_At(d, t); const float h = saturate(m.z / KitRain.y); const float2 p = m.xy + float2(0.8, 0.6) * (0.35 * (KitRain.y - m.z));
+		const float k = 0.10 + 0.90 * smoothstep(th - 0.06, th + 0.14, 0.6 * AzrP_RainMap(p / 71000.0 + 0.23, 0) + 0.4 * AzrP_RainMap(p.yx / 29000.0 + 0.61, 4096));
 		const float n = Shape.SampleLevel(Smp, float3(p / 5200.0, m.z / 30000.0 + 0.31), max(0.0, log2(t / 25000.0 + 1e-3))).g;
 		const float o = 1.0 - exp(-(b - a) * 0.0006 * KitRain.x * k * lerp(1.0, saturate(0.35 + 1.3 * n), 0.7 * k) * lerp(0.7, 1.0, h) * smoothstep(1500.0, 7000.0, t));
 		L += T * o * lum * float3(0.93, 1.0, 1.06) * (lerp(1.55, 0.95, h) * lerp(1.0, 0.36, k) * KitRain.z / (2.0 * PI)); T *= 1.0 - o; if (o > 0.0) { const float l = T * (b - a) / AZRP_REFSTEP; w += l * t; ws += l; } a = b;

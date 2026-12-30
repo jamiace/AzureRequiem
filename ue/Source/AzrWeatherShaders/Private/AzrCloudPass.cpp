@@ -360,6 +360,7 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(float, LightTau)
 		SHADER_PARAMETER_TEXTURE(Texture3D, VolSun)
 		SHADER_PARAMETER(FVector4f, SunVol)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float>, OldRain)
 		SHADER_PARAMETER(FVector4f, PlanePos)
 		SHADER_PARAMETER(FVector4f, PlaneFwd)
 		SHADER_PARAMETER(FVector4f, PlaneUp)
@@ -759,6 +760,7 @@ struct FState
 	FVector RingLast = FVector::ZeroVector, RingVel = FVector::ZeroVector;      // 上一格鏡頭在哪裡、飛多快（m/s）
 	bool bRingSeen = false, bRingReady = false;      // 有沒有上一格；這一份能不能用了（日落停掉一陣子，要重畫一圈才能用）
 	float RingEl = 0.f, RingW = 0.f;      // 上一格太陽多高（度）；圈雲開幾成
+	TRefCountPtr<FRDGPooledBuffer> OldRain;      // 以前的陰雨天：雨下在哪裡
 	FVector2f RingKm = FVector2f::ZeroVector;      // 照哪個交接距離畫的
 	FVector3f RingSun = FVector3f::ZeroVector;
 	FVector3f SunWas = FVector3f::ZeroVector; int32 Glide = 0; uint32 SunFrame = 0; bool bRingCatch = false;      // 按住改時間：太陽一格走不到半度、可是一直走。Glide＝還要當作在滑幾格；bRingCatch＝圈還在追，追上以前不整圈重畫
@@ -836,6 +838,20 @@ void FillLight(FRDGBuilder& GB, FAzrCloudCS::FParameters* X, const FAzrCloudComm
 	X->CloudStepM = G.In.CloudStepM; X->MaxKm = G.In.MaxKm; X->FakeM = CVarFake.GetValueOnRenderThread() * 1000.f; X->StopT = G.In.StopT;
 	X->MsOcc = .016f; X->PhaseG = FVector4f(.852f, -.46f, .096f, .07f);      // 同 ue/Scripts/build_cloud_vol_sun.py 的 VAO，那邊改了這裡要一起改
 	if (G.In.Redone < 0.f) { X->MsOcc = G.In.KitMsOcc; X->PhaseG = G.In.KitPhase; }      // 以前的陰雨天：陽光照當時的雲材質算（引擎兩階），不讀 VolSun
+	// 以前的陰雨天：雨下在哪裡（一張小表，換進這種天空才上傳一次）
+	if (G.In.Redone < 0.f && G.In.KitRain.X > 0.f)
+	{
+		if (!G.OldRain)
+		{
+			static const uint8 Old[] = {
+#include "AzrOldRain.inc"
+			};
+			static_assert(UE_ARRAY_COUNT(Old) == 64 * 64 * 2); TArray<float> F; F.SetNumUninitialized(UE_ARRAY_COUNT(Old)); for (int32 I = 0; I < F.Num(); I++) F[I] = Old[I] / 255.f;
+			G.OldRain = GB.ConvertToExternalBuffer(CreateStructuredBuffer(GB, TEXT("AzrOldRain"), F));
+		}
+		X->OldRain = GB.CreateSRV(GB.RegisterExternalBuffer(G.OldRain));
+	}
+	else X->OldRain = GB.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<float>(GB));
 	const bool bSun = G.Tex[6] && G.Tex[6]->GetReferencedTexture() && G.In.Redone >= 0.f;
 	if (bSun) X->VolSun = G.Tex[6]; else X->VolSun = GBlackVolumeTexture->TextureRHI;
 	X->SunVol = G.In.SunVol - FVector4f(float(CVarSunFirst.GetValueOnRenderThread()), 0.f, 0.f, 0.f); if (!bSun) X->SunVol.Z = 0.f;

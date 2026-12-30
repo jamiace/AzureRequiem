@@ -571,8 +571,21 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	// 真的太陽光（azr.CloudVol 1）：開、關的那一格整組重設一次，之後舊的日落染色、曝光各段都不跑
 	const bool bSun = TrueSun();
 	// 照原樣搬回來的舊陰雨天：空氣、最後調色、曝光也照當時的參數（和晴天、日落共用的那套不跑）；換進、換出都整組重設一次
-	const bool bGrey = bSun && SkySet >= azrw::kOldGreySky, bSunSwitched = bSun != bTrueSunWas || bGrey != bOldGrey;
+	const bool bGrey = bSun && SkySet >= azrw::kOldGreySky; const int32 Look = bGrey ? SkySet : 0; const bool bSunSwitched = bSun != bTrueSunWas || Look != GreyLook;
 	bTrueSunWas = bSun; bOldGrey = bGrey;
+	if (Look != GreyLook)
+	{
+		// 換進來：雲以外的參數（曝光、調色、雨、空氣、浪）換成當時的，原本的記著；換出去：還原。時間、地點照玩家的。這幾份天空沒有上層雲，那張圖放的是雲底的細紋理，所以上層雲要關
+		struct FRow { int32 Sky; P Key; double V; }; static const FRow Rows[] = {
+#include "AzrOldGreyLooks.inc"
+		};
+		if (GreyLook == 0) GreySaved = Target();
+		azrw::Params N = Target(); int32 Set = 0;
+		for (const FRow& R : Rows) if (R.Sky == GreyLook) N[R.Key] = GreySaved[R.Key];
+		for (const FRow& R : Rows) if (R.Sky == Look) { N[R.Key] = R.V; Set++; }
+		SetAllParams(N, true); ApplyCVarAB(TEXT("azr.CloudHigh"), 0, bGrey, OrigCloudHigh); GreyLook = Look;
+		UE_LOG(LogAzrWeather, Display, TEXT("以前的陰雨天：換成第 %d 份的參數 %d 個（0＝還原成原本的）"), Look, Set);
+	}
 	if (bSunSwitched && !bSun) { EndTrueSun(); EndIsleShadow(); }
 	UpdateFarPano();
 	ApplyToScene(bSunSwitched);
