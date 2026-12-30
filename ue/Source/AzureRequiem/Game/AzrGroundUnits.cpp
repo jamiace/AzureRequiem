@@ -2,12 +2,17 @@
 #include "Game/AzrGroundUnits.h"
 
 #include "AzrBoom.h"
+#include "AzrOceanActor.h"
 #include "AzrPrewarm.h"
+#include "AzrShipSea.h"
 #include "AzrWeatherDirector.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "HAL/IConsoleManager.h"
 #include "Engine/TextureRenderTargetCube.h"
+#include "EngineUtils.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 #include "Sim/AzrGround.h"
@@ -26,6 +31,9 @@ const TCHAR* const Names[Kinds] = {TEXT("AaGun"), TEXT("Sam"), TEXT("Ship")};
 constexpr int32 MainCap = 640, SideCap = 64, VertCap = (MainCap + 2 * SideCap) * 2;      // 一條航跡：中央 601～602 點、兩側各 54 點左右；頂點數固定，只更新內容
 constexpr double WakeWide = 60;      // 帶子兩邊各多鋪幾公尺：白沫畫在浪真正的位置（AzrWake.ush），從低空斜看時浪頭在畫面上會偏到帶子外面
 constexpr double WakeFade = 20;      // 船翻了、毀了以後，航跡幾秒散完【提案】。網頁版是當格整條不見
+constexpr double Along[5] = {-120, -60, 0, 60, 120}, Beam = 13;      // 船底下問海面高度的點：沿船身五點（船尾到船頭）、船中央左右各一點
+constexpr double Draft = 1.5;      // 船沉幾公尺：模型的黑色水線帶在 .5～3.5，網頁版的海面在 0，底下的紅漆整條露出來；沉到水面在黑帶中間【提案】
+constexpr double Transom = .5;      // 模型的船尾底面在水線上 .2 公尺（往前 40 公尺才到水下 4 公尺）：浪谷低過這裡，船尾就往下壓，不讓它騰空【提案】
 constexpr float Rough[Kinds] = {1.f, .5f, 1.f}, Bump[Kinds] = {1.f, 1.f, .5175f}, Glow[Kinds] = {0.f, 0.f, .2694f};      // glb 裡的係數；金屬感網頁版一律壓到 .35 以下
 FVector D(const Vector3& V) { return FVector(-V.z, V.x, V.y); }      // 網頁座標（東、上、南）→ 北、東、上
 azrw::fx::P3 P(double X, double Y, double Z) { return {-Z, X, Y}; }
@@ -65,6 +73,7 @@ bool AAzrGroundUnits::Build(UTextureRenderTargetCube* Env)
 			I->SetScalarParameterValue(TEXT("Burn"), bBurnt); I->SetScalarParameterValue(TEXT("Rough"), bBurnt ? FMath::Max(.6f, Rough[K]) : Rough[K]); I->SetScalarParameterValue(TEXT("Bump"), Bump[K]); I->SetScalarParameterValue(TEXT("GlowK"), Glow[K]); Mats.Add(I);
 		}
 	}
+	for (const TCHAR* T : {TEXT("A0"), TEXT("B0"), TEXT("A1"), TEXT("B1")}) SeaVol.Add(LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Textures/OceanV2/VT_AzrOceanV2_%s.VT_AzrOceanV2_%s"), T, T)));      // 海面材質讀的同一份浪
 	WakeMat = UMaterialInstanceDynamic::Create(W, this); if (Env) WakeMat->SetTextureParameterValue(TEXT("Env"), Env);
 	FAzrPrewarm::Get().Add(WarmGround); FAzrPrewarm::Get().Add(WarmTrail); return true;
 }
@@ -84,6 +93,7 @@ void AAzrGroundUnits::Paint(int32 I, bool bBurnt) { const int32 K = Units[I].Kin
 /** 換了一批（新的一場、從打靶場回來）：元件重新對上 */
 void AAzrGroundUnits::Ready()
 {
+	SeaKey++;
 	while (Pool.Num() < Units.Num()) Pool.Add(NewUnit()); while (WakePool.Num() < Wakes.Num()) WakePool.Add(NewWake());
 	for (int32 I = 0; I < Pool.Num(); I++) { Pool[I]->SetVisibility(false); if (I < Units.Num()) { Units[I].bPlaced = Units[I].bShown = false; Paint(I, Units[I].bDead); } }
 	for (int32 I = 0; I < WakePool.Num(); I++) { WakePool[I]->SetVisibility(false); if (I < Wakes.Num()) Wakes[I]->bFresh = true; }
@@ -130,7 +140,7 @@ void AAzrGroundUnits::Step(const azr::sim::Sim& Sim, double Dt, AAzrBoom* Boom)
 			if (U.DeadAt < Life && Out > 0) Boom->Sim.SmokeColumn({At.X, At.Y, U.LandZ - G.sink + (U.Kind == Ship ? 14 : 6)}, U.Kind == Ship ? 2.2 : 1, Dt, FMath::Min(Out, (Life - U.DeadAt) / 15));
 		}
 		else if (U.Kind == Ship && !U.bFar && G.state.speed > .5 && FMath::Abs(G.tilt) < .3 && !G.flipped && !Swept(G.pos().x, G.pos().z))
-			azrwake::Spray(G.pos().x, G.pos().z, G.yaw, [] { return double(FMath::FRand()); }, [Boom](double X, double Y, double Z, double Vx, double Vy, double Vz, double L, double S0, double S1, double R, double Gn, double B, double A, double Drag, double Rise) { Boom->Sim.Emit(azrw::fx::Smoke, P(X, Y, Z), P(Vx, Vy, Vz), L, S0, S1, R, Gn, B, A, Drag, Rise); });
+			azrwake::Spray(G.pos().x, G.pos().z, G.yaw, [] { return double(FMath::FRand()); }, [Boom, &U](double X, double Y, double Z, double Vx, double Vy, double Vz, double L, double S0, double S1, double R, double Gn, double B, double A, double Drag, double Rise) { Boom->Sim.Emit(azrw::fx::Smoke, P(X, Y + SeaAt(U, -Z, X), Z), P(Vx, Vy, Vz), L, S0, S1, R, Gn, B, A, Drag, Rise); });
 	}
 	for (const FUnit& U : Units) if (U.Wake != INDEX_NONE) { double& K = Wakes[U.Wake]->Keep; K = FMath::Clamp(K + (U.G->active() && !U.G->flipped && FMath::Abs(U.G->tilt) < .3 ? Dt / 3 : -Dt / WakeFade), 0., 1.); }
 	for (const FUnit& U : Units) if (U.Wake != INDEX_NONE) Wakes[U.Wake]->bFresh |= Wakes[U.Wake]->W.Step(Sim.time, Dt, U.G->active(), U.G->pos().x, U.G->pos().z, U.G->yaw);
@@ -158,18 +168,56 @@ void AAzrGroundUnits::Upload(int32 I, const FVector& EyeM)
 	WakePool[I]->UpdateMeshSection(0, V, TArray<FVector>(), U, G, TArray<FVector2D>(), TArray<FVector2D>(), TArray<FColor>(), TArray<FProcMeshTangent>());
 }
 
+double AAzrGroundUnits::SeaAt(const FUnit& U, double North, double East)
+{
+	const double L = (North + U.G->pos().z) * FMath::Cos(U.G->yaw) + (East - U.G->pos().x) * FMath::Sin(U.G->yaw), K = FMath::Clamp((L - Along[0]) / (Along[1] - Along[0]), 0., 3.999); const int32 I = int32(K); return FMath::Lerp(U.Sea[I], U.Sea[I + 1], K - I);
+}
+
+/** 網頁版的船固定在海平面不動；這裡的浪高到會把船底露出來，所以船跟著同一份浪抬、前後左右斜【提案，檢查組 12-30 退回後加的】。規則那邊的位置不變，只有畫面動 */
+void AAzrGroundUnits::Ride(const FVector& EyeM, bool bWarm)
+{
+	if (!Ocean.IsValid()) if (TActorIterator<AAzrOceanActor> It(GetWorld()); It) Ocean = *It;
+	const AAzrOceanActor* O = Ocean.Get(); UMaterialParameterCollection* C = O ? O->WeatherMPC : nullptr; if (!C || SeaVol.Num() < 4 || SeaVol.Contains(nullptr)) return;
+	const auto Num = [&](const TCHAR* N) { return UKismetMaterialLibrary::GetScalarParameterValue(this, C, N); }; const auto Vec = [&](const TCHAR* N) { const FLinearColor V = UKismetMaterialLibrary::GetVectorParameterValue(this, C, N); return FVector4f(V.R, V.G, V.B, V.A); };
+	const float Now = Num(TEXT("OceanTimeSec")); TArray<int32, TInlineAllocator<8>> Ships; constexpr int32 Each = UE_ARRAY_COUNT(Along) + 2;
+	for (int32 I = 0; I < Units.Num(); I++) if (Units[I].Kind == Ship && (Ships.Num() + 1) * Each <= kAzrShipSeaMax) Ships.Add(I);
+
+	TArray<float> H; float At = 0.f, Asked = 0.f;
+	if (!bWarm && AzrShipSeaAnswer(SeaKey, H, At, Asked) && At != SeaDone && H.Num() == Ships.Num() * Each)
+	{
+		SeaDone = At; if (Now >= Asked && Now - Asked < 2.f) SeaLead = FMath::Lerp(SeaLead, double(Now - Asked), .3);      // 答案平均晚多久到：下次就問那麼久以後的浪
+		for (int32 S = 0; S < Ships.Num(); S++)
+		{
+			FUnit& U = Units[Ships[S]]; const float* h = &H[S * Each]; double Sum = 0, Lever = 0, Len = 0;
+			for (int32 K = 0; K < UE_ARRAY_COUNT(Along); K++) { U.Sea[K] = h[K]; Sum += h[K]; Lever += h[K] * Along[K]; Len += Along[K] * Along[K]; }
+			U.Heave = Sum / UE_ARRAY_COUNT(Along); U.Pitch = Lever / Len; U.Roll = (h[Each - 1] - h[Each - 2]) / (2 * Beam) * .5;      // 左右只跟一半：船身寬，沒有浪面那麼斜【提案】
+			U.Heave -= Draft; const double Up = U.Heave + U.Pitch * Along[0] + Transom - h[0]; if (Up > 0 && !U.G->flipped && FMath::Abs(U.G->tilt) < .3) { U.Heave -= Up / 2; U.Pitch -= Up / 2 / Along[0]; }      // 只壓船尾，船頭高度不變
+		}
+	}
+
+	FAzrShipSeaInput In; for (int32 I = 0; I < 4; I++) In.Vol[I] = SeaVol[I];
+	TInlineComponentArray<UProceduralMeshComponent*> Seas(O); for (const UProceduralMeshComponent* Sea : Seas) if (const UMaterialInterface* M = Sea->GetMaterial(0)) if (M->GetTextureParameterValue(FName(TEXT("OceanShoreTex")), In.Shore) && In.Shore) break;
+	In.Wave = Vec(TEXT("OceanPackWave")); In.Gain = Vec(TEXT("OceanV2PackGain")); In.ShP = Vec(TEXT("OceanV2PackShore")); In.Mi = Vec(TEXT("OceanV2PackMisc")); In.Box = Vec(TEXT("OceanShoreBox")); In.SunEl = Vec(TEXT("SunDirection")).W;
+	In.CamCm = FVector3f(EyeM * 100); In.RangeM = Num(TEXT("OceanDisplaceRangeM")); In.AskedSec = Now; In.TimeSec = Now + float(SeaLead); In.Key = bWarm ? 0u : SeaKey;
+	const auto Ask = [&In](const FVector2D& P) { In.AtCm.Add(FVector2f(P * 100)); };
+	if (bWarm) Ask(FVector2D(EyeM));      // 讀取時先問一次：第一次用到才建著色器會卡
+	for (const int32 I : Ships) { const GroundUnit& G = *Units[I].G; const FVector2D M(-G.pos().z, G.pos().x), F(FMath::Cos(G.yaw), FMath::Sin(G.yaw)), R(-F.Y, F.X); for (const double A : Along) Ask(M + F * A); Ask(M - R * Beam); Ask(M + R * Beam); }
+	AzrAskShipSea(In);
+}
+
 void AAzrGroundUnits::HideWarm() { for (UStaticMeshComponent* C : WarmUnits) if (C->GetVisibleFlag()) C->SetVisibility(false); if (WarmWake && WarmWake->GetVisibleFlag()) WarmWake->SetVisibility(false); }
 
 void AAzrGroundUnits::Draw(double Back, const FVector& EyeM)
 {
-	Eye = EyeM; HideWarm();
+	Eye = EyeM; HideWarm(); Ride(EyeM, false);
 	for (int32 I = 0; I < Units.Num(); I++)
 	{
 		FUnit& U = Units[I]; const GroundUnit& G = *U.G; const bool bTilted = G.tilt != 0 || G.sink > 0;
-		if (!U.bDead || bTilted || !U.bPlaced)      // 燒毀的停在原地
+		if (!U.bDead || bTilted || !U.bPlaced || U.Kind == Ship)      // 燒毀的停在原地；船一直跟著浪
 		{
 			const FQuat Q = Pose(U); FVector At(-G.pos().z, G.pos().x, U.LandZ - G.sink); if (U.Kind == Ship && G.alive) At += FVector(FMath::Cos(G.yaw), FMath::Sin(G.yaw), 0) * (G.state.speed * Back);
-			const FTransform T(Q, At * 100); if (!U.bPlaced || !T.Equals(U.At, 1e-6)) { U.At = T; Pool[I]->SetWorldTransform(T); } U.bPlaced = true;
+			const FVector F(FMath::Cos(G.yaw), FMath::Sin(G.yaw), 0), R(-F.Y, F.X, 0); At.Z += U.Heave;
+			const FTransform T(FQuat(F ^ FVector::UpVector, FMath::Atan(U.Pitch)) * FQuat(R ^ FVector::UpVector, FMath::Atan(U.Roll)) * Q, At * 100); if (!U.bPlaced || !T.Equals(U.At, 1e-6)) { U.At = T; Pool[I]->SetWorldTransform(T); } U.bPlaced = true;
 		}
 		const bool bSee = !U.bFar; if (bSee != U.bShown) { U.bShown = bSee; Pool[I]->SetVisibility(bSee); }
 		if (U.Wake == INDEX_NONE) continue; UProceduralMeshComponent* C = WakePool[U.Wake];
@@ -187,6 +235,7 @@ void AAzrGroundUnits::Warm(const FVector& EyeCm, const FVector& Ahead)
 {
 	if (Meshes.Num() < Kinds || !FAzrPrewarm::Get().Drawing()) return;
 	if (WarmUnits.IsEmpty()) { for (int32 I = 0; I < Kinds * 2; I++) { UStaticMeshComponent* C = NewUnit(); C->SetStaticMesh(Meshes[I / 2]); C->SetMaterial(0, Mats[I]); WarmUnits.Add(C); } WarmWake = NewWake(); }
+	Ride(EyeCm / 100, true);
 	const FVector Rt = (FVector::UpVector ^ Ahead).GetSafeNormal(); const double Nudge = GFrameCounter % 4 < 2 ? 20 : 0;      // 原來大小；兩格動、兩格不動：會動的和停著的（防空砲、停泊的船）深度那一步用的著色器不同，兩種都要畫到
 	for (int32 I = 0; I < WarmUnits.Num(); I++) { const bool bShip = I / 2 == Ship; WarmUnits[I]->SetWorldTransform(FTransform(EyeCm + Ahead * (bShip ? 60000 : 15000) + Rt * ((I - 2.5) * (bShip ? 12000 : 4000) + Nudge))); WarmUnits[I]->SetVisibility(true); }
 	TArray<FVector> V; TArray<FVector2D> U; V.Init(FVector::ZeroVector, VertCap); U.Init(FVector2D(.01, 0), VertCap); const FVector At = EyeCm + Ahead * 8000 - FVector(0, 0, 3000); for (int32 I = 0; I < VertCap; I++) V[I] = At + Rt * (I % 2 ? 2000 : -2000) + Ahead * (FMath::Min(I / 2, MainCap - 1) * 10. + Nudge);
@@ -197,7 +246,8 @@ void AAzrGroundUnits::Warm(const FVector& EyeCm, const FVector& Ahead)
 FString AAzrGroundUnits::Report() const
 {
 	int32 N[Kinds] = {}, Dead[Kinds] = {}, Aim = 0; double Near = 1e9; for (const FUnit& U : Units) { N[U.Kind]++; Aim += !U.bDead && U.G->target; Dead[U.Kind] += U.bDead; Near = FMath::Min(Near, FVector::Dist(U.At.GetLocation() / 100, Eye)); }
-	return FString::Printf(TEXT("防空砲 %d（毀 %d）、飛彈車 %d（毀 %d）、艦艇 %d（毀 %d）、盯上目標的 %d、最近的 %.0f m"), N[Gun], Dead[Gun], N[Sam], Dead[Sam], N[Ship], Dead[Ship], Aim, Units.Num() ? Near : 0.0);
+	FString Waves; for (const FUnit& U : Units) if (U.Kind == Ship) Waves += FString::Printf(TEXT("船隨浪 高 %.1f m、俯仰 %.1f 度、左右 %.1f 度（海面 %.1f %.1f %.1f %.1f %.1f）"), U.Heave, FMath::RadiansToDegrees(FMath::Atan(U.Pitch)), FMath::RadiansToDegrees(FMath::Atan(U.Roll)), U.Sea[0], U.Sea[1], U.Sea[2], U.Sea[3], U.Sea[4]);
+	return FString::Printf(TEXT("防空砲 %d（毀 %d）、飛彈車 %d（毀 %d）、艦艇 %d（毀 %d）、盯上目標的 %d、最近的 %.0f m；%s"), N[Gun], Dead[Gun], N[Sam], Dead[Sam], N[Ship], Dead[Ship], Aim, Units.Num() ? Near : 0.0, *Waves);
 }
 
 bool AAzrGroundUnits::TestLook(FVector& EyeM, FRotator& Rot) const
