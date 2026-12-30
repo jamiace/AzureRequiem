@@ -13,6 +13,7 @@ class UMaterialInterface;
 class UMaterialParameterCollection;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UInstancedStaticMeshComponent;
 class UTexture2D;
 
 USTRUCT(BlueprintType)
@@ -128,6 +129,20 @@ private:
 	struct FSpan { uint16 Col; int16 Bot, Top; uint16 Region; };
 	TArray<FSpan> Spans; TArray<int32> SpanRow; double SolidX0 = 0, SolidZ0 = 0, SolidStep = 4; int32 SolidW = 0, SolidH = 0;
 	TArray<FAzrS3Region> Regions;
+	/** 樹：1,008 m 一塊，鏡頭 7 km 內的塊才建（網頁版 TREE_RANGE_D03；5.5～7 km 漸漸變稀，更遠看航照的樹色）。沿用第一關島上的樹圖片 */
+	struct FTree { uint16 East, South; int16 Dm; uint8 Kind, Size; };
+	TArray<FTree> Trees; TArray<int32> TreeCells; int32 TreeI0 = 0, TreeJ0 = 0, TreeW = 0, TreeH = 0;
+	struct FTreeChunk { TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> Parts; };
+	TMap<int32, FTreeChunk> TreeChunks;
+	UPROPERTY(Transient) TObjectPtr<UStaticMesh> TreeMesh;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> TreeMats;
+	/** 走遠的塊拆下來的元件，下一塊再用 */
+	UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> TreePool;
+	bool bTreesFirst = true;
+	void LoadTrees();
+	/** 每格最多建一塊；bAll＝讀取時一次建完 */
+	void UpdateTrees(const FVector& EyeCm, bool bAll);
+	void BuildTreeChunk(int32 Cell);
 	/** 狀態貼圖（第一次打壞才建）：1024×256，R 倒塌、G 焦黑；前面是建築、最後 256 格是區 */
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> StateTexture;
 	UPROPERTY(Transient) TMap<TObjectPtr<UStaticMeshComponent>, TObjectPtr<UMaterialInstanceDynamic>> Broken;

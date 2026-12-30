@@ -9,6 +9,9 @@
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "HAL/IConsoleManager.h"
+#include "Kismet/KismetRenderingLibrary.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -190,6 +193,7 @@ void AAzrStage3Detail::StepTests(double Dt)
 			UE_LOG(LogAzrStage3Detail, Log, TEXT("測試倒塌：%s（棟 %d）"), *T.What, T.Building);
 		}
 		if (T.Building >= 0) SetBuilding(T.Building, K, Sc); else SetNamed(T.What, K, Sc);
+		if (T.T >= 1 && T.T - Dt < 1) { const TActorIterator<AAzrBoom> B(GetWorld()); int32 Np = -1; if (B) { Np = 0; for (const auto& Q : B->Sim.pool) Np += int32(Q.size()); } UE_LOG(LogAzrStage3Detail, Log, TEXT("測試倒塌 1 秒：碎片 %d 塊、煙火 %d 顆（−1＝沒有放煙的那一套）"), int32(Fall.chunks.size()), Np); }
 	}
 	Tests.RemoveAll([](const FTest& T) { return T.T > 3; });
 }
@@ -259,6 +263,13 @@ void AAzrStage3Detail::Tick(float DeltaSeconds)
 		}
 	}
 	DrawChunks();
+	// 測試用（只有自己開煙火時）：雲關著錄的時候，雲遮住多少的四張圖只有 4×4，超出去的點讀到 0＝整團被雲擋住。放成畫面大小、清成沒有雲
+	if (const IConsoleVariable* Cv = OwnBoom ? IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudPass")) : nullptr; Cv && Cv->GetInt() <= 0 && GEngine && GEngine->GameViewport)
+	{
+		FVector2D V; GEngine->GameViewport->GetViewportSize(V); static const TCHAR* const RT[4] = {TEXT("Cover"), TEXT("Dist"), TEXT("Cover2"), TEXT("Dist2")};
+		for (int32 I = 0; I < 4; I++) if (UTextureRenderTarget2D* T = LoadObject<UTextureRenderTarget2D>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Textures/RT_AzrCloud%s.RT_AzrCloud%s"), RT[I], RT[I])); T && V.X > 0 && (T->SizeX != int32(V.X) || T->SizeY != int32(V.Y)))
+		{ T->ResizeTarget(int32(V.X), int32(V.Y)); UKismetRenderingLibrary::ClearRenderTarget2D(this, T, I & 1 ? FLinearColor(1.e9f, 0.f, 0.f, 0.f) : FLinearColor(0.f, 0.f, 0.f, 1.f)); }
+	}
 	if (OwnBoom) if (const APlayerController* C = GetWorld()->GetFirstPlayerController(); C && C->PlayerCameraManager)
 	{
 		const AAzrWeatherDirector* W = AAzrWeatherDirector::Find(GetWorld()); const FVector2D V = GEngine && GEngine->GameViewport ? [] { FVector2D S; GEngine->GameViewport->GetViewportSize(S); return S; }() : FVector2D(16, 9);
