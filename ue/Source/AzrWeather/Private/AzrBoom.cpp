@@ -92,10 +92,19 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 			FBlaze* Best = Blaze.FindByPredicate([&](const FBlaze& B) { return FVector::DistSquared(B.P, At) < 3600; }); if (!Best) { if (Blaze.Num() >= 6) continue; Best = &Blaze.AddDefaulted_GetRef(); }
 			Best->W += W; Best->P += (At - Best->P) * (W / Best->W);
 		}
+		// 船上的小火一秒才冒六團，照原樣算，旁邊的煙會一亮一黑地閃（12-30 夜裡量到）：變亮當下就亮，變暗用半秒【提案】
+		const double Keep = FMath::Exp(-Dt / .5);
+		for (const FVector4& E : Ember)
+		{
+			const FVector At(E.X, E.Y, E.Z); const double W = E.W * Keep; if (W < .5) continue;
+			if (FBlaze* B = Blaze.FindByPredicate([&](const FBlaze& B) { return FVector::DistSquared(B.P, At) < 3600; })) B->W = FMath::Max(B->W, W); else if (Blaze.Num() < 6) Blaze.Add({At, W});
+		}
+		Ember.Reset(); for (const FBlaze& B : Blaze) Ember.Add(FVector4(B.P, B.W));
 		if (Sim.flashT <= Dt / Sim.flashLife + 1e-6) FireTop = 0;
 		FireTop = FMath::Max(FireTop, Now);      // 海面很亮時會收住（AzrV2_PointLight 的上限），照火量等比給的話，火都變成煙了海還是滿亮；取 2.5 次方才會一起暗（12-30 夜裡量的）【提案】
 		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); Dir && SeaK > 0 && Now > .01 && FireTop > 0) Dir->SetSeaFire(Fl * 100, FLinearColor(1.f, .69f, .376f) * float(2.5e6 * Sim.flashS * SeaK * FMath::Pow(Now / FireTop, 2.5)));
 	}
+	else Ember.Reset();
 	int32 NMotor = 0;
 	for (const FxSim::Lamp& L : Sim.lamps)
 	{

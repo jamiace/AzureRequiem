@@ -59,7 +59,7 @@ float4 AzrBoom_Heavy(float k, float2 Uv, float T, float A, float3 Col, float3 V,
 }
 // 煙團多加 .04 反射率：網頁版的黑煙顏色幾乎不反光（.003～.01），火在旁邊也照不亮，夜裡是一塊平滑的黑【提案】
 // Glow＝這一點吃到的火光（火的亮度當 1、已乘 azr.FireSmoke）；0＝不照。火光照在煙上的亮度照螢幕算，再換回場景亮度
-float3 AzrBoom_ByFire(float3 Alb, float Glow, float White, float4 I0, float4 I1) { [branch] if (Glow <= 0.0) return 0.0; return AzrTone_Inv(min(Alb * float3(1.0, 0.62, 0.25) * Glow, AzrTone_Cap(I1)), I0, I1) * White; }
+float3 AzrBoom_ByFire(float3 Alb, float Glow, float White, float4 I0, float4 I1) { [branch] if (Glow <= 0.0) return 0.0; return AzrTone_Inv(min(Alb * float3(1.0, 0.72, 0.32) * Glow, AzrTone_Cap(I1)), I0, I1) * White; }
 float4 AzrBoom_Shade(float Glow, float2 Uv, float2 KC, float A, float3 Col, float3 V, float White, Texture2D Puff, SamplerState SP, Texture2D Wisp, SamplerState SW, Texture2D ExA, SamplerState SA, Texture2D ExB, SamplerState SB, Texture2D ExBig, SamplerState SX, Texture2D Ball, SamplerState SF, Texture2D Flame, SamplerState SM, TextureCube Env, SamplerState SE, float4 F0, float4 F1, float4 I0, float4 I1)
 {
 	const float k = round(KC.x);
@@ -112,7 +112,7 @@ float4 AzrBoom_Shade(float Glow, float2 Uv, float2 KC, float A, float3 Col, floa
 		const float l = max(tx.r, max(tx.g, tx.b)), gw = 1.0 - smoothstep(0.32, 0.6, l), gc = Col.r - 3.0, ks = smoothstep(0.0, 0.3, l), gg = gc > 0.01 ? gc * lerp(1.0, 1.08, ks) : lerp(0.47, 0.8, ks);
 		tx.rgb = lerp(tx.rgb, gg * float3(1.03, 1.0, 0.96), gw); Col = 1.0;
 	}
-	const float3 c = min(AzrFx_Lin(tx.rgb * Col), AzrTone_Cap(I1)); return float4(lerp(AzrTone_Inv(c, I0, I1) * White, c * AzrBoom_Lit(V, Env, SE) + AzrBoom_ByFire(c, Glow, White, I0, I1), k == 1.0 ? 1.0 : dark) * a, a);      // 暗的部分是煙，吃光；亮的部分是火，自己發光
+	const float3 c = min(AzrFx_Lin(tx.rgb * Col), AzrTone_Cap(I1)); return float4(lerp(AzrTone_Inv(c, I0, I1) * White, c * AzrBoom_Lit(V, Env, SE) + AzrBoom_ByFire(c, Glow * 0.4, White, I0, I1), k == 1.0 ? 1.0 : dark) * a, a);      // 暗的部分是煙，吃光；亮的部分是火，自己發光
 }
 // 震波：一圈空氣殼把背景往外推、往內拉（PostFX.ts:54–85）。D＝離圓心多遠（畫面高＝1），RK＝半徑、強度。回傳畫面位移（畫面高的比例）
 float2 AzrBoom_Wave(float2 D, float2 RK, float Time)
