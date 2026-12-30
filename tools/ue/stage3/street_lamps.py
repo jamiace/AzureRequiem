@@ -31,6 +31,16 @@ def tile(path):
     return np.c_[at(L), L[:, 2], np.arctan2(-L[:, 4], -L[:, 3]), np.where(L[:, 5] >= 13.9, BIG_M, SMALL_M)], trig, al
 
 
+def dedupe(L, near=12.0):
+    """同一段路在資料裡疊了好幾份：12 公尺內、朝同一邊的燈只留一盞（桿子高的先留），不然四、五根燈桿擠在一起。回傳（留下的, 拿掉的）"""
+    from scipy.spatial import cKDTree
+    q = cKDTree(L[:, :2]).query_pairs(near, output_type="ndarray"); q = q[(np.cos(L[q[:, 0], 3] - L[q[:, 1], 3]) > 0.5) & (np.abs(L[q[:, 0], 2] - L[q[:, 1], 2]) < 5) & (L[q].min(1)[:, 4] > 0)]
+    rank = np.empty(len(L), int); rank[np.lexsort((np.arange(len(L)), -L[:, 4]))] = np.arange(len(L)); a, b = np.where(rank[q[:, 0]] < rank[q[:, 1]], q.T, q.T[::-1]); gone = np.zeros(len(L), bool); o = np.argsort(rank[a])
+    for i, j in zip(a[o], b[o]):
+        if not gone[i]: gone[j] = True
+    print("重複的燈拿掉", int(gone.sum()), "盞"); return L[~gone], L[gone]
+
+
 def light_map(L, trig, out):
     """路疊在一起的地方：地上的光照真的有的燈一盞一盞加起來（和 AzrS3_LampSide 同一條式子），5 公尺一格，16 格一塊、四周多留 1 格。S3_LampMap_<k>.png＝亮度×100、S3_LampIdx.png＝每塊在哪一格（R、G＝編號低、高位元組，255、255＝沒有）"""
     G = LM_G; to = lambda q: np.c_[q[:, 1] - LM_X0, -q[:, 0] - LM_Z0] / G; NX, NZ = LM_N; t = to(trig); S = np.zeros((NZ, NX), bool)
@@ -57,7 +67,7 @@ def main(src, dst, extra=None, assets=None):
     if extra: H = np.array(json.load(open(extra))); R.append(np.c_[-H[:, 2], H[:, 0], H[:, 1], np.zeros((len(H), 2))])      # 別的模型已經有桿子的燈頭（網頁座標 東、高、南）：桿高 0＝只加光
     with Pool(int(os.environ.get("AZR_JOBS", "2"))) as P:
         for r, t, a in P.imap(tile, sorted(glob.glob(os.path.join(src, "R_*.s3m")))): R.append(r); tr.append(t); al += a
-    k = 1 if extra else 0; light_map(np.concatenate(R[k:]), np.concatenate(tr), os.path.dirname(os.path.abspath(dst)))
+    k = 1 if extra else 0; S, cut = dedupe(np.concatenate(R[k:])); R[k:] = [S]; tr.append(cut[:, :2]); light_map(S, np.concatenate(tr), os.path.dirname(os.path.abspath(dst)))
     if assets: import main_lamps; R.append(main_lamps.lamps(src, assets))
     save(np.concatenate(R), al, dst)
 

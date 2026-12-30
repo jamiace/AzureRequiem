@@ -100,7 +100,7 @@ float AzrS3_LampSide(float Al, float Ac, float Sp, float H, float Fw)
 /** 遠處（燈頭的小光點已經收掉的地方）在路上補一點一點的燈，夜裡從高空看才是一盞一盞，不是一條橘線 */
 float AzrS3_FarHead(float Al, float Ac, float Fa, float Fc, float Dist)
 {
-	const float2 p = float2(Al / max(Fa, 0.5), Ac / max(Fc, 0.5)); return saturate(1.3 - length(p)) * smoothstep(3200.0, 4300.0, Dist) * (1.0 - smoothstep(14.0, 26.0, Fa));
+	const float2 p = float2(Al / max(Fa, 0.5), Ac / max(Fc, 0.5)); return saturate(1.3 - length(p)) * smoothstep(3200.0, 4300.0, Dist) * (1.0 - smoothstep(4.5, 8.0, Fa));      // 一個像素沿路超過 8 公尺，燈點就連成一條白線：收掉，留路面的平均亮度
 }
 static const float2 AZR_S3_LM0 = float2(-16384.0, -12288.0);      // 光圖（street_lamps.py 的 light_map）起點；一格 5 公尺
 static const float2 AZR_S3_LMN = float2(560.0, 712.0);
