@@ -83,6 +83,16 @@ struct SAzrMenu::FPainter
 	{
 		if (!Out) return; const FSlateRoundedBoxBrush B(Tint(Fill, 1), R * K, Tint(Edge, Ea * A), T * K); FSlateDrawElement::MakeBox(*Out, L++, Geo(X, Y, W, H), &B, ESlateDrawEffect::None, Tint(Fill, Fa * A));
 	}
+	/** 方塊往外淡掉的柔光（box-shadow、drop-shadow 的模糊）：圓角框由大到小疊，每 1 px 一圈，補到那個距離該有的濃度。Std＝模糊的標準差，Fill＝方塊實心的比例 */
+	void Glow(float X, float Y, float W, float H, const FColor& C, float Al, float Std, float Fill = 1)
+	{
+		if (!Out) return; const float Q = Std * UE_SQRT_2, Lo = FMath::Min(W, H), Hi = FMath::Max(W, H), Top = Al * Fill * std::erf(Hi * .5f / Q); float Had = 0;
+		for (float E = FMath::CeilToFloat(Std * 2.4f); E > -Lo * .5f; E -= 1)
+		{
+			const float D = E - .5f, Want = Top * .5f * (std::erf((Lo + D) / Q) - std::erf(D / Q)), One = (Want - Had) / (1 - Had); if (One < .008f) continue;      // 太淡的一圈畫面存不下（8 位元），累積到夠了才畫
+			Round(X - E, Y - E, W + 2 * E, H + 2 * E, FMath::Max(E, 0.f) + Lo * .25f, C, One, C, 0, 0); Had = Want;
+		}
+	}
 	void Image(const TSharedPtr<FSlateDynamicImageBrush>& B, float X, float Y, float W, float H, float Al = 1, float Bright = 1) { if (Out && B && Al * A > 0) { const float V = FMath::Pow(Bright, 2.2f); FSlateDrawElement::MakeBox(*Out, L++, Geo(X, Y, W, H), B.Get(), ESlateDrawEffect::None, FLinearColor(V, V, V, Al * A)); } }
 	/** 直條網格：X 由左到右幾個切點，每個切點的上緣、下緣、顏色（顏色只看 X）。bTurn＝整個轉成橫條（顏色只看 Y） */
 	void Strip(TConstArrayView<float> Xs, TFunctionRef<FVector2f(float)> Span, TFunctionRef<FColor(float)> Col, bool bTurn = false)
