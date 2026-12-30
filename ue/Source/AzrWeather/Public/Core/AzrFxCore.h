@@ -70,7 +70,7 @@ public:
 	P3 Grey(P3 p)
 	{
 		const bool bMid = tone >= 0 ? tone == 1 : std::fmod(std::floor(clock / 2 + CellHash(p.x, p.y, p.z, 0) * 3), 3.0) < .5; const double B = R01(); if (!neutral) return BldSmoke(bMid ? 1 : 0, B);
-		const double L = bMid ? .47 + .03 * B : .76 + .04 * B; return {L, L, L};      // 仍在網頁的範圍內，只取兩種灰離得最遠的那一段，疊起來才分得開【提案】
+		const double L = bMid ? .47 + .03 * B : .70 + .03 * B; return {L, L, L};      // 仍在網頁的範圍內；淺灰取暗的那一頭，.76 以上曬到太陽就變成白煙【提案】
 	}
 	P3 axis;      // 接下來冒出來的煙的走向
 	void Emit(Kind K, P3 p, P3 v, double life, double s0, double s1, double r, double g, double b, double a, double drag = 1.5, double rise = 0, double delay = 0)
