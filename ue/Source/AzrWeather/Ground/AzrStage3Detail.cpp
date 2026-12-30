@@ -242,7 +242,7 @@ void AAzrStage3Detail::StepLamps(bool bWarm)
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController(); const bool bOn = L.B > .003f && PC && PC->PlayerCameraManager;
 	FVector2D V(1920, 1080); if (GEngine && GEngine->GameViewport) GEngine->GameViewport->GetViewportSize(V);
 	const FVector Eye = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector; const double PerM = 2 * FMath::Tan(FMath::DegreesToRadians((PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 60) / 2)) / FMath::Max(1.0, V.X);
-	bJump = FVector::DistSquared(Eye, LastEye) > FMath::Square(10000.0); LastEye = Eye;      // 切鏡頭（一格跳超過 100 公尺）：近處的燈當格就重算大小，不等輪到
+	bJump = FVector::DistSquared(Eye, LastEye) > FMath::Square(2500.0); LastEye = Eye;      // 切鏡頭、張數很低（一格走超過 25 公尺）：近處的燈當格就重算大小，不等輪到
 	for (int32 I = 0; I < Cells.Num(); I++)
 	{
 		FLampCell& C = Cells[I]; const double Near = FMath::Sqrt(C.Box.ComputeSquaredDistanceToPoint(Eye)) * .01, Px = FMath::Max(Near, FVector::Dist(Eye, C.Box.GetCenter()) * .01) * PerM; const bool bOwn = Near < OwnSizeM;      // 近的一批一盞一盞照自己的距離算：整批同一個大小的話，不是眼前的變成大菱形，就是幾百公尺外的小到看不見

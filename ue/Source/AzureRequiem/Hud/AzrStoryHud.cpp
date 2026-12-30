@@ -3,6 +3,7 @@
 #include "AzrCombatHudCore.h"
 #include "AzrHudPaint.h"
 #include "../Sim/AzrRadio.h"
+#include "../Game/AzrCineCore.h"
 
 namespace azr {
 using namespace hud;
@@ -54,7 +55,7 @@ void CombatHud::Portrait(Painter& p, const std::string& who, double px, double p
 
 void CombatHud::Log(Painter& p, sim::Sim& sim, sim::Radio* radio, double portraitY, double emp) {
   const double k = p.k, cx = p.v.w / 2; double y = (sim.s2 && !sim.freeFlight && sim.s2->revealed && sim.s2->stage != "end" ? 82 : 58) * k; const auto cur = radio ? radio->current : std::nullopt;      // ANZU 的耐久條出現時，字幕往下讓
-  if (const auto pc = radio ? radio->portraitCue() : std::nullopt; pc && Face(pc->who)) {
+  if (const auto pc = radio ? radio->portraitCue() : std::nullopt; pc && Face(pc->who) && !(sim.cine() && sim.time - sim.cine()->t0 < azrcine::FaceFrom(sim.cine()->name))) {
     const bool foe = Foe(pc->who); const HudColor col = foe ? HudColor::Foe : HudColor::Hud; const double sz = 264 * k, px = p.v.w - 95 * k - sz, py = portraitY >= 0 ? portraitY : 92 * k, q = 21 * k;
     Portrait(p, pc->who, px, py, sz, pc->glitch || emp > .2 ? 5 + 6 * emp : 1); p.Box(px, py, sz, sz, col, 2.4);
     for (const int sx : {0, 1}) for (const int sy : {0, 1}) p.Line({px + sx * sz + (sx ? -q : q), py + sy * sz, px + sx * sz, py + sy * sz, px + sx * sz, py + sy * sz + (sy ? -q : q)}, HudColor::White, 2.4);
@@ -81,16 +82,17 @@ void CombatHud::Story(HudList& out, sim::Sim& sim, sim::Radio* radio, const HudV
 void CombatHud::Cine(HudList& out, sim::Sim& sim, sim::Radio* radio, const HudView& view, double emp, double dt) {
   out.Clear(); out.cine = true; if (!sim.cine()) return; const auto& c = *sim.cine(); Painter p{out, view, view.h / 1080}; const double k = p.k, W = view.w, H = view.h, u = sim.time - c.t0; clock += dt;
   // 黑邊上下各 20%，字幕長的時候上面那條慢慢加高
-  const double ap = Lim(u / .5, 0, 1), base = H * .2, want = std::max(base, logBottom + 22 * k); cineTop = u < .05 ? want : cineTop + (want - cineTop) * std::min(1., dt * 6); const double top = cineTop * ap;
+  const azrcine::CardTime card = azrcine::Card(c.name); const double ap = Lim(u / .5, 0, 1) * (card.bars > 0 ? 1 - Lim((u - card.bars) / .6, 0, 1) : 1), base = H * .2, want = std::max(base, logBottom + 22 * k); cineTop = u < .05 ? want : cineTop + (want - cineTop) * std::min(1., dt * 6); const double top = cineTop * ap;
   p.Fill(0, 0, W, top, HudColor::Black); p.Fill(0, H - base * ap, W, base * ap, HudColor::Black); Log(p, sim, radio, top + 24 * k, emp);
-  const Badge* B = nullptr; for (const Badge& b : kBadge) if (c.logo == b.key) B = &b; const double a = Lim((u - .6) / .9, 0, 1); if (a <= 0 || (!B && c.title.empty())) return;
+  const Badge* B = nullptr; for (const Badge& b : kBadge) if (c.logo == b.key) B = &b; // 名稱卡的位置、大小照舊；什麼時候出來看 azrcine::Card
+  const double cu = u - card.in, a = Lim((cu - .1) / .6, 0, 1) * (card.out > 0 ? 1 - Lim((u - card.out) / .4, 0, 1) : 1); if (a <= 0 || (!B && c.title.empty())) return;
   const double sz = 300 * k, yB = H - base - 28 * k + (1 - a) * 14 * k; double x = 70 * k; auto image = [&](const char* n, double ix, double iy, double iw, double ih) { HudImage q; q.name = n; q.x = ix; q.y = iy; q.w = iw; q.h = ih; q.alpha = a; out.images.push_back(q); };
   if (B) { image(B->logo, x, yB - sz, sz * B->logoAsp, sz); x += sz * B->logoAsp + 44 * k; }
   const double room = W - 40 * k - x, s1 = 36 * k, s2 = 26 * k; const std::string sub0 = c.sub.size() > 0 ? c.sub[0] : "", sub1 = c.sub.size() > 1 ? c.sub[1] : "";
   double ty = yB - sz / 2 - (120 * k + (sub0.empty() ? 0 : s1 * 1.5) + (sub1.empty() ? 0 : s2 * 1.6) + 16 * k) / 2 + 60 * k; p.alpha = a;
-  if (B) { double th = 132 * k, tw = th * B->titleAsp; if (tw > room) { th *= room / tw; tw = room; } image(B->title, x - th * .04, ty - th * .55, tw, th); p.Fill(x, ty + th * .5, tw * .92 * Lim((u - .9) / .8, 0, 1), std::max(2., 4 * k), B->line); ty += th / 2 + 16 * k; }
+  if (B) { double th = 132 * k, tw = th * B->titleAsp; if (tw > room) { th *= room / tw; tw = room; } image(B->title, x - th * .04, ty - th * .55, tw, th); p.Fill(x, ty + th * .5, tw * .92 * Lim((cu - .3) / .7, 0, 1), std::max(2., 4 * k), B->line); ty += th / 2 + 16 * k; }
   else { p.Text(c.title, x, ty, 120, HudColor::White, -1); out.texts.back().serif = true; ty += 76 * k; }
-  p.alpha = a * Lim((u - 1.3) / .8, 0, 1); if (p.alpha <= 0 || (sub0.empty() && sub1.empty())) return;      // 介紹在名稱之後才淡入
+  p.alpha = a * Lim((cu - .5) / .6, 0, 1); if (p.alpha <= 0 || (sub0.empty() && sub1.empty())) return;      // 介紹在名稱之後才淡入
   // 字的寬度用平均值估（粗襯線字大約 .56 倍字級，加字距）：只用在後面那條淡出的深色底要多長
   auto wide = [&](const std::string& s, double px, double sp) { double w = 0; for (const char32_t ch : Wide(s)) w += (ch >= 0x2E80 ? 1 : .56) * px + sp; return w; };
   const double w0 = std::max(wide(sub0, s1, 4 * k), wide(sub1, s2, 3 * k)), bx = x - 28 * k, bw = std::min(W - bx, w0 + 188 * k), pad = 14 * k, by = ty + 4 * k - pad * .4, bh = (sub0.empty() ? 0 : s1 * 1.5) + (sub1.empty() ? 0 : s2 * 1.6) + pad * 1.4;

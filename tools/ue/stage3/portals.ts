@@ -86,11 +86,11 @@ export function buildPortals(at: (x: number, z: number) => Mesh | null, solid: S
       quad(V(d0, o0, h0), V(d1, o0, h0), V(d1, o0, h1), V(d0, o0, h1), neg(S), part, U4(dd, hh), col, hard); quad(V(d0, o1, h0), V(d1, o1, h0), V(d1, o1, h1), V(d0, o1, h1), S, part, U4(dd, hh), col, hard);
       quad(V(d0, o0, h0), V(d0, o1, h0), V(d0, o1, h1), V(d0, o0, h1), neg(A), part, U4(oo, hh), col, hard); quad(V(d1, o0, h0), V(d1, o1, h0), V(d1, o1, h1), V(d1, o0, h1), A, part, U4(oo, hh), col, hard);
     };
-    // ---- 洞口一圈白色混凝土：內緣就是圓拱，外緣再往外 2.2 m，貼著坡面往外 0.5 m，厚 1.6 m
+    // ---- 洞口一圈白色混凝土：內緣比洞壁凸出 0.6 m（和洞壁貼齊的話兩層面會互相穿插，出洞時露出白色三角），外緣再往外 2.2 m，貼著坡面往外 0.5 m，厚 1.6 m
     {
       const N = 40, R = (w: number, lift: number) => { const o: P3[] = [], hb = -0.8; const pt = (oo: number, h: number) => { const v = h / p.s, c = 1 / Math.hypot(1, p.s); o.push(W(F + v - lift * p.s * c, oo, h + lift * c)); }; pt(HW + w, hb); for (let j = 0; j <= N; j++) { const a = Math.PI * j / N; pt((HW + w) * Math.cos(a), H - HW + (HW + w) * Math.sin(a)); } pt(-(HW + w), hb); return o; };
-      const I = R(0, 0.5), E = R(2.2, 0.5), I2 = R(0, -1.4), E2 = R(2.2, -1.4), q = u(F), OUT: P3 = [-q.dx * p.s, 1, -q.dz * p.s], c = W(F + 8, 0, 8);
-      for (let j = 0; j + 1 < I.length; j++) { quad(I[j], I[j + 1], E[j + 1], E[j], OUT, PAINT, O4, 3); quad(I[j], I[j + 1], I2[j + 1], I2[j], c.map((v, k) => v - I[j][k]), PAINT, O4, 3); quad(E[j], E[j + 1], E2[j + 1], E2[j], c.map((v, k) => E[j][k] - v), PAINT, O4, 3); }
+      const I = R(-0.6, 0.5), E = R(2.2, 0.5), I2 = R(-0.6, -1.0), J2 = R(0.3, -1.0), E2 = R(2.2, -1.4), q = u(F), OUT: P3 = [-q.dx * p.s, 1, -q.dz * p.s], c = W(F + 8, 0, 8);
+      for (let j = 0; j + 1 < I.length; j++) { quad(I[j], I[j + 1], E[j + 1], E[j], OUT, PAINT, O4, 3); quad(I[j], I[j + 1], I2[j + 1], I2[j], c.map((v, k) => v - I[j][k]), PAINT, O4, 3); quad(I2[j], I2[j + 1], J2[j + 1], J2[j], OUT.map((v) => -v), PAINT, O4, 3); quad(E[j], E[j + 1], E2[j + 1], E2[j], c.map((v, k) => E[j][k] - v), PAINT, O4, 3); }
     }
     // ---- 洞口外的路面：接到外面的高架或地面道路（寬 25 m），隧道裡是 31 m
     const right = (d: number) => { const t = Math.min(1, d / 90); return 12.5 + 3 * t * t * (3 - 2 * t) + hatchW(p, d - F); }, left = (d: number) => -(right(d) - hatchW(p, d - F)), UP: P3 = [0, 1, 0];
@@ -117,6 +117,8 @@ export function buildPortals(at: (x: number, z: number) => Mesh | null, solid: S
       if (br) { for (const [x0, y0, x1, y1] of [[-0.9, -1.6, 4.2, -2.1], [4.2, -2.1, 7, -GIRDER]]) for (const sg of [-1, 1]) { const ea = sg < 0 ? La : Ra, eb = sg < 0 ? Lb : Rb; quad(W(a, ea - sg * x0, y0), W(b, eb - sg * x0, y0), W(b, eb - sg * x1, y1), W(a, ea - sg * x1, y1), [0, -1, 0], PAINT, O4, 4, true); }      // 箱形梁：外側薄、往中間厚
         quad(W(a, La + 7, -GIRDER), W(b, Lb + 7, -GIRDER), W(b, Rb - 7, -GIRDER), W(a, Ra - 7, -GIRDER), [0, -1, 0], PAINT, O4, 4, true); quad(W(a, La, -0.3), W(b, Lb, -0.3), W(b, Rb, -0.3), W(a, Ra, -0.3), UP, 1, O4, 0, true); }
     }
+    // 北側的護欄比洞壁窄 2～3 m：最後補一道矮牆，從護欄接到洞口的白邊，不會斷在半路
+    if (p.north) for (const sg of [-1, 1]) { const e = sg < 0 ? left(F) : right(F), a = e, b = sg * (HW + 0.4); box(F - 0.9, F + 0.3, Math.min(a, b), Math.max(a, b), -0.8, 1.6, 3, PAINT, true); }
     // 往八里那條在路堤盡頭接成高架：每 40 m 一座寬的方形橋墩（北側照片）
     if (p.north) for (let d = 20; d < p.fill; d += 40) { const g = Math.min(...[-7, 0, 7].map((o) => { const q = W(d, o, 0); return portalGrade(q[0], q[2], d03GroundY(q[0], q[2]) ?? 0) - q[1]; })); if (g < -GIRDER - 1.5) { box(d - 2.4, d + 2.4, -7.2, 7.2, g - 1.5, -GIRDER - 1.1, 4, PAINT, true); box(d - 2.8, d + 2.8, -7.6, 7.6, -GIRDER - 1.1, -GIRDER, 4, PAINT); } }
     // ---- 標線：左邊黃線、右邊白線由路面材質畫；南側往八里的右邊畫斜紋
@@ -162,7 +164,7 @@ export function onSlope(x: number, y: number, z: number): number | null {
 
 /** 南側有一條小路原本橫過兩條台64（路面上面只有 6～9 m）：改成從兩管隧道上方的山坡繞過去。兩側離得夠遠的地方不動 */
 /** 改過位置的路（樹不可以種在上面） */
-const MOVED: { p: Float32Array; hw?: number }[] = [];
+export const MOVED: { p: Float32Array; hw?: number }[] = [];
 /** 樹：洞口外的路面、洞口上方的草坡、改道的小路上不種（回傳 null）；其他的跟著整理過的山坡走。南側照片洞口四周是草坡，北側是矮的綠坡 */
 export function treeAt(x: number, y: number, z: number): number | null {
   let any = false;
