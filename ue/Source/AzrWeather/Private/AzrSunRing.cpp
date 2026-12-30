@@ -21,7 +21,7 @@ namespace
 	class FAzrSunRingResource final : public FTextureResource
 	{
 	public:
-		FAzrSunRingResource(UAzrSunRing* Owner, ESamplerFilter InFilter) : Ref(Owner->TextureReference.TextureReferenceRHI), Filter(InFilter) { bSRGB = false; }
+		FAzrSunRingResource(UAzrSunRing* InOwner, ESamplerFilter InFilter) : Owner(InOwner), Filter(InFilter) { bSRGB = false; }      // TextureReferenceRHI 要等 BeginInit 跑完才有值（引擎 Texture.cpp），不能在這裡抄
 		virtual uint32 GetSizeX() const override { return UAzrSunRing::kW; }
 		virtual uint32 GetSizeY() const override { return UAzrSunRing::kH; }
 		virtual uint32 GetSizeZ() const override { return UAzrSunRing::kD * UAzrSunRing::kSlots; }
@@ -31,11 +31,11 @@ namespace
 				.SetFlags(ETextureCreateFlags::ShaderResource).SetInitialState(ERHIAccess::SRVMask);
 			TextureRHI = RHICreateTexture(Desc);
 			SamplerStateRHI = GetOrCreateSamplerState(FSamplerStateInitializerRHI(Filter, AM_Wrap, AM_Wrap, AM_Wrap));      // 同 VT_AzrVolSun：三個方向都重複（set_texture_settings）
-			RHIUpdateTextureReference(Ref, TextureRHI);
+			RHICmdList.UpdateTextureReference(Owner->TextureReference.TextureReferenceRHI, TextureRHI);      // 同引擎 TextureCube.cpp
 		}
-		virtual void ReleaseRHI() override { RHIUpdateTextureReference(Ref, nullptr); FTextureResource::ReleaseRHI(); }
+		virtual void ReleaseRHI() override { RHIClearTextureReference(Owner->TextureReference.TextureReferenceRHI); FTextureResource::ReleaseRHI(); }
 	private:
-		FTextureReferenceRHIRef Ref;
+		UAzrSunRing* Owner;
 		ESamplerFilter Filter;
 	};
 }
