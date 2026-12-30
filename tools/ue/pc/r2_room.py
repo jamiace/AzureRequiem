@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """往 R2 傳檔一律走這裡：傳之前逐檔數整個 Cloudflare 帳號（每個 bucket）的總量，加上這次要傳的會超過 10 GB 就不傳。別的腳本不准自己傳（gate.py R34）。
-  python -I r2_room.py stamp                      雲端：重數一次，印各 bucket 佔多少、有沒有繞過這裡傳上去的檔；把結果寫給 ROG 用。超過 10 GB 或有繞過的，結束碼 2
+  python -I r2_room.py stamp                      雲端：重數一次，印各 bucket 佔多少、有沒有繞過這裡傳上去的檔；把結果寫給 ROG 用。超過 9 GB 或有繞過的，結束碼 2
   python -I r2_room.py put <wrangler.js 或 -> <清單.json> [--go]   清單是 [["bucket/路徑", "檔案", "類型", "cache-control 或空字串"], …]。沒加 --go 只算放不放得下。- ＝用雲端 API 傳
 雲端用 Cloudflare API 逐檔數（環境已接好憑證，或環境變數 CLOUDFLARE_API_TOKEN，不寫進檔案）；不看 Cloudflare 的用量數字，那個會慢（12-30 它說 28.6 GB，實際 43.7）。
 ROG 只有 wrangler，不能列檔，所以讀雲端 6 小時內數好的那份（azr-private/ue/room.json），沒有或太舊就不傳。"""
@@ -9,7 +9,7 @@ if os.name == "nt": os.environ["TEMP"] = os.environ["TMP"] = tempfile.tempdir = 
 LIMIT_GB = 10      # 導演 12-30「私人 R2 只有 10GB你以為無限空間嗎?」；照整個帳號算、1 GB 算 10 億位元組是我們訂的（免費額度是整個帳號共用）
 FRESH = 6 * 3600; NOTE = "azr-private/ue/room.json"; OURS = ("azr-private", "azure-requiem"); API = "https://api.cloudflare.com/client/v4/accounts"
 
-NOT_HERE = re.compile(r"(?i)(^|/)(backup|video)/|\.(mp4|mov|mkv|avi|zip|7z|rar|tar|t?gz|zst|\d{2,3})$")      # 導演 12-30「R2只放遊戲安裝檔」；哪些副檔名算是我們訂的。備份放他的硬碟、影片放 Drive
+NOT_HERE = re.compile(r"(?i)(^|/)(backup|video|shots)/|^azr-private/.*\.(png|jpe?g|webp|bmp)$|\.(mp4|mov|mkv|avi|zip|7z|rar|tar|t?gz|zst|\d{2,3})$")      # 導演 12-30「R2只放遊戲安裝檔」；哪些副檔名算是我們訂的。備份放他的硬碟、影片放 Drive
 
 def http(path, data=None, method="GET", head=None, raw=False):
     h = dict(head or {}); t = os.environ.get("CLOUDFLARE_API_TOKEN")
@@ -81,7 +81,7 @@ class Room:
     def save(self, n): self.b.raw(NOTE, json.dumps({k: v for k, v in n.items() if k != "stray"}, ensure_ascii=False).encode(), "application/json", "")
     def need(self, items):
         no = [k for k, _ in items if NOT_HERE.search(k)]
-        if no: raise SystemExit("R2 只放遊戲安裝檔，備份、影片、壓縮檔不傳：%s。備份放 D:\\Azure_Unreal\\_backup，影片放 Drive" % "、".join(no[:3]))
+        if no: raise SystemExit("R2 只放遊戲安裝檔，備份、影片、截圖、壓縮檔不傳：%s。備份放 D:\\Azure_Unreal\\_backup，影片放 Drive" % "、".join(no[:3]))
         n = self.look(); new = {}
         for full, size in items: new[full] = size
         add = sum(max(0, s - n["keys"].get(k, 0)) for k, s in new.items()); total = sum(n["used"].values()); print("R2 整個帳號現在 %.2f GB（%s），這次多 %.3f GB" % (total / 1e9, show(n["used"]), add / 1e9), flush=True)
@@ -93,11 +93,12 @@ class Room:
         if self.ok.get(full, -1) < size: raise SystemExit("%s 沒有先算過放不放得下，不傳" % full)
         self.b.raw(full, data, ct, cc)
 
+WARN_GB = 9      # 每天那次：超過 9 GB 就先講【我們訂的】協調者 12-30
 def stamp(room):
     n = room.look(); room.save(n); total = sum(n["used"].values()) / 1e9; over = total > LIMIT_GB
     print("R2 整個帳號 %.2f GB，上限 %g GB，%s\n  %s" % (total, LIMIT_GB, "超過了" if over else "還有 %.2f GB" % (LIMIT_GB - total), show(n["used"])))
     if n["stray"]: print("沒有經過檢查就傳上去的，%d 個、%.2f GB：\n  " % (len(n["stray"]), sum(x[2] for x in n["stray"]) / 1e9) + "\n  ".join("%s　%s　%.1f MB" % (t[:19], k, s / 1e6) for t, k, s in n["stray"][-20:]))
-    return 2 if over or n["stray"] else 0
+    return 2 if over or total > WARN_GB or n["stray"] else 0
 
 def test():
     lost, n = [], [0]
@@ -123,7 +124,7 @@ def test():
     expect("9 GB 再傳 0.9", lambda: put(Fake(azr_private=9), .9 * G), ""); a = Fake(azr_private=9); expect("9 GB 再傳 1.1", lambda: put(a, 1.1 * G), "超過 10 GB"); a.sent and lost.append("擋下時還是寫了東西")
     expect("分散在別的 bucket 也要算", lambda: put(Fake(azr_private=4, azure_requiem=4, nous_seedvault=2.5), 1), "超過 10 GB"); a = Fake(azr_private=9); a.h = int(1.5 * G); expect("傳到一半的也要算", lambda: put(a, 1), "超過 10 GB"); expect("現在這樣 43.7 GB，傳 1 個位元組", lambda: put(Fake(azr_private=43.7), 1), "超過 10 GB")
     a = Fake(azr_private=1); a.f["azr-private"]["ue/a"] = (int(8.5 * G), "2026-01-01T00:00:00Z"); expect("蓋掉同名的檔，只算多出來的", lambda: put(a, 8.9 * G), "")
-    for k in ("azr-private/backup/a.bin", "azr-private/ue/video/a.mp4", "azr-private/x.tar.gz.00"): expect("備份、影片 " + k, lambda: Room(back=Fake()).need([(k, 1)]), "只放遊戲安裝檔")
+    for k in ("azr-private/backup/a.bin", "azr-private/ue/video/a.mp4", "azr-private/x.tar.gz.00", "azr-private/ue/shots/9/1.jpg"): expect("備份、影片 " + k, lambda: Room(back=Fake()).need([(k, 1)]), "只放遊戲安裝檔")
     r = Room(back=Fake()); expect("沒算過就傳", lambda: r.put("azr-private/ue/x", b"1", "x"), "沒有先算過"); r.need([("azr-private/ue/x", 1)]); expect("算過才傳", lambda: r.put("azr-private/ue/x", b"1", "x"), ""); expect("算的時候說小、傳的時候變大", lambda: r.put("azr-private/ue/x", b"123", "x"), "沒有先算過")
     expect("ROG：雲端沒數過", lambda: put(Blind(None), 1), "6 小時內"); expect("ROG：7 小時前數的", lambda: put(Blind(7), 1), "6 小時內"); b = Blind(1); expect("ROG：剛數過，放得下", lambda: put(b, .5 * G), ""); expect("ROG：連傳兩次，第二次要算進第一次", lambda: Room(back=b).need([("azr-private/ue/b", int(.6 * G))]), "超過 10 GB")
     c = Fake(azr_private=1); q = Room(back=c); import contextlib, io

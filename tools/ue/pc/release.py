@@ -2,7 +2,7 @@
 """ROG 上出一版，一個指令做完一段，少用人盯。順序：pack → first → nuke → 雲端 r2_ue.py check --go → update。
   python -I release.py pack   <版本> <下載頁網址> <wrangler.js> [--wt=Unreal專案] [--repo=git工作樹] [--no-test]
       --no-test：導演說不用試時用。不裝舊版、不開遊戲，只查檔案有沒有帶齊就上傳；回報要寫明沒試過
-      查導演沒在玩 → 裝一份線上舊版當更新起點 → 打包切片 → 開打包版拍畫面 → 上傳分片和畫面。不換上線
+      查導演沒在玩 → 裝一份線上舊版當更新起點 → 打包切片 → 開打包版拍畫面（留在本機）→ 上傳分片。不換上線
   python -I release.py first  <版本> <下載頁網址> <wrangler.js>
       上線一定要有：用沒開過的執行檔名稱（硬連結分身，快取對不到）像第一次玩那樣開這一包，編完、飛滿一分鐘、正常離開，寫紀錄上傳。--no-test 也不能省這步
   python -I release.py nuke   <版本> <下載頁網址> <wrangler.js>
@@ -12,7 +12,7 @@
   python -I release.py update <版本> <下載頁網址>
       舊版更新到新版 → 和打包的逐檔比 → 別人的檔、設定還在 → 移除 → 收乾淨
 守 ROG 的規矩：視窗在第二畫面、不搶焦點、不送按鍵、正常退出、不強關
-下載頁網址裡有密碼，只從參數來，不寫進檔案、不印出來。測試的安裝都不建捷徑、不登記，不會動到導演自己那份。畫面傳到私人 bucket 的 ue/shots/<版本>/，雲端看。"""
+下載頁網址裡有密碼，只從參數來，不寫進檔案、不印出來。測試的安裝都不建捷徑、不登記，不會動到導演自己那份。畫面留在本機，不傳 R2；要看就放共用資料夾，看完刪。"""
 import ctypes, glob, hashlib, json, os, shutil, subprocess, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import first_run as fr, r2_room      # -I 不會自己找隔壁的檔
 sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
@@ -194,7 +194,7 @@ def pack():
     if o: have = {p["url"] for f in o["files"] for p in f["parts"]}; new = {p["url"]: p["size"] for f in m["files"] for p in f["parts"] if p["url"] not in have}; say("更新要抓 %d 片，%.1f MB" % (len(new), sum(new.values()) / 1e6))
     if test: look(os.path.join(dst, "Windows"))
     else: say("照導演說的不試裝、不開遊戲，畫面和聲音都沒確認")
-    run([sys.executable, "-I", os.path.join(HERE, "r2_ue.py"), "send", os.path.join(dst, "download"), wr], "上傳"); say("分片傳完，還沒上線"); test and shots(wr)
+    run([sys.executable, "-I", os.path.join(HERE, "r2_ue.py"), "send", os.path.join(dst, "download"), wr], "上傳"); say("分片傳完，還沒上線"); test and shots()
     say("他的登記沒變：%s" % (listed() == before)); say("PACK 好了。接著要跑 first 和 nuke，沒有這兩份紀錄雲端不會換上線")
 
 def look(root):
@@ -212,12 +212,9 @@ def up(wr, jobs):
     """先算整個 R2 放不放得下再傳（r2_room.py），超過 10 GB 就停，檔案還在本機"""
     room = r2_room.Room(wr); room.need([(k, os.path.getsize(p)) for k, p, _ in jobs])
     for k, p, ct in jobs: room.put(k, p, ct)
-def shots(wr):
-    jobs = []
-    for p in sorted(glob.glob(os.path.join(TEST, "畫面", "*.*"))):
-        n = os.path.basename(p); k = n[0] + "_" + n[-5] + n[-4:] if n.endswith(".png") else n[0] + n[-4:]; jobs.append(("azr-private/ue/shots/%s/%s" % (VER, k), p, "image/png" if n.endswith(".png") else "image/jpeg"))
-    if jobs: up(wr, jobs)
-    say("畫面傳好了")
+def shots():
+    """截圖不傳 R2（只放遊戲安裝檔）。留在本機，拿到共用資料夾看，看完刪"""
+    d = os.path.join(TEST, "畫面"); say("畫面 %d 張留在 %s，不傳 R2；要看就拿到共用資料夾，看完刪" % (len(glob.glob(os.path.join(d, "*.*"))), d))
 
 def update():
     win = os.name == "nt"; before = win and listed(); win and idle(); exe = os.path.join(OLD, "蒼藍鎮魂曲.exe"); keep = os.path.join(OLD, "game", "AzureRequiem", "Saved", "azr_settings.json"); old = open(keep, "rb").read() if os.path.exists(keep) else None; mono = [] if win else ["mono"]

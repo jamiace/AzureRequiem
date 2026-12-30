@@ -67,7 +67,7 @@ python -I tools/ue/pc/release.py nuke  <版本> <下載頁網址> <wrangler.js>
 ## 往 R2 傳檔（R34）
 
 - 一律經過 `tools/ue/pc/r2_room.py`。傳之前逐檔數整個帳號所有 bucket（含傳到一半的），加上這次的會超過 10 GB 就一個檔都不傳，並印出各 bucket 佔多少。不看 Cloudflare 的用量數字，它會慢（12-30 它說 28.6 GB，實際 43.7）。
-- R2 只放遊戲安裝檔（導演 12-30）：路徑有 backup/、video/，或是影片、壓縮檔，直接不傳。備份放 `D:\Azure_Unreal\_backup`，影片放 Drive。
+- R2 只放遊戲安裝檔（導演 12-30）：路徑有 backup/、video/，或是影片、截圖、壓縮檔，直接不傳。備份放 `D:\Azure_Unreal\_backup`，影片放 Drive。
 - ROG 只有 wrangler，不能列檔，讀雲端 6 小時內數好的那份。所以 ROG 要傳之前，雲端先跑 `python3 -I tools/ue/pc/r2_room.py stamp`；沒數過或太舊就不傳。ROG 傳出去的會先記進那份，連傳兩次也算得到。在這 6 小時內別人繞過檢查傳的，ROG 看不到。
 - 別的腳本自己寫上傳（wrangler、API、S3）會在 commit 和打包前被擋。臨時打指令直接呼叫 API 的**擋不住**；`stamp` 會列出沒經過檢查就出現在 azr-private、azure-requiem 的檔，結束碼 2。
 - 兩邊同一秒一起傳，會各算各的，可能一起超過；下一次 `stamp` 才看得到。
