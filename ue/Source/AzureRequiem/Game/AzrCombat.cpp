@@ -187,12 +187,12 @@ void FAzrCombat::AnzuTest()
 
 bool FAzrCombat::HasturDrawn(FVector& AtM, FVector& Fwd) const { if (!HasturBody) return false; AtM = HasturBody->GetLocation(); Fwd = HasturBody->GetRotation().GetForwardVector(); return true; }
 double FAzrCombat::Interference() const { return FMath::Max(Sim->nukeInterference(*Sim->player), FAzrHasturView::Jam(*Sim)); }
-/** 測試：-AzrHasturFollow。代飛鑽不過隧道，這個開關讓飛機從 Hastur 往隧道飛開始，照它 4 秒前的位置跟著，出隧道後還給代飛。撞牆、撞地照常判，正好驗真的地圖 */
+/** 測試：-AzrHasturFollow。代飛鑽不過隧道，這個開關讓飛機從 Hastur 往隧道飛開始，照它 2 秒前的位置跟著，出隧道後還給代飛。撞牆、撞地照常判，正好驗真的地圖 */
 void FAzrCombat::HasturFollow()
 {
 	static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("AzrHasturFollow")); if (!bOn || !Sim->m3 || !Sim->m3->hastur) return;
 	const HasturDirector& M = *Sim->m3; if (!M.marker || (M.phase != "chase" && M.phase != "tunnel")) { Trail.Reset(); return; }
-	const auto& H = M.hastur->state; Trail.Add({H.pos, H.fwd, H.up, H.right, H.vel, H.quat, H.speed}); if (Trail.Num() <= 240) return;
+	const auto& H = M.hastur->state; Trail.Add({H.pos, H.fwd, H.up, H.right, H.vel, H.quat, H.speed}); if (Trail.Num() <= 120) return;
 	const FTrail Q = Trail[0]; Trail.RemoveAt(0); auto& S = Sim->player->state; S.pos.copy(Q.Pos); S.fwd.copy(Q.Fwd); S.up.copy(Q.Up); S.right.copy(Q.Right); S.vel.copy(Q.Vel); S.quat.copy(Q.Quat); S.speed = Q.Speed;
 }
 

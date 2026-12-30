@@ -25,6 +25,8 @@
 - `-AzrHasturPhase=ys1|tunnel|city|final`：第 1 秒跳到那一段。
 - `-AzrHasturFx=hud+radar+gauge+visual+blind+sensor+cloak+laser+pulse`：第 3 秒起每 5 秒換一種強制打開。
 - `-AzrHasturEye=前,右,上`（公尺）：鏡頭掛在 Hastur 旁邊。
+- `-AzrHasturFollow`：電腦代飛鑽不了隧道，這個開關讓玩家在追擊和隧道兩段沿著 Hastur 2 秒前的位置飛（只給測試用）。
+- `-AzrStage3Test`：第一秒自己試撞樓、進隧道、打垮大樓、橋段和情人橋，結果寫在記錄裡。
 
 ## 素材（不進 repo）
 1. `AZR_ASSETS=<放 uav.glb、sf37.glb、stingray.glb 的資料夾> node tools/ue/run-ts.mjs tools/ue/planes/export-hastur-shell.ts <輸出>`；成品在 `/mnt/project-files/Azure_Requiem/UE_第三關_Hastur/hastur_shell.bin`。
