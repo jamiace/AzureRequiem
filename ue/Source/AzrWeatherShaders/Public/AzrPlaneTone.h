@@ -17,7 +17,7 @@ struct FAzrPlaneToneInput
 	bool bQuarter = false; int32 Show = 0;
 	FVector4f V[16]; class UTextureRenderTargetCube* Env = nullptr;
 	FVector Noz[2] = {FVector::ZeroVector, FVector::ZeroVector}, NozAft = FVector::ZeroVector; float NozRad = 0.f, NozDeep = 0.f;      // 後燃器噴管的開口（世界，cm）、朝機尾、半徑、多深；深 0＝不管
-	FVector TunO = FVector::ZeroVector; FVector4f TunA = FVector4f(0, 0, 0, 0), TunB = TunA;      // 第三關隧道裡的燈（AAzrStage3Actor::TunnelAxis）；TunB.w＝0 不在隧道附近
+	FVector TunO = FVector::ZeroVector; FVector4f TunA = FVector4f(0, 0, 0, 0), TunB = TunA; float TunEye = 1.f;      // 第三關隧道裡的燈（AAzrStage3Actor::TunnelAxis）；TunB.w＝0 不在隧道附近
 	bool bLog = false;      // 印出照到機身的太陽
 };
 
