@@ -149,7 +149,7 @@ public:
 				Emit(Wisp, P, V, L, 26 * S, B, c, c, c, .7, .6, 2.5, Dl);
 			}
 		}
-		if (!Gr) for (int i = 0, N = sparkK <= 0 ? 0 : size >= 1.5 ? 16 : size >= .8 ? 9 : 0; i < N; i++)      // 碎片（拖著煙往外飛，沒有火花時一起不噴，不然會像蒲公英）
+		if (!Gr) for (int i = 0, N = Round((size >= 1.5 ? 16 : size >= .8 ? 9 : 0) * std::min(1.0, sparkK)); i < N; i++)      // 碎片（拖著煙往外飛，火花調少時跟著少，不然會像蒲公英）
 		{
 			if (debris.size() >= 120) debris.erase(debris.begin());
 			Bit d; d.bld = bld; d.p = pos; d.v = Dir(-.2, 1) * R(40, 110); d.life = R(2.2, 4.5); d.burn = R01() < .75; debris.push_back(d);
