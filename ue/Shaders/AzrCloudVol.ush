@@ -53,7 +53,10 @@ static const float AZRV_EXT = 0.080;      // 雲裡的消光（1/m）
 AZRD_STATIC float AzrVolT = 0.0;
 #endif
 AZRD_STATIC float AzrVolUp = 0.0;      // 這份天空的低雲整片移高了幾公尺（雲圖自己寫的，AzrSkyInfo.h）。下面凡是看高度的小起伏、濃淡都先扣掉它，雲才是整朵原樣往上搬，雲邊不會換一套（導演 12-30：不准改雲的造型）
-AZRD_STATIC float AzrVolRedoneOn = 1.0;      // 重做的兩處是雲海（第 0 份天空）的世界座標；別份天空同一個位置是別的雲，填 0
+#ifndef AZRV_RED0
+#define AZRV_RED0 1.0      // 離線工具用環境變數 AZR_ASIS 換成 -1
+#endif
+AZRD_STATIC float AzrVolRedoneOn = AZRV_RED0;      // 重做的兩處是雲海（第 0 份天空）的世界座標；別份天空同一個位置是別的雲，填 0。-1＝照原樣轉存的陰雨天（kit_to_vol.py）：雲面、濃淡都照存的，不另外加起伏、不改濃淡
 // 世界座標（東、北、高，m）→ 貼圖座標。走向 294.9 度、起點和 bake_towers.cpp 一樣
 //   AzrVol_Uvw0＝原本的位置。每格現算的格子（往太陽的厚度、散開的陽光）用這個：它們算的時候讀到的雲已經被推開，再換一次座標會重複
 //   AzrVol_Uvw＝烤好的雲（S、V、D、G0、G1、預先算好的 VolSun）用這個：遊戲事件推開雲時，去讀推開以前的位置（AzrCloudDisturb.ush）
@@ -171,6 +174,7 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 float AzrVol_DenAt(float3 u, float pix, AZRV_ARGS)
 {
 	float l = max(log2(max(pix, 1.0) / (2.0 * AZRV_VOX)), 0.0);
+	if (AzrVolRedoneOn < 0.0) return AZRV_D(u, l);
 
 #ifdef AZR_CPP
 	const float2 da = F2(AZRV_D(u, max(l, 1.0)), 1.0);
@@ -225,7 +229,7 @@ float2 AzrVol_Redone(float3 m)
 static const float AZRV_BALLFIX = 0.0;      // 日落成群小雲的圓球：1＝溝有深有淺（雲形組 280333a7）、0＝現在版。ROG 量過、導演點頭才改 1
 float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 {
-	float w = 1.0 - smoothstep(12.0, 45.0, pix); if (w <= 0.0 || s < -55.0 || s > 170.0) return F2(s, 0.0);
+	float w = 1.0 - smoothstep(12.0, 45.0, pix); if (AzrVolRedoneOn < 0.0 || w <= 0.0 || s < -55.0 || s > 170.0) return F2(s, 0.0);
 	float2 red = AzrVol_Redone(m); float pf = pix * (1.0 - 0.64 * max(red.x, red.y));      // 重做的地方是一整個雲身，圓球感不在了，小捲邊可以留到 2.8 倍遠；溝在重做的地方淺三成（雲身已經有大中起伏，挖滿又會切成一顆顆圓球）
 	float3 c = AzrVol_Q(m); c.z -= AzrVolUp;      // 小鼓包跟著雲走：遊戲事件推開雲時，不會在雲面上滑
 	if (AzrVolT > 0.0) c = c - F3(1.3, 0.5, 1.0) * AzrVolT;      // 隨時間變形時，小紋理慢慢往旁邊流、往上翻（影片 10；影片 11 約 3 分鐘換形）
@@ -274,6 +278,7 @@ float AzrVol_Soft(float pix) { return pix + min(6.0 * max(pix - 1.5, 0.0), 110.0
 // soft：1＝照舊（遠處、薄層），0＝變實。鏡頭前約 50 m 內全部放軟、到 130 m 才全實（1080p），進出雲時才不會一格就換掉（只放軟一半時，爬升 16.7 秒實拍有一格跳動）【提案】
 float AzrVol_Ext(float s, float pix, float z, float den, float pit)
 {
+	if (AzrVolRedoneOn < 0.0) return AZRV_EXT * den * smoothstep(-12.0 - 0.35 * pix, 45.0 + pix, s);      // 照原樣：存的就是當時的消光；雲邊幾十公尺慢慢變濃，跟當時的邊一樣軟
 	float soft = max(smoothstep(0.6, 2.0, pix), 1.0 - smoothstep(0.3, 0.75, den)); soft = max(soft, 1.0 - smoothstep(47.0, 131.0, AzrVol_NearM(pix))); float w = 5.0 + pix, hard = smoothstep(0.3, 0.75, den) * (1.0 - smoothstep(-4.0, 22.0, pit)) * (1.0 - smoothstep(1.0, 2.5, pix));
 	float body = smoothstep(-0.35 * w, w, s) * lerp(lerp(0.5, 0.35, soft), 0.985, smoothstep(0.0, lerp(18.0, 50.0, soft), s)) + 0.015 * smoothstep(-40.0, 0.0, s) * (1.0 - smoothstep(0.8, 1.6, pix));
 	// 有飛機時：飛機一格飛 7～8 m，雲邊幾公尺就變濃，飛機兩格就從全白變全清楚（第二十份、27.9 秒連續拍）。鏡頭前的雲邊改成從外 70 m 到內 60 m 慢慢變濃，進出雲約八格。47～131 m 之間慢慢換回原來的雲邊，沒有飛機的錄影完全不變【提案】

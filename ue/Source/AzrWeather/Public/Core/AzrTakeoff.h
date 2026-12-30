@@ -7,6 +7,8 @@
 
 namespace azrw {
 
+inline constexpr int kOldGreySky = 3;    // 3 起＝導演 12-30 選的舊陰雨天，照原樣轉存（tools/ue/cloud_vol/kit_to_vol.py）：3＝5 號雷雨
+
 enum class TakeoffSky { Auto, Fair, Super, Sea };      // 自動、晴天、超級好天氣、雲海
 
 /** 預設值＝沒有這個檔以前的起飛點、時刻、流速 */
