@@ -39,7 +39,7 @@ bool FAzrStage3World::Open(UWorld* World)
 	if (!bTook) { bTook = true; Was = [F = TERRAIN().height](double X, double Z) { return F ? F(X, Z) : 0.0; }; }
 	TERRAIN().height = [W = Map](double X, double Z) { return W.IsValid() ? W->LandHeightM(-Z, X) : 0.0; };
 #if AZR_S3_DETAIL
-	const auto Bridge = [L = TWeakObjectPtr<AAzrStage3Detail>(Detail())](double X, double Y, double Z) { return X > 100 && X < 230 && L.IsValid() ? L->LoversTopM(-Z, Y, X) : 0.0; };      // 情人橋
+	const auto Bridge = [this](double X, double Y, double Z) { const AAzrStage3Detail* L = X > 100 && X < 230 && Z > -1330 && Z < -940 ? Detail() : nullptr; return L ? L->LoversTopM(-Z, Y, X) : 0.0; };      // 情人橋
 #else
 	const auto Bridge = [](double, double, double) { return 0.0; };
 #endif
@@ -54,12 +54,12 @@ void FAzrStage3World::Close()
 #if AZR_S3_DETAIL
 	if (AAzrStage3Detail* V = Detail()) V->Destroy();
 #endif
-	if (AAzrStage3Actor* A = Map.Get()) A->Destroy();      // 別的關不能看到這座城市，也不佔顯示卡記憶體
+	Look.Reset(); if (AAzrStage3Actor* A = Map.Get()) A->Destroy();      // 別的關不能看到這座城市，也不佔顯示卡記憶體
 	if (!bTook) return; bTook = false; Map.Reset(); Region.Reset(); Center = Lovers = -1; TERRAIN_EXTRA() = TerrainExtra(); TERRAIN().height = [F = Was](double X, double Z) { return F(X, Z); }; DESTRUCT().clearCity(); structClear();
 }
 
 #if AZR_S3_DETAIL
-AAzrStage3Detail* FAzrStage3World::Detail() const { return Map.IsValid() ? AAzrStage3Detail::Find(Map->GetWorld()) : nullptr; }
+AAzrStage3Detail* FAzrStage3World::Detail() const { if (!Look.IsValid() && Map.IsValid()) Look = AAzrStage3Detail::Find(Map->GetWorld()); return static_cast<AAzrStage3Detail*>(Look.Get()); }
 
 void FAzrStage3World::Fall(int32 Slot, const FVector& AtM)
 {

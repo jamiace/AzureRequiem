@@ -12,7 +12,7 @@
 namespace azr {
 
 // 前四個和 Tgt、Friend、Dim、Gnd 是 CombatHUD.ts 的 C；後面是打靶場的字（main.ts drawRangeHud）和中央橫條
-enum class HudColor { Hud, Warn, Alert, White, Tgt, Friend, Dim, Gnd, List, BandOk, BandBad, BandText, MapBg, MapLand, MapLine, MapGrid, Border, EndOk, EndBad, Lost, Foe, Soft, Black, Gold, Red, Steel, CineLumen, CineCerb, CineAnzu, CineSub, CineBack, ShockBg, ShockHot, ShockLit, ShockOff, Ripple, BeamRay, Snow, SplitRed, SplitCyan, FlickRed, Sigh, Count };      // Map*、Border：雷達；End*：任務結束的橫帶；Lost：已經墜落的僚機；Foe：敵方無線電；Soft：中文字幕；Gold～CineBack：演出的隊名底線、介紹的字和底；ShockBg～FlickRed：第二關；Sigh：第三關 Yellow Sigh 的金色
+enum class HudColor { Hud, Warn, Alert, White, Tgt, Friend, Dim, Gnd, List, BandOk, BandBad, BandText, MapBg, MapLand, MapLine, MapGrid, Border, EndOk, EndBad, Lost, Foe, Soft, Black, Gold, Red, Steel, CineLumen, CineCerb, CineAnzu, CineSub, CineBack, ShockBg, ShockHot, ShockLit, ShockOff, Ripple, BeamRay, Snow, SplitRed, SplitCyan, FlickRed, Sigh, Count };      // Map*、Border：雷達；End*：任務結束的橫帶；Lost：已經墜落的僚機；Foe：敵方無線電；Soft：中文字幕；Gold～CineBack：演出的隊名底線、介紹的字和底
 struct HudLine { std::vector<std::pair<double, double>> pts; HudColor col = HudColor::Hud; double width = 2; bool close = false; double dashOn = 0, dashOff = 0; bool clip = false; double cx0 = 0, cy0 = 0, cx1 = 0, cy1 = 0; double alpha = 1; bool plain = false; };      // plain：只有線，沒有光暈
 struct HudText { std::string s; double x = 0, y = 0, px = 0; HudColor col = HudColor::Hud; int align = 0; bool clip = false; double cx0 = 0, cy0 = 0, cx1 = 0, cy1 = 0; double alpha = 1; bool serif = false; };      // serif：演出的介紹，古典襯線字、深色描邊、字距拉開。align：-1 左、0 中、1 右；y 是字的中線
 struct HudFill { double x = 0, y = 0, w = 0, h = 0; HudColor col = HudColor::Hud; double alpha = 1; };

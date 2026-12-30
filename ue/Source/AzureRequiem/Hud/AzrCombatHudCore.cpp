@@ -1,8 +1,8 @@
 // AzrCombatHudCore 實作（數字全部照網頁版，不在這裡調）
 #include "AzrCombatHudCore.h"
 #include "AzrHudPaint.h"
-#include "AzrStage3Hud.h"
 #include "../Sim/AzrS2State.h"
+#include "AzrStage3Hud.h"
 #include "../Sim/AzrHudRange.h"
 #include "../Sim/AzrTerrain.h"
 

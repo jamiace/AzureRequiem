@@ -5,6 +5,7 @@
 
 #include "AzrBoom.h"
 #include "AzrIslandActor.h"
+#include "AzrStage3Actor.h"
 #include "AzrJetBridge.h"
 #include "AzrPrewarm.h"
 #include "AzrTakeoffFile.h"
@@ -128,7 +129,9 @@ bool AAzrJetPawn::MissionSky()
 bool AAzrJetPawn::MissionIsland()
 {
 	const int32 Map = Fight != EAzrFight::Battle ? 1 : Combat.Plan.Mission.StartsWith(TEXT("D02")) ? 2 : Combat.Plan.Mission.StartsWith(TEXT("D03")) ? 3 : 1; AAzrIslandActor* A = AAzrIslandActor::Find(GetWorld()); if (!A || A->CurrentMap() == Map) return false;
-	const bool bOk = A->UseMap(Map); UE_LOG(LogTemp, Display, TEXT("換成第 %d 關的島：%s"), Map, bOk ? TEXT("好了") : TEXT("失敗")); return true;
+	const bool bOk = A->UseMap(Map); UE_LOG(LogTemp, Display, TEXT("換成第 %d 關的島：%s"), Map, bOk ? TEXT("好了") : TEXT("失敗"));
+	if (Map == 3) AAzrStage3Actor::Open(GetWorld()); else if (AAzrStage3Actor* S3 = AAzrStage3Actor::Find(GetWorld())) S3->Destroy();      // 離開第三關就整張收掉，不佔記憶體
+	return true;
 }
 
 void AAzrJetPawn::StartSortie(const FAzrSortie& S) { UE_LOG(LogTemp, Display, TEXT("出擊：%s，難度 %s，兵裝 %s、%s、%s"), *S.Mission, *S.Difficulty, *Settings.arms[0], *Settings.arms[1], *Settings.arms[2]); Combat.Plan = S; Fight = S.Free() ? EAzrFight::Free : EAzrFight::Battle; Away.Reset(); Launch(); }

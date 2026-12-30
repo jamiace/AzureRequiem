@@ -140,7 +140,7 @@ private:
 	azrw::fx::Sim::Beam Beam(const azr::sim::Aircraft& A) const;      // 這架飛機的雷射
 	void Planes(double Dt);      // 走一步：記下每架這一刻的姿態、受損冒煙、殘骸往下掉
 	EAzrFight Mode = EAzrFight::Free;
-	struct FWreck { int32 Id; FString Type; FVector Pos, Was, Vel, Spin; FQuat Q, WasQ; double Age = 0; }; TArray<FWreck> Wrecks; TMap<int32, TUniquePtr<azrw::plane::PlanePath>> Paths; double HitStop = 0; TWeakObjectPtr<AAzrPlanes> Sky; FAzrAnzuView Anzu; FAzrHasturView Hastur; FAzrStage3World Stage3; TOptional<FTransform> HasturBody; TWeakObjectPtr<AAzrGroundUnits> Units;
+	struct FWreck { int32 Id; FString Type; FVector Pos, Was, Vel, Spin; FQuat Q, WasQ; double Age = 0; }; TArray<FWreck> Wrecks; TMap<int32, TUniquePtr<azrw::plane::PlanePath>> Paths; double HitStop = 0; TWeakObjectPtr<AAzrPlanes> Sky; FAzrAnzuView Anzu; TWeakObjectPtr<AAzrGroundUnits> Units; FAzrHasturView Hastur; FAzrStage3World Stage3; TOptional<FTransform> HasturBody;
 public:
 	const azr::sim::StingrayDirector* Boss() const { return Sim ? Sim->s2.get() : nullptr; }
 	/** 第三關的任務（Hastur）；別的關是空的 */

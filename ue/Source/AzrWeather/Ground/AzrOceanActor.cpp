@@ -352,7 +352,7 @@ void AAzrOceanActor::UpdateV2()
 		if (const AAzrStage3Actor* S3 = AAzrStage3Actor::Find(GetWorld()); !bShoreBound && S3 && S3->GetShoreTexture())      // 第三關：陸地不是一座島，沒有島的倒影表
 		{
 			MaterialV2->SetTextureParameterValue(NShoreTex, S3->GetShoreTexture());
-			ShoreBox = S3->GetShoreBoxCm(); IsleDisc = FVector4(0, 0, 0, 0); bShoreBound = true; bIsleTab = false;
+			ShoreBox = S3->GetShoreBoxCm(); IsleDisc = FVector4(0, 0, 0, 0); bShoreBound = true; bIsleTab = false; if (const AAzrIslandActor* Isle = AAzrIslandActor::Find(GetWorld())) ShoreSerial = Isle->GetSerial();
 			UE_LOG(LogAzrOcean, Log, TEXT("新海面：用第三關的岸邊距離場"));
 		}
 	}

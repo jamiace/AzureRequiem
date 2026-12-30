@@ -34,11 +34,11 @@ public:
 	void Music(int Cue, double Fade = 0, double Level = 1);
 	/** 無線電說話時配樂小聲一半（網頁版 Music.setDuck） */
 	void Duck(bool b) { Song.duck = b; }
-	/** 第三關 Hastur 的聲音干擾：Level＝全部（含配樂、無線電）的音量 0～1；Muffle＝音效變悶幾成。只在飛行中有效，暫停時正常 */
-	void Deafen(double Level, double Muffle) { DeafLevel = Level; DampLevel = Muffle; }
 	/** 墜機演出：配樂開到最大；HoldMusic：這首播完就停，不再循環（網頁版 fullTarget、holdLoop） */
 	void FullMusic(bool b) { Song.full = b; }
 	void HoldMusic() { Song.hold++; }
+	/** 第三關 Hastur 的聲音干擾：Level＝全部（含配樂、無線電）的音量 0～1；Muffle＝音效變悶幾成。只在飛行中有效，暫停時正常 */
+	void Deafen(double Level, double Muffle) { DeafLevel = Level; DampLevel = Muffle; }
 	/** 無線電的人聲（FAzrRadioVoice） */
 	void Say(const azrsnd::VoiceWant& W) { Talk = W; }
 	void PauseMusic(bool b) { Song.paused = b; }

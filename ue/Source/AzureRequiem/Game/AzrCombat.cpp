@@ -396,7 +396,7 @@ void FAzrCombat::Events()
 		else if (T == "s2beamHit") BeamHit(E);
 		else if (T == "resupply") { SupplyAt = Sim->time; bPage = false; UE_LOG(LogTemp, Display, TEXT("補給：%.1f 秒飛出戰場"), Sim->time); }
 		else if (T == "s2down") Cam->AddShake(.8);
-		else if (T == "explosion") { if (Boom.IsValid()) Boom->Sim.bld = OnBuilding(*E.pos); Boomed(*E.pos, E.size.value_or(1) * (E.isMissile ? COMMON().boomMissile : COMMON().boomAircraft)); if (Boom.IsValid()) Boom->Sim.bld = false; if (FVector::Dist(D(*E.pos), Eye) < 400) Cam->AddShake(.5); }
+		else if (T == "explosion") { if (Boom.IsValid()) { auto& X = Boom->Sim; X.bld = OnBuilding(*E.pos); X.Explosion(P(*E.pos), E.size.value_or(1) * (E.isMissile ? COMMON().boomMissile : COMMON().boomAircraft)); X.bld = false; } if (FVector::Dist(D(*E.pos), Eye) < 400) Cam->AddShake(.5); }
 		else if (T == "destroyed")
 		{
 			if (!E.victim || !E.victim->bossPart) Boomed(*E.pos, (E.victim && E.victim->ground ? 1.6 : 2.4) * COMMON().boomAircraft); if (E.killer == Me) Hud.Band("DESTROYED", true);
@@ -463,11 +463,11 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 		}
 		Sky->End();
 	}
+	if (Units.IsValid()) Units->Draw(Back, EyeM);
 	{
 		TOptional<FTransform>& Body = HasturBody; Body.Reset(); if (const HasturDirector* M = Sim->m3.get(); M && M->hastur) if (const auto* W = Paths.Find(M->hastur->id)) { const azrw::plane::PlaneState S = (*W)->At((*W)->End() + Back); Body = FTransform(Facing(S), FVector(S.pos.x, S.pos.y, S.pos.z)); }
 		Hastur.Draw(*Sim, Body.GetPtrOrNull(), Back, Dt, !Sim->nukeWaves.empty());
 	}
-	if (Units.IsValid()) Units->Draw(Back, EyeM);
 	if (!Arms.IsValid()) return;
 	Arms->Missiles(Shots); TArray<FTransform> Boards;
 	if (Range) for (const RangeTarget* T : Range->targets) Boards.Add(FTransform(FRotator(-FMath::RadiansToDegrees(T->angle), 0, 0), D(T->foot) * 100, FVector(T->scale)));
