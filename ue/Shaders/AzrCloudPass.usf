@@ -1670,7 +1670,7 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	// 陰雨的能見度照網頁版（WorldView.ts 的 storm 和 updateAtmosphere）：2.2 km 開始灰、30 km 全灰；穿出腳下那片雲（頂 15,900 ft）以後空氣清澈，換成 25～60 km。網頁版是 160 km，但這裡逐步畫的雲只到 60 km，再遠換成貼上去的一圈雲，厚的上層雲會在那裡切出一條直邊，所以先化完【提案】。雲、海、島、飛機同一條，海平線上下都化進同一片灰，沒有線
 	[branch] if (StormFog.g > 0.0)
 	{
-		const float above = saturate((CamZ - 4550.0) / 300.0), over = saturate((CamZ - 7620.0) / 300.0), n = lerp(2200.0, 25000.0, above), f = lerp(30000.0, lerp(60000.0, 160000.0, over), above), tb = dir.z > 0.0 ? min(far, max(7620.0 - CamZ, 0.0) / max(dir.z, 1.0e-5)) : far, fc = smoothstep(n, f, tc < 1.0e8 ? tc : tb), fb = smoothstep(n, f, tb);
+		const float above = saturate((CamZ - 4550.0) / 300.0), over = saturate((CamZ - 7620.0) / 300.0), n = lerp(2200.0, 25000.0, above), f = lerp(30000.0, lerp(60000.0, 160000.0, over), above), tb = dir.z > 0.0 ? min(far, max(7620.0 - CamZ, 0.0) / max(dir.z, 1.0e-5)) : far, tw = over > 0.0 && dir.z < 0.0 && tc > 40000.0 && tc < 1.0e8 ? (CamZ - 7470.0) / max(-dir.z, 1.0e-5) : tc < 1.0e8 ? tc : tb, fc = smoothstep(n, f, tw), fb = smoothstep(n, f, tb);      // tw：從上面看，40 km 外照上層雲頂的平面算距離。那裡換成貼上去的一圈，記的距離忽遠忽近，雲面會夾一條點點的藍帶
 		float3 F = StormFog * View.PreExposure;
 		[branch] if (above > 0.0) { const float4 air = AzrP_AirTo(cam, dir * 6.0e6); F += air.rgb * ((1.0 - UnderK.x) * above * View.PreExposure); }      // 60 km 的空氣也有顏色，不加的話這片灰比旁邊的雲偏黃
 		[branch] if (over > 0.0) F = lerp(F, AzrP_Horizon(dir), over);      // 飛到上層雲上面才看得到天：遠處化進天色，距離回到網頁版的 160 km，雲面才一路鋪到海平線
