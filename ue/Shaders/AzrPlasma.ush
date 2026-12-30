@@ -160,22 +160,26 @@ float4 AzrPl_Glow(float3 Ro, float3 Rd, float Tmax, float Px, float K)
 }
 // 1 電漿彗尾：兩道離子尾跡從機尾拖出去四百公尺，往後變寬、變淡、起毛邊，跟著航跡彎
 static const float AZRPL_LEN = 420.0;
-float AzrPl_Wake(float3 Ro, float3 Rd, float Tmax, float Px, float Jit, AzrPlasma S AZRPL_ARGS)
+float3 AzrPl_Strand(float D, float Side, bool Tip, AzrPlasma S) { return float3(-5.0 - D, Side * (Tip ? 6.9 - 0.012 * D : 1.45 + 0.006 * D) + 0.5 * S.BendY * D * D, 0.5 * S.BendZ * D * D); }
+float AzrPl_Wake(float3 Ro, float3 Rd, float Tmax, float Px, AzrPlasma S AZRPL_ARGS)
 {
-	// 先找視線通過尾跡那一段：對 x 走，正後方看時改成對距離走
-	const float flat_ = max(Rd.y * Rd.y + Rd.z * Rd.z, 1e-5), ix = 1.0 / (abs(Rd.x) < 1e-4 ? 1e-4 : Rd.x), xa = (-AZRPL_LEN - Ro.x) * ix, xb = (-6.0 - Ro.x) * ix;
-	const float reach = 9.0 + Px * 9.0 + 0.5 * (abs(S.BendY) + abs(S.BendZ)) * AZRPL_LEN * AZRPL_LEN, mid = -(Ro.y * Rd.y + Ro.z * Rd.z) / flat_, off = Ro.y * Ro.y + Ro.z * Ro.z - mid * mid * flat_, half_ = sqrt(max(reach * reach - off, 0.0) / flat_);
-	const float t0 = max(max(min(xa, xb), mid - half_), 0.0), t1 = min(min(max(xa, xb), mid + half_), Tmax); if (t1 <= t0 || off > reach * reach) return 0.0;
-	float sum = 0.0; const float dt = (t1 - t0) / 36.0;
-	for (int i = 0; i < 36; i++)
+	// 四縷，每一縷是一條彎的線：直接算視線離它最近幾公尺，不沿視線取樣，所以沒有顆粒
+	float sum = 0.0; const float far_ = min(Px, 1.6);
+	for (int i = 0; i < 4; i++)
 	{
-		const float3 p = Ro + Rd * (t0 + (float(i) + Jit) * dt); const float s = -6.0 - p.x, cy = 0.5 * S.BendY * s * s, cz = 0.5 * S.BendZ * s * s, r = 0.6 + 0.016 * s + Px * 2.4; if (s < 0.0) continue;
-		const float2 n = AZRPL_NOI(float3((p.x + S.T * 60.0) / 90.0, p.y / 9.0, p.z / 9.0)); const float y = p.y - cy + (n.x - 0.5) * 0.05 * s * 0.6, z = p.z - cz + (n.y - 0.5) * 0.05 * s * 0.6;
-		const float a = abs(y) - 1.45 - 0.006 * s, q = (a * a + z * z) / (r * r), a2 = abs(y) - 6.9 + 0.012 * s, r2 = 0.35 + 0.008 * s + Px * 1.2, q2 = (a2 * a2 + z * z) / (r2 * r2), on = smoothstep(0.0, 10.0, p.x - S.Front), cut = smoothstep(AZRPL_LEN, AZRPL_LEN * 0.6, s);
-		const float2 v = AZRPL_NOI(float3((p.x + S.T * 85.0) / 38.0, p.y / 3.6, p.z / 3.6 + 0.4)); const float fil = 0.18 + 2.1 * smoothstep(0.36, 0.70, v.y);
-		sum += (exp(-q) * exp(-s / 150.0) * (0.35 + 1.0 * n.y) / r + exp(-q2) * exp(-s / 90.0) * 0.7 / r2) * fil * cut * on * dt;
+		const bool tip = i > 1; const float side = frac(float(i) * 0.5) > 0.25 ? 1.0 : -1.0; float s0 = 0.0, best = 0.0, at = 0.0, slant = 1.0; float3 a = AzrPl_Strand(0.0, side, tip, S);
+		for (int j = 1; j < 9; j++)
+		{
+			const float s1 = AZRPL_LEN * float(j * j) / 64.0; const float3 b = AzrPl_Strand(s1, side, tip, S), u = b - a; const float2 k = AzrPl_Seg(Ro, Rd, Tmax, a, b); const float s = lerp(s0, s1, k.y), r = tip ? 0.45 + 0.010 * s + Px * 1.3 : 0.95 + 0.021 * s + Px * 2.5;
+			const float e = exp(-k.x * k.x / (r * r)) * (tip ? 0.75 * exp(-s / 100.0) : exp(-s / 190.0)); if (e > best) { best = e; at = s; const float c = dot(u, Rd); slant = sqrt(max(1.0 - c * c / dot(u, u), 0.0)); }
+			a = b; s0 = s1;
+		}
+		if (best < 0.004) continue;
+		const float3 c = AzrPl_Strand(at, side, tip, S), p = Ro + Rd * clamp(dot(c - Ro, Rd), 0.0, Tmax), q = p - c; const float w = 1.0 / (1.0 + at * 0.012 + Px * 1.5);      // 絲跟著尾跡一起變粗
+		const float2 n = AZRPL_NOI(float3((p.x + S.T * 60.0) / 90.0, q.y * w / 6.0 + float(i) * 0.27, q.z * w / 6.0)), v = AZRPL_NOI(float3((p.x + S.T * 85.0) / 60.0, q.y * w / 3.2 + float(i) * 0.41, q.z * w / 3.2 + 0.4));
+		sum += best * (0.35 + 1.0 * n.y) * (0.25 + 1.9 * smoothstep(0.34, 0.72, v.y)) * smoothstep(AZRPL_LEN, AZRPL_LEN * 0.6, at) * smoothstep(0.0, 10.0, c.x - S.Front) * 1.77 / max(slant, 0.35);
 	}
-	sum *= 0.9; return 3.3 * (1.0 - exp(-sum / 3.3));
+	sum *= 0.9 * (1.0 + 1.6 * far_); const float cap = 3.3 + 0.9 * far_; return cap * (1.0 - exp(-sum / cap));      // 越遠越細，加濃才跟近看一樣搶眼
 }
 // 2 雷暴放電：從翼尖、機鼻、尾翼劈出去十幾到三十公尺的電弧，會分岔，每秒換十幾次位置
 float3 AzrPl_Root(int I)
@@ -247,8 +251,8 @@ float4 AzrPl_Web(float3 Ro, float3 Rd, float T0, float T1, bool Hit, AzrPlasma S
 	const float3 g = float3(dx, dy, dz); const float fr = 1.0 - saturate(abs(dot(g, Rd)) / max(sqrt(dot(g, g)), 1e-4)); const float2 n = AZRPL_NOI(float3(p.x / 20.0, p.y / 20.0 + S.T * 0.06, p.z / 20.0 + S.T * 0.1)); const float a = min(on * (0.2 + 0.8 * pow(fr, 1.6)) * (0.65 + 0.6 * n.y), 0.9);
 	const float3 k = lerp(float3(1.0, 0.76, 0.22), float3(1.0, 0.93, 0.6), n.y * fr) * a; return float4(c.x + k.x, c.y + k.y, c.z + k.z, c.w);
 }
-// 整個方塊。Keep＝被雲擋掉之後剩幾成；Jit＝每個像素不同的起點（0～1）
-float4 AzrPl_Box(float3 Ro, float3 Rd, float Tscene, float Px, float Keep, float HaloR, float HaloK, float Jit, AzrPlasma S AZRPL_ARGS)
+// 整個方塊。Keep＝被雲擋掉之後剩幾成
+float4 AzrPl_Box(float3 Ro, float3 Rd, float Tscene, float Px, float Keep, float HaloR, float HaloK, AzrPlasma S AZRPL_ARGS)
 {
 	if (Keep < 0.004) return float4(0.0, 0.0, 0.0, 0.0);
 	const float3 inv = float3(1.0 / (abs(Rd.x) < 1e-5 ? 1e-5 : Rd.x), 1.0 / (abs(Rd.y) < 1e-5 ? 1e-5 : Rd.y), 1.0 / (abs(Rd.z) < 1e-5 ? 1e-5 : Rd.z));
@@ -259,6 +263,6 @@ float4 AzrPl_Box(float3 Ro, float3 Rd, float Tscene, float Px, float Keep, float
 	float4 skin = float4(0.0, 0.0, 0.0, 0.0); if (hit) { const float3 p = Ro + Rd * Tscene; const float on = saturate(1.6 - AzrPl_At(p AZRPL_PASS).x * 5.0); if (on > 0.0) skin = AzrPl_Lit(p, Rd, foot, S AZRPL_PASS) * on; }
 	const float body = smoothstep(9.0, -9.0, S.Front) * S.On, live = body * (1.0 - S.Gone), burst = 1.0 + 1.6 * S.Burn * body;      // 剛點燃時整架閃一下
 	const float shake = 0.88 + 0.12 * sin(S.T * 41.0) * sin(S.T * 23.0); float big = AzrPl_Aura(Ro, Rd, Tscene + 1.0, 2.4 + Px * 5.0) * (S.Mode < 1.5 ? 1.25 : 1.05) * (skin.w > 0.0 ? 0.25 : 1.0);
-	if (S.Mode < 1.5) big += AzrPl_Wake(Ro, Rd, Tscene, Px, Jit, S AZRPL_PASS); else if (S.Mode < 2.5) big += AzrPl_Bolts(Ro, Rd, Tscene, Px, S); else big += AzrPl_Rings(Ro, Rd, Tscene, Px, S AZRPL_PASS);
+	if (S.Mode < 1.5) big += AzrPl_Wake(Ro, Rd, Tscene, Px, S AZRPL_PASS); else if (S.Mode < 2.5) big += AzrPl_Bolts(Ro, Rd, Tscene, Px, S); else big += AzrPl_Rings(Ro, Rd, Tscene, Px, S AZRPL_PASS);
 	c = AzrPl_Over(AzrPl_Big(big * live * burst * shake, S.Gain), skin); const float4 g = AzrPl_Glow(Ro, Rd, Tscene + 4.0, Px, live * burst * shake * (skin.w > 0.0 ? 0.3 : 1.0)); return AzrPl_Over(c, float4(float3(g.x, g.y, g.z) * (S.Gain * 0.11), g.w)) * Keep;
 }

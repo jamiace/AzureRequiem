@@ -66,7 +66,7 @@ int main(int n, char** v)
 	{
 		const float3 rd = norm(F * K + R * (x + .5f - W / 2.f) + U * (H / 2.f - y - .5f)); const float h = y / float(H); float3 b = Bg == 0 ? lerp(float3(.09, .22, .50), float3(.30, .48, .72), h) : Bg == 1 ? lerp(float3(.75, .80, .88), float3(.92, .93, .95), h) : lerp(float3(.05, .06, .14), float3(.55, .25, .10), h);
 		float zz = Z[y * W + x], tm = 1e9; if (zz < 1e8) { float3 nn = Nr[y * W + x]; if (dot(nn, rd) > 0) nn = nn * -1; const float l = .12f + .5f * max(dot(nn, Sun), 0) + .12f * nn.z; b = float3(.20, .22, .25) * (l * 1.6f); tm = zz / dot(rd, F); }
-		Reads = 0; const float4 g = Off ? float4(0, 0, 0, 0) : AzrPl_Box(Eye, rd, tm, Px, 1, 9 + Px * 5, Halo, frac(52.9829189f * frac(.06711056f * x + .00583715f * y)), S); if (Reads) { All += Reads; Hit++; } const float3 c = b * (1 - g.w) + float3(g.x, g.y, g.z) * .32f;      // .32：對過遊戲裡的亮度
+		Reads = 0; const float4 g = Off ? float4(0, 0, 0, 0) : AzrPl_Box(Eye, rd, tm, Px, 1, 9 + Px * 5, Halo, S); if (Reads) { All += Reads; Hit++; } const float3 c = b * (1 - g.w) + float3(g.x, g.y, g.z) * .32f;      // .32：對過遊戲裡的亮度
 		const float q[3] = {c.x, c.y, c.z}; for (int k = 0; k < 3; k++) { float e = q[k] < .8f ? q[k] : .8f + .2f * (1 - expf(-(q[k] - .8f) / .5f)); e = e <= .0031308f ? e * 12.92f : 1.055f * powf(e, 1 / 2.4f) - .055f; O[(y * W + x) * 3 + k] = (unsigned char)(saturate(e) * 255 + .5f); }
 	}
 	FILE* f = fopen(v[4], "wb"); fprintf(f, "P6\n%d %d\n255\n", W, H); fwrite(O.data(), 1, O.size(), f); fclose(f); printf("方塊裡 %ld 點，平均每點讀圖 %.1f 次\n", Hit, Hit ? double(All) / Hit : 0);
