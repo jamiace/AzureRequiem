@@ -62,14 +62,14 @@ void FAzrHasturView::Event(const SimEvent& E, Sim& Sim)
 	}
 }
 
-/** 建築倒塌（GameView.ts bldCollapse）：偏灰的爆炸、一圈 18 顆粉塵，接著 14 秒的灰煙 */
+/** 建築倒塌（GameView.ts bldCollapse）：偏灰的爆炸、一圈 18 顆粉塵，接著 14 秒的灰煙。兩種灰照網頁版，同一處一次冒同一種（AzrFxCore.h 的 Grey），才看得出濃淡 */
 void FAzrHasturView::Collapse(const FVector& At, double Size)
 {
 	FX& X = Boom->Sim; X.bld = X.soft = true; X.Explosion(P(At + FVector(0, 0, 6 * Size)), 1.1 * Size); X.bld = X.soft = false;
 	for (int32 I = 0; I < 18; I++)
 	{
-		const double A = I / 18. * 6.283, V = R(10, 22) * FMath::Sqrt(Size), Gy = azrw::fx::BldSmoke(FMath::FRand(), FMath::FRand()).y, C = FMath::Cos(A), S = FMath::Sin(A);
-		X.Emit(azrw::fx::Smoke, P(At + FVector(C * 6 * Size, S * 6 * Size, 2)), {C * V, S * V, R(1, 4)}, R(3.5, 5.5), 6 * Size, 26 * Size, Gy * 1.03, Gy, Gy * .96, .6, 1.2, 1.5);
+		const double A = I / 18. * 6.283, V = R(10, 22) * FMath::Sqrt(Size), C = FMath::Cos(A), S = FMath::Sin(A); const azrw::fx::P3 Q = P(At + FVector(C * 6 * Size, S * 6 * Size, 2)); const double Gy = X.Grey(Q).y;
+		X.Emit(azrw::fx::Smoke, Q, {C * V, S * V, R(1, 4)}, R(3.5, 5.5), 6 * Size, 26 * Size, Gy * 1.03, Gy, Gy * .96, .6, 1.2, 1.5);
 	}
 	Falls.Add({At, Size});
 }
@@ -84,10 +84,10 @@ void FAzrHasturView::Smoke(double Dt)
 		const auto At = [&] { return P(F.P + FVector(R(-5, 5) * S, R(-5, 5) * S, 3 + R(0, 6) * S)); };
 		if (FMath::FRand() < Rate * Dark * .8)
 		{
-			const azrw::fx::P3 Q = At(); const double Gy = azrw::fx::BldSmoke(FMath::FRand(), FMath::FRand()).y; X.Emit(azrw::fx::Smoke, Q, {R(-3, 3), R(-3, 3), R(-3, 3)}, Life, 3, bHeavy ? 16 : 9, Gy * 1.03, Gy, Gy * .96, (bHeavy ? .55 : .4) * .6, 1, 3);
+			const azrw::fx::P3 Q = At(); const double Gy = X.Grey(Q).y; X.Emit(azrw::fx::Smoke, Q, {R(-3, 3), R(-3, 3), R(-3, 3)}, Life, 3, bHeavy ? 16 : 9, Gy * 1.03, Gy, Gy * .96, (bHeavy ? .55 : .4) * .6, 1, 3);
 			if (bHeavy && FMath::FRand() < .4) X.Emit(azrw::fx::Fire, Q, {R(-4, 4), R(-4, 4), R(-4, 4)}, .25, 5, 2, 1, .55, .15, .9, 1);
 		}
-		if (FMath::FRand() < Rate * (1 - Dark)) { const double Gy = azrw::fx::BldSmoke(FMath::FRand(), FMath::FRand()).y; X.Emit(azrw::fx::Smoke, At(), {R(-4, 4), R(-4, 4), R(-3, 3)}, Life, 3, (bHeavy ? 16 : 9) * R(.9, 1.4), Gy * 1.03, Gy, Gy * .96, R(.12, .38), 1, 3); }
+		if (FMath::FRand() < Rate * (1 - Dark)) { const azrw::fx::P3 Q = At(); const double Gy = X.Grey(Q).y; X.Emit(azrw::fx::Smoke, Q, {R(-4, 4), R(-4, 4), R(-3, 3)}, Life, 3, (bHeavy ? 16 : 9) * R(.9, 1.4), Gy * 1.03, Gy, Gy * .96, R(.12, .38), 1, 3); }
 	}
 }
 
