@@ -70,7 +70,8 @@ public:
 	/** 測試用：第二關走到哪了：beam＝開始充能、aim＝快充滿、fire＝開火、sink＝墜落中 */
 	/** 測試用：ANZU 現形、在自機正前方 11 度內、離 1.2～4 公里；bBeam＝還要正在充能 */
 	bool AnzuSeen(bool bBeam) const { const auto& S = *Sim->s2; const auto& Q = Sim->player->state; const azr::sim::Vector3 To = azr::sim::Vector3().subVectors(S.pos, Q.pos); const double L = To.length(); return S.cloakK < .1 && !S.sinking && L > 1200 && L < 4000 && To.dot(Q.fwd) > .98 * L && (!bBeam || (S.beam.charge > .05 && S.beam.charge < .35)); }
-	bool AnzuAt(const FString& What) const { return Sim && Sim->s2 && Sim->s2->hull && ((What.StartsWith(TEXT("see")) && AnzuSeen(What == TEXT("seebeam"))) || (What == TEXT("beam") && Sim->s2->beam.charge > 0) || (What == TEXT("aim") && Sim->s2->beam.charge > .85) || (What == TEXT("fire") && Sim->s2->beam.firing) || (What == TEXT("sink") && Sim->s2->sinking)); }
+	bool HasturAhead() const;      // 測試用（skip 秒 near）：Hastur 在正前方、2～3.5 公里，雷射射得到
+	bool AnzuAt(const FString& What) const { return (What == TEXT("near") && HasturAhead()) || (Sim && Sim->s2 && Sim->s2->hull && ((What.StartsWith(TEXT("see")) && AnzuSeen(What == TEXT("seebeam"))) || (What == TEXT("beam") && Sim->s2->beam.charge > 0) || (What == TEXT("aim") && Sim->s2->beam.charge > .85) || (What == TEXT("fire") && Sim->s2->beam.firing) || (What == TEXT("sink") && Sim->s2->sinking))); }
 	double EndFade() const { return EndSeq.fadeAt < 0 ? 0 : EndSeq.black >= 0 ? 1 : FMath::Clamp((Sim->time - Sim->resultTime - EndSeq.fadeAt) / EndSeq.fade, 0.0, 1.0); }
 	/** 演出（動畫）中：玩家不能操作，鏡頭從 CineCamera 拿 */
 	bool InCine() const { return Sim && InBattle() && (Sim->cine().has_value() || InCrash()); }
