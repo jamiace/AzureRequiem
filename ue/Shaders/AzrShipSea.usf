@@ -1,0 +1,34 @@
+// 船底下那幾點的海面有多高（AzrShipSea.cpp）。直接呼叫海面材質的頂點位移 AzrOceanV2_WPO，參數也同一份，所以和畫出來的浪是同一個數
+#include "/Engine/Private/Common.ush"
+#include "/Project/AzrWeather/AzrOcean.ush"
+#include "/Project/AzrWeather/AzrOceanV2.ush"
+
+// 一行只能宣告一個（同 AzrOceanWave.usf）
+Texture3D SeaA0;
+Texture3D SeaB0;
+Texture3D SeaA1;
+Texture3D SeaB1;
+Texture2D SeaShore;
+SamplerState SeaSmp;
+SamplerState SeaShoreSmp;
+float4 SeaW;
+float4 SeaGain;
+float4 SeaShP;
+float4 SeaMi;
+float4 SeaBox;
+float3 SeaCam;      // 鏡頭（公分）
+float SeaT;
+float SeaRange;
+float SeaSunEl;
+int SeaNum;
+float4 SeaAt[64];      // xy＝北、東（公分）
+RWBuffer<float> SeaOut;
+
+[numthreads(64, 1, 1)]
+void ShipSeaCS(uint Id : SV_DispatchThreadID)
+{
+	if (int(Id) >= SeaNum) return;
+	AZR_OC_SKIP = 0.0; AZR_OC_OFF = 0.0; AZR_SEA55_ON = AzrV2_On55(SeaSunEl);
+	const float3 P = float3(SeaAt[Id].xy, 0.0);
+	SeaOut[Id] = AzrOceanV2_WPO(SeaA0, SeaSmp, SeaB0, SeaSmp, SeaA1, SeaSmp, SeaB1, SeaSmp, SeaShore, SeaShoreSmp, P, P - SeaCam, SeaT, SeaW, SeaGain, SeaShP, SeaMi, SeaBox, SeaRange).z * 0.01;
+}

@@ -71,13 +71,15 @@ public:
 	/** 測試用：ANZU 現形、在自機正前方 16 度內、離 1.2～4 公里；bBeam＝還要正在充能 */
 	bool AnzuSeen(bool bBeam) const { const auto& S = *Sim->s2; const auto& Q = Sim->player->state; const azr::sim::Vector3 To = azr::sim::Vector3().subVectors(S.pos, Q.pos); const double L = To.length(); return S.cloakK < .1 && !S.sinking && L > 1200 && L < 4000 && To.dot(Q.fwd) > .96 * L && (!bBeam || (S.beam.charge > .05 && S.beam.charge < .35)); }
 	bool HasturAhead() const;      // 測試用（skip 秒 near）：Hastur 在正前方、2～3.5 公里，雷射射得到
-	bool AnzuAt(const FString& What) const { return (What == TEXT("near") && HasturAhead()) || (Sim && Sim->s2 && Sim->s2->hull && ((What.StartsWith(TEXT("see")) && AnzuSeen(What == TEXT("seebeam"))) || (What == TEXT("beam") && Sim->s2->beam.charge > 0) || (What == TEXT("aim") && Sim->s2->beam.charge > .85) || (What == TEXT("fire") && Sim->s2->beam.firing) || (What == TEXT("sink") && Sim->s2->sinking))); }
+	bool AnzuNear() const { const double D = Sim->s2->pos.distanceTo(Sim->player->pos()); return D < 2600 && D > 900; }
+	bool AnzuAt(const FString& What) const { return (What == TEXT("near") && HasturAhead()) || (Sim && Sim->s2 && Sim->s2->hull && ((What.StartsWith(TEXT("see")) && AnzuSeen(What == TEXT("seebeam"))) || (What == TEXT("beam") && Sim->s2->beam.charge > 0) || (What == TEXT("aim") && Sim->s2->beam.charge > .85) || (What == TEXT("fire") && Sim->s2->beam.firing) || (What == TEXT("sink") && Sim->s2->sinking) || (What == TEXT("laser") && !Sim->s2->cloaked && Sim->s2->beam.charge <= 0 && [this] { for (const auto* Q : Sim->s2->parts) if (Q->laserT > 0 && Q->laserTarget == Sim->player) return true; return false; }()) || (What == TEXT("repair") && Sim->s2->reviveFxT >= 0) || (What == TEXT("crash") && InCrash()) || (What == TEXT("veil") && Sim->s2->cloaked && AnzuNear()) || (What == TEXT("cine") && Sim->cine() && Sim->cine()->name == "anzu"))); }
 	double EndFade() const { return EndSeq.fadeAt < 0 ? 0 : EndSeq.black >= 0 ? 1 : FMath::Clamp((Sim->time - Sim->resultTime - EndSeq.fadeAt) / EndSeq.fade, 0.0, 1.0); }
 	/** 演出（動畫）中：玩家不能操作，鏡頭從 CineCamera 拿 */
 	bool InCine() const { return Sim && InBattle() && (Sim->cine().has_value() || InCrash()); }
 	/** ANZU 墜機動畫：也算演出（main.ts:1872），但畫面上不畫字 */
+	static bool WebCrashCam();
 	bool InCrash() const { return Sim && Sim->s2 && Sim->s2->crashCameraActive(); }
-	bool CineCamera(double Frac, double Aspect, azr::CameraOut& Out) { if (!InCrash()) CrashCam.Reset(); else if (InCine()) { CrashCam.Frame(*Sim->s2, Sim->time, Aspect, Out); return true; } return InCine() && CineCam.Frame(*Sim, (Frac - 1) / 60, Aspect, Out); }
+	bool CineCamera(double Frac, double Aspect, azr::CameraOut& Out) { CrashCam.bWeb = WebCrashCam(); if (!InCrash()) CrashCam.Reset(); else if (InCine()) { CrashCam.Frame(*Sim->s2, Sim->time, Aspect, Out); return true; } return InCine() && CineCam.Frame(*Sim, (Frac - 1) / 60, Aspect, Out); }
 	/** 劇情剛剛把飛機搬到別的地方：軌跡和鏡頭要重來 */
 	/** 第二關飛出戰場的補給（main.ts resupplyOpen、resupplyDone）。補給頁：TakeResupply 傳回真的那一刻打開，選好叫 ResupplyDone；自動飛行自己挑，1.8 秒後走 */
 	struct FResupply { TArray<FString> Allowed; FString Sp1, Sp2; int32 Slots = 0; bool bAuto = false; };
@@ -130,6 +132,7 @@ public:
 	void Knock(azr::AircraftState& Air, double Dt, bool bAfter);
 	bool Tumbling() const { return Sim && Sim->player && Sim->player->tumble.lengthSq() > .0025; }      // 正被核彈震波掀著翻
 	/** 讀取時：把模型先畫一份看不見的 */
+	bool StockAnzu(bool bWant) { return Anzu.Stock(bWant); }      // 第二關才留著 ANZU
 	void Warm(const FVector& EyeCm, const FVector& Ahead);
 	/** 現在該放第幾號配樂、音量幾倍 */
 	const azrbgm::Bgm& Bgm() const { return Tune; }
