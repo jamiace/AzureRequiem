@@ -18,11 +18,13 @@ namespace
 //   List 以後是打靶場的字（main.ts drawRangeHud）和中央橫條；深綠字沒有光暈
 const FColor CoreColor[] = {FColor(0x86, 0xff, 0xb4), FColor(0xff, 0xd8, 0x66), FColor(0xff, 0x4d, 0x5e), FColor(0xf2, 0xff, 0xf7), FColor(0xff, 0x6f, 0x86), FColor(0x55, 0xd4, 0xff), FColor(134, 255, 180), FColor(255, 255, 255), FColor(200, 255, 220), FColor(90, 255, 150), FColor(255, 70, 100), FColor(8, 40, 22),
 	FColor(2, 20, 11), FColor(70, 220, 130), FColor(110, 255, 170), FColor(120, 255, 170), FColor(255, 77, 94), FColor(120, 205, 255), FColor(255, 95, 105), FColor(160, 170, 175),
-	FColor(255, 66, 52), FColor(242, 255, 247), FColor(0, 0, 0), FColor(232, 185, 92), FColor(216, 38, 44), FColor(185, 190, 196), FColor(241, 230, 214), FColor(244, 241, 236), FColor(238, 240, 242), FColor(244, 246, 248), FColor(4, 8, 14)};      // 第二行：雷達底、島、島的線、格線、作戰區邊界、任務成功、失敗、墜落的僚機
-constexpr float CoreAlpha[] = {1, 1, 1, 1, 1, 1, .5f, .72f, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, .55f, 1, .82f, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+	FColor(255, 66, 52), FColor(242, 255, 247), FColor(0, 0, 0), FColor(232, 185, 92), FColor(216, 38, 44), FColor(185, 190, 196), FColor(241, 230, 214), FColor(244, 241, 236), FColor(238, 240, 242), FColor(244, 246, 248), FColor(4, 8, 14),
+	FColor(70, 6, 10), FColor(170, 20, 28), FColor(0xff, 0x3a, 0x46), FColor(120, 20, 26), FColor(150, 255, 235), FColor(0xff, 0x50, 0x50), FColor(190, 255, 215), FColor(0xff, 0x2a, 0x3a), FColor(0x2a, 0xe6, 0xff), FColor(150, 0, 0)};      // 第三行是第二關：震盪束警告的底、鎖定那一下、亮格、熄掉的格、雷達漣漪、射擊軌道、干擾雪花、恢復時的紅青錯開、紅閃
+//      // 第二行：雷達底、島、島的線、格線、作戰區邊界、任務成功、失敗、墜落的僚機
+constexpr float CoreAlpha[] = {1, 1, 1, 1, 1, 1, .5f, .72f, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, .55f, 1, .82f, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 const FColor HaloColor[] = {FColor(50, 255, 140), FColor(255, 200, 60), FColor(255, 70, 100), FColor(190, 255, 225), FColor(255, 70, 100), FColor(70, 200, 255), FColor(50, 255, 140), FColor(255, 255, 255), FColor(50, 255, 140), FColor(50, 255, 140), FColor(255, 70, 100), FColor(8, 40, 22),
-	FColor(2, 20, 11), FColor(70, 220, 130), FColor(110, 255, 170), FColor(50, 255, 140), FColor(255, 77, 94), FColor(120, 205, 255), FColor(255, 95, 105), FColor(50, 255, 140), FColor(255, 255, 255), FColor(50, 255, 140), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0)};
-constexpr float HaloAlpha[] = {.24f, .24f, .26f, .22f, .26f, .34f, .24f, .14f, .24f, .24f, .26f, 0, 0, 0, 0, .24f, 0, 0, 0, .24f, .55f, .24f, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+	FColor(2, 20, 11), FColor(70, 220, 130), FColor(110, 255, 170), FColor(50, 255, 140), FColor(255, 77, 94), FColor(120, 205, 255), FColor(255, 95, 105), FColor(50, 255, 140), FColor(255, 255, 255), FColor(50, 255, 140), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0)};
+constexpr float HaloAlpha[] = {.24f, .24f, .26f, .22f, .26f, .34f, .24f, .14f, .24f, .24f, .26f, 0, 0, 0, 0, .24f, 0, 0, 0, .24f, .55f, .24f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 static_assert(UE_ARRAY_COUNT(CoreColor) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(HaloColor) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(CoreAlpha) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(HaloAlpha) == int32(azr::HudColor::Count));
 constexpr float HaloWidth = 4.5f, TextHalo = 5.5f;      // 光暈比線寬多少；字的光暈描邊多粗（一半在字外面）
 constexpr float GlowBlur[] = {9, 4};      // 發光：抄網頁版 textGlow()，同色模糊兩層，寬 9 和 4
@@ -254,13 +256,14 @@ void SAzrFlightHud::PaintFeel(const FGeometry& G, FSlateWindowElementList& Out, 
 	}
 	FSlateDrawElement::MakeCustomVerts(Out, Layer, FSlateApplication::Get().GetRenderer()->GetResourceHandle(*FCoreStyle::Get().GetBrush("GenericWhiteBox")), V, Ix, nullptr, 0, 0);
 	if (Flash > .002 || bWarm) FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(1, .86f, .66f, float(FMath::Max(Flash, .002))));      // 網頁是加上去，這裡是蓋過去，亮的地方會淡一點
+	if (Hit > .002) FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(FColor(245, 22, 32)).CopyWithNewOpacity(float(Hit)));      // 被震盪束打中的紅閃
 }
 
 int32 SAzrFlightHud::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_AzrHudPaint);
 	const float K = float(G.GetLocalSize().Y / 1080.0); if (K <= 0) return Layer;
-	if (Danger > .002 || Flash > .002 || bWarm) PaintFeel(G, Out, Layer);
+	if (Danger > .002 || Flash > .002 || Hit > .002 || bWarm) PaintFeel(G, Out, Layer);
 	if (bWarm && List.Empty())      // 幾乎看不見地畫一次，字型貼圖就做好了
 	{
 		const auto Make = [&](const char* S, double Px, azr::HudColor C) { azr::HudText T; T.s = S; T.x = 100; T.y = 100; T.px = Px; T.col = C; T.align = -1; T.alpha = .004; PaintText(G, Out, Layer, T, K); };
@@ -268,7 +271,7 @@ int32 SAzrFlightHud::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlate
 		for (const azr::HudColor C : {azr::HudColor::Hud, azr::HudColor::Tgt, azr::HudColor::Dim}) { Make("0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ-×", 16, C); Make("0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ-×", 20, C); }
 		Make("GUNMSLQA4FLRDMG0123456789%->∞", 27, azr::HudColor::Hud); Make("0123456789%-", 27, azr::HudColor::Dim); Make("MSLQA4READY", 22, azr::HudColor::Hud); Make("SHOOT", 25, azr::HudColor::Hud); Make("NEXT", 15, azr::HudColor::Hud);
 		Make("ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789%", 25, azr::HudColor::BandText); Make("0123456789 READYSTHIPMCF.s×", 15, azr::HudColor::List); Make("HITS 0123456789", 20, azr::HudColor::Hud);
-		Make("MISSILE ALERT", 30, azr::HudColor::Alert); Make("WARNING", 28, azr::HudColor::Alert); Make("CRITICAL", 22, azr::HudColor::Alert); Make("OUT OF AREA 0123456789", 24, azr::HudColor::Alert); Make("RETURN TO COMBAT AREA", 22, azr::HudColor::Warn);
+		Make("MISSILE ALERT", 30, azr::HudColor::Alert); Make("WARNING", 28, azr::HudColor::Alert); Make("CRITICAL", 22, azr::HudColor::Alert); Make("LASER WARNINGAAFIRE", 26, azr::HudColor::Alert); Make("SYSTEM REBOOTUNKNOWN ALERT", 30, azr::HudColor::Alert); Make("00:123456789", 40, azr::HudColor::Alert); Make("SHOCK WARNING", 19, azr::HudColor::Alert); Make("INCOMING SHOCK WAVE", 13, azr::HudColor::Alert); Make(TCHAR_TO_UTF8(TEXT("倒數12秒鎖定打前置量（預測位）你當下的")), 13, azr::HudColor::Alert); Make("MODE AB", 16, azr::HudColor::Alert); Make("ANZU ENGINES 0123456789/SHOCK GEN", 16, azr::HudColor::Warn); Make("0123456789. KM", 26, azr::HudColor::Hud); Make("0123456789. KM", 26, azr::HudColor::Warn); Make("0123456789. KM", 26, azr::HudColor::Alert); Make("LOST", 11, azr::HudColor::Friend); Make(TCHAR_TO_UTF8(TEXT("ANZU → FIRING POSITION OPTICAL CAMOUFLAGE ACTIVE ANALYZE — CLOSE 1,000%")), 15, azr::HudColor::Dim); Make("ANALYZING 0123456789%", 15, azr::HudColor::Warn); Make("OUT OF AREA 0123456789", 24, azr::HudColor::Alert); Make("RETURN TO COMBAT AREA", 22, azr::HudColor::Warn);
 		Make("TIME: SCORE TARGET <> + 0123456789 ABDFHJKLNPQUVWXYZ-", 26, azr::HudColor::Hud); Make("NESWADCFTOYRMBPI 0123456789:", 18, azr::HudColor::Hud); Make("NESW", 22, azr::HudColor::Hud); Make("0123456789 AREMP", 18, azr::HudColor::Dim); Make("MISSION ACCOMPLISHED FAILED", 25, azr::HudColor::White);
 		Make(TCHAR_TO_UTF8(TEXT("晴多雲海陰雨雷霧超級好天氣")), 18, azr::HudColor::Hud); Make("DAMAGE COCKPITFUSELAGEWINGTAILPROXIMITYBURSTDIRECTHIT熱焰彈誘開了來襲飛彈", 22, azr::HudColor::White);
 	}
@@ -280,5 +283,6 @@ int32 SAzrFlightHud::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlate
 		Out.PushClip(FSlateClippingZone(G.ToPaintGeometry(FVector2f(float(R.x1 - R.x0) * K, float(R.y1 - R.y0) * K), FSlateLayoutTransform(FVector2f(float(R.x0) * K, float(R.y0) * K)))));
 		Layer = PaintList(G, Out, Layer + 1, R.list, K); Out.PopClip();
 	}
-	return PaintList(G, Out, Layer + 1, List, K);
+	Layer = PaintList(G, Out, Layer + 1, List, K); for (const azr::HudLayer& R : List.over) Layer = PaintList(G, Out, Layer + 1, R.list, K);
+	return Layer;
 }

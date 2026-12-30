@@ -8,9 +8,10 @@ const all = []; globalThis.location = { protocol: 'file:' };      // file: ＝�
 globalThis.Audio = class { volume = 0; currentTime = 0; loop = false; paused = true; h = {}; _s = ''; constructor() { all.push(this); } get src() { return this._s; } set src(v) { this._s = v; } get key() { return +/music\/(\d\d)/.exec(this._s)?.[1] || 0; } get duration() { return this.key ? 30 + this.key : NaN; } addEventListener(n, f) { (this.h[n] ||= []).push(f); } load() {} pause() { this.paused = true; } play() { this.paused = false; return Promise.resolve(); } };
 const { MusicPlayer } = await import(pathToFileURL(join(dir, 'm.mjs'))); const m = new MusicPlayer(); let got = [];
 m.onCueEnd = c => c === 9 ? [1, 10] : 0;
-for (let i = 0; i < 60 * 200; i++) {
+for (let i = 0; i < 60 * 260; i++) {
   if (i === 0) m.play(7); if (i === 300) m.play(0, 1, .4); if (i === 324) m.play(1); if (i === 600) m.play(5); if (i === 1200) m.setDuck(true); if (i === 1500) m.setDuck(false);
   if (i === 1800) m.setPaused(true); if (i === 1980) m.setPaused(false); if (i === 4200) m.volume = .3; if (i === 5400) m.play(9); if (i === 9000) m.play(11); if (i === 11000) m.play(1, .6); if (i === 11400) m.play(0);
+  if (i === 9300) m.setDuck(true); if (i === 9400) m.fullTarget = 1; if (i === 9900) m.fullTarget = 0; if (i === 10300) m.setDuck(false); if (i === 12000) m.play(5); if (i === 12300) m.holdLoop();      // 墜機演出開到最大；播完就停、不再循環
   m.update(1 / 60); if (i % 6 === 0) { const v = Array(13).fill(0); for (const t of m.tracks) v[+t.key - 1] += t.el.volume; got.push([i, ...v]); }
   for (const a of all) if (!a.paused && a.key) { a.currentTime += 1 / 60; if (a.currentTime >= a.duration) { if (a.loop) a.currentTime -= a.duration; else { a.paused = true; (a.h.ended || []).forEach(f => f()); } } }
   await null;
