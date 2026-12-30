@@ -89,6 +89,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Chunk;
 	UPROPERTY(Transient) TObjectPtr<class AAzrBoom> OwnBoom;      // 只有測試錄影用
 	azrw::fx::Collapse Fall;
+	FVector LastEye = FVector::ZeroVector; bool bJump = false;
 	double LoversK = 0, ConfK = 0, ConfDmg = 0; bool bConfGone = false;
 	friend struct FAzrS3BreakTest;
 	/** 測試用（azr.S3Fall）：假裝被打垮，自己跑 2.5 秒的倒塌進度 */

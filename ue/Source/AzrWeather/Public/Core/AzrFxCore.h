@@ -65,7 +65,13 @@ public:
 	/** 建築的煙和粉塵取色：顏色、比例照網頁（淺灰 2、中灰 1），但同一處一次冒 2 秒的同一種灰，每 6 秒兩段淺灰、一段中灰。網頁一顆一顆抽，幾十顆疊起來就平均成一片米色，看不出兩種灰（導演：「淺灰2 中灰1」「濃淡不一的灰煙」）。35 公尺、2 秒是【提案】 */
 	double clock = 0;
 	static double CellHash(double a, double b, double c, double d) { const double h = std::sin(std::floor(a / 35) * 127.1 + std::floor(b / 35) * 311.7 + std::floor(c / 35) * 74.7 + d * 183.3) * 43758.5453; return h - std::floor(h); }
-	P3 Grey(P3 p) { const bool bMid = std::fmod(std::floor(clock / 2 + CellHash(p.x, p.y, p.z, 0) * 3), 3.0) < .5; return BldSmoke(bMid ? 1 : 0, R01()); }
+	/** 開關（azr.S3SmokeSpread）：建築的煙用中性灰（紅綠藍一樣），不帶網頁的暖色 1.03／.96；導演要的是「淺灰2 中灰1」「灰煙」，暖色只由陽光來。tone：0 淺灰、1 中灰，外面指定這一團用哪一種；−1 照位置和時間挑 */
+	bool neutral = false; int tone = -1;
+	P3 Grey(P3 p)
+	{
+		const bool bMid = tone >= 0 ? tone == 1 : std::fmod(std::floor(clock / 2 + CellHash(p.x, p.y, p.z, 0) * 3), 3.0) < .5; const double B = R01(); if (!neutral) return BldSmoke(bMid ? 1 : 0, B);
+		const double L = bMid ? .47 + .03 * B : .76 + .04 * B; return {L, L, L};      // 仍在網頁的範圍內，只取兩種灰離得最遠的那一段，疊起來才分得開【提案】
+	}
 	P3 axis;      // 接下來冒出來的煙的走向
 	void Emit(Kind K, P3 p, P3 v, double life, double s0, double s1, double r, double g, double b, double a, double drag = 1.5, double rise = 0, double delay = 0)
 	{
