@@ -424,8 +424,12 @@ void AAzrJetPawn::ToTitle()
 	bTitle = true; Fight = EAzrFight::Free; Away.Reset(); Respawn(false); Menu->bTitleMenu = true; ShowMenu(EAzrPage::Title); SongAt = SongNow = -1; if (Sound) { Sound->PauseMusic(false); Sound->Music(7); }
 }
 
-/** 打完了，畫面已經全黑。【待接】網頁版這裡是戰果報告，先回標題 */
-void AAzrJetPawn::MissionOver() { ToTitle(); }
+/** 打完了，畫面已經全黑：戰果報告（main.ts:2287）。配樂接著結尾那一首 */
+void AAzrJetPawn::MissionOver()
+{
+	FAzrDebrief R; const TSharedPtr<const azr::sim::Recorder> Rec = Combat.Debrief(R); UE_LOG(LogTemp, Display, TEXT("戰果報告：%s，評價 %s，%.0f 分，%.0f 秒"), R.bWin ? TEXT("成功") : TEXT("失敗"), *R.Rank, R.Score, R.Time);
+	bTitle = true; Fight = EAzrFight::Free; Away.Reset(); Respawn(false); Menu->ShowDebrief(MoveTemp(R), Rec); FreeMouse(true); SongAt = SongNow = -1;
+}
 
 void AAzrJetPawn::BuildMenu()
 {
@@ -433,7 +437,8 @@ void AAzrJetPawn::BuildMenu()
 	H.Click = [this]() { if (Sound) Sound->Click(); };
 	H.Start = H.Restart = [this]() { Launch(); };
 	H.Resume = [this]() { SetPaused(false); };
-	H.ToTitle = [this]() { ToTitle(); };
+	H.ToTitle = H.Menu = [this]() { ToTitle(); };
+	H.Again = [this]() { Fight = EAzrFight::Battle; Launch(); };
 	H.Quit = []() { FPlatformMisc::RequestExit(false); };
 	H.Fullscreen = [View]() { View->ConsoleCommand(TEXT("ToggleFullscreen")); };
 	H.DebugPanel = [this]() { TogglePanel(); };
@@ -462,7 +467,7 @@ void AAzrJetPawn::MenuTick(float Dt)
 	if (const azrbgm::Bgm& B = Combat.Bgm(); Sound && SongNow >= 0 && !bTitle && SongAt < 0 && (B.cue != SongNow || B.level != SongLevel)) Sound->Music(SongNow = B.cue, Combat.BgmFade(), SongLevel = B.level);
 	if (bWizardFromMenu && !Wizard.Active()) { bWizardFromMenu = false; if (bPaused) ShowMenu(EAzrPage::Pause); return; }      // 搖桿設定完或取消：回到暫停選單
 	UGameViewportClient* View = GetWorld()->GetGameViewport(); if (View) View->bDisableWorldRendering = bReady && bTitle && Page != EAzrPage::None;      // 標題把整個畫面蓋住，後面的 3D 就不用畫；準備畫面期間照畫
-	if (Page == EAzrPage::None) return; if (!PC->bShowMouseCursor) FreeMouse(true);      // 開場時玩家可能比飛機晚接上
+	if (Page == EAzrPage::None) return; Menu->Animate(Dt); if (!PC->bShowMouseCursor) FreeMouse(true);      // 開場時玩家可能比飛機晚接上
 	FAzrMenuInfo& I = Menu->Info; for (int32 A = 0; A < 3; A++) I.Arms[A] = Settings.arms[A].Replace(TEXT("_"), TEXT("-")); I.Seconds = FlySeconds; I.bFrozen = bFrozen; I.bRange = Fight == EAzrFight::Range; I.bBattle = Fight == EAzrFight::Battle; I.Score = Combat.Score(); I.bAutoFly = Combat.Auto(); I.bAutoHour = bAutoHour; I.bAutoWeather = bAutoWeather; I.SecPerHour = ClockRate > 0 ? 3600 / ClockRate : 3600 / SunSpeed; I.Sticks = &Sticks; I.PadProblem = Devices ? Devices->Problem() : FString(); I.bFullscreen = View && View->IsFullScreenViewport();
 	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { I.Hour = Dir->Applied()[azrw::P::TimeHour]; I.Weather = WeatherNow(*Dir); I.bChangingWeather = Dir->IsTransitioning(); }
 	if (Page == EAzrPage::PadTest) { const azr::StickOut O = Mapper.Map(Sticks); azr::RawFlightInput R; R.hasPad = !Sticks.empty(); R.padPitch = O.pitch; R.padRoll = O.roll; R.padYaw = O.yaw; R.padThrottle = O.throttle; R.padBrake = O.brake; R.padL1 = O.l1; R.padR1 = O.r1; I.Input = TestInput.Poll(R, Dt); I.LookX = TestInput.Stick(O.lookX); I.LookY = TestInput.Stick(O.lookY); }

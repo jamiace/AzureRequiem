@@ -23,6 +23,8 @@ public:
   int music = 0;
   /** 擊墜時不播台詞的飛機 id（網頁版 Set<number>） */
   std::set<int> muteKill;
+  /** 任務名稱（戰果報告用）；腳本沒寫就用網頁版的預設 */
+  std::string missionName() const { return S["name"].isString() ? S["name"].asString() : std::string("D01 FIRST CONTACT"); }
 private:
   Sim* sim;
   json::Value S;                 // 任務腳本（建構時的 missionScript()）

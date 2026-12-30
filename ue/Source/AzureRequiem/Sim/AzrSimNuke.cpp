@@ -49,6 +49,7 @@ void Sim::nuke(const Vector3& pos, Aircraft* owner, double waveR, const WeaponDe
   addNukeScar(pos.x, pos.z, pos.y - groundHeight(pos.x, pos.z), time);
   NukeWave w; w.p = pos; w.t = 0; w.owner = owner; w.def = def; w.radius = r; nukeWaves.push_back(w);
   SimEvent e = SimEvent::of("nuke"); e.pos = pos; e.r = r; emit(std::move(e));
+  rec.nukes.push_back({ time, pos.x, pos.y, pos.z, r, owner ? (owner->isPlayer ? "player" : owner->faction == "ally" ? "ally" : "enemy") : "enemy" });
   mushrooms.push_back({ pos, 0, 1, owner ? owner->faction : Faction("ally"), owner });
 }
 void Sim::nukeStrike(const Vector3& pos, Aircraft& owner, const WeaponDefinition& def) {
@@ -113,7 +114,7 @@ void Sim::stepDrone(double dt) { if (!nukeWaves.empty()) updateNukeWaves(dt, tru
 void Sim::blastKnock(Aircraft& ac, const Vector3& c, double d) {
   Vector3 n; n.subVectors(ac.pos(), c); if (n.lengthSq() < 1e-6) n.set(0, 1, 0); n.normalize();
   const double strength = 1 - clamp(d / 65000, 0, 1), imp = blastImpulse(d) * (1 + 2 * strength);
-  if (ac.bossPart) return;      // 【待接】Stingray 的本體（s2.hull）
+  if (ac.bossPart && !(s2 && &ac == s2->hull)) return;
   if (ac.ground) {
     GroundUnit* gu = ac.asGround(); if (!gu) return;      // 打靶場的標靶不會倒
     const auto it = GROUND_BLAST().find(gu->kind); if (it == GROUND_BLAST().end()) return;

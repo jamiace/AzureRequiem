@@ -244,8 +244,11 @@ void StingrayDirector::spawnRaven(double x, double z, double yFt, double hd) {
 }
 void StingrayDirector::ravenTo(double x, double z, double yFt, double spd, std::function<Vector3()> follow) { rv.tx = x; rv.tz = z; rv.ty = yFt * 0.3048; rv.spd = spd; rv.follow = std::move(follow); }
 void StingrayDirector::ravenGone(bool shot) {
-  if (raven) { raven->alive = false; ravenLast = raven; raven = nullptr; }
-  if (shot) ravenLast = nullptr;
+  if (raven) { raven->alive = false; ravenLast = raven; raven = nullptr; sim->rec.gone(*sim, *ravenLast); }
+  if (shot && ravenLast) {      // 重播裡她的叉畫在失聯的地方，留 360 秒
+    sim->rec.kill(*sim, *ravenLast, nullptr, "LOST"); ravenLast = nullptr;
+    RecKill& k = sim->rec.kills.back(); k.x = lossPoint.x; k.y = 20000 * 0.3048; k.z = lossPoint.z; k.hold = 360;
+  }
 }
 void StingrayDirector::afterFlight(double dt) {
   Aircraft* ac = raven; Rv& R = rv; if (!ac || !ac->active() || dt <= 0) return;

@@ -5,6 +5,7 @@
  *   輸出 <輸出資料夾>/s2_golden.jsonl、islands_d02.bin（不進 repo）
  * 用法：AZR_ROUND_MATH=1 node tools/ue/run-ts.mjs tools/ue/export-s2.ts <輸出資料夾>
  */
+import { recDigest } from './rec-digest';
 import './stub-browser';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -26,8 +27,8 @@ fs.writeFileSync(path.join(outDir, 'islands_d02.bin'), islandsBin as unknown as 
 applyTuning(defaultSettings(), defaultTuning as any);
 
 /** auto：玩家由自動飛行開；stage：開始 1 秒後跳到這一段；chip：每幾秒打一個活著的部件（輪流）；hurt：每 2 秒直接扣本體的耐久；
- *  ram：每幾秒把玩家放到機身後面撞上去；nuke：幾秒時在機體旁邊引爆；sp：特殊兵裝；dry：飛彈歸零（看機砲與補給）；follow：玩家自己飛，貼在它後面開砲 */
-type Case = { name: string; seed: number; difficulty: string; sec: number; god?: boolean; auto?: boolean; stage?: any; chip?: number; hurt?: number; ram?: number; nuke?: number; sp?: string[]; dry?: boolean; follow?: boolean };
+ *  ram：每幾秒把玩家放到機身後面撞上去；nuke：幾秒時在機體後面 nukeD 公尺引爆（沒寫是 900；太近會打光耐久、進過場，過場中不會被推）；sp：特殊兵裝；dry：飛彈歸零（看機砲與補給）；follow：玩家自己飛，貼在它後面開砲 */
+type Case = { name: string; seed: number; difficulty: string; sec: number; god?: boolean; auto?: boolean; stage?: any; chip?: number; hurt?: number; ram?: number; nuke?: number; nukeD?: number; sp?: string[]; dry?: boolean; follow?: boolean };
 const CASES: Case[] = [
   { name: '從頭自動飛行', seed: 51, difficulty: 'normal', sec: 1500, god: true, auto: true, hurt: 6 },
   { name: '從頭自動飛行，困難，會死', seed: 52, difficulty: 'ace', sec: 600, auto: true },
@@ -41,6 +42,7 @@ const CASES: Case[] = [
   { name: '第四階段不管它，讓它到射擊位置', seed: 60, difficulty: 'ace', sec: 600, god: true, stage: 4 },
   { name: '撞上機身', seed: 61, difficulty: 'normal', sec: 90, stage: 2, ram: 8 },
   { name: '核彈', seed: 62, difficulty: 'normal', sec: 150, god: true, auto: true, stage: 4, nuke: 45, sp: ['NUKE', 'MPBM'] },
+  { name: '核彈在 8 公里外，只有衝擊波推機身', seed: 65, difficulty: 'normal', sec: 60, god: true, auto: true, stage: 2, nuke: 20, nukeD: 8000, sp: ['NUKE', 'MPBM'] },
   { name: '飛彈打完用機砲、補給', seed: 63, difficulty: 'normal', sec: 400, god: true, auto: true, stage: 1, dry: true },
   { name: '自己飛，跟在後面開砲', seed: 64, difficulty: 'normal', sec: 120, god: true, stage: 2, follow: true, sp: ['TLS', 'SAAM'] },
 ];
@@ -77,7 +79,7 @@ for (const c of CASES) {
         if (live.length) { const p = live[chips % live.length], dmg = p.maxHp * (chips % 3 ? 1.2 : 0.4), k = sim.aircraft.filter((a: any) => a.faction === 'ally' && a.active)[chips % 2] ?? pl; chips++; act.hit = [s2.parts.indexOf(p), dmg, sim.aircraft.indexOf(k)]; sim.damage(p, dmg, k, 'MSL'); }
       }
       if (c.hurt && t % 2 === 0 && s2.stage === 'boss' && s2.hull.alive) { act.hit = [0, c.hurt, 0]; sim.damage(s2.hull, c.hurt, pl, 'MSL'); }
-      if (c.nuke && t === c.nuke) { const p = s2.pos.clone().addScaledVector(s2.fwd, -900); act.nuke = [p.x, p.y, p.z]; sim.nukeStrike(p, pl, WEAPONS.NUKE); }
+      if (c.nuke && t === c.nuke) { const p = s2.pos.clone().addScaledVector(s2.fwd, -(c.nukeD ?? 900)); act.nuke = [p.x, p.y, p.z]; sim.nukeStrike(p, pl, WEAPONS.NUKE); }
       if ((c.ram && t % c.ram === 0) || (c.follow && t % 6 === 0)) {
         const h = Math.atan2(s2.fwd.x, -s2.fwd.z) * 180 / Math.PI, d = c.ram ? 1100 : 1500, y = c.ram ? 0 : 140;
         act.put = [s2.pos.x - s2.fwd.x * d, s2.pos.y + y, s2.pos.z - s2.fwd.z * d, h, c.ram ? 420 : s2.vel.length()];
@@ -114,6 +116,7 @@ for (const c of CASES) {
     });
     ev = [];
   }
+  w({ rec: recDigest(sim.rec) });
   console.log(`${c.name}：${i} 步，結果 ${sim.result ?? '還沒分勝負'}（${sim.resultReason}），部件剩 ${s2.parts.filter((p: any) => p.alive).length}／${s2.parts.length}，本體 ${s2.hull.hp.toFixed(0)}，攔截 ${s2.intercepts}，補給 ${supplies}`);
   console.log('  階段 ' + stages.join(' → '));
   console.log('  事件 ' + Object.entries(count).map(([k, v]) => k + ' ' + v).join('、'));

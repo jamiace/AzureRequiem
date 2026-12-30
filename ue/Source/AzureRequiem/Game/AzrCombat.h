@@ -66,6 +66,8 @@ public:
 	void RadioVolume(bool bVoice, double Volume, double VoiceVolume) { RadioSet.voice = bVoice; RadioSet.volume = Volume; RadioSet.voiceVolume = VoiceVolume; if (Radio) Radio->settings = RadioSet; }
 	double BgmFade() const { return TuneFade; }
 	double Score() const;
+	/** 戰果報告的數字；整場的重播紀錄搬出去（之後這一場就不能再打） */
+	TSharedPtr<const azr::sim::Recorder> Debrief(struct FAzrDebrief& Out);
 	bool EnemyAhead(double Far) const;      // 正前方 15 度內、這麼近有敵機（錄影找開頭用）
 	/** 擊墜有名號的敵機那一下，時間慢下來（main.ts hitStopT）：這一格的時間要乘多少 */
 	double Slow(double Real);
