@@ -54,8 +54,8 @@ float4 AzrShock_Beam(float3 O, float3 D, float3 X, float3 Y, float3 Z, float Rad
 	const float tm = hi > lo ? clamp(-b, lo, hi) : clamp(-b, t0, t1), near = length(op + dp * tm), al = oa + da * tm, sl = 1.0 / sqrt(a); At = tm;
 	// 兩端：出口 1.5 個半徑內從尖的長出來；最遠一成淡掉
 	const float ends = smoothstep(-0.6 * R, 1.5 * R, al) * (1.0 - smoothstep(0.86, 1.0, al / Len)), wane = 1.0 - K;
-	// 收尾：沿著光束一段一段斷開，斷口先變細再不見，不是一截一截切開
-	const float seg = 0.6 * AzrSk_N(float3(al / 1700.0 - Age * 0.35, 3.1, 0.0)) + 0.4 * AzrSk_N(float3(al / 600.0 + Age * 0.5, 9.7, 0.0)), alive = wane <= 0.0 ? 1.0 : smoothstep(wane * 1.1 - 0.3, wane * 1.1 + 0.12, seg);
+	// 收尾：沿著光束一段一段斷開，斷口先變細再不見，不是一截一截切開；遠的那頭先散，往 ANZU 縮回去，不會在海面前留下一小截孤零零的
+	const float seg = 0.36 * AzrSk_N(float3(al / 1700.0 - Age * 0.35, 3.1, 0.0)) + 0.24 * AzrSk_N(float3(al / 600.0 + Age * 0.5, 9.7, 0.0)) + 0.5 * (1.0 - al / Len), alive = wane <= 0.0 ? 1.0 : smoothstep(wane * 1.1 - 0.3, wane * 1.1 + 0.12, seg);
 	// 能量一波一波往前推（每秒 9 公里），整條忽明忽暗一點點
 	const float wave = pow(0.5 + 0.5 * sin(al / 420.0 - Age * 21.0), 6.0), flick = 0.93 + 0.07 * sin(Age * 61.0) * sin(Age * 37.0 + al / 1300.0), kick = 1.0 + 2.2 * exp(-Age * 5.0);
 	const float thick = min(sl, 6.0), q = near / (R * (0.15 + 0.85 * alive)), shut = 1.0 - exp(-(t1 - t0) / (0.6 * R));      // 被前面的東西切掉的，照剩下的長度淡掉
