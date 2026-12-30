@@ -62,10 +62,10 @@ def soft(a, r):
     return a
 
 
-DEF, col = np.array([0.055, 0.068, 0.030]), acc.copy(); w0 = wt.copy()      # 都沒有綠的（海上、大片水泥）用平均的闊葉色【提案】
+DEF, col = np.array([0.047, 0.076, 0.024]), acc.copy(); w0 = wt.copy()      # 都沒有綠的（海上、大片水泥）用平均的闊葉色【提案】
 for r, k in ((2, 0.10), (8, 0.02)): n = m * m * (2 * r + 1) ** 4 / 16; col += soft(acc, r) * k / n; w0 += soft(wt, r) * k / n
 col = (col + DEF * 0.01) / (w0 + 0.01)[..., None]
-col = 0.5 * col + 0.5 * DEF * ((col @ [0.2126, 0.7152, 0.0722]) / (DEF @ [0.2126, 0.7152, 0.0722]))[..., None]      # 航照的樹偏灰藍，往葉子的綠拉一半，亮度不變【提案】
+col = 0.2 * col + 0.8 * 1.35 * DEF * ((col @ [0.2126, 0.7152, 0.0722]) / (DEF @ [0.2126, 0.7152, 0.0722]))[..., None]      # 航照的樹偏灰藍，往葉子的綠拉八成、亮 1.35 倍（對照導演 12-30 給的觀音山照片：樹 (75,102,63)，原本遊戲裡 (64,66,63)）【提案】
 print("樹的底色：平均", (acc.sum((0, 1)) / wt.sum()).round(3), "有綠的格子 %.0f%%" % (100 * (wt > 0.5).mean()))
 # a＝這一格被樹叢蓋住幾成（stage3_trees.bin，先跑 trees.ts）：樹和樹之間的地面照這個畫樹冠（AzrStage3.ush 的 AzrS3_Forest）
 b = open(OUT + "/stage3_trees.bin", "rb").read(); I0, J0, TW, TH, TN = np.frombuffer(b, "<i4", 5, 4); st = np.frombuffer(b, "<i4", TW * TH + 1, 24)
