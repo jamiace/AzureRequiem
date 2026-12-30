@@ -172,18 +172,19 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 	StepResupply(Air); StepRadio(Dt); Sim->step(Dt); if (Range) Range->update(Dt); else if (!Radio) StepBgm();      // 有腳本：換曲由劇情的 music 事件決定，不再另外算
 	HasturFollow();
 	if (Radio && !bDead && Me.pos().distanceToSquared(Vector3(Air.pos.x, Air.pos.y, Air.pos.z)) > 1e-9) Me.state.toCore(Air);      // 劇情帶著飛：外面那架跟著
+	if (Me.frozenVel && Sim->frozen(Me)) { Me.state.toCore(Air); const Vector3& V = *Me.frozenVel; Air.vel = azr::V3(V.x, V.y, V.z); }      // 演出中自機停在空中：Sim 把速度當 0（給前置量用），外面那架要留著原本的速度，不然演出一結束就失速（Sim.ts 981 存起來、解凍還原）
 	if (Sim->playerMoved) { Sim->playerMoved = false; bTook = true; Paths.Reset(); }
 	AnzuTest(); HasturTest(); if (Stage3.IsOpen()) { static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("AzrStage3Test")); if (bTest) Stage3.Test(*Sim, Dt); Stage3.Sync(*Sim); }
 	Events(); if (Units.IsValid()) Units->Step(*Sim, Dt, Boom.Get()); if (InBattle()) { StepEnd(); Planes(Dt); }
 }
 
 double FAzrCombat::White() const { AAzrWeatherDirector* W = AAzrWeatherDirector::Find(World); return W ? W->DisplayWhite() : 1.0; }
-static TAutoConsoleVariable<FString> CVarAnzuStage(TEXT("azr.AnzuStage"), TEXT(""), TEXT("測試用：第二關開始 1 秒後跳到哪一段：search、reveal、1～4、end"));
+static TAutoConsoleVariable<FString> CVarAnzuStage(TEXT("azr.AnzuStage"), TEXT(""), TEXT("測試用：第二關開始 6 秒後跳到哪一段：search、reveal、1～4、end；nocine+3＝不看現身演出，nocine+4+end＝第四階段打下來"));
 static TAutoConsoleVariable<FString> CVarAnzuKill(TEXT("azr.AnzuKill"), TEXT(""), TEXT("測試用：這幾個部件當作已經打掉，例：3+7"));
 void FAzrCombat::AnzuTest()
 {
 	if (!Sim->s2) return; StingrayDirector& S = *Sim->s2; const FString Go = CVarAnzuStage.GetValueOnGameThread(), Kill = CVarAnzuKill.GetValueOnGameThread();
-	if (!bAnzuJump && Sim->time > 1) { bAnzuJump = true; if (Go.Len()) S.debugStage(TCHAR_TO_UTF8(*Go)); TArray<FString> K; Kill.ParseIntoArray(K, TEXT("+")); for (const FString& Q : K) { const int32 N = FCString::Atoi(*Q); if (N > 0 && N < int32(S.parts.size())) { S.parts[N]->alive = false; S.parts[N]->hp = 0; } } }
+	if (!bAnzuJump && Sim->time > 6) { bAnzuJump = true; TArray<FString> To; Go.ParseIntoArray(To, TEXT("+")); if (To.Num() && To[0] == TEXT("nocine")) { S.decloaks = 1; To.RemoveAt(0); } for (const FString& Q : To) S.debugStage(TCHAR_TO_UTF8(*Q)); TArray<FString> K; Kill.ParseIntoArray(K, TEXT("+")); for (const FString& Q : K) { const int32 N = FCString::Atoi(*Q); if (N > 0 && N < int32(S.parts.size())) { S.parts[N]->alive = false; S.parts[N]->hp = 0; } } }
 	if (Go.Len() && FMath::Fmod(Sim->time, 2) < 1 / 60.) UE_LOG(LogTemp, Display, TEXT("ANZU %.1f 秒：%s %s，北 %.0f 東 %.0f 高 %.0f，匿蹤 %.2f，充能 %.2f，開火 %d，墜落 %.1f"), Sim->time, UTF8_TO_TCHAR(S.stage.c_str()), UTF8_TO_TCHAR(S.sub.c_str()), -S.pos.z, S.pos.x, S.pos.y, S.cloakK, S.beam.charge, int32(S.beam.firing), S.crashT);
 }
 
@@ -489,7 +490,8 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 }
 
 void FAzrCombat::DrawHud(azr::HudList& Out, const azr::AircraftState& Now, const azr::HudView& View, double Dt) {
-	if (!Sim) return; const double E = Radio ? Radio->emp : 0; if (InCrash()) return; if (InCine()) { Hud.Cine(Out, *Sim, Radio.Get(), View, E, Dt); return; }
+	if (!Sim) return; const double E = Radio ? Radio->emp : 0; if (InCrash()) { Out.Clear(); return; }      // 墜毀鏡頭整個抬頭顯示都清掉（main.ts 2578）
+	 if (InCine()) { Hud.Cine(Out, *Sim, Radio.Get(), View, E, Dt); return; }
 	Hud.Build(Out, *Sim, Range.Get(), Now, View, Dt); if (Radio) Hud.Story(Out, *Sim, Radio.Get(), View, E); Hud.Stage2(Out, *Sim, View, Dt); Glitch.Apply(Out, Range ? 0 : Interference(), FPlatformTime::Seconds(), Dt, View.w, View.h);
 }
 void FAzrCombat::ViewDir(const azr::V3& V) { if (Sim && !InCine()) Sim->viewDir = Vector3(V.x, V.y, V.z); }

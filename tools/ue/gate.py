@@ -42,6 +42,7 @@ VALUES = [
     ("拍照用的核爆定格 azr.Nuke.HoldSec", NUKE, cvar("azr.Nuke.HoldSec"), -1, OURS("測試開關不可以留在開的狀態出包")),
     ("整個遊戲最多吃多少記憶體，含編譯（MB）", "tools/ue/pc/first_run.py", r'(?m)^    "peak_commit_mb":\s*([\d.]+)', 20480, ("我不管你編譯怎樣，反正就是這個遊戲占用到的ＤＲＡＭ不能超過 20GB", "VoxcfcMwVp14RuTwULzniu", "怎麼算是我們訂的，見 first_run.py")),
     ("顯示記憶體最多吃多少（MB）", "tools/ue/pc/first_run.py", r'(?m)^    "vram_mb":\s*([\d.]+)', 6144, ("顯存不能超過6GB", "1VuykyAUBBukBgW3CdTn2A", "怎麼算是我們訂的，見 first_run.py")),
+    ("R2 整個帳號最多放多少（GB）", "tools/ue/pc/r2_room.py", r"(?m)^LIMIT_GB = ([\d.]+)", 10, ("私人 R2 只有 10GB你以為無限空間嗎?", "TnR3Fc6xpektZDSw1RakKG", "照整個帳號算是我們訂的")),
 ]
 RULE = lambda name: "R03" if "視角" in name else "R01" if "幾秒" in name else "R04"
 CVARS = {m.group(0): v[3] for v in VALUES for m in [re.search(r"azr\.[A-Za-z.]+$", v[0])] if m}
@@ -64,12 +65,14 @@ RULES = {
     "R12": ("不准跳過檢查", ("檢查被跳過就等於沒有檢查", None), "看 git 指令", "直接從 repo 開的 Claude Code；雲端 thread 不讀這個", "git commit --no-verify", "能跑"),
     "R20": ("同一包要有「全新狀態開過、編完、飛一分鐘、正常離開」的機器紀錄，個數、時間、記憶體不超過上限", ("然後編譯了兩次，都在途中當掉退出", "2xAvCuDy5LCCJDp57iwq5z", "記憶體 20 GB、顯示記憶體 6 GB 是他定的，見 R22；其他做法是我們訂的"), "ROG 跑 release.py first，照清單內容的雜湊認包", "上線（r2_ue.py check --go）", "拿別包的紀錄、只飛 59 秒、飛行時漏編 2 次、名單少 3 個、整個遊戲吃到 21.2 GB", "能跑"),
     "R21": ("核爆閃光過後沒有整片死白", ("0.60.4 夜裡引爆整片死白還是上線了；幾秒、幾成是我們訂的", None), "ROG 跑 release.py nuke：白天、日落、夜裡連續存圖到火光退完，量死白面積", "上線（r2_ue.py check --go）", "夜裡 12 秒後全白、只交停格", "能跑"),
-    "R22": ("每包量「能不能玩」：裝好和下載多大、第一次和第二次幾秒能飛、最慢的著色器、記憶體、顯示記憶體、每秒幾張；比上一包大或慢超過一成要說明", ("沒把它當成一個要給人玩的遊戲來做", "EpH9KkSxQmZCgphEb66g5e", "記憶體上限是他說的「這個遊戲占用到的ＤＲＡＭ不能超過 20GB」（…TwULzniu）、「顯存不能超過6GB」（…W3CdTn2A）；量哪幾項是協調者訂的，其他上限也是協調者訂的，著色器秒數和個數還沒定，要他看過"), "release.py first 開三次（全新、第二次、空戰加核爆換三個時刻），1920×1080 量，取最高；上一包看線上的清單和紀錄", "上線（r2_ue.py check --go）", "沒量到、平飛 40 張、裝好 1.7 GB、開著 Chrome 量、比上一包慢兩成", "能跑"),
+    "R22": ("每包量「能不能玩」：裝好和下載多大、第一次和第二次幾秒能飛、最慢的著色器、記憶體、顯示記憶體、每秒幾張；比上一包大或慢超過一成要說明", ("沒把它當成一個要給人玩的遊戲來做", "EpH9KkSxQmZCgphEb66g5e", "記憶體上限是他說的「這個遊戲占用到的ＤＲＡＭ不能超過 20GB」（…TwULzniu）、「顯存不能超過6GB」（…W3CdTn2A）；量哪幾項是協調者訂的，其他上限也是協調者訂的，著色器秒數和個數還沒定，要他看過"), "release.py first 開三次（全新、第二次、空戰加核爆換三個時刻），2560×1600 主螢幕量，取最高；上一包看線上的清單和紀錄", "上線（r2_ue.py check --go）", "沒量到、平飛 40 張、裝好 1.7 GB、開著 Chrome 量、比上一包慢兩成", "能跑"),
     "R23": ("包裡不可以有遊戲讀不到的檔案：舊雲、選不到的天空、去雜訊 AI、匯入外掛等", WASTE, "讀 .utoc 的檔案清單，對 gate.py 的 UNUSED 名單", "打包好、切片前", "包裡有 Skies/2、有舊雲貼圖、有 onnxruntime.dll、清單讀不出來", "能跑"),
+    "R24": ("掉幀沒量過或沒過，不可以說「修好」；沒過要協調者看過才上線", ("飛行中，時常會掉到10~16FPS，這個問題需要好好的去修正", "4yYdqe4FPBf5iszuxMs9Q6", "數字是我們訂的（Carmack 審查那組 12-30）"), "ROG 跑 release.py heat：2560×1600 平飛、空戰各 10 分鐘，判最後 5 分鐘（最慢 1%、每一秒、溫度、供電煞車）", "上線（r2_ue.py check --go）", "有一秒 29 張、煞車 3 次、只飛 5 分鐘、沒過卻寫修好", "寫好了，還沒在 ROG 跑過"),
     "R30": ("檢查工具不見、逾時、當掉、沒跑，一律算沒過", ("沒查完就不能算過", None), "每支檢查有時限；結束碼不是 0 就擋", "上面每一處", "把檢查工具刪掉、讓它卡住", "擋得住"),
     "R31": ("改檢查標準和改遊戲不准在同一個 commit", ("協調者 12-29 訂的", None), "看這次動到哪些檔", "commit、push", "上限和雲的程式一起 commit", "擋得住"),
     "R32": ("放寬標準要先給協調者看", ("協調者 12-29 訂的", None), "比對上限、規則數、放行名單，訊息要寫明。查不了是不是真的同意過", "commit、push", "上限調鬆卻寫「不變」", "擋得住"),
     "R33": ("在導演電腦上只准寫 D:\\Azure_Unreal", ("你再在我指定的資料夾以外亂放東西，我真的會宰你", "ET9ZA1EEjwNFY7R7CMdc5L"), "看腳本和程式裡的路徑。跑起來有沒有多，靠 only_here.py 前後各記一次", C + "、" + P, "輸出改到 C 槽使用者資料夾", "擋得住"),
+    "R34": ("往 R2 傳檔之前先數整個帳號，超過 10 GB 不傳；只准經過 r2_room.py 傳", ("私人 R2 只有 10GB你以為無限空間嗎?", "TnR3Fc6xpektZDSw1RakKG", "照整個帳號算是我們訂的"), "掃腳本裡自己上傳的寫法；臨時打指令傳的擋不住，r2_room.py stamp 事後列得出來", C + "、" + P + "、上傳時", "腳本自己呼叫 wrangler 上傳、總量 43.7 GB 再傳 1 個位元組", "擋得住"),
     "R90": ("好不好看、像不像他的照片影片、有沒有震撼力", ("機器判斷不了", None), "另一個人看連續錄影", "沒有自動擋", "", "要人看"),
     "R91": ("有沒有聽懂他的意思、自作主張、漏掉他交代的", ("機器判斷不了", None), "協調者逐條對原話", "沒有自動擋", "", "要人看"),
     "R92": ("錄影不准臨時關掉東西；影片至少 10 秒、傳 Drive", ("還沒寫成檢查", None), "靠記得", "沒有自動擋", "", "只有寫"),
@@ -137,6 +140,15 @@ def outside(files, read, bad):
         for i, l in enumerate(read(p).split("\n"), 1):
             for m in re.finditer(r"(?<![A-Za-z0-9_])[CDcd]:(?:\\{1,2}|/)[A-Za-z_][^\"'`,;|<>()\n]*", l):
                 if not HERE_OK.match(re.sub(r"\\+", "/", m.group(0))): bad.add("R33", "%s:%d" % (p, i), "路徑在指定的資料夾外：" + m.group(0)[:60], RULES["R33"][1], "改到 D:\\Azure_Unreal\\_work；暫存用 D:\\Azure_Unreal\\_work\\tmp")
+
+UPLOAD = re.compile(r"""(?i)\br2["',\s]+object["',\s]+put\b|cloudflarestorage|\bboto3\b|\bS3Client\b|\brclone\s+(copy|sync|move)|\baws\s+s3\b|\benv\.\w+\.(put|createMultipartUpload)\(""")
+def direct(files, read, bad):
+    """自己往 R2 傳、沒有先算總量的寫法"""
+    for p in files:
+        if not p.endswith((".py", ".ps1", ".mjs", ".cjs", ".js", ".ts", ".sh", ".bat", ".cs", ".json", ".yml", ".yaml")) or p in ("tools/ue/gate.py", "tools/ue/pc/r2_room.py"): continue
+        t = read(p); hit = [(i, l) for i, l in enumerate(t.split("\n"), 1) if UPLOAD.search(l)]
+        if not hit and re.search(r"/r2/buckets", t): hit = [(i, l) for i, l in enumerate(t.split("\n"), 1) if re.search(r"""["']PUT["']|-X\s*PUT|-T\s|--upload-file""", l)]      # 直接呼叫 API
+        for i, l in hit: bad.add("R34", "%s:%d" % (p, i), "自己往 R2 傳檔，沒有先算總量：" + l.strip()[:80], RULES["R34"][1], "改用 tools/ue/pc/r2_room.py：r = Room(wrangler)；r.need([(\"bucket/路徑\", 大小)])；r.put(…)")
 
 SECRET = re.compile(r"SecurityToken\s*=\s*\S{8,}|\bgh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,}|\bAKIA[A-Z0-9]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-ant-[\w-]{20,}")
 def secrets(files, read, bad):
@@ -238,16 +250,16 @@ def older(bad, here=None, secs=60):
         elif code: bad.add(r, "tools/ue/" + n, "\n    ".join([n + " 沒過"] + [l for l in out.splitlines() if "通過：" not in l or "不通過" in l][-12:]), said, fix)
 
 def source(root):
-    bad = Bad(); read = disk(root); files = git("ls-files", "ue/Config", "tools/ue").decode().split("\n"); values(read, bad); knock(read, bad); overrides(files, read, bad); outside(git("ls-files", "tools", "ue/Source", "ue/Scripts").decode().split("\n"), read, bad)
+    bad = Bad(); read = disk(root); files = git("ls-files", "ue/Config", "tools/ue").decode().split("\n"); values(read, bad); knock(read, bad); overrides(files, read, bad); outside(git("ls-files", "tools", "ue/Source", "ue/Scripts").decode().split("\n"), read, bad); direct(git("ls-files", "tools", "worker", "desktop", "ue/Scripts", ".github", "*.mjs", "*.sh", "*.ps1").decode().split("\n"), read, bad)
     if os.path.samefile(root, ROOT): older(bad)
     return bad
-CRIT = re.compile(r"^(tools/ue/(gate|flat_world_check|shader_defuse_check)\.py|tools/ue/pc/(first_run\.py|White\.cs|r2_ue\.py|release\.py|package_jet\.ps1)|tools/hooks/.*|\.claude/settings\.json)$")
+CRIT = re.compile(r"^(tools/ue/(gate|flat_world_check|shader_defuse_check)\.py|tools/ue/pc/(first_run\.py|White\.cs|r2_ue\.py|r2_room\.py|release\.py|package_jet\.ps1)|tools/hooks/.*|\.claude/settings\.json)$")
 GAME = re.compile(r"^ue/(Source|Shaders|Config|Scripts|Content)/|^ue/[^/]*\.uproject$")
 def mixed(files, bad, where="這次 commit"):
     """改檢查標準和改遊戲放在一起，就可能是為了讓自己過而改標準"""
     c, g = [f for f in files if CRIT.match(f)], [f for f in files if GAME.match(f)]
     if c and g: bad.add("R31", where, "同時改了檢查標準（%s）和遊戲（%s）" % ("、".join(c[:3]), "、".join(g[:3])), OURS("誰改檢查標準，不能在同一次順便改遊戲（協調者 12-29 訂的）"), "分成兩個 commit：git restore --staged 其中一邊，先 commit 標準，再 commit 遊戲")
-UP, DOWN = ("shaders_most", "compile_sec", "install_mb", "download_mb", "first_sec", "second_sec", "slowest_sec", "peak_commit_mb", "vram_mb", "white_after_sec", "white_most", "nuke_gap_sec"), ("fly_sec", "nuke_until_sec", "fps")
+UP, DOWN = ("shaders_most", "compile_sec", "install_mb", "download_mb", "first_sec", "second_sec", "slowest_sec", "frame_p99_ms", "peak_commit_mb", "vram_mb", "first_p99_ms", "heat_p99_ms", "heat_under45", "heat_brakes", "heat_temp", "white_after_sec", "white_most", "nuke_gap_sec"), ("fly_sec", "nuke_until_sec", "fps", "heat_fly_sec", "heat_last_sec", "heat_sec_fps")
 def looser(old, new):
     """old、new：讀檔的函式。機器看得出來的放寬：上限調鬆、規則少一條、多放行一個檔"""
     f, out = "tools/ue/pc/first_run.py", []; get = lambda t: dict(re.findall(r'^    "(\w+)":\s*(None|[\d.]+),', t, re.M)); a, b = get(old(f)), get(new(f))
@@ -281,7 +293,7 @@ def push():
     return bad
 
 def staged(merge=False):
-    bad = Bad(); merge = merge or merging(); every = changed(); merge or mixed(every, bad); files = [f for f in git("diff", "--cached", "--name-only", "--diff-filter=ACMR").decode().split("\n") if f]; gone = [f for f in git("diff", "--cached", "--name-only", "--diff-filter=D").decode().split("\n") if f]; outside(files, index, bad); secrets(files, index, bad)
+    bad = Bad(); merge = merge or merging(); every = changed(); merge or mixed(every, bad); files = [f for f in git("diff", "--cached", "--name-only", "--diff-filter=ACMR").decode().split("\n") if f]; gone = [f for f in git("diff", "--cached", "--name-only", "--diff-filter=D").decode().split("\n") if f]; outside(files, index, bad); direct(files, index, bad); secrets(files, index, bad)
     if any(f.startswith(("ue/", "tools/ue/")) for f in files + gone) and git("ls-files", "ue/Source"):
         if merge or any(GAME.match(f) for f in every): values(index, bad); knock(index, bad)
         else: print("這次沒有改遊戲，定案數值不比；打包前還是會比")      # 導演改主意時，標準和遊戲分兩次改，先改標準的那次才過得去
@@ -316,6 +328,9 @@ def test():
     expect("錄影腳本把視角改回 62", one("tools/ue/x.sh", "-ExecCmds=\"azr.ViewFov 62\"")); expect("設定檔關掉假雲", one("ue/Config/DefaultEngine.ini", "azr.CloudRing=0")); expect("錄影腳本用定案的 30", one("tools/ue/x.sh", "azr.ViewFov 30"), False)
     put = lambda t: (lambda b: outside(["tools/a.py"], lambda _: t, b))
     for t, want in ((r'out = r"C:\Users\sugas\azr_nuke_1"', True), ("D:/azr_store/pc_out", True), (r"D:\\ue_shots\\a", True), (r"D:\Azure_Unreal\_work\a", False), ("C:/Program Files/Google/Chrome", False), (r"C:\Users\sugas\Epic Games\UE_5.9", False)): expect("路徑 " + t, put(t), want)
+    up = lambda t, p="tools/a.py": (lambda b: direct([p], lambda _: t, b))
+    for t, want in (('run(["node", wr, "r2", "object", "put", "azr-private/a"])', True), ("npx wrangler r2 object put b/k --file x --remote", True), ('u = "/accounts/%s/r2/buckets/b/objects/k"\nreq(u, data=d, method="PUT")', True), ("curl -X PUT $A/r2/buckets/b/objects/k -T f", True), ('s3 = boto3.client("s3")', True), ('u = "/accounts/%s/r2/buckets/b/objects"\nreq(u)  # 只列檔', False), ('room.need([("azr-private/a", 3)]); room.put("azr-private/a", p, ct)', False)): expect("上傳寫法 " + t[:40].replace("\n", " "), up(t), want)
+    r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/pc/r2_room.py"), "test"], capture_output=True, timeout=60); n[0] += 1; print("  R2 總量（R34）：" + r.stdout.decode("utf-8", "replace").strip().split("\n")[-1]); r.returncode and lost.append("r2_room.py test")
     expect("夾帶權杖", lambda b: secrets(["a.ini"], lambda _: "SecurityToken=" + "A1" * 16, b)); expect("說明文字提到 SecurityToken", lambda b: secrets(["a.md"], lambda _: "+IniKeyDenylist=SecurityToken", b), False)
     songs = ["%02d.ogg" % i for i in range(1, 14)]
     def utoc(tree):      # 照引擎的格式做一份最小的 .utoc：{資料夾: 內容 或 None＝檔}
@@ -357,7 +372,7 @@ def test():
         for name, code, secs in (("檢查卡住不動", "import time; time.sleep(30)", 1), ("檢查自己壞掉", "raise RuntimeError('壞了')", 20)):
             for x in ("shader_defuse_check.py", "flat_world_check.py"): open(d + "/" + x, "w", encoding="utf-8").write(code)
             expect(name, lambda b: older(b, here=d, secs=secs))
-    r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/pc/first_run.py"), "test"], capture_output=True, timeout=120); n[0] += 1; print("  上線的三道（R20～R22）：" + (r.stdout.decode("utf-8", "replace").strip().split("\n")[-1])); (lost.append("first_run.py test") if r.returncode else SEEN.update(("R20", "R21", "R22")))
+    r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/pc/first_run.py"), "test"], capture_output=True, timeout=120); n[0] += 1; print("  上線的四道（R20～R22、R24）：" + (r.stdout.decode("utf-8", "replace").strip().split("\n")[-1])); (lost.append("first_run.py test") if r.returncode else SEEN.update(("R20", "R21", "R22", "R24")))
     never = [k for k, v in RULES.items() if v[5] in ("擋得住", "能跑") and k not in SEEN | {"R07"}]; never and lost.append("這幾條沒有弄錯的例子：" + "、".join(never))      # R07 在 guard.sh，用真的 commit 試
     if table() not in real("ue/docs/gate.md"): lost.append("ue/docs/gate.md 的表和 gate.py 對不上，貼上 gate.py rules 印的")
     print("自我測試：%d 種，%s" % (n[0], "全部正確" if not lost else "不對的：" + "、".join(lost))); return 2 if lost else 0
