@@ -94,7 +94,15 @@
 
 測試開關：`-AzrAllMissions` 還沒開放的關卡也能出擊；`-AzrTestSupply=秒` 第二關開打這麼久以後把飛機搬到戰場外面。
 
-接點：`AAzrJetPawn::StartSortie(const FAzrSortie&)` 出擊、`ToTitle(EAzrPage::Sortie)` 回編成（暫停、戰果報告都走這條）。第二關的陰雨在 `AAzrJetPawn::MissionSky()`。
+接點：`AAzrJetPawn::StartSortie(const FAzrSortie&)` 出擊、`ToTitle(EAzrPage::Sortie)` 回編成（暫停、戰果報告都走這條）。第二關的陰雨在 `AAzrJetPawn::MissionSky()`：用現有的「雲海」天空加天氣「雨」，雲、天空、光的程式和材質沒動。12-30 雲端拍過（640×360，開雲）：雲變密、變灰，抬頭顯示寫「雨」，但**還不像網頁版的陰雨**：
+
+| 項目 | 網頁版（WorldView.ts、VolumetricSky.ts 的 storm） | 現在 |
+|---|---|---|
+| 天空顏色 | 灰，上面 #454f5a、地平線 #8c969e | 還是藍的，地平線附近量到約 #96b0ce |
+| 雲頂 | 25,000 ft，雲塔 31,000 ft；第二關在 20,000 ft 打，人在灰雲裡 | 雲在飛機下面，頭上沒有灰雲 |
+| 雲縫 | 蓋 78%，海是 #2b3c47 | 看得到藍的海 |
+
+現有的天空資料沒有陰天那一份，要真的像得做一份新的。用 `-AzrNoTitle` 直接開打不會換任務天氣，要從出擊準備頁出擊或按「重新開始」。
 素材在 `UE_介面/Ui/`：`plane_*.png`、`sortie_*.png`。重做：`python3 -I tools/ue/ui/bake_aircraft.py <模型資料夾> <輸出>`（要有 bpy）、`tools/ue/ui/make_sortie.py`。
 版面數字怎麼量的：在雲端把這一頁的 DOM 和 CSS 單獨排版，讀每一塊的座標。沒有跑網頁遊戲。現有的網頁版截圖只有兩張：機體區塊（舊版、直排窄視窗）、手機的任務頁；其他頁的「網頁版」是照這些數值重畫的位置圖，不是截圖。
 沒有人在電腦前要測手把：`-AzrPadFile=檔案`，檔案寫 DualSense USB 報告第 1～9 個位元組，外面改檔案就等於按鍵。
