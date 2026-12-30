@@ -90,8 +90,23 @@ struct Play {
     if (nm != cineWas) { if (!cineWas.empty()) Log("演出結束", cineWas + " 共 " + f1(T - cineAt) + " 秒"); if (!nm.empty()) { Log("演出開始", nm); cineAt = T; bool any = false; for (auto* a : cn->target) any |= a->active(); if (!any && !sim->s2) Bad("演出沒有對象", nm); } cineWas = nm; last = T; }
     if (!nm.empty() && T - cineAt > 60) Bad("演出超過 60 秒還沒結束", nm);
   }
+  /** AZR_EXT=1：照 Unreal 的做法，玩家先在外面飛一步再走 Sim（AAzrJetPawn::SimOnce），看順序不同會不會改變勝負 */
+  azr::AircraftState ext;
+  void Outside(double dt) {
+    static const bool on = std::getenv("AZR_EXT") != nullptr; if (!on) return; Aircraft& p = *sim->player; if (!p.active()) { sim->flyPlayer = nullptr; return; }
+    p.state.toCore(ext); azr::StepFlight(ext, toFlightDef(*p.def), flightCommon(), HARD_CEILING_FT, p.input, dt); sim->flyPlayer = [this](Aircraft& a, double) { a.state.fromCore(ext); };
+  }
+  /** 匿蹤機的框什麼時候消失：網頁版寫在抬頭顯示裡（CombatHUD.ts:918，Unreal 在 AzrCombatHudCore.cpp Targets），代飛看不見就會換目標。這裡沒有鏡頭，用機頭方向當畫面中央、視角 60 度估 */
+  void HudHides() {
+    const Aircraft& pl = *sim->player; const Vector3 &f = pl.state.fwd, &u = pl.state.up; Vector3 r; r.crossVectors(f, u); const double K = std::tan(3.141592653589793 / 6) / 540;
+    for (Aircraft* a : sim->aircraft) {
+      if (!a->active() || !sim->isStealth(*a)) { a->hidden = false; continue; }
+      Vector3 d; d.copy(a->pos()).sub(pl.pos()); const double z = d.dot(f), x = d.dot(r), y = d.dot(u); const bool in = z > 0 && std::fabs(x) < 226 * K * z && y < 196 * K * z && y > -186 * K * z;
+      a->hidden = a->cloakT > 0 && (!in || a->plasma);
+    }
+  }
   bool Step(double dt) {      // false＝這場結束
-    radio->emp = sim->nukeInterference(*sim->player); radio->update(dt, *sim); sim->step(dt);
+    radio->emp = sim->nukeInterference(*sim->player); radio->update(dt, *sim); Outside(dt); HudHides(); sim->step(dt);
     if (voice.now && sim->time >= voice.now->at) { const auto fn = std::move(voice.now->f); voice.now.reset(); if (fn) fn(); }
     for (size_t i = 0; i < sim->events.size(); i++) {
       const SimEvent e = sim->events[i]; radio->onEvent(e, *sim); const std::string& t = e.type;
