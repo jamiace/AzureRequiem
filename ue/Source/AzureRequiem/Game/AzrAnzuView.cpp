@@ -16,7 +16,7 @@ Vector3 W(const FVector& V) { return Vector3(V.Y, V.Z, -V.X); }
 azrw::fx::P3 P(const FVector& V) { return {V.X, V.Y, V.Z}; }
 double R(double A, double B) { return FMath::FRandRange(A, B); }
 double R01() { return FMath::FRand(); }
-FAutoConsoleVariable CVarMist(TEXT("azr.AnzuMist"), TEXT("1,1,1"), TEXT("測試用：落海水花，大小、濃度、數量各幾倍"));
+FAutoConsoleVariable CVarMist(TEXT("azr.AnzuMist"), TEXT("1.8,.35,1"), TEXT("落海水花是網頁版的幾倍：大小、濃度、數量。網頁版（1,1,1）那種又小又實的團在這裡像一顆顆棉球，放大調淡才像水霧【提案】"));
 FVector Mist() { TArray<FString> V; CVarMist->GetString().ParseIntoArray(V, TEXT(",")); return V.Num() > 2 ? FVector(FCString::Atod(*V[0]), FCString::Atod(*V[1]), FCString::Atod(*V[2])) : FVector(1); }
 constexpr double SZ = STINGRAY_SIZE, FT = .3048, kWakeLen = 100000 * FT, kWakeStep = 120, kWakeY = 20000 * FT + 12;      // 尾流的高度：導演 12-18「anzu尾流，都在20000ft」
 struct FBurnLook { double Scale, Cover, R; };
