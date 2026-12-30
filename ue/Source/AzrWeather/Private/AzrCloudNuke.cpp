@@ -24,30 +24,31 @@ constexpr double kPaceFastS = 12.0;      // 引爆後這麼多秒內洞邊每秒
 TAutoConsoleVariable<float> CVarHold(TEXT("azr.Nuke.HoldSec"), -1.f, TEXT("拍照核對用：0 以上＝在鏡頭前方放一顆測試核彈，時間停在引爆後第幾秒；−1＝關"));
 TAutoConsoleVariable<float> CVarLampKm(TEXT("azr.CloudLamp.HoldKm"), 0.f, TEXT("拍照核對用：大於 0＝在鏡頭正前方幾公里放一盞一直亮著的爆炸光（網頁版大小 1 的爆炸最亮那一刻）；0＝關"));
 TAutoConsoleVariable<float> CVarNukeRate(TEXT("azr.Nuke.Rate"), 1.f, TEXT("拍照核對用：引爆 20 秒以後走快幾倍（整朵要 150 秒才散完，雲端拍一格約 5 秒）；1＝照真的時間"));
+TAutoConsoleVariable<float> CVarNukeFootCap(TEXT("azr.Nuke.FootCap"), 6e4f, TEXT("核爆的燈：爆心正下方海面的照度上限（乘上畫面全白的亮度）。再亮會存不下，整片海白一格（ROG 12-30，引爆後 .97 秒）。1e12＝不限（只給對照用）"));
 TAutoConsoleVariable<float> CVarHoldKm(TEXT("azr.Nuke.HoldKm"), 25.f, TEXT("上面那顆放在鏡頭前方幾公里"));
 
 TAutoConsoleVariable<float> CVarFlow(TEXT("azr.CloudFlow"), 0.f, TEXT("雲隨時間慢慢變形（依據見 tools/ue/cloud_flow/README.md）：1＝照真實時間、大於 1＝快幾倍；0＝關。導演還沒看過，預設關"));
 TAutoConsoleVariable<float> CVarFlowHold(TEXT("azr.CloudFlow.HoldMin"), -1.f, TEXT("拍照核對用：0 以上＝停在變形幾分鐘後；−1＝關"));
 
 /** 鏡頭前方 Km 公里、離海面 AltM 公尺（引擎座標，cm） */
-bool InFront(const UObject* Ctx, double Km, double AltM, FVector& Out)
+bool InFront(const UObject* Ctx, double Km, double AltM, FVector& Out, double Deg = 0.0)
 {
 	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(Ctx, 0);
 	if (!Cam) return false;
 	const FVector C = Cam->GetCameraLocation();
-	const double Yaw = FMath::DegreesToRadians(Cam->GetCameraRotation().Yaw);
+	const double Yaw = FMath::DegreesToRadians(Cam->GetCameraRotation().Yaw + Deg);
 	Out = FVector(C.X + FMath::Cos(Yaw) * Km * 1e5, C.Y + FMath::Sin(Yaw) * Km * 1e5, AltM * 100.0);
 	return true;
 }
 
-FAutoConsoleCommandWithWorldAndArgs CmdNuke(TEXT("azr.Nuke"), TEXT("在鏡頭前方放一顆測試核彈：azr.Nuke [前方幾公里，預設 25] [離海面幾公尺，預設 500] [幾秒後，預設 0]；azr.Nuke clear＝全部拿掉"),
+FAutoConsoleCommandWithWorldAndArgs CmdNuke(TEXT("azr.Nuke"), TEXT("在鏡頭前方放一顆測試核彈：azr.Nuke [前方幾公里，預設 25] [離海面幾公尺，預設 500] [幾秒後，預設 0] [往右偏幾度，預設 0]；azr.Nuke clear＝全部拿掉"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World);
 		if (!Dir) { UE_LOG(LogAzrDisturb, Warning, TEXT("azr.Nuke：這個關卡沒有天氣導演")); return; }
 		if (Args.Num() > 0 && Args[0] == TEXT("clear")) { Dir->ClearCloudNukes(); return; }
-		const double Km = Args.Num() > 0 ? FCString::Atod(*Args[0]) : 25.0, Alt = Args.Num() > 1 ? FCString::Atod(*Args[1]) : 500.0, Wait = Args.Num() > 2 ? FCString::Atod(*Args[2]) : 0.0;
-		const auto Go = [Km, Alt, At = TWeakObjectPtr<AAzrWeatherDirector>(Dir)]() { FVector P; if (At.IsValid() && InFront(At.Get(), Km, Alt, P)) At->AddCloudNuke(P); };
+		const double Km = Args.Num() > 0 ? FCString::Atod(*Args[0]) : 25.0, Alt = Args.Num() > 1 ? FCString::Atod(*Args[1]) : 500.0, Wait = Args.Num() > 2 ? FCString::Atod(*Args[2]) : 0.0, Deg = Args.Num() > 3 ? FCString::Atod(*Args[3]) : 0.0;
+		const auto Go = [Km, Alt, Deg, At = TWeakObjectPtr<AAzrWeatherDirector>(Dir)]() { FVector P; if (At.IsValid() && InFront(At.Get(), Km, Alt, P, Deg)) At->AddCloudNuke(P); };
 		FTimerHandle H;
 		if (Wait > 0.0) World->GetTimerManager().SetTimer(H, Go, float(Wait), false); else Go();
 	}));
@@ -133,7 +134,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 		if (N.Age < kPaceFastS) DisturbSec = 1.f;
 		bDisturbFast |= N.Age < 45.0;      // 網頁版 main.ts：洞還在擴大的 45 秒內 fastChange＝1
 		azrw::CloudDisturb D;
-		if (Slot < 2 && azrw::NukeHole(N.East - WindOffsetYM, N.North - WindOffsetXM, N.Alt, N.Age, D))
+		if (Slot < 2 && azrw::NukeHole(N.East - WindOffsetYM, N.North - WindOffsetXM, N.Alt, N.Age, D, LowCloudUpM))
 		{
 			DisA[Slot] = FVector4f(D.a[0], D.a[1], D.a[2], D.a[3]);
 			DisB[Slot++] = FVector4f(D.b[0], D.b[1], D.b[2], D.b[3]);
@@ -235,7 +236,8 @@ void AAzrWeatherDirector::UpdateBlastLight(double Lit)
 	BlastPoint->SetWorldLocation(FVector(BlastAt.R, BlastAt.G, BlastAt.B) * 100.0);
 	BlastPoint->SetLightColor(Col, false);
 	if (BlastShadeMid) BlastShadeMid->SetVectorParameterValue(TEXT("AzrBlastAt"), BlastAt);
-	BlastPoint->SetIntensity(float(5.0 * (FMath::Min(1.6e10 * Flash, 1.5e9) + 2e9 * Glow) * White));      // 閃光那份收在 1.5e9：再亮，爆心下面的水面反光會超過半精度的上限，整片海死白、.7 秒那一格又整片恢復（ROG 12-29）；十幾公里外的島照樣是全白
+	const double Foot = CVarNukeFootCap.GetValueOnGameThread() * FMath::Square(FMath::Max(double(BlastAt.B), 100.0));      // 爆心正下方的海面最多這麼亮【提案】：ROG 在引爆後 .97 秒整片海白一格，那一格正好是火球開始上升的前一格，正下方最亮；12-29 收閃光那次也是收這盞燈才好的。雲端拍不出那個白格，這是推測，要 ROG 開關各拍一次才算數
+	BlastPoint->SetIntensity(float(FMath::Min(5.0 * (FMath::Min(1.6e10 * Flash, 1.5e9) + 2e9 * Glow), Foot) * White));
 }
 
 // 火球、蕈狀雲、衝擊波：位置和引爆後幾秒交給 AzrNukePass 畫。煙受的光、遠方霧的顏色照網頁版，會隨太陽高度變暗

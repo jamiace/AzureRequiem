@@ -19,14 +19,15 @@ inline double NukeLeft(double t) { const double g = std::clamp((t - kNukeThin) /
 inline double NukeGlowT(double t) { return t < 1.0 ? t : 1.0 + (t - 1.0) * 0.3; }
 inline double NukeCool(double t) { return t < 6.0 ? t : 6.0 + (t - 6.0) * 0.3125; }
 inline double NukeHoleR(double t, double dz) { const double rs = NukeShockR(std::min(t, kNukeRecover)); dz = std::max(300.0, std::abs(dz)); return rs > dz ? 22500.0 * std::tanh(1.1 * std::sqrt(rs * rs - dz * dz) / 22500.0) : 0.0; }
-inline bool NukeHole(double east, double north, double alt, double t, CloudDisturb& o)
+// up：這份天空的低雲整片移高了幾公尺（tools/ue/cloud_vol/raise_sky.py；0＝沒移高）。震波碰到低雲的高度、洞邊哪裡抬高都跟著移。跟 deep（0～1）放同一個數字：b[3]＝deep＋2×(up/8 m)，AzrDis_Set 拆開，每個讀的地方都不用多傳一格
+inline bool NukeHole(double east, double north, double alt, double t, CloudDisturb& o, double up = 0.0)
 {
 	if (t < 0.0) return false;
-	const double low = NukeHoleR(t, 1700.0 - alt), high = NukeHoleR(t, 7600.0 - alt), R = std::max(low, high); if (R < 1.0) return false;
+	const double low = NukeHoleR(t, 1700.0 + up - alt), high = NukeHoleR(t, 7600.0 - alt), R = std::max(low, high); if (R < 1.0) return false;
 	const double s = 1.0 - DisturbSmooth((t - kNukeRecover) / (kNukeBack - kNukeRecover)), deep = DisturbSmooth(R / 600.0);
 	if (s <= 0.0) return false;
 	o.a[0] = float(east); o.a[1] = float(north); o.a[2] = float(std::max(low, 1.01)); { const double k = std::exp(-t / 20.0), q = std::clamp((k - 0.2) / 0.25, 0.0, 1.0), n = q * q * (3.0 - 2.0 * q); o.a[3] = float(std::max((1.8 - 0.35 * n) * low + 1500.0 - 700.0 * n, high > 1.0 ? 1.8 * high + 1500.0 : 0.0)); }      // 影響到多遠，同 AzrDis_Reach
-	o.b[0] = float(s); o.b[1] = float(0.7 * std::exp(-t / 20.0) + 0.3); o.b[2] = float(high); o.b[3] = float(deep);
+	o.b[0] = float(s); o.b[1] = float(0.7 * std::exp(-t / 20.0) + 0.3); o.b[2] = float(high); o.b[3] = float(deep + 2.0 * std::round(up / 8.0));
 	return true;
 }
 // 從鏡頭看過去，後面那一點被蕈狀雲擋住幾成（0～1）。c、p＝鏡頭、那一點，相對於爆心正下方的海面（東、北、高，m）；alt＝爆心高度。
