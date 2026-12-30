@@ -40,6 +40,8 @@ float MidTight;         // 中層雲先看高度再讀雜訊（azr.CloudPass.Mid
 #define AZRH_TIGHT MidTight
 float MidPts;           // 中層雲一段取幾點（azr.CloudPass.MidPts）
 #define AZRH_PTS MidPts
+float CiLite;           // 薄雲打光時不讀用不到的細節（azr.CloudPass.CiLite）
+#define AZRH_CILITE CiLite
 float MidShare;         // 中層雲一段共用頭尾的糊圖（azr.CloudPass.MidShare）
 #define AZRH_SHARE MidShare
 #if AZRP_CLOUD
