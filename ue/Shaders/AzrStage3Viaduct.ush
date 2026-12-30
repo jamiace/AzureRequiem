@@ -1,4 +1,4 @@
-// 自動產生，不要手改：tools/ue/stage3/viaduct_shader.ts 從網頁版 Viaducts.ts 轉出來（隧道裡面的部分還沒搬）
+// 自動產生，不要手改：tools/ue/stage3/viaduct_shader.ts 從網頁版 Viaducts.ts 轉出來（隧道裡的燈光在 AzrStage3.ush 的 AzrS3_TunnelLight）
 #ifndef AZR_STAGE3_VIADUCT
 #define AZR_STAGE3_VIADUCT
 #include "/Project/AzrWeather/AzrStage3.ush"
@@ -32,15 +32,15 @@ const float3 diffuse = 1.0; float4 diffuseColor = 1.0; vLampE = 0.0; vWinE = 0.0
             float fwU = fwidth(u), dsh = AzrV3_vDashW(v, 12.0, 30.0, fwidth(v));
             for (int k = 1; k < 5; k++) { if (float(k) >= nl) break; lineK = max(lineK, AzrV3_vCovF(u, -hw + 1.8 + float(k) * lw / nl, 0.3, fwU) * dsh); }
             c = lerp(c, paint, lineK);
-            if (hw >= 13.9 && uD3Lamp > 0.0) {
+            if (uD3Lamp > 0.0) {
               float sd = u >= 0.0 ? 1.0 : 0.0, al = (frac(v / 64.0 - sd * 0.5 + 0.5) - 0.5) * 64.0, ac = hw - abs(u) - 1.5;
               float alO = (frac(v / 64.0 - (1.0 - sd) * 0.5 + 0.5) - 0.5) * 64.0, acO = hw + abs(u) - 1.5;
-              float bl = al - sign(al) * 64.0, blO = alO - sign(alO) * 64.0;
+              float wS = hw < 6.0 ? sd : 1.0, wO = hw < 6.0 ? 1.0 - sd : 1.0; float bl = al - sign(al) * 64.0, blO = alO - sign(alO) * 64.0;
               float fp = fwidth(v), k = smoothstep(18.0, 60.0, fp);
-              float near = exp(-(al * al + ac * ac) / 882.0) + exp(-(bl * bl + ac * ac) / 882.0) + exp(-(alO * alO + acO * acO) / 882.0) + exp(-(blO * blO + acO * acO) / 882.0);
-              float pool = lerp(near, 0.66 * (exp(-(ac * ac) / 882.0) + exp(-(acO * acO) / 882.0)), k);
+              float near = wS * (exp(-(al * al + ac * ac) / 882.0) + exp(-(bl * bl + ac * ac) / 882.0)) + wO * (exp(-(alO * alO + acO * acO) / 882.0) + exp(-(blO * blO + acO * acO) / 882.0));
+              float pool = lerp(near, 0.66 * (wS * exp(-(ac * ac) / 882.0) + wO * exp(-(acO * acO) / 882.0)), k);
               pool *= 0.5; pool = pool / (1.0 + 0.45 * max(pool - 1.0, 0.0));
-              float head = clamp(1.0 - (sqrt(al * al + ac * ac) - 0.6) / max(fwU, 0.3), 0.0, 1.0) * (1.0 - smoothstep(6.0, 20.0, fp));
+              float head = clamp(1.0 - (sqrt(al * al + ac * ac) - 0.6) / max(fwU, 0.3), 0.0, 1.0) * (1.0 - smoothstep(6.0, 20.0, fp)) * wS;
               vLampE = float4(float3(1.0, 0.6, 0.28) * pool * 1.2 * uD3Lamp, head * uD3Lamp);
             }
           } else if (p == 4.0) {
@@ -230,9 +230,324 @@ const float3 diffuse = 1.0; float4 diffuseColor = 1.0; vLampE = 0.0; vWinE = 0.0
           else if (p == 8.0) c = float3(0.4, 0.4, 0.385) * (0.9 + 0.16 * n1 + 0.1 * (nf - 0.5));
           else if (p == 3.0) { c = float3(0.37, 0.37, 0.355) * (0.88 + 0.2 * n1 + 0.08 * (nf - 0.5)); c *= 1.0 - 0.1 * AzrV3_vGrid(vVw.y, 6.0, 0.15); }
           else if (p == 45.0) { c = lerp(float3(0.085, 0.085, 0.09), ((float3)(0.008)), smoothstep(0.0, 2.2, v)); }
+          
           else c = float3(0.34, 0.34, 0.33) * (0.85 + 0.25 * n1);
           diffuseColor.rgb = c * diffuse;
         }
+return diffuseColor.rgb;
+}
+/** 隧道用：多了路面、牆面、燈具。vTunL＝（沿隧道, 橫向, 離路面高, 1＝有這些資料）；TunE：燈具自己亮；Spec：xy＝反光強度、銳利度 */
+float3 AzrV3_TunnelColor(float2 vUv, float vPart, float3 vVw, float4 vTunL, float uD3Lamp, out float3 vTunE, out float2 Spec)
+{
+const float3 diffuse = 1.0; float4 diffuseColor = 1.0, vLampE = 0.0; float vWinE = 0.0, vTSpec = 0.0, vTGloss = 24.0; vTunE = 0.0;
+{
+          float p = floor(vPart + 0.5);
+          float pxm = (fwidth(vVw.x) + fwidth(vVw.z) + fwidth(vVw.y)) * 0.6;
+          float n1 = AzrV3_vNoise(vVw.xz * 0.35) * 0.5 + AzrV3_vNoise(vVw.xz * 0.06) * 0.5;
+          n1 = lerp(0.5, n1, 1.0 - smoothstep(0.6, 2.4, pxm));
+          float nf = lerp(0.5, AzrV3_vNoise(vVw.xz * 3.1 + vVw.y * 1.7), 1.0 - smoothstep(0.06, 0.25, pxm));
+          float3 c;
+          float u = vUv.x, v = vUv.y;
+          float3 asphalt = float3(0.082, 0.083, 0.088) * (0.8 + 0.3 * n1 + 0.22 * (nf - 0.5));
+          float3 paint = float3(0.56, 0.56, 0.54);
+          if (p == 0.0) {
+            float hw = frac(vPart) * 50.0, lw = 2.0 * hw - 3.6;
+            float nl = max(1.0, floor(lw / 6.6));
+            c = asphalt * (1.0 - 0.12 * (0.5 + 0.5 * cos(u / (lw / nl) * 6.2832 * 2.0)) * (1.0 - smoothstep(0.5, 2.0, pxm)));
+            float lineK = max(AzrV3_vCov(u, -hw + 1.8, 0.3), AzrV3_vCov(u, hw - 1.8, 0.3));
+            float fwU = fwidth(u), dsh = AzrV3_vDashW(v, 12.0, 30.0, fwidth(v));
+            for (int k = 1; k < 5; k++) { if (float(k) >= nl) break; lineK = max(lineK, AzrV3_vCovF(u, -hw + 1.8 + float(k) * lw / nl, 0.3, fwU) * dsh); }
+            c = lerp(c, paint, lineK);
+            if (uD3Lamp > 0.0) {
+              float sd = u >= 0.0 ? 1.0 : 0.0, al = (frac(v / 64.0 - sd * 0.5 + 0.5) - 0.5) * 64.0, ac = hw - abs(u) - 1.5;
+              float alO = (frac(v / 64.0 - (1.0 - sd) * 0.5 + 0.5) - 0.5) * 64.0, acO = hw + abs(u) - 1.5;
+              float wS = hw < 6.0 ? sd : 1.0, wO = hw < 6.0 ? 1.0 - sd : 1.0; float bl = al - sign(al) * 64.0, blO = alO - sign(alO) * 64.0;
+              float fp = fwidth(v), k = smoothstep(18.0, 60.0, fp);
+              float near = wS * (exp(-(al * al + ac * ac) / 882.0) + exp(-(bl * bl + ac * ac) / 882.0)) + wO * (exp(-(alO * alO + acO * acO) / 882.0) + exp(-(blO * blO + acO * acO) / 882.0));
+              float pool = lerp(near, 0.66 * (wS * exp(-(ac * ac) / 882.0) + wO * exp(-(acO * acO) / 882.0)), k);
+              pool *= 0.5; pool = pool / (1.0 + 0.45 * max(pool - 1.0, 0.0));
+              float head = clamp(1.0 - (sqrt(al * al + ac * ac) - 0.6) / max(fwU, 0.3), 0.0, 1.0) * (1.0 - smoothstep(6.0, 20.0, fp)) * wS;
+              vLampE = float4(float3(1.0, 0.6, 0.28) * pool * 1.2 * uD3Lamp, head * uD3Lamp);
+            }
+          } else if (p == 4.0) {
+            if (u < 8.2) { c = asphalt * float3(1.55, 1.0, 0.9); c = lerp(c, paint, max(AzrV3_vCov(u, 7.8, 0.3), AzrV3_vCov(u, 0.7, 0.3))); }
+            else { c = float3(0.33, 0.33, 0.32) * (0.9 + 0.2 * n1 + 0.1 * (nf - 0.5)); c *= 1.0 - 0.3 * max(AzrV3_vGrid(u - 8.2, 9.0, 0.12), AzrV3_vGrid(v, 9.0, 0.12)); }
+          } else if (p == 9.0) {
+            float w = frac(vPart) * 200.0;
+            float3 pav = float3(0.34, 0.335, 0.32) * (0.9 + 0.2 * n1 + 0.1 * (nf - 0.5));
+            pav *= 1.0 - 0.22 * max(AzrV3_vGrid(u, 1.2, 0.05), AzrV3_vGrid(v, 1.2, 0.05));
+            c = pav;
+            float cy0 = max(w - 7.2, 1.0), cy1 = w - 1.0;
+            float inCy = step(cy0, u) * step(u, cy1);
+            float3 cyc = float3(0.3, 0.13, 0.1) * (0.85 + 0.3 * n1);
+            cyc = lerp(cyc, paint, max(max(AzrV3_vCov(u, cy0 + 0.25, 0.2), AzrV3_vCov(u, cy1 - 0.25, 0.2)), AzrV3_vCov(u, (cy0 + cy1) * 0.5, 0.15) * AzrV3_vDash(v, 3.0, 9.0)));
+            c = lerp(c, cyc, inCy);
+            c = lerp(c, float3(0.4, 0.4, 0.39), step(u, 0.7));
+          } else if (p == 2.0) {
+            c = float3(0.3, 0.3, 0.29) * (0.85 + 0.3 * n1);
+            float r = 0.0;
+            float fwR = fwidth(u);
+            for (int k = 0; k < 2; k++) { float tc = k == 0 ? -4.2 : 4.2; r = max(r, max(AzrV3_vCovF(u, tc - 1.44, 0.16, fwR), AzrV3_vCovF(u, tc + 1.44, 0.16, fwR))); c *= 1.0 - 0.25 * AzrV3_vCovF(u, tc, 5.2, fwR); }
+            c = lerp(c, float3(0.12, 0.115, 0.11), r);
+          } else if (p == 5.0) {
+            c = float3(0.5, 0.505, 0.5) * (0.95 + 0.08 * n1); c *= 1.0 - 0.14 * AzrV3_vGrid(v, 24.0, 0.25);
+          } else if (p == 6.0) {
+            c = float3(0.68, 0.675, 0.66) * (0.95 + 0.08 * n1 + 0.06 * (nf - 0.5));
+            c *= 1.0 - 0.1 * AzrV3_vGrid(vVw.y, 8.0, 0.2);
+          } else if (p == 10.0) {
+            float post = max(AzrV3_vCov(AzrS3_Mod(u, 3.0), 1.5, 0.16), step(1.26, v));
+            float bars = AzrV3_vCov(AzrS3_Mod(u, 0.25), 0.125, 0.04) * 0.55;
+            c = lerp(float3(0.2, 0.22, 0.25), float3(0.42, 0.43, 0.44), max(post, bars));
+          }
+          else if (p == 12.0) {
+            c = float3(0.075, 0.095, 0.115) * (0.9 + 0.2 * n1);
+            float fr = max(AzrV3_vCov(AzrS3_Mod(u, 2.4), 1.2, 0.18), max(AzrV3_vCov(frac(v), 0.03, 0.08), 0.0));
+            c = lerp(c, float3(0.6, 0.6, 0.58), fr);
+            vWinE = 0.8 * (1.0 - fr);
+          }
+          else if (p == 13.0) c = float3(0.64, 0.64, 0.62) * (0.93 + 0.1 * n1 + 0.06 * (nf - 0.5));
+          else if (p == 14.0) { c = float3(0.05, 0.07, 0.12) * (0.9 + 0.2 * n1); c = lerp(c, float3(0.32, 0.33, 0.34), max(AzrV3_vGrid(u, 1.0, 0.05), AzrV3_vGrid(v, 1.0, 0.05)) * 0.7); }
+          else if (p == 15.0) { c = float3(0.46, 0.47, 0.47) * (0.92 + 0.12 * n1); c *= 1.0 - 0.12 * AzrV3_vGrid(u, 1.2, 0.12); }
+          else if (p == 16.0) {
+            c = float3(0.47, 0.47, 0.455) * (0.9 + 0.16 * n1 + 0.08 * (nf - 0.5));
+            float win = step(1.3, frac(v / 4.2) * 4.2) * step(frac(v / 4.2) * 4.2, 2.6) * step(0.9, AzrS3_Mod(u, 7.0)) * step(AzrS3_Mod(u, 7.0), 6.1);
+            c = lerp(c, float3(0.08, 0.09, 0.1), win * 0.85);
+          }
+          else if (p == 17.0) {
+            c = float3(0.3, 0.3, 0.29) * (0.88 + 0.22 * n1 + 0.08 * (nf - 0.5));
+            c = lerp(c, paint, max(max(AzrV3_vCov(u, -3.3, 0.2), AzrV3_vCov(u, 3.3, 0.2)), AzrV3_vCov(u, 0.0, 0.15) * AzrV3_vDash(v, 3.0, 8.0)));
+          }
+          else if (p == 18.0) {
+            float fwU = fwidth(u), fwV = fwidth(v);
+            float3 wall = float3(0.66, 0.66, 0.64) * (0.94 + 0.08 * n1);
+            float3 blue = float3(0.07, 0.17, 0.42);
+            if (v < 4.5) {
+              float pier = AzrV3_vCovF(AzrS3_Mod(u, 6.0), 3.0, 1.6, fwU);
+              float arch = step(2.0 + 1.6 * sqrt(max(0.0, 1.0 - pow((AzrS3_Mod(u, 6.0) - 3.0) / 2.2, 2.0))), v);
+              c = lerp(lerp(float3(0.05, 0.06, 0.07), blue, arch), wall, 1.0 - (1.0 - pier) * (1.0 - step(4.0, v)));
+            } else {
+              float fv = AzrS3_Mod(v - 4.5, 3.3), fu = AzrS3_Mod(u, 6.0);
+              float win = AzrV3_vCovF(fu, 3.0, 4.0, fwU) * AzrV3_vCovF(fv, 1.75, 1.9, fwV);
+              float frame = AzrV3_vCovF(fu, 3.0, 4.6, fwU) * AzrV3_vCovF(fv, 1.75, 2.4, fwV) - win;
+              c = lerp(wall, blue, frame * 0.9);
+              c = lerp(c, float3(0.06, 0.08, 0.11), win);
+              c = lerp(c, blue * 1.3, AzrV3_vCovF(fv, 0.15, 0.3, fwV) * 0.6);
+              float far = smoothstep(1.2, 3.0, pxm);
+              c = lerp(c, lerp(wall, float3(0.06, 0.08, 0.11), 0.3) * 0.95, far);
+            }
+          }
+          else if (p == 19.0) c = float3(0.05, 0.1, 0.26) * (0.9 + 0.2 * n1);
+          else if (p == 20.0) {
+            float fwU = fwidth(u);
+            float col = AzrV3_vCovF(AzrS3_Mod(u, 6.0), 3.0, 0.9, fwU);
+            c = v < 3.3 ? float3(0.07, 0.08, 0.09) : float3(0.24, 0.15, 0.09) * (0.85 + 0.3 * n1);
+            c = lerp(c, float3(0.58, 0.55, 0.49), col);
+            c = lerp(c, float3(0.5, 0.48, 0.44), step(v, 0.4));
+          }
+          else if (p == 21.0) {
+            float pl = floor(u / 0.5);
+            c = float3(0.24, 0.145, 0.08) * (0.8 + 0.35 * AzrV3_vHash(float2(pl, floor(v / 6.0))) * (1.0 - smoothstep(0.3, 1.2, pxm)) + 0.15 * n1);
+            c *= 1.0 - 0.3 * AzrV3_vGrid(u, 0.5, 0.05);
+          }
+          else if (p == 22.0) {
+            float2 q = vVw.xz, a = float2(16248.5, 25797.7), b = float2(16079.3, 25795.6), ab = b - a;
+            float tt = clamp(dot(q - a, ab) / dot(ab, ab), 0.0, 1.0), d = length(q - a - ab * tt) - 72.3;
+            c = float3(0.24, 0.37, 0.62) * (0.92 + 0.12 * n1 + 0.06 * (nf - 0.5));
+            float fwD = fwidth(d), ln = 0.0;
+            for (int k = 0; k < 9; k++) ln = max(ln, AzrV3_vCovF(d, float(k) * 2.44, 0.12, fwD));
+            c = lerp(c, float3(0.6, 0.62, 0.64), ln * step(d, 20.0) * 0.85);
+          }
+          else if (p == 27.0) c = float3(0.27, 0.42, 0.7) * (0.94 + 0.1 * n1);
+          else if (p == 46.0) {
+            c = float3(0.17, 0.23, 0.1) * (0.85 + 0.26 * n1 + 0.12 * (nf - 0.5));
+            float fwU = fwidth(u), fwV = fwidth(v);
+            float lat = max(AzrV3_vCovF(AzrS3_Mod(u, 3.0), 1.5, 0.35, fwU), AzrV3_vCovF(AzrS3_Mod(v, 3.0), 1.5, 0.35, fwV)) * (1.0 - smoothstep(30.0, 45.0, vPart * 0.0 + abs(frac(vPart) * 1000.0)));
+            c = lerp(c, float3(0.42, 0.41, 0.38) * (0.9 + 0.15 * n1), lat * (1.0 - smoothstep(1.0, 3.0, pxm)) + lat * 0.25 * smoothstep(1.0, 3.0, pxm));
+          }
+          else if (p == 23.0) {
+            c = float3(0.15, 0.22, 0.06) * (0.88 + 0.2 * n1 + 0.1 * (nf - 0.5));
+            float st = step(0.5, frac(u / 24.0));
+            c *= lerp(1.0, 0.88 + 0.24 * st, 1.0 - smoothstep(2.0, 6.0, pxm));
+          }
+          else if (p == 24.0) { c = float3(0.36, 0.34, 0.31) * (0.9 + 0.16 * n1 + 0.1 * (nf - 0.5)); c *= 1.0 - 0.15 * max(AzrV3_vGrid(u, 3.0, 0.08), AzrV3_vGrid(v, 3.0, 0.08)); }
+          else if (p == 25.0) {
+            float fwU = fwidth(u), fwV = fwidth(v), far = smoothstep(1.2, 3.5, pxm);
+            float3 tanC = float3(0.6, 0.48, 0.4) * (0.95 + 0.07 * n1 + 0.04 * (nf - 0.5));
+            tanC *= 1.0 - 0.08 * AzrV3_vCovF(AzrS3_Mod(u, 4.4), 3.0, 0.08, fwU) - 0.06 * AzrV3_vCovF(AzrS3_Mod(v - 5.5, 3.6), 0.0, 0.06, fwV);
+            float fv = AzrS3_Mod(v - 5.5, 3.6), su = AzrS3_Mod(u, 4.4);
+            float slot = AzrV3_vCovF(su, 3.7, 1.4, fwU) * step(5.5, v) * step(v, 33.0);
+            float3 dk = float3(0.13, 0.095, 0.085);
+            float win = AzrV3_vCovF(su, 3.7, 0.9, fwU) * AzrV3_vCovF(fv, 1.9, 1.3, fwV);
+            dk = lerp(dk, float3(0.07, 0.085, 0.095) + 0.05 * AzrV3_vCovF(su, 3.7, 0.08, fwU), win * (1.0 - far));
+            c = lerp(tanC, lerp(dk, float3(0.105, 0.085, 0.08), far), slot);
+            vWinE = lerp(win, 0.35 * slot, far) * step(0.12, AzrV3_vHash(float2(floor(u / 4.4), floor((v - 5.5) / 3.6)) + 3.1));
+            if (v > 33.0) { c = float3(0.66, 0.56, 0.47) * (0.95 + 0.07 * n1); c *= 1.0 - 0.12 * max(AzrV3_vCovF(AzrS3_Mod(u, 2.2), 0.0, 0.08, fwU), AzrV3_vCovF(v, 34.7, 0.08, fwV)); }
+            c *= 1.0 - 0.12 * AzrV3_vCovF(v, 33.0, 0.3, fwV);
+          }
+          else if (p == 30.0) {
+            float fwU = fwidth(u), fwV = fwidth(v), far = smoothstep(1.2, 3.5, pxm);
+            float k = floor(frac(vPart) * 10.0 + 0.5);
+            float3 wall = float3(0.56, 0.42, 0.44) * (0.94 + 0.08 * n1 + 0.05 * (nf - 0.5));
+            wall *= 1.0 - 0.07 * max(AzrV3_vGrid(u, 0.3, 0.03), AzrV3_vGrid(v, 0.15, 0.03)) * (1.0 - far);
+            float3 band = float3(0.5, 0.52, 0.57);
+            float fv = AzrS3_Mod(v - 1.5, 4.0);
+            c = lerp(wall, band, AzrV3_vCovF(fv, 0.0, 0.3, fwV) * step(5.0, v) * 0.8);
+            float3 gl = float3(0.09, 0.12, 0.13);
+            if (k == 1.0 && v > 5.5) {
+              float fu = AzrS3_Mod(u, 5.0);
+              float w = AzrV3_vCovF(fu, 2.5, 1.7, fwU) * AzrV3_vCovF(fv, 2.1, 1.3, fwV);
+              float lv = AzrV3_vCovF(fu, 2.5, 1.7, fwU) * AzrV3_vCovF(fv, 3.05, 0.45, fwV);
+              float sill = AzrV3_vCovF(fu, 2.5, 2.1, fwU) * AzrV3_vCovF(fv, 1.35, 0.18, fwV);
+              c = lerp(c, gl + 0.06 * AzrV3_vCovF(fu, 2.5, 0.07, fwU), w * (1.0 - far * 0.5));
+              c = lerp(c, float3(0.5, 0.5, 0.5), lv * 0.8); c = lerp(c, float3(0.58, 0.57, 0.55), sill);
+              vWinE = w * step(0.12, AzrV3_vHash(float2(floor(u / 5.0), floor((v - 1.5) / 4.0)) + 7.3));
+            } else if (k == 2.0 && v > 5.5) {
+              float fu = AzrS3_Mod(u, 18.0);
+              float w = AzrV3_vCovF(fu, 9.5, 11.0, fwU) * AzrV3_vCovF(fv, 2.2, 1.1, fwV);
+              c = lerp(c, gl + 0.07 * AzrV3_vCovF(AzrS3_Mod(u, 1.4), 0.7, 0.08, fwU), w * (1.0 - far * 0.5));
+              c = lerp(c, float3(0.36, 0.34, 0.35), AzrV3_vCovF(fu, 2.9, 1.0, fwU) * AzrV3_vCovF(fv, 2.2, 2.0, fwV) * 0.7);
+              vWinE = w * step(0.12, AzrV3_vHash(float2(floor(u / 6.0), floor((v - 1.5) / 4.0)) + 1.7));
+            } else if (k == 3.0 && v < 5.5) {
+              float gls = AzrV3_vCovF(v, 2.1, 2.6, fwV), lou = AzrV3_vCovF(v, 4.3, 1.4, fwV);
+              c = lerp(c, gl + 0.08 * AzrV3_vCovF(AzrS3_Mod(u, 1.6), 0.8, 0.09, fwU), gls);
+              c = lerp(c, float3(0.43, 0.43, 0.43) * (1.0 - 0.25 * AzrV3_vCovF(AzrS3_Mod(v, 0.18), 0.09, 0.06, fwV) * (1.0 - far)), lou);
+              c = lerp(c, float3(0.42, 0.33, 0.31), step(v, 0.6));
+              vWinE = gls * 1.2;
+            }
+          }
+          else if (p == 31.0) {
+            float fwU = fwidth(u), fwV = fwidth(v), far = smoothstep(1.2, 3.5, pxm);
+            float fv = AzrS3_Mod(v - 1.5, 4.0);
+            float3 gr = float3(0.4, 0.4, 0.42) * (0.94 + 0.08 * n1);
+            gr *= 1.0 - 0.18 * max(AzrV3_vCovF(fv, 0.5, 0.1, fwV), AzrV3_vCovF(fv, 1.0, 0.1, fwV)) * (1.0 - far);
+            float w = AzrV3_vCovF(fv, 2.45, 1.3, fwV);
+            float3 gl = float3(0.1, 0.15, 0.16) * (0.9 + 0.2 * n1);
+            gl = lerp(gl, float3(0.6, 0.6, 0.58), max(AzrV3_vCovF(AzrS3_Mod(u, 1.2), 0.0, 0.1, fwU), AzrV3_vCovF(fv, 2.45, 0.08, fwV)) * (1.0 - far));
+            c = lerp(gr, lerp(gl, float3(0.2, 0.24, 0.25), far * 0.5), w);
+            vWinE = w * step(0.12, AzrV3_vHash(float2(floor(u / 7.2), floor((v - 1.5) / 4.0)) + 5.9));
+          }
+          else if (p == 32.0) {
+            float fwU = fwidth(u), fwV = fwidth(v), far = smoothstep(1.0, 3.0, pxm);
+            c = float3(0.11, 0.19, 0.2) * (0.85 + 0.25 * n1 + 0.15 * smoothstep(0.0, 36.0, v));
+            float cu = AzrS3_Mod(u, 3.0), cv = AzrS3_Mod(v - 1.5, 3.6);
+            float xb = max(AzrV3_vCovF(cv - cu * 1.2, 0.0, 0.18, fwV + fwU), AzrV3_vCovF(cv - (3.0 - cu) * 1.2, 0.0, 0.18, fwV + fwU));
+            float fr = max(AzrV3_vCovF(AzrS3_Mod(u, 1.5), 0.0, 0.12, fwU), AzrV3_vCovF(cv, 0.0, 0.2, fwV));
+            c = lerp(c, float3(0.62, 0.64, 0.64), max(fr, xb * step(5.5, v)) * (1.0 - far * 0.6));
+            vWinE = 0.85 * (1.0 - max(fr, xb * step(5.5, v)) * (1.0 - far * 0.6));
+          }
+          else if (p == 33.0) {
+            c = float3(0.26, 0.15, 0.13) * (0.85 + 0.25 * n1 + 0.12 * (nf - 0.5));
+            c *= 1.0 - 0.2 * max(AzrV3_vGrid(u, 1.2, 0.03), AzrV3_vGrid(v, 0.8, 0.03));
+          }
+          else if (p == 34.0) {
+            c = float3(0.4, 0.4, 0.39) * (0.9 + 0.15 * n1);
+            c *= 1.0 - 0.22 * AzrV3_vGrid(v, 0.12, 0.04);
+            c *= 1.0 - 0.3 * AzrV3_vCovF(v, 4.1, 0.2, fwidth(v));
+          }
+          else if (p == 35.0) {
+            c = float3(0.09, 0.17, 0.05) * (0.75 + 0.5 * AzrV3_vNoise(vVw.xz * 1.7 + vVw.y * 2.3) + 0.2 * n1);
+          }
+          else if (p == 26.0) {
+            c = float3(0.6, 0.47, 0.42) * (0.94 + 0.08 * n1);
+            c = lerp(c, float3(0.64, 0.64, 0.62), AzrV3_vCovF(v, 3.3, 0.5, fwidth(v)));
+            c = lerp(c, float3(0.08, 0.08, 0.09), AzrV3_vCovF(AzrS3_Mod(u, 8.0), 4.0, 3.2, fwidth(u)) * step(0.3, v) * step(v, 2.6) * 0.8);
+          }
+          else if (p == 11.0) { c = float3(0.62, 0.075, 0.05) * (0.92 + 0.12 * n1); c *= 1.0 - 0.12 * AzrV3_vGrid(vVw.y, 12.0, 0.2); }
+          else if (p == 8.0) c = float3(0.4, 0.4, 0.385) * (0.9 + 0.16 * n1 + 0.1 * (nf - 0.5));
+          else if (p == 3.0) { c = float3(0.37, 0.37, 0.355) * (0.88 + 0.2 * n1 + 0.08 * (nf - 0.5)); c *= 1.0 - 0.1 * AzrV3_vGrid(vVw.y, 6.0, 0.15); }
+          else if (p == 45.0) { c = lerp(float3(0.085, 0.085, 0.09), ((float3)(0.008)), smoothstep(0.0, 2.2, v)); }
+          
+          else if (p >= 36.0 || p == 28.0 || p == 29.0) {
+            float ts = vTunL.x, to = vTunL.y, th = vTunL.z;
+            float2 tq = p == 36.0 || p == 37.0 ? float2(to, ts) : float2(ts, th);
+            float tpx = max(fwidth(tq.x), fwidth(tq.y));
+            float tb1 = lerp(0.5, AzrV3_vNoise(tq * 0.45) * 0.6 + AzrV3_vNoise(tq * 0.11) * 0.4, 1.0 - smoothstep(0.8, 3.0, tpx));
+            float tb2 = lerp(0.5, AzrV3_vNoise(tq * 2.3), 1.0 - smoothstep(0.15, 0.6, tpx));
+            float tb3 = lerp(0.5, AzrV3_vNoise(tq * 9.0 + 3.1), 1.0 - smoothstep(0.04, 0.15, tpx));
+            if (p == 36.0) {
+              float au = abs(u), lw3 = 21.4 / 3.0;
+              float3 asp = float3(0.07, 0.071, 0.076) * (0.82 + 0.3 * tb1 + 0.22 * (tb2 - 0.5) + 0.16 * (tb3 - 0.5));
+              float pid = floor(v / 37.0), ph = AzrV3_vHash(float2(pid, 7.0));
+              float pc = (ph - 0.5) * 16.0, pl = 6.0 + 10.0 * AzrV3_vHash(float2(pid, 3.0));
+              float rpt = step(0.62, ph) * (1.0 - smoothstep(-0.05, 0.05, abs(u - pc) - 3.2)) * (1.0 - smoothstep(-0.05, 0.05, abs(AzrS3_Mod(v, 37.0) - 18.0) - pl * 0.5));
+              asp = lerp(asp, float3(0.045, 0.046, 0.05) * (0.9 + 0.2 * tb2), rpt * 0.85);
+              float lx = (frac((u + 10.7) / lw3) - 0.5) * lw3, inL = step(au, 10.7);
+              float track = exp(-pow(abs(lx) - 1.75, 2.0) / 0.28) * inL;
+              float oil = exp(-lx * lx / 0.45) * inL * (0.4 + 0.6 * AzrV3_vNoise(float2(u * 0.5, v * 0.07)));
+              asp *= 1.0 + 0.16 * track - 0.28 * oil;
+              float sh = smoothstep(10.9, 12.5, au);
+              asp = lerp(asp, float3(0.115, 0.11, 0.1) * (0.85 + 0.3 * tb1 + 0.2 * (tb3 - 0.5)), sh * 0.55);
+              c = asp;
+              float wear = 0.72 + 0.28 * smoothstep(0.25, 0.7, AzrV3_vNoise(float2(u * 3.0, v * 0.35)));
+              float fwU = fwidth(u);
+              float lineK = max(AzrV3_vCovF(u, -10.7, 0.3, fwU), AzrV3_vCovF(u, 10.7, 0.3, fwU));
+              lineK = max(lineK, max(AzrV3_vCovF(u, -10.7 + lw3, 0.3, fwU), AzrV3_vCovF(u, -10.7 + 2.0 * lw3, 0.3, fwU)));
+              c = lerp(c, float3(0.62, 0.62, 0.6) * wear, lineK);
+              float fwV = fwidth(v), cat = 0.0;
+              for (int i = 0; i < 4; i++) { float cu = -10.7 + float(i) * lw3; cat = max(cat, AzrV3_vCovF(u, cu, 0.35, fwU) * AzrV3_vCovF(AzrS3_Mod(v, 12.0), 6.0, 0.35, fwV)); }
+              c = lerp(c, float3(0.75, 0.7, 0.45), cat);
+              float gut = (1.0 - smoothstep(-0.02, 0.02, abs(au - 15.2) - 0.25));
+              float bars = lerp(AzrV3_vGrid(v, 0.22, 0.08), 0.36, smoothstep(0.08, 0.2, fwV));
+              c = lerp(c, lerp(((float3)(0.015)), float3(0.13, 0.12, 0.11), bars), gut);
+              vTSpec = 0.18 + 0.32 * track + 0.25 * oil + 0.5 * cat; vTGloss = 28.0 + 40.0 * track;
+              vTunE = float3(1.0, 0.95, 0.75) * cat * 0.25;
+            } else if (p == 37.0) {
+              c = float3(0.36, 0.355, 0.34) * (0.82 + 0.3 * tb1 + 0.15 * (tb3 - 0.5));
+              c *= 1.0 - 0.25 * AzrV3_vGrid(v, 2.0, 0.05);
+              c = lerp(c, float3(0.62, 0.48, 0.1), AzrV3_vCov(u, 0.25, 0.2));
+              c *= 0.85 + 0.15 * smoothstep(0.0, 1.5, u);
+              vTSpec = 0.06;
+            } else if (p == 38.0) {
+              float st = step(0.5, frac(u / 2.0));
+              c = lerp(float3(0.62, 0.5, 0.08), ((float3)(0.04)), st) * (0.8 + 0.25 * tb1);
+              c *= 0.6 + 0.4 * smoothstep(0.0, 0.35, v);
+              vTSpec = 0.12;
+            } else if (p == 39.0) { c = float3(0.2, 0.21, 0.22) * (0.9 + 0.2 * tb2); vTSpec = 0.35; vTGloss = 40.0; }
+            else if (p == 40.0) { c = float3(0.95, 0.92, 0.85); vTunE = float3(1.0, 0.9, 0.74) * 5.5; }
+            else if (p == 41.0) {
+              float2 sq = float2(frac(vUv.x), frac(vUv.y));
+              float wht = max(1.0 - smoothstep(0.08, 0.1, min(min(sq.x, 1.0 - sq.x), min(sq.y, 1.0 - sq.y))), step(abs(sq.y - 0.5), 0.08) * step(0.25, sq.x) * step(sq.x, 0.75));
+              c = lerp(float3(0.02, 0.45, 0.2), ((float3)(0.95)), wht);
+              vTunE = c * 1.6;
+            }
+            else if (p == 42.0) { c = float3(0.55, 0.05, 0.04) * (0.85 + 0.2 * tb1); vTSpec = 0.3; vTGloss = 50.0; }
+            else if (p == 43.0) { c = float3(0.42, 0.43, 0.44) * (0.85 + 0.2 * tb1); c *= 1.0 - 0.3 * smoothstep(0.3, 1.0, AzrV3_vNoise(float2(ts * 0.3, th * 2.0))); vTSpec = 0.4; vTGloss = 30.0; }
+            else if (p == 44.0) { c = ((float3)(0.03)); }
+            else if (p == 29.0) {
+              float dsh = AzrV3_vDashW(u, 3.0, 4.0, fwidth(u));
+              c = lerp(float3(0.16, 0.16, 0.17), float3(0.95, 0.93, 0.88), dsh);
+              vTunE = float3(1.0, 0.94, 0.84) * dsh * 6.0;
+            } else {
+              float hh = th;
+              if (v < 40.0 && hh < 7.0) {
+                float2 pc = float2(u / 2.4, (hh - 0.5) / 1.3);
+                float pr = AzrV3_vHash(floor(pc) + 11.0);
+                c = float3(0.74, 0.73, 0.68) * (0.94 + 0.08 * pr + 0.08 * (tb1 - 0.5) + 0.05 * (tb3 - 0.5));
+                c *= 1.0 - 0.45 * max(AzrV3_vGrid(u, 2.4, 0.04), AzrV3_vGrid(hh - 0.5, 1.3, 0.04));
+                float dirt = (1.0 - smoothstep(0.5, 2.8, hh)) * (0.55 + 0.45 * AzrV3_vNoise(float2(u * 0.4, hh * 1.5)));
+                c = lerp(c, float3(0.2, 0.18, 0.15), dirt * 0.65);
+                vTSpec = 0.32 * (1.0 - dirt); vTGloss = 60.0;
+              } else if (v < 40.0) {
+                c = float3(0.4, 0.395, 0.37) * (0.82 + 0.3 * tb1 + 0.12 * (tb3 - 0.5));
+                c = lerp(c, float3(0.08, 0.22, 0.48), AzrV3_vCovF(hh, 7.25, 0.5, fwidth(hh)));
+                c *= 1.0 - 0.35 * smoothstep(9.0, 22.0, hh);
+                float seep = smoothstep(0.62, 0.8, AzrV3_vNoise(float2(u * 0.9, 3.0))) * (0.5 + 0.5 * AzrV3_vNoise(float2(u * 0.9, hh * 0.15)));
+                c = lerp(c, float3(0.22, 0.19, 0.15), seep * 0.5 * step(7.6, hh));
+                vTSpec = 0.05;
+              } else {
+                c = float3(0.23, 0.225, 0.215) * (0.8 + 0.35 * tb1 + 0.12 * (tb3 - 0.5));
+                float lim = smoothstep(0.7, 0.85, AzrV3_vNoise(float2(u * 0.35, vTunL.y * 0.6)));
+                c = lerp(c, float3(0.42, 0.41, 0.38), lim * 0.35);
+                vTSpec = 0.03;
+              }
+              c *= 1.0 - 0.3 * AzrV3_vGrid(u, 12.0, 0.22);
+            }
+          }
+          
+          else c = float3(0.34, 0.34, 0.33) * (0.85 + 0.25 * n1);
+          diffuseColor.rgb = c * diffuse;
+        }
+Spec = float2(vTSpec, vTGloss);
 return diffuseColor.rgb;
 }
 #endif

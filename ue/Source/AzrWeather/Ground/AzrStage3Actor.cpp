@@ -1,6 +1,7 @@
 #include "AzrStage3Actor.h"
 #include "AzrIslandActor.h"
 #include "AzrWeatherDirector.h"
+#include "Algo/BinarySearch.h"
 #include "Async/ParallelFor.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -8,8 +9,10 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
+#include "Math/Float16Color.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -21,12 +24,17 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrStage3, Log, All);
 
-static TAutoConsoleVariable<FString> CVarS3Hide(TEXT("azr.S3Hide"), TEXT(""), TEXT("第三關：量時間用，不畫哪幾種（G 地面、B 建築、V 高架、F 港口、R 街道、K 街道的橋、W 內陸水面），例如 BV"));
+static TAutoConsoleVariable<FString> CVarS3Hide(TEXT("azr.S3Hide"), TEXT(""), TEXT("第三關：量時間用，不畫哪幾種（G 地面、B 建築、V 高架、U 隧道、F 港口、L 吊車燈、R 街道、K 街道的橋、W 內陸水面），例如 BV"));
 
 namespace
 {
 	const TCHAR* DataPath = TEXT("/Game/AzrWeather/Stage3/DA_AzrStage3.DA_AzrStage3");
 	const TCHAR* HeightFile = TEXT("AzrWeather/Stage3/stage3_height.bin");      // Content 底下
+	const TCHAR* HeightFarFile = TEXT("AzrWeather/Stage3/stage3_height_far.bin");
+	const TCHAR* SolidFile = TEXT("AzrWeather/Stage3/stage3_solid.bin");
+	const TCHAR* RoofFile = TEXT("AzrWeather/Stage3/stage3_roofs.bin");
+	constexpr double RoofCell = 64.0, RoofUnit = 0.05, Rubble = 0.12, TileM = 4032.0;      // 瓦礫剩 12%：網頁版 DES_RUBBLE
+	constexpr int32 StateW = 1024, StateH = 256, NumRegionSlots = 256, Region0 = StateW * StateH - NumRegionSlots;      // 和 AzrStage3.ush 一致
 }
 
 UStaticMesh* UAzrStage3Data::ImportMesh(const FString& File, const FString& AssetPath, UMaterialInterface* Material, float FallbackPct)
@@ -110,7 +118,7 @@ bool AAzrStage3Actor::Build()
 	const double T0 = FPlatformTime::Seconds();
 	Data = LoadObject<UAzrStage3Data>(nullptr, DataPath);
 	if (!Data) { UE_LOG(LogAzrStage3, Error, TEXT("找不到 %s：先跑 ue/Scripts/build_stage3.py"), DataPath); return false; }
-	if (!LoadHeights()) return false;
+	if (!Near.Load(HeightFile) || !Far.Load(HeightFarFile) || !LoadRoofs() || !LoadSolid()) return false;
 	BuildShoreTexture();
 	int32 Missing = 0;
 	for (const FAzrStage3Item& I : Data->Items)
@@ -125,15 +133,18 @@ bool AAzrStage3Actor::Build()
 		C->ComponentTags.Add(I.Kind);
 		C->RegisterComponent();
 		Parts.Add(C);
+		if (I.Kind == TEXT("B")) CityTile.Add(FIntPoint(FMath::FloorToInt32(I.LocationCm.Y / (TileM * 100.0)), FMath::FloorToInt32(-I.LocationCm.X / (TileM * 100.0))), {C, 0});
+		C->SetEvaluateWorldPositionOffset(false);      // 打壞才需要往下壓；沒有打壞的塊走最便宜的畫法
 	}
+	for (int32 B = Roofs.Num() - 1; B >= 0; B--) if (TPair<UStaticMeshComponent*, int32>* T = CityTile.Find(FIntPoint(RoofTile[B * 2], RoofTile[B * 2 + 1]))) T->Value = B - (int32(Roofs[B].Id) - 1);
 	if (Missing) UE_LOG(LogAzrStage3, Error, TEXT("有 %d 塊網格不見了"), Missing);
-	UE_LOG(LogAzrStage3, Log, TEXT("第三關地圖：%d 塊，%.2f 秒"), Parts.Num(), FPlatformTime::Seconds() - T0);
+	UE_LOG(LogAzrStage3, Log, TEXT("第三關地圖：%d 塊、%d 棟建築，%.2f 秒"), Parts.Num(), Roofs.Num(), FPlatformTime::Seconds() - T0);
 	return true;
 }
 
-bool AAzrStage3Actor::LoadHeights()
+bool AAzrStage3Actor::FGrid::Load(const TCHAR* File)
 {
-	const FString Path = FPaths::Combine(FPaths::ProjectContentDir(), HeightFile);
+	const FString Path = FPaths::Combine(FPaths::ProjectContentDir(), File);
 	TArray<uint8> Raw;
 	// 檔頭：'S3H1'、北邊格數、東邊格數（int32）、起點北、起點東、格距（double，公尺）；接著兩組 int16：高度（0.1 m）、到岸線的距離（m）
 	if (!FFileHelper::LoadFileToArray(Raw, *Path) || Raw.Num() < 36 || FMemory::Memcmp(Raw.GetData(), "S3H1", 4) != 0) { UE_LOG(LogAzrStage3, Error, TEXT("讀不到第三關的高度格：%s"), *Path); return false; }
@@ -146,39 +157,220 @@ bool AAzrStage3Actor::LoadHeights()
 	return true;
 }
 
-double AAzrStage3Actor::LandHeightM(double NorthM, double EastM) const
+bool AAzrStage3Actor::FGrid::At(const TArray<int16>& V, double NorthM, double EastM, double& Out) const
 {
 	const double X = (NorthM - North0) / StepM, Y = (EastM - East0) / StepM;
-	if (NN < 2 || X < 0 || Y < 0 || X >= NN - 1 || Y >= NE - 1) return 0.0;
-	const int32 I = int32(X), J = int32(Y); const double U = X - I, V = Y - J;
-	auto H = [this](int32 A, int32 B) { return double(HeightDm[int64(B) * NN + A]); };
-	return FMath::Max(0.0, 0.1 * FMath::Lerp(FMath::Lerp(H(I, J), H(I + 1, J), U), FMath::Lerp(H(I, J + 1), H(I + 1, J + 1), U), V));
+	if (NN < 2 || !(X >= 0 && Y >= 0 && X < NN - 1 && Y < NE - 1)) return false;
+	const int32 I = int32(X), J = int32(Y);
+	auto H = [this, &V](int32 A, int32 B) { return double(V[int64(B) * NN + A]); };
+	Out = FMath::Lerp(FMath::Lerp(H(I, J), H(I + 1, J), X - I), FMath::Lerp(H(I, J + 1), H(I + 1, J + 1), X - I), Y - J);
+	return true;
+}
+
+double AAzrStage3Actor::LandHeightM(double NorthM, double EastM) const
+{
+	double H = 0.0; if (!Near.At(Near.HeightDm, NorthM, EastM, H)) Far.At(Far.HeightDm, NorthM, EastM, H);
+	return FMath::Max(0.0, 0.1 * H);
+}
+
+double AAzrStage3Actor::ShoreDistM(double NorthM, double EastM) const
+{
+	double D = 30000.0; if (!Near.At(Near.ShoreM, NorthM, EastM, D)) Far.At(Far.ShoreM, NorthM, EastM, D);
+	return D;
+}
+
+bool AAzrStage3Actor::LoadRoofs()
+{
+	// 格式見 tools/ue/stage3/height.ts 的 saveRoofs
+	const FString Path = FPaths::Combine(FPaths::ProjectContentDir(), RoofFile);
+	TArray<uint8> Raw; int32 NB = 0, NP = 0;
+	if (FFileHelper::LoadFileToArray(Raw, *Path) && Raw.Num() > 12 && FMemory::Memcmp(Raw.GetData(), "S3R2", 4) == 0) { FMemory::Memcpy(&NB, Raw.GetData() + 4, 4); FMemory::Memcpy(&NP, Raw.GetData() + 8, 4); }
+	static_assert(sizeof(FRoof) == 24, "屋頂資料的格式");
+	if (NB <= 0 || NP <= 0 || int64(Raw.Num()) != 12 + int64(NB) * 30 + int64(NP) * 4) { UE_LOG(LogAzrStage3, Error, TEXT("讀不到第三關的屋頂資料：%s"), *Path); return false; }
+	Roofs.SetNumUninitialized(NB); RoofPts.SetNumUninitialized(NP * 2); RoofTile.SetNumUninitialized(NB * 2); RoofWeb.SetNumUninitialized(NB);
+	if (NB > Region0) { UE_LOG(LogAzrStage3, Error, TEXT("建築 %d 棟，狀態貼圖放不下"), NB); return false; }
+	FMemory::Memcpy(Roofs.GetData(), Raw.GetData() + 12, int64(NB) * 24); FMemory::Memcpy(RoofPts.GetData(), Raw.GetData() + 12 + int64(NB) * 24, int64(NP) * 4); FMemory::Memcpy(RoofTile.GetData(), Raw.GetData() + 12 + int64(NB) * 24 + int64(NP) * 4, int64(NB) * 2);
+	FMemory::Memcpy(RoofWeb.GetData(), Raw.GetData() + 12 + int64(NB) * 26 + int64(NP) * 4, int64(NB) * 4);
+	const double North0 = Near.North0, East0 = Near.East0; RoofCN = FMath::CeilToInt32(Near.NN * Near.StepM / RoofCell); RoofCE = FMath::CeilToInt32(Near.NE * Near.StepM / RoofCell);
+	RoofCells.SetNumZeroed(RoofCN * RoofCE + 1);
+	auto Each = [this, North0, East0](auto&& Fn)
+	{
+		for (int32 B = 0; B < Roofs.Num(); B++)
+		{
+			const FRoof& R = Roofs[B]; uint16 U = 0, V = 0; for (int32 K = 0; K < R.Num; K++) { U = FMath::Max(U, RoofPts[(R.First + K) * 2]); V = FMath::Max(V, RoofPts[(R.First + K) * 2 + 1]); }
+			const int32 I0 = FMath::Clamp(int32((R.N0 - North0) / RoofCell), 0, RoofCN - 1), I1 = FMath::Clamp(int32((R.N0 + U * RoofUnit - North0) / RoofCell), 0, RoofCN - 1), J0 = FMath::Clamp(int32((R.E0 - East0) / RoofCell), 0, RoofCE - 1), J1 = FMath::Clamp(int32((R.E0 + V * RoofUnit - East0) / RoofCell), 0, RoofCE - 1);
+			for (int32 J = J0; J <= J1; J++) for (int32 I = I0; I <= I1; I++) Fn(J * RoofCN + I, B);
+		}
+	};
+	Each([this](int32 C, int32) { RoofCells[C + 1]++; });
+	for (int32 C = 0; C < RoofCN * RoofCE; C++) RoofCells[C + 1] += RoofCells[C];
+	RoofIdx.SetNumUninitialized(RoofCells.Last()); TArray<int32> At(RoofCells);
+	Each([this, &At](int32 C, int32 B) { RoofIdx[At[C]++] = B; });
+	return true;
+}
+
+double AAzrStage3Actor::RoofHeightM(double NorthM, double EastM, int32* OutBuilding) const
+{
+	const int32 I = FMath::FloorToInt32((NorthM - Near.North0) / RoofCell), J = FMath::FloorToInt32((EastM - Near.East0) / RoofCell); double Best = 0.0;
+	if (I < 0 || J < 0 || I >= RoofCN || J >= RoofCE) return 0.0;
+	for (int32 Q = RoofCells[J * RoofCN + I]; Q < RoofCells[J * RoofCN + I + 1]; Q++)
+	{
+		const int32 B = RoofIdx[Q]; const FRoof& R = Roofs[B];
+		const double Top = State.Num() ? R.Base + (R.Top - R.Base) * (1.0 - (1.0 - Rubble) * State[B * 2] / 255.0) : R.Top; if (Top <= Best) continue;
+		const double X = (NorthM - R.N0) / RoofUnit, Y = (EastM - R.E0) / RoofUnit; bool bIn = false;
+		for (int32 K = 0, L = R.Num - 1; K < R.Num; L = K++)
+		{
+			const double Xi = RoofPts[(R.First + K) * 2], Yi = RoofPts[(R.First + K) * 2 + 1], Xj = RoofPts[(R.First + L) * 2], Yj = RoofPts[(R.First + L) * 2 + 1];
+			if ((Yi > Y) != (Yj > Y) && X < (Xj - Xi) * (Y - Yi) / (Yj - Yi) + Xi) bIn = !bIn;
+		}
+		if (!bIn) continue;
+		Best = Top; if (OutBuilding) *OutBuilding = B;
+	}
+	return Best;
+}
+
+bool AAzrStage3Actor::GetBuilding(int32 B, FAzrS3Building& Out) const
+{
+	if (!Roofs.IsValidIndex(B)) return false;
+	const FRoof& R = Roofs[B]; Out.BaseM = R.Base; Out.TopM = R.Top; Out.WebIndex = RoofWeb[B]; Out.Outline.SetNumUninitialized(R.Num);
+	for (int32 K = 0; K < R.Num; K++) Out.Outline[K] = FVector2D(R.N0 + RoofPts[(R.First + K) * 2] * RoofUnit, R.E0 + RoofPts[(R.First + K) * 2 + 1] * RoofUnit);
+	return true;
+}
+
+void AAzrStage3Actor::BuildingsNear(double NorthM, double EastM, double RadiusM, TArray<int32>& Out) const
+{
+	Out.Reset(); if (RoofCN <= 0) return;
+	const int32 I0 = FMath::Max(0, FMath::FloorToInt32((NorthM - RadiusM - Near.North0) / RoofCell)), I1 = FMath::Min(RoofCN - 1, FMath::FloorToInt32((NorthM + RadiusM - Near.North0) / RoofCell)), J0 = FMath::Max(0, FMath::FloorToInt32((EastM - RadiusM - Near.East0) / RoofCell)), J1 = FMath::Min(RoofCE - 1, FMath::FloorToInt32((EastM + RadiusM - Near.East0) / RoofCell));
+	for (int32 J = J0; J <= J1; J++) for (int32 I = I0; I <= I1; I++) for (int32 Q = RoofCells[J * RoofCN + I]; Q < RoofCells[J * RoofCN + I + 1]; Q++) Out.Add(RoofIdx[Q]);
+	Out.Sort(); int32 W = 0, Last = -1;
+	for (int32 K = 0; K < Out.Num(); K++)
+	{
+		const int32 B = Out[K]; if (B == Last) continue;
+		Last = B;
+		const FRoof& R = Roofs[B]; double U = 0, V = 0; for (int32 P = 0; P < R.Num; P++) { U = FMath::Max(U, double(RoofPts[(R.First + P) * 2])); V = FMath::Max(V, double(RoofPts[(R.First + P) * 2 + 1])); }
+		const double DN = NorthM - FMath::Clamp(NorthM, double(R.N0), R.N0 + U * RoofUnit), DE = EastM - FMath::Clamp(EastM, double(R.E0), R.E0 + V * RoofUnit);
+		if (DN * DN + DE * DE <= RadiusM * RadiusM) Out[W++] = B;
+	}
+	Out.SetNum(W);
+}
+
+bool AAzrStage3Actor::LoadSolid()
+{
+	// 格式見 tools/ue/stage3/solid.ts
+	const FString Path = FPaths::Combine(FPaths::ProjectContentDir(), SolidFile);
+	TArray<uint8> Raw; int32 NS = 0, NR = 0; static_assert(sizeof(FSpan) == 8, "碰撞資料的格式");
+	if (!FFileHelper::LoadFileToArray(Raw, *Path) || Raw.Num() < 44 || FMemory::Memcmp(Raw.GetData(), "S3C1", 4) != 0) { UE_LOG(LogAzrStage3, Error, TEXT("讀不到第三關高架和橋的碰撞：%s"), *Path); return false; }
+	const uint8* P = Raw.GetData(); FMemory::Memcpy(&SolidX0, P + 4, 8); FMemory::Memcpy(&SolidZ0, P + 12, 8); FMemory::Memcpy(&SolidStep, P + 20, 8);
+	FMemory::Memcpy(&SolidW, P + 28, 4); FMemory::Memcpy(&SolidH, P + 32, 4); FMemory::Memcpy(&NS, P + 36, 4); FMemory::Memcpy(&NR, P + 40, 4);
+	if (NS < 0 || NR < 0 || NR > NumRegionSlots || SolidH <= 0 || SolidStep <= 0 || int64(Raw.Num()) != 44 + int64(NR) * 64 + (int64(SolidH) + 1) * 4 + int64(NS) * 8) { UE_LOG(LogAzrStage3, Error, TEXT("第三關高架和橋的碰撞大小不對：%s"), *Path); SolidH = 0; return false; }
+	P += 44;
+	for (int32 I = 0; I < NR; I++, P += 64)
+	{
+		float V[10]; FMemory::Memcpy(V, P + 24, 40); FAzrS3Region& R = Regions.AddDefaulted_GetRef(); R.Name = FString(ANSI_TO_TCHAR(reinterpret_cast<const ANSICHAR*>(P)));
+		R.BoxNE = FBox2D(FVector2D(-V[3], V[0]), FVector2D(-V[1], V[2])); R.FloorM = V[4]; R.TopM = V[5]; R.Missiles = V[6]; R.CenterNE = FVector2D(-V[8], V[7]); R.RadiusM = V[9]; R.bBridge = R.Name.Contains(TEXT(":"));
+	}
+	SpanRow.SetNumUninitialized(SolidH + 1); FMemory::Memcpy(SpanRow.GetData(), P, (int64(SolidH) + 1) * 4); P += (int64(SolidH) + 1) * 4;
+	Spans.SetNumUninitialized(NS); FMemory::Memcpy(Spans.GetData(), P, int64(NS) * 8);
+	return true;
+}
+
+double AAzrStage3Actor::StructTopM(double NorthM, double UpM, double EastM, int32* OutRegion) const
+{
+	const double X = (EastM - SolidX0) / SolidStep, Z = (-NorthM - SolidZ0) / SolidStep;
+	if (OutRegion) *OutRegion = -1;
+	if (SolidH <= 0 || !(X >= 0 && Z >= 0 && X < SolidW && Z < SolidH)) return 0.0;
+	const int32 J = int32(Z), Lo = SpanRow[J], Hi = SpanRow[J + 1]; const uint16 I = uint16(X); double Best = 0.0;
+	for (int32 K = Lo + Algo::LowerBoundBy(MakeArrayView(Spans.GetData() + Lo, Hi - Lo), I, &FSpan::Col); K < Hi && Spans[K].Col == I; K++)
+	{
+		const FSpan& S = Spans[K]; double Top = S.Top * 0.1, Bot = S.Bot * 0.1; const int32 R = int32(S.Region) - 1;
+		if (R >= 0 && State.Num())
+		{
+			const double Fallen = State[(Region0 + R) * 2] / 255.0;
+			if (Fallen > 0.0) { if (Regions[R].bBridge) continue; Top = Regions[R].FloorM + (Top - Regions[R].FloorM) * (1.0 - (1.0 - Rubble) * Fallen); Bot = FMath::Min(Bot, Regions[R].FloorM); }
+		}
+		if (UpM < Bot - 1.5 || Top <= Best) continue;      // 比最低點再低 1.5 m 就不算撞（網頁版 MeshCollider）
+		Best = Top; if (OutRegion) *OutRegion = R;
+	}
+	return Best;
+}
+
+void AAzrStage3Actor::SetState(int32 Slot, float Fallen, float Scorch, UStaticMeshComponent* Part, int32 Base)
+{
+	if (State.Num() == 0) State.SetNumZeroed(StateW * StateH * 2);
+	if (!StateTexture)
+	{
+		StateTexture = UTexture2D::CreateTransient(StateW, StateH, PF_R8G8, TEXT("AzrStage3State"));
+		if (!StateTexture) return;
+		StateTexture->SRGB = false; StateTexture->Filter = TF_Nearest; StateTexture->NeverStream = true;
+		FTexture2DMipMap& Mip = StateTexture->GetPlatformData()->Mips[0]; FMemory::Memzero(Mip.BulkData.Lock(LOCK_READ_WRITE), State.Num()); Mip.BulkData.Unlock(); StateTexture->UpdateResource();
+	}
+	const uint8 A = uint8(FMath::RoundToInt32(FMath::Clamp(Fallen, 0.f, 1.f) * 255.f)), B = uint8(FMath::RoundToInt32(FMath::Clamp(Scorch, 0.f, 1.f) * 255.f));
+	if (State[Slot * 2] != A || State[Slot * 2 + 1] != B) { State[Slot * 2] = A; State[Slot * 2 + 1] = B; DirtyLo = FMath::Min(DirtyLo, Slot / StateW); DirtyHi = FMath::Max(DirtyHi, Slot / StateW); }
+	if (Part && !Broken.Contains(Part))
+	{
+		UMaterialInstanceDynamic* M = Part->CreateDynamicMaterialInstance(0); if (!M) return;
+		M->SetTextureParameterValue(TEXT("State"), StateTexture); M->SetScalarParameterValue(TEXT("StateBase"), float(Base));
+		Broken.Add(Part, M); Part->SetEvaluateWorldPositionOffset(true);
+	}
+}
+
+void AAzrStage3Actor::SetBuildingState(int32 B, float Fallen, float Scorch)
+{
+	if (!Roofs.IsValidIndex(B)) return;
+	const TPair<UStaticMeshComponent*, int32>* T = CityTile.Find(FIntPoint(RoofTile[B * 2], RoofTile[B * 2 + 1]));
+	SetState(B, Fallen, Scorch, T ? T->Key : nullptr, T ? T->Value : 0);
+}
+
+void AAzrStage3Actor::SetRegionState(int32 R, float Fallen, float Scorch)
+{
+	if (!Regions.IsValidIndex(R)) return;
+	const FBox2D Box = Regions[R].BoxNE.ExpandBy(Regions[R].bBridge ? 1000.0 : 0.0);      // 鋼索整組在同一塊，離橋段可以到 1 km
+	SetState(Region0 + R, Fallen, Scorch, nullptr, 0);
+	for (UStaticMeshComponent* C : Parts)
+	{
+		if (!C || !C->ComponentHasTag(TEXT("V")) || Broken.Contains(C)) continue;
+		const FBox W = C->Bounds.GetBox(); if (Box.Intersect(FBox2D(FVector2D(W.Min) * 0.01, FVector2D(W.Max) * 0.01))) SetState(Region0 + R, Fallen, Scorch, C, 0);
+	}
+}
+
+void AAzrStage3Actor::ResetDamage()
+{
+	if (State.Num() == 0) return;
+	FMemory::Memzero(State.GetData(), State.Num()); DirtyLo = 0; DirtyHi = StateH - 1; FlushState();
+	for (auto& P : Broken) if (P.Key) P.Key->SetEvaluateWorldPositionOffset(false);
+	for (auto& P : Broken) if (P.Key && P.Value) P.Key->SetMaterial(0, P.Value->Parent);
+	Broken.Reset();
+}
+
+void AAzrStage3Actor::FlushState()
+{
+	if (DirtyHi < DirtyLo || !StateTexture) return;
+	const int32 Rows = DirtyHi - DirtyLo + 1; const uint32 Pitch = StateW * 2;
+	uint8* Copy = static_cast<uint8*>(FMemory::Malloc(int64(Rows) * Pitch)); FMemory::Memcpy(Copy, State.GetData() + int64(DirtyLo) * Pitch, int64(Rows) * Pitch);
+	FUpdateTextureRegion2D* Rg = new FUpdateTextureRegion2D(0, DirtyLo, 0, 0, StateW, Rows);
+	StateTexture->UpdateTextureRegions(0, 1, Rg, Pitch, 2, Copy, [](uint8* D, const FUpdateTextureRegion2D* Q) { FMemory::Free(D); delete Q; });
+	DirtyLo = MAX_int32; DirtyHi = -1;
 }
 
 void AAzrStage3Actor::BuildShoreTexture()
 {
 	// 海面要的岸邊距離場，格式和第一關的島一樣：離岸距離 m（陸上為負）、水深 m、離岸方向 X、Y；i 沿北、j 沿東
 	constexpr int32 R = 2048;
-	const double Size = FMath::Max(NN, NE) * StepM, X0 = North0 + 0.5 * (NN * StepM - Size), Y0 = East0 + 0.5 * (NE * StepM - Size);
+	const FGrid& G = Near; const double Size = FMath::Max(G.NN, G.NE) * G.StepM, X0 = G.North0 + 0.5 * (G.NN * G.StepM - Size), Y0 = G.East0 + 0.5 * (G.NE * G.StepM - Size);
 	UTexture2D* T = UTexture2D::CreateTransient(R, R, PF_FloatRGBA, TEXT("AzrShoreField3"));
 	if (!T || !T->GetPlatformData() || T->GetPlatformData()->Mips.Num() == 0) { UE_LOG(LogAzrStage3, Error, TEXT("建不出第三關的岸邊距離場")); return; }
 	T->SRGB = false; T->Filter = TF_Bilinear; T->AddressX = TA_Clamp; T->AddressY = TA_Clamp; T->CompressionSettings = TC_HDR; T->NeverStream = true;
 	FTexture2DMipMap& Mip = T->GetPlatformData()->Mips[0];
 	FFloat16Color* Px = static_cast<FFloat16Color*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
-	auto D = [this](double N, double E)
-	{
-		const double X = FMath::Clamp((N - North0) / StepM, 0.0, NN - 1.001), Y = FMath::Clamp((E - East0) / StepM, 0.0, NE - 1.001);
-		const int32 I = int32(X), J = int32(Y); auto S = [this](int32 A, int32 B) { return double(ShoreM[int64(B) * NN + A]); };
-		return FMath::Lerp(FMath::Lerp(S(I, J), S(I + 1, J), X - I), FMath::Lerp(S(I, J + 1), S(I + 1, J + 1), X - I), Y - J);
-	};
+	auto D = [this](double N, double E) { return ShoreDistM(N, E); };
 	ParallelFor(R, [&](int32 J)
 	{
 		const double Cell = Size / R;
 		for (int32 I = 0; I < R; I++)
 		{
 			const double N = X0 + (I + 0.5) * Cell, E = Y0 + (J + 0.5) * Cell, S = D(N, E);
-			const FVector2D G = FVector2D(D(N + Cell, E) - D(N - Cell, E), D(N, E + Cell) - D(N, E - Cell)).GetSafeNormal();
-			Px[int64(J) * R + I] = FFloat16Color(FLinearColor(float(S), float(FMath::Clamp(S * 0.08, 0.0, 60.0)), float(G.X), float(G.Y)));      // 水深：網頁版沒有海底資料，照離岸距離推【提案】
+			const FVector2D Dir = FVector2D(D(N + Cell, E) - D(N - Cell, E), D(N, E + Cell) - D(N, E - Cell)).GetSafeNormal();
+			Px[int64(J) * R + I] = FFloat16Color(FLinearColor(float(S), float(FMath::Clamp(S * 0.08, 0.0, 60.0)), float(Dir.X), float(Dir.Y)));      // 水深：網頁版沒有海底資料，照離岸距離推【提案】
 		}
 	});
 	Mip.BulkData.Unlock(); T->UpdateResource();
@@ -188,6 +380,7 @@ void AAzrStage3Actor::BuildShoreTexture()
 void AAzrStage3Actor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	FlushState();
 	const AAzrWeatherDirector* W = AAzrWeatherDirector::Find(GetWorld());
 	if (Data && Data->Params && W)
 	{
@@ -207,3 +400,19 @@ void UAzrStage3Subsystem::OnWorldBeginPlay(UWorld& World)
 	Super::OnWorldBeginPlay(World);
 	if (World.IsGameWorld() && FParse::Param(FCommandLine::Get(), TEXT("AzrStage3"))) AAzrStage3Actor::Open(&World);
 }
+
+// 測試用。azr.S3Break 北 東 半徑 倒幾成 燒黑幾成：打壞範圍內的建築、橋段；azr.S3Probe 北 高 東：印出這一點的地面、屋頂、結構物
+static FAutoConsoleCommandWithWorldAndArgs GS3Break(TEXT("azr.S3Break"), TEXT("第三關測試：打壞一圈。北 東 半徑（公尺） 倒幾成 燒黑幾成（0～1）"), FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& A, UWorld* W)
+{
+	AAzrStage3Actor* S = AAzrStage3Actor::Find(W); if (!S || A.Num() < 5) return;
+	const double N = FCString::Atod(*A[0]), E = FCString::Atod(*A[1]), R = FCString::Atod(*A[2]); const float K = FCString::Atof(*A[3]), C = FCString::Atof(*A[4]);
+	const double T0 = FPlatformTime::Seconds(); TArray<int32> B; S->BuildingsNear(N, E, R, B); for (int32 I : B) S->SetBuildingState(I, K, C);
+	int32 Q = 0; for (int32 I = 0; I < S->GetRegions().Num(); I++) if (FVector2D::Distance(S->GetRegions()[I].CenterNE, FVector2D(N, E)) < R) { S->SetRegionState(I, K, C); Q++; }
+	UE_LOG(LogAzrStage3, Log, TEXT("測試打壞：%d 棟、%d 區，%.2f 毫秒"), B.Num(), Q, (FPlatformTime::Seconds() - T0) * 1000.0);
+}));
+static FAutoConsoleCommandWithWorldAndArgs GS3Probe(TEXT("azr.S3Probe"), TEXT("第三關測試：這一點的高度。北 高 東（公尺）"), FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& A, UWorld* W)
+{
+	const AAzrStage3Actor* S = AAzrStage3Actor::Find(W); if (!S || A.Num() < 3) return;
+	const double N = FCString::Atod(*A[0]), U = FCString::Atod(*A[1]), E = FCString::Atod(*A[2]); int32 B = -1, R = -1; const double Roof = S->RoofHeightM(N, E, &B), Top = S->StructTopM(N, U, E, &R); FAzrS3Building Q; S->GetBuilding(B, Q);
+	UE_LOG(LogAzrStage3, Log, TEXT("探點 %.1f %.1f %.1f：地面 %.2f、離岸 %.1f、屋頂 %.2f（第 %d 棟，網頁版 %d）、結構物 %.2f（區 %d）"), N, U, E, S->LandHeightM(N, E), S->ShoreDistM(N, E), Roof, B, Q.WebIndex, Top, R);
+}));
