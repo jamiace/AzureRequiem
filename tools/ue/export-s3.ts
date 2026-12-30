@@ -17,11 +17,11 @@ import { defaultRoster } from '../../src/data/roster';
 import { WEAPONS } from '../../src/data/weapons';
 import { Sim } from '../../src/game/Sim';
 import { AIController } from '../../src/ai/AIController';
-import { setTerrainMap, terrainHeightAt, groundDanger, terrainHeight, groundHeight } from '../../src/world/terrain';
-import { s3Index } from '../../src/render/Buildings';
+import { terrainHeightAt, groundDanger, terrainHeight } from '../../src/world/terrain';
 import { DESTRUCT } from '../../src/world/destruct';
 import { M3_TUNNEL, M3_CENTER, m3CenterTop } from '../../src/game/m3Geo';
 import { D03_TUNNELS } from '../../src/world/d03Tunnels';
+import { IX, SLOT, keep, at } from './s3-synth';
 
 const outDir = process.argv[2];
 if (!outDir || !process.env.AZR_ROUND_MATH || !process.env.AZR_S3) { console.error('用法：AZR_S3=1 AZR_ROUND_MATH=1 node tools/ue/run-ts.mjs tools/ue/export-s3.ts <輸出資料夾>'); process.exit(1); }
@@ -30,28 +30,6 @@ fs.mkdirSync(outDir, { recursive: true });
 const part = process.env.AZR_PART ? process.env.AZR_PART.split('/').map(Number) : [0, 1], only = process.env.AZR_CASES ? process.env.AZR_CASES.split(',').map(Number) : null;
 applyTuning(defaultSettings(), defaultTuning as any);
 
-// ---- 合成的地形（s3_parity_test.cpp 的 s3Height 同一條算式，只用加減乘除）：西北是海，東南是平原；觀音山蓋住隧道，城市旁邊再一座山
-const hill = (x: number, z: number, cx: number, cz: number, R: number, H: number) => { const u = 1 - ((x - cx) * (x - cx) + (z - cz) * (z - cz)) / (R * R); return u > 0 ? H * u * u : 0; };
-(globalThis as any).__s3Height = (x: number, z: number) => Math.max(Math.min(37, Math.max(-60, (0.6 * x + 0.8 * z - 9000) / 60)), hill(x, z, 400, 13000, 3500, 1100), hill(x, z, 23000, 21000, 3000, 520));
-// ---- 合成的城市：會議中心周圍和往會議中心的路上，一格 90 m 一棟（平行四邊形或 L 形，高 8～120 m）
-(globalThis as any).__s3Struct = (() => { let S: any; return () => {
-  if (S) return S;
-  const rnd = mulberry32(77), pts: number[] = [], st: number[] = [], ct: number[] = [], base: number[] = [], h: number[] = [];
-  const add = (x: number, z: number) => {
-    const w = 12 + rnd() * 24, d = 12 + rnd() * 24, k = (rnd() - 0.5) * 14, tall = rnd(); st.push(pts.length / 2);
-    const P = rnd() < 0.25 ? [[-w, -d], [w, -d], [w, 0], [0, 0], [0, d], [-w, d]] : [[-w - k, -d], [w - k, -d], [w + k, d], [-w + k, d]];
-    for (const [a, b] of P) pts.push(x + a, z + b);
-    ct.push(P.length); base.push(groundHeight(x, z) - 1); h.push((tall < 0.8 ? 8 + rnd() * 24 : 30 + rnd() * 90) * 2);
-  };
-  for (let i = -34; i <= 34; i++) for (let j = -34; j <= 34; j++) { const x = M3_CENTER.x + i * 90 + (rnd() - 0.5) * 20, z = M3_CENTER.z + j * 90 + (rnd() - 0.5) * 20; if (Math.max(Math.abs(x - M3_CENTER.x), Math.abs(z - M3_CENTER.z)) > 260 && rnd() < 0.85) add(x, z); }
-  for (let i = 0; i < 1500; i++) { const t = rnd(); add(3500 + t * 10000 + (rnd() - 0.5) * 3000, 15500 + t * 8000 + (rnd() - 0.5) * 3000); }
-  const n = st.length;
-  return (S = { bStart: Int32Array.from(st), bCount: Int32Array.from(ct), bBase: Float32Array.from(base), bH: Float32Array.from(h), bKind: new Uint8Array(n), bSeed: new Float32Array(n), bPts: Float32Array.from(pts), lines: [] });
-}; })();
-setTerrainMap('D03');
-const IX = s3Index(), SLOT = () => DESTRUCT.bSlot!, keep: number[] = [];
-for (let i = 0; i < IX.S.bCount.length; i++) if (!IX.skip[i]) keep.push(i);
-const at = new Map(keep.map((b, i) => [b, i]));
 if (!part[0]) fs.writeFileSync(path.join(outDir, 's3_city.json'), JSON.stringify(keep.map((i) => ({ p: Array.from(IX.S.bPts.subarray(IX.S.bStart[i] * 2, (IX.S.bStart[i] + IX.S.bCount[i]) * 2)), b: IX.S.bBase[i], h: IX.S.bH[i], f: SLOT()[i] < 0 }))));
 if (!part[0]) console.log(`合成的城市 ${keep.length} 棟（打不壞的 ${keep.filter((i) => SLOT()[i] < 0).length}）`);
 
