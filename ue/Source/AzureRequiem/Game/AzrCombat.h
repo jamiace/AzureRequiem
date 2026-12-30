@@ -62,6 +62,8 @@ public:
 	bool Over() const { return EndSeq.black >= 0 && Sim->time >= EndSeq.black + .6; }
 	bool Won() const { return Sim && Sim->result == "victory"; }
 	/** 結尾畫面和聲音淡出幾成（0～1） */
+	/** 測試用：第二關走到哪了：beam＝開始充能、aim＝快充滿、fire＝開火、sink＝墜落中 */
+	bool AnzuAt(const FString& What) const { return Sim && Sim->s2 && Sim->s2->hull && ((What == TEXT("beam") && Sim->s2->beam.charge > 0) || (What == TEXT("aim") && Sim->s2->beam.charge > .85) || (What == TEXT("fire") && Sim->s2->beam.firing) || (What == TEXT("sink") && Sim->s2->sinking)); }
 	double EndFade() const { return EndSeq.fadeAt < 0 ? 0 : EndSeq.black >= 0 ? 1 : FMath::Clamp((Sim->time - Sim->resultTime - EndSeq.fadeAt) / EndSeq.fade, 0.0, 1.0); }
 	/** 演出（動畫）中：玩家不能操作，鏡頭從 CineCamera 拿 */
 	bool InCine() const { return Sim && InBattle() && (Sim->cine().has_value() || InCrash()); }
