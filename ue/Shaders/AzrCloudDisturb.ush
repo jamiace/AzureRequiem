@@ -156,7 +156,7 @@ AzrDisPt AzrDis_One(float4 A, float4 B, float2 p, bool hi)
 	//   剛推開時起伏小，震波停下來以後變大，再加幾公里深的缺口：洞邊離鏡頭幾十公里又是斜看，缺口不夠深就看不出來，像一個光滑的圓坑（12-29 ROG 90～110 秒）
 	//   大缺口只看方向、不看離爆心多遠，所以一定開口朝洞裡，不會在洞邊外面破出一個個小洞
 	const float calm = (1.0 - k) * (1.0 - k), rough = 0.12, lobe = 0.46 * calm;
-	AZRD_BRANCH if (!hi && rho > 0.38 && rho < min(0.56 + rough + lobe, 0.9))
+	AZRD_BRANCH if (!hi && rho > 0.38 && rho < min(0.62 + rough + lobe, 0.9))
 	{
 		// 咬多深幾乎只看方向：照位置咬太深的話，離洞邊一兩公里的雲會先破出一個個圓洞，看得到後面的火（12-29 驗收 12.5 秒）
 		const float q = atan2(uy, ux), n = sin(hx / 700.0 + 1.3 * sin(hy / 900.0)) * sin(hy / 800.0), nq = 0.65 * sin(13.0 * q + 1.2 * sin(5.0 * q)) + 0.35 * sin(29.0 * q + 2.0 * sin(7.0 * q));
@@ -169,6 +169,8 @@ AzrDisPt AzrDis_One(float4 A, float4 B, float2 p, bool hi)
 		const float b = 0.85 * sin(hx / 700.0 + 1.3 * sin(hy / 900.0)) * sin(hy / 800.0) + 0.35 * sin(hx / 330.0 + 1.5 * sin(hy / 420.0)) * sin(hy / 380.0 + sin(hx / 500.0));      // 起伏不可比雲層的厚度（約 1 km）細太多：這層雲上下是同一個圖樣，太細從旁邊看就是一根根直條，像刷子刷過（12-29 驗收 6～8 秒）
 		e = rho + (b > 0.0 ? 0.15 : 0.55 * (1.0 - smoothstep(0.7, 1.0, rho))) * b;
 	}
+	// 被推開的雲先變淡再削掉。貼圖只記到雲面往裡 256 m，只靠削的話，削過那個深度整朵一起不見，半秒就碎成一塊塊（查證 12-31）【提案】
+	if (!hi && AzrDisSweep > 0.0) o.gain *= exp(-6.0 * saturate(k / 0.3) * (1.0 - smoothstep(0.44, 0.62, e)));
 	o.cut = AZRD_GONE * deep * (1.0 - smoothstep(0.38, 0.56, e)) - AZRD_HUMP * hit - AZRD_FAT * wall; o.hump = AZRD_HUMP * max(max(hit, kick), 0.9 * wall);
 	o.c = B.x * c1 * xc;
 	if (!hi)      // 上層雲跨步不看這幾個（只有 AzrVol_Dist 用），不算
@@ -181,7 +183,7 @@ AzrDisPt AzrDis_One(float4 A, float4 B, float2 p, bool hi)
 	if (dot(AzrDisDir, AzrDisDir) > 0.5) { const float go = AzrDisDir.x * ux + AzrDisDir.y * uy, side = -back / r * (AzrDisDir.y * ux - AzrDisDir.x * uy); o.j = F3(c * go * ux - side * uy, c * go * uy + side * ux, 0.0); o.steep *= max(go, -go); o.slip = v * max(go, -go) + wv + roll + AZRD_CURL * lean; }
 	else { o.j.x = c; o.slip = v + wv + roll + AZRD_CURL * lean; }
 	}
-	o.calm = rho > (hi ? 0.88 : min(0.58 + rough + lobe, 0.9)) + 1.6 * AZRD_NEAR / max(R, 3000.0) && (k < 0.05 || r > 0.96 * R + w + AZRD_NEAR) ? 1.0 : hi && r > 0.4 * R ? 0.5 : 0.0;      // 上層雲洞邊的起伏有兩公里寬，100 m 內用同一個就好：一段（96 m）取八次，不用八次都重算
+	o.calm = rho > (hi ? 0.88 : min(0.64 + rough + lobe, 0.9)) + 1.6 * AZRD_NEAR / max(R, 3000.0) && (k < 0.05 || r > 0.96 * R + w + AZRD_NEAR) ? 1.0 : hi && r > 0.4 * R ? 0.5 : 0.0;      // 上層雲洞邊的起伏有兩公里寬，100 m 內用同一個就好：一段（96 m）取八次，不用八次都重算
 	 { const float h = saturate((x - 0.3) / 0.7); o.rise = hi ? top * B.x * 6.0 * h * (1.0 - h) / (0.7 * W) : 0.0; }
 	if (B.w >= 1.0) o.far = max(B.x * R * (P + c1) / ((hi ? 1.64 : 1.2) * P + B.x * c1) - r, 0.0);      // 低雲 rho＝.4、上層雲（起伏大）rho＝.18 的地方，再裡面一定沒有雲
 	if (!hi && B.w >= 1.0) o.far = min(o.far, max(R - 0.19 * W - r, 0.0));      // 疊上來的那批最多凸進洞裡 .18W（見上面 in2）

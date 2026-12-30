@@ -85,6 +85,7 @@ static TAutoConsoleVariable<int32> CVarStill(TEXT("azr.CloudPass.Still"), 1, TEX
 static TAutoConsoleVariable<int32> CVarStride(TEXT("azr.CloudPass.Stride"), 2, TEXT("1＝每格每個像素都算；2＝每格算四分之一的像素，四格補滿，其餘照雲的移動沿用上一格【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarRest(TEXT("azr.CloudPass.Rest"), 0, TEXT("遠的雲、空的天慢一點重算：輪到要算的點，幾輪才真的重算一次（2、4），其他輪把上一格的搬過來。0＝每輪都算。近的雲、機身和島的輪廓旁邊、剛轉進畫面的一律照算；核爆、按住改時間時整個停用【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRestKm(TEXT("azr.CloudPass.RestKm"), 1.5f, TEXT("azr.CloudPass.Rest 用：附近的雲都離鏡頭幾公里以上才能歇【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarPushSparse(TEXT("azr.CloudPass.PushSparse"), .1f, TEXT("核彈的震波正在推雲時（約引爆後 30 秒內），azr.CloudPass.Sparse 改用這個數：雲跑得快，一律用補的會出現方塊（查證 12-31），差超過一成的點重新算；1＝照舊一律補【提案】"));
 static TAutoConsoleVariable<float> CVarSparse(TEXT("azr.CloudPass.Sparse"), 1.f, TEXT("預設 1（導演 12-27 17:06：「雲1/8」）。隔著點算、中間用過渡（導演 12-27「雲1/8」「第一排 010101 第二排要 101010」）：1＝每格只算八分之一的點，棋盤交錯，其餘用上下左右和上一格補；0～1 之間（例如 .1）＝差不到這個比例才補，差得多的照舊細算；0＝每格算四分之一。Stride 2 才作用"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarSkyCoarse(TEXT("azr.CloudPass.SkyCoarse"), 0, TEXT("天空拍攝（海面倒影、天空光）的雲用粗的設定：擋掉 95% 就停、隔遠一點才打光、不加小鼓包，同機身實景；0＝照原本"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarAirTable(TEXT("azr.CloudPass.AirTable"), 0, TEXT("2＝同 1，但只在太陽 8 度以上（低太陽時太陽旁有直條紋）；1＝雲底下的空氣少掉的光先在小圖上加好，每一點讀 2 次；0＝每一點沿視線走 14 段"), ECVF_RenderThreadSafe);
@@ -1569,6 +1570,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		FRDGBufferRef const List = GB.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(4, FMath::DivideAndRoundUp(Size.X, 2) * FMath::DivideAndRoundUp(Size.Y, 2) / 2 + Size.X + 65), TEXT("Azr.CloudSparseList")), Args = GB.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Azr.CloudSparseArgs"));
 		AddClearUAVPass(GB, GB.CreateUAV(List), 0u, Fl);
 		FAzrCloudReconCS::FParameters* X = FillRecon(Cloud2, Dist2); X->OutList = GB.CreateUAV(List); X->SparseThr = CVarSparse.GetValueOnRenderThread(); X->Parity = Parity;
+		if (bPush && DisNow.W > .2f) X->SparseThr = FMath::Min(X->SparseThr, CVarPushSparse.GetValueOnRenderThread());      // 震波還在推雲：補不準的點重算
 		const TShaderMapRef<FAzrCloudSparseCS> SparseCS(Map); ClearUnusedGraphResources(SparseCS, X); FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("SparseCS"), Fl, SparseCS, X, FComputeShaderUtils::GetGroupCount(Size, 16));
 		if (X->SparseThr < 1.f)      // 1＝一律 1/8，沒有要補算的
 		{
