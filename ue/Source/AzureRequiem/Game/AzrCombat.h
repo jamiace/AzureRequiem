@@ -16,6 +16,7 @@
 #include "Input/AzrDualSense.h"
 #include "Input/AzrInputCore.h"
 #include "Sim/AzrRange.h"
+#include "AzrSortie.h"
 #include <functional>
 
 class UAzrFlightSound;
@@ -36,6 +37,10 @@ public:
 	void Init(UWorld* World, AAzrBoom* InBoom, std::function<double(double, double)> GroundNE, azr::ChaseCamera* InCam, azr::RumbleMix* InShake, AAzrF14* Jet);
 	/** 重新起飛：彈藥全滿、飛彈和標靶歸零 */
 	void Reset(EAzrFight InMode);
+	/** 這一趟的關卡、難度、劇情開關；下一次 Reset 才生效 */
+	FAzrSortie Plan;
+	/** 這一格兵裝可以帶哪些；空字串＝不掛載，排第一個 */
+	static TArray<FString> Offer(int32 Slot);
 	/** 換標準飛彈（Slot 0）、特殊兵裝（1、2）：往前或往後一種，回傳新的名字；Dir 0：只檢查，認不得的換成預設。Names 是三格現在的名字 */
 	static FString Arm(const FString (&Names)[3], int32 Slot, int32 Dir);
 	/** 帶這三種。空戰中下一次出擊才換，其他模式馬上換 */

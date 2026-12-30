@@ -65,8 +65,8 @@ void FAzrCombat::Reset(EAzrFight InMode)
 	EndSeq = FEnd(); CineCam.Reset(); bTook = false; TuneFade = 0; Talker.stop();
 	// 空戰的名單就是網頁版預設的（data/default-roster.json）：三架僚機、每波的機種和人數都照它，只有自己換成 F-14。劇情照 mission-script.json
 	MissionRoster R = defaultRoster(); R.allies[0].aircraft = "F-14"; Rearm(R.allies[0]); if (!bBattle) { R.allies.resize(1); R.waves.clear(); } else if (int32 Few = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrWaves="), Few) && Few > 0 && Few < int32(R.waves.size())) R.waves.resize(Few);      // 測試用：只打前幾波
-	 static const bool bNoStory = FParse::Param(FCommandLine::Get(), TEXT("AzrNoStory")); R.settings.story = bBattle && MissionStore::loaded() && !bNoStory; R.settings.groundDefenses = false;      // -AzrNoStory：測試用。【待接】島上防空：模型還沒畫，先不放，不然會被看不見的東西打
-	 R.settings.freeFlight = !bBattle; R.settings.mission = "D01"; Wrecks.Reset(); Paths.Reset(); Passed.Reset(); HitStop = 0;
+	 static const bool bNoStory = FParse::Param(FCommandLine::Get(), TEXT("AzrNoStory")); R.settings.story = bBattle && MissionStore::loaded() && !bNoStory && Plan.bStory; R.settings.groundDefenses = false;      // -AzrNoStory：測試用。【待接】島上防空：模型還沒畫，先不放，不然會被看不見的東西打
+	 Plan.Into(R.settings); R.settings.freeFlight = !bBattle; Wrecks.Reset(); Paths.Reset(); Passed.Reset(); HitStop = 0;
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->ClearCloudNukes();
 	Sim = MakeUnique<azr::sim::Sim>(R); Sim->empLate = true; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
 	Sim->flyPlayer = [this](Aircraft& A, double) { if (Fly) A.state.fromCore(*Fly); }; if (bBattle && MissionStore::loaded()) { Radio = MakeUnique<azr::sim::Radio>(RadioSet); Radio->audio = Talker.HasPack() ? &Talker : nullptr; }
@@ -82,6 +82,7 @@ void FAzrCombat::Reset(EAzrFight InMode)
 
 // 導演 12-28 定案的名單：機槍到核彈。後來加的 26 款（data/special-weapons.json）不放
 static const TArray<FString>& Choices(int32 Slot) { static const TArray<FString> Std = {TEXT("MSL"), TEXT("MSL_HS")}, Sp = {TEXT("QAAM"), TEXT("4AAM"), TEXT("HVAA"), TEXT("SAAM"), TEXT("EML"), TEXT("TLS"), TEXT("MPBM"), TEXT("NUKE"), FString()}; return Slot ? Sp : Std; }
+TArray<FString> FAzrCombat::Offer(int32 Slot) { TArray<FString> C = Choices(Slot); if (C.Remove(FString())) C.Insert(FString(), 0); return C; }
 FString FAzrCombat::Arm(const FString (&Names)[3], int32 Slot, int32 Dir)
 {
 	const TArray<FString>& C = Choices(Slot); int32 I = C.IndexOfByKey(Names[Slot]); if (I == INDEX_NONE) return C[Slot == 2 ? 1 : 0]; if (!Dir) return C[I];

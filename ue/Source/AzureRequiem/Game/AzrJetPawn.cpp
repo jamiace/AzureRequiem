@@ -108,12 +108,23 @@ void AAzrJetPawn::UseTakeoff(const azrw::Takeoff& T)
  *  玩家在選單調過時間、天氣，而檔案沒再改：以選單為準 */
 bool AAzrJetPawn::ReloadTakeoff()
 {
-	if (Fight != EAzrFight::Free || !FAzrTakeoffFile::Wanted()) return false; const azrw::Takeoff T = FAzrTakeoffFile::Read(TakeoffNotes);
+	if (Fight != EAzrFight::Free || !FAzrTakeoffFile::Wanted()) return false; azrw::Takeoff T = FAzrTakeoffFile::Read(TakeoffNotes); if (Settings.freeSky > 0) T.sky = azrw::TakeoffSky(Settings.freeSky);      // 出擊準備頁選了天氣就用選的
 	if (T == TakeoffDone && (bMenuSky || T == azrw::Takeoff())) return false;
 	bMenuSky = false; TakeoffDone = T; UseTakeoff(T); AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); if (!Dir) return false;
 	const double HourWas = Dir->Applied()[azrw::P::TimeHour]; const bool bSky = AAzrWeatherGameMode::ApplyTakeoff(*Dir, T); const double Gap = FMath::Abs(Dir->Target()[azrw::P::TimeHour] - HourWas);
 	return bSky || FMath::Min(Gap, 24 - Gap) > .1;      // 6 分鐘以上：天空、雲影、反射要重算，躲在讀取畫面後面做完
 }
+
+bool AAzrJetPawn::MissionSky()
+{
+	if (Combat.Plan.Free()) return false;      // 自由飛行途中從暫停選單進的空戰：天空照原來的
+	const auto& All = azr::sim::MISSION_ENV(); const auto E = All.find(Combat.Plan.Mission.StartsWith(TEXT("D03")) ? "D03" : FAzrSortie::Key(Combat.Plan.Mission)); AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); if (E == All.end() || !Dir) return false;
+	azrw::Takeoff T; T.hour = E->second.hour; T.rate = SunSpeed; T.sky = E->second.weather == "clear" ? azrw::TakeoffSky::Fair : azrw::TakeoffSky::Auto; bMenuSky = false; TakeoffDone = T;      // 記下來：之後按自由飛行，才知道要換回起飛設定檔的天空。【待接】第二關的陰雨
+	if (FString A; !FParse::Param(FCommandLine::Get(), TEXT("AzrHoldTime")) && !FParse::Value(FCommandLine::Get(), TEXT("AzrSunSpeed="), A)) { bAutoHour = true; ClockRate = SunSpeed; }
+	const double HourWas = Dir->Applied()[azrw::P::TimeHour]; const bool bSky = AAzrWeatherGameMode::ApplyTakeoff(*Dir, T); const double Gap = FMath::Abs(Dir->Target()[azrw::P::TimeHour] - HourWas); return bSky || FMath::Min(Gap, 24 - Gap) > .1;
+}
+
+void AAzrJetPawn::StartSortie(const FAzrSortie& S) { UE_LOG(LogTemp, Display, TEXT("出擊：%s，難度 %s，兵裝 %s、%s、%s"), *S.Mission, *S.Difficulty, *Settings.arms[0], *Settings.arms[1], *Settings.arms[2]); Combat.Plan = S; Fight = S.Free() ? EAzrFight::Free : EAzrFight::Battle; Away.Reset(); Launch(); }
 
 /** 起點太靠近山就抬高：腳下和正前方 1 公里最高的地再加 100 m */
 void AAzrJetPawn::LiftStart()
@@ -300,6 +311,11 @@ void AAzrJetPawn::SaveBinds() const { for (int A = 0; A < azr::SA_Count; A++) GC
 void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 {
 	const double Now = FPlatformTime::Seconds(); Sticks = Devices ? Devices->Read() : std::vector<azr::StickState>(); HelpLines = BaseHelp;
+	// -AzrPadFile=檔案：檔案裡是 DualSense USB 報告第 1～9 個位元組（十六進位，空白分開），每格讀一次。外面的程式改檔案就等於按手把，測選單用；檔案不在＝沒接手把
+	if (static const FString Pad = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrPadFile="), V); return V; }(); !Pad.IsEmpty())
+	{
+		FString T; TArray<FString> H; if (FPaths::FileExists(Pad) && FFileHelper::LoadFileToString(T, *Pad) && T.ParseIntoArrayWS(H) >= 9) { uint8 B[64] = {0x01}; for (int32 I = 0; I < 9; I++) B[I + 1] = uint8(FParse::HexNumber(*H[I])); azr::StickState S; bool bSimple = false; S.id = "TEST"; S.name = "模擬的 DualSense"; azr::ParseDualSense(B, 64, false, S, bSimple); Sticks = {S}; }
+	}
 	if (TestAt >= 0 && bReady)      // -AzrStickTest：餵一份 DualSense 的 USB 原始報告（R2 到底，第 4 秒右滾、第 7 秒拉桿、第 10 秒方向舵），沒接手把也能驗證從解讀到飛機動的整條路；真的打開裝置那一步驗不到
 	{
 		TestAt += Dt; uint8 B[64] = {0x01, 128, 128, 128, 128, 0, 255, 0, 0x08}; if (Combat.Auto() && !FParse::Param(FCommandLine::Get(), TEXT("AzrTestHand"))) B[6] = 0;      // 代飛：手放開（-AzrTestHand：同一套動作蓋在代飛上）
@@ -387,7 +403,7 @@ void AAzrJetPawn::FreeMouse(bool bOn)
 
 void AAzrJetPawn::Launch(bool bLoaded)
 {
-	if (!bLoaded && ReloadTakeoff()) { bLaunchNext = bTitle = bPaused = true; Respawn(false); StartLoad(); ShowMenu(EAzrPage::Loading); return; }      // 讀完由 Waiting 接著起飛
+	MenuSong = -1; if (!bLoaded && (Fight == EAzrFight::Battle ? MissionSky() : ReloadTakeoff())) { bLaunchNext = bTitle = bPaused = true; Respawn(false); StartLoad(); ShowMenu(EAzrPage::Loading); return; }      // 讀完由 Waiting 接著起飛
 	bTitle = bPaused = false; FlySeconds = 0; Intro = -1; Respawn(false); ShowMenu(EAzrPage::None); StatusText = TEXT(""); StatusUntil = 0; ShowTakeoffNotes();
 	if (Sound) { Sound->PauseMusic(false); Sound->Music(0, .4); } SongAt = FPlatformTime::Seconds() + .4;      // 網頁版出擊：0.4 秒淡出標題曲，再接關卡的第一首
 }
@@ -419,9 +435,9 @@ void AAzrJetPawn::SetAtmosphere(double Hour, int32 Weather, double SecPerHour, b
 	SetPaused(false);
 }
 
-void AAzrJetPawn::ToTitle()
+void AAzrJetPawn::ToTitle(EAzrPage To)
 {
-	bTitle = true; Fight = EAzrFight::Free; Away.Reset(); Respawn(false); Menu->bTitleMenu = true; ShowMenu(EAzrPage::Title); SongAt = SongNow = -1; if (Sound) { Sound->PauseMusic(false); Sound->Music(7); }
+	bTitle = true; Fight = EAzrFight::Free; Away.Reset(); Respawn(false); Menu->bTitleMenu = true; ShowMenu(To); SongAt = SongNow = -1; if (Sound) Sound->PauseMusic(false); MenuSong = 0;      // 曲子由 MenuTick 照頁面換
 }
 
 /** 打完了，畫面已經全黑：戰果報告（main.ts:2287）。配樂接著結尾那一首 */
@@ -437,7 +453,11 @@ void AAzrJetPawn::BuildMenu()
 	H.Click = [this]() { if (Sound) Sound->Click(); };
 	H.Start = H.Restart = [this]() { Launch(); };
 	H.Resume = [this]() { SetPaused(false); };
-	H.ToTitle = H.Menu = [this]() { ToTitle(); };
+	H.ToTitle = H.Menu = [this]() { ToTitle(EAzrPage::Title); };
+	H.Sortie = [this]() { ToTitle(EAzrPage::Sortie); };
+	H.Go = [this](bool bFree) { ApplySettings(); Settings.Save(); FAzrSortie S; S.Mission = bFree ? FString(TEXT("FREE")) : Settings.mission; S.Difficulty = Settings.difficulty; StartSortie(S); };
+	H.Carry = [this]() { for (int32 I = 0; I < 3; I++) Settings.arms[I] = FAzrCombat::Arm(Settings.arms, I, 0); };      // 按出擊或儲存才存檔，同網頁版
+	H.Choices = [](int32 Slot) { return FAzrCombat::Offer(Slot); };
 	H.Again = [this]() { Fight = EAzrFight::Battle; Launch(); };
 	H.Quit = []() { FPlatformMisc::RequestExit(false); };
 	H.Fullscreen = [View]() { View->ConsoleCommand(TEXT("ToggleFullscreen")); };
@@ -466,9 +486,10 @@ void AAzrJetPawn::MenuTick(float Dt)
 	if (SongAt > 0 && Now >= SongAt) { SongAt = -1; SongNow = 0; }      // 標題曲淡完，下面接關卡的第一首
 	if (const azrbgm::Bgm& B = Combat.Bgm(); Sound && SongNow >= 0 && !bTitle && SongAt < 0 && (B.cue != SongNow || B.level != SongLevel)) Sound->Music(SongNow = B.cue, Combat.BgmFade(), SongLevel = B.level);
 	if (bWizardFromMenu && !Wizard.Active()) { bWizardFromMenu = false; if (bPaused) ShowMenu(EAzrPage::Pause); return; }      // 搖桿設定完或取消：回到暫停選單
+	if (const int32 Want = Page == EAzrPage::Sortie ? 6 : Page == EAzrPage::Title ? 7 : 0; bTitle && Want && MenuSong != Want) { MenuSong = Want; if (Sound) Sound->Music(Want); }      // 網頁版 main.ts：標題 7、編成 6；設定、版權頁不換
 	UGameViewportClient* View = GetWorld()->GetGameViewport(); if (View) View->bDisableWorldRendering = bReady && bTitle && Page != EAzrPage::None;      // 標題把整個畫面蓋住，後面的 3D 就不用畫；準備畫面期間照畫
 	if (Page == EAzrPage::None) return; Menu->Animate(Dt); if (!PC->bShowMouseCursor) FreeMouse(true);      // 開場時玩家可能比飛機晚接上
-	FAzrMenuInfo& I = Menu->Info; for (int32 A = 0; A < 3; A++) I.Arms[A] = Settings.arms[A].Replace(TEXT("_"), TEXT("-")); I.Seconds = FlySeconds; I.bFrozen = bFrozen; I.bRange = Fight == EAzrFight::Range; I.bBattle = Fight == EAzrFight::Battle; I.Score = Combat.Score(); I.bAutoFly = Combat.Auto(); I.bAutoHour = bAutoHour; I.bAutoWeather = bAutoWeather; I.SecPerHour = ClockRate > 0 ? 3600 / ClockRate : 3600 / SunSpeed; I.Sticks = &Sticks; I.PadProblem = Devices ? Devices->Problem() : FString(); I.bFullscreen = View && View->IsFullScreenViewport();
+	FAzrMenuInfo& I = Menu->Info; if (const auto Op = azr::sim::MISSIONS().find(FAzrSortie::Key(Combat.Plan.Mission)); Fight == EAzrFight::Battle && Op != azr::sim::MISSIONS().end()) I.Op = UTF8_TO_TCHAR(Op->second.op.c_str()); else I.Op.Reset(); for (int32 A = 0; A < 3; A++) I.Arms[A] = Settings.arms[A].Replace(TEXT("_"), TEXT("-")); I.Seconds = FlySeconds; I.bFrozen = bFrozen; I.bRange = Fight == EAzrFight::Range; I.bBattle = Fight == EAzrFight::Battle; I.Score = Combat.Score(); I.bAutoFly = Combat.Auto(); I.bAutoHour = bAutoHour; I.bAutoWeather = bAutoWeather; I.SecPerHour = ClockRate > 0 ? 3600 / ClockRate : 3600 / SunSpeed; I.Sticks = &Sticks; I.PadProblem = Devices ? Devices->Problem() : FString(); I.bFullscreen = View && View->IsFullScreenViewport();
 	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { I.Hour = Dir->Applied()[azrw::P::TimeHour]; I.Weather = WeatherNow(*Dir); I.bChangingWeather = Dir->IsTransitioning(); }
 	if (Page == EAzrPage::PadTest) { const azr::StickOut O = Mapper.Map(Sticks); azr::RawFlightInput R; R.hasPad = !Sticks.empty(); R.padPitch = O.pitch; R.padRoll = O.roll; R.padYaw = O.yaw; R.padThrottle = O.throttle; R.padBrake = O.brake; R.padL1 = O.l1; R.padR1 = O.r1; I.Input = TestInput.Poll(R, Dt); I.LookX = TestInput.Stick(O.lookX); I.LookY = TestInput.Stick(O.lookY); }
 	if (!bWasActive || IsPanelOpen()) return;      // 切到別的視窗、天氣面板開著時不吃按鍵
@@ -478,6 +499,8 @@ void AAzrJetPawn::MenuTick(float Dt)
 	static const FKey Digits[] = {EKeys::Zero, EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine}, Pads[] = {EKeys::NumPadZero, EKeys::NumPadOne, EKeys::NumPadTwo, EKeys::NumPadThree, EKeys::NumPadFour, EKeys::NumPadFive, EKeys::NumPadSix, EKeys::NumPadSeven, EKeys::NumPadEight, EKeys::NumPadNine};
 	for (int32 D = 0; D < 10; D++) if (PC->WasInputKeyJustPressed(Digits[D]) || PC->WasInputKeyJustPressed(Pads[D])) K.Typed.AppendChar(TCHAR('0' + D));
 	if (PC->WasInputKeyJustPressed(EKeys::Semicolon) || PC->WasInputKeyJustPressed(EKeys::Colon)) K.Typed.AppendChar(':'); K.bErase = PC->WasInputKeyJustPressed(EKeys::BackSpace);
+	const auto Hit = [PC](const FKey& Q) { return PC->WasInputKeyJustPressed(Q); }; K.bList = Hit(EKeys::Tab) && !bAlt; K.bPrev = Hit(EKeys::PageUp); K.bNext = Hit(EKeys::PageDown); K.bHome = Hit(EKeys::Home); K.bEnd = Hit(EKeys::End);
+	if (Page == EAzrPage::Sortie && !bAlt) for (TCHAR C = TEXT('A'); C <= TEXT('Z'); C++) if (Hit(FKey(*FString::Chr(C)))) K.Letters.AppendChar(C);
 	Menu->Input(Dt, K);
 }
 
@@ -610,7 +633,7 @@ bool AAzrJetPawn::Waiting()
 	if (!bDone) return true;
 	bReady = true; StatusUntil = 0; UE_LOG(LogTemp, Display, TEXT("讀取完成：%.1f 秒，畫面最久停住 %.1f 秒"), N.sec - LoadStart, LoadWorst);
 	if (bLaunchNext) { bLaunchNext = false; Launch(true); return false; }
-	if (Menu.IsValid() && Menu->Page() == EAzrPage::Loading) { ShowMenu(EAzrPage::Title); if (Sound) Sound->Music(7); }
+	if (Menu.IsValid() && Menu->Page() == EAzrPage::Loading) { ShowMenu(EAzrPage::Title); MenuSong = 0; }
 	else if (bFileStart) { Respawn(false); ShowTakeoffNotes(); }      // 自動測試沒有標題：島到這時才讀好，山的高度重看一次
 	return false;
 }

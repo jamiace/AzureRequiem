@@ -63,6 +63,7 @@ FString FSettings::ToJson() const
 	const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>(), P = MakeShared<FJsonObject>(), K = MakeShared<FJsonObject>();
 	for (const FFlag& F : Flags) O->SetBoolField(F.Key, this->*F.V); for (const FNum& N : Nums) O->SetNumberField(N.Key, FMath::RoundToDouble(this->*N.V * 1000) / 1000);
 	for (int32 I = 0; I < 3; I++) O->SetStringField(ArmKeys[I], arms[I]);
+	O->SetStringField(TEXT("aircraft"), aircraft); O->SetStringField(TEXT("mission"), mission); O->SetStringField(TEXT("difficulty"), difficulty); O->SetNumberField(TEXT("freeSky"), freeSky);
 	for (const auto& B : gamepadBindings) { const TSharedRef<FJsonObject> J = MakeShared<FJsonObject>(); J->SetStringField(TEXT("t"), B.Value.button ? TEXT("b") : TEXT("a")); J->SetNumberField(TEXT("i"), B.Value.i); if (!B.Value.button) { J->SetNumberField(TEXT("s"), B.Value.s); J->SetBoolField(TEXT("full"), B.Value.full); } P->SetObjectField(B.Key, J); }
 	for (const auto& B : keyBindings) K->SetStringField(B.Key, B.Value);
 	O->SetObjectField(TEXT("gamepadBindings"), P); O->SetObjectField(TEXT("keyBindings"), K); FString S; FJsonSerializer::Serialize(O, TJsonWriterFactory<>::Create(&S)); return S;
@@ -72,6 +73,8 @@ bool FSettings::FromJson(const FString& Text)
 	TSharedPtr<FJsonObject> O; if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), O) || !O.IsValid()) return false;
 	for (const FFlag& F : Flags) O->TryGetBoolField(F.Key, this->*F.V); double V; for (const FNum& N : Nums) if (O->TryGetNumberField(N.Key, V)) this->*N.V = FMath::Clamp(V, N.Lo, N.Hi);
 	for (int32 I = 0; I < 3; I++) O->TryGetStringField(ArmKeys[I], arms[I]);      // 認不得的名字由 FAzrCombat::Arm 換掉
+	const auto Pick = [&](const TCHAR* Key, FString& To, std::initializer_list<const TCHAR*> Ok) { FString S; if (O->TryGetStringField(Key, S)) for (const TCHAR* K : Ok) if (S == K) To = S; };
+	Pick(TEXT("aircraft"), aircraft, {TEXT("F/A-18"), TEXT("F-22"), TEXT("F-35"), TEXT("F-14")}); Pick(TEXT("mission"), mission, {TEXT("D01"), TEXT("D02"), TEXT("D02S"), TEXT("D03M"), TEXT("D03")}); Pick(TEXT("difficulty"), difficulty, {TEXT("easy"), TEXT("normal"), TEXT("hard"), TEXT("ace")}); if (O->TryGetNumberField(TEXT("freeSky"), V)) freeSky = FMath::Clamp(int32(V), 0, 3);
 	const TSharedPtr<FJsonObject>* P;
 	if (O->TryGetObjectField(TEXT("gamepadBindings"), P))
 	{
