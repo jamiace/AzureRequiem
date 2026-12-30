@@ -1,0 +1,83 @@
+// 第三關細部：國際會議中心、情人橋（會倒）、所有高架和橋的路燈、建築倒塌的碎片和灰煙。地圖本身在 AzrStage3Actor
+//   素材怎麼來：tools/ue/stage3/detail.ts → ue/Scripts/build_stage3_detail.py（DA_AzrStage3Detail）。第三關地圖一開，這個就自己放上去
+//   誰被打到、扣多少血在 Sim 算；這裡只管畫面：SetConference、SetLovers 給倒幾成和燒黑幾成，StartCollapse 放碎片和煙塵
+#pragma once
+#include "CoreMinimal.h"
+#include "Core/AzrCollapseCore.h"
+#include "Engine/DataAsset.h"
+#include "GameFramework/Actor.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "AzrStage3Detail.generated.h"
+
+class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
+class UMaterialParameterCollection;
+class UStaticMesh;
+class UStaticMeshComponent;
+
+UCLASS(BlueprintType)
+class AZRWEATHER_API UAzrStage3DetailData : public UDataAsset
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TArray<TObjectPtr<UStaticMesh>> Conference;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TObjectPtr<UStaticMesh> Lovers;
+	/** 燈桿、遠景光點、碎石 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TObjectPtr<UStaticMesh> Pole;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TObjectPtr<UStaticMesh> Glow;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TObjectPtr<UStaticMesh> Chunk;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") FVector ConferenceCm = FVector::ZeroVector;
+	/** 會議中心的冒煙點：北、東、高（公尺，相對中心）、損傷到幾成開始冒 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TArray<FVector4> Fires;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TArray<float> FireSize;
+	/** 情人橋的中點、橋的方向（倒的時候繞著它翻） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") FVector LoversCm = FVector::ZeroVector;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") FVector LoversAxis = FVector::ForwardVector;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TObjectPtr<UMaterialParameterCollection> Params;
+};
+
+UCLASS(meta = (DisplayName = "Azr 第三關細部"))
+class AZRWEATHER_API AAzrStage3Detail : public AActor
+{
+	GENERATED_BODY()
+public:
+	AAzrStage3Detail();
+	static AAzrStage3Detail* Find(const UWorld* World);
+	bool Build();
+	/** 會議中心：倒幾成（0～1，已經是緩動過的 K）、燒黑幾成、任務耐久損失幾成；bGone＝核爆汽化，整棟不畫也不冒煙 */
+	void SetConference(double K, double Scorch, double Lost = 0, bool bGone = false);
+	void SetLovers(double K, double Scorch, bool bGone = false);
+	/** 一棟建築、一段橋開始倒：外形、爆點（公尺，北、東、高）、大小。核爆不要叫這個（導演 12-20：核爆不放倒塌煙塵） */
+	void StartCollapse(const azrw::fx::Foot& Foot, const FVector& PosM, double Size);
+	virtual void Tick(float DeltaSeconds) override;
+private:
+	void DrawChunks();
+	UPROPERTY(Transient) TObjectPtr<UAzrStage3DetailData> Data;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Conf;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> ConfMat;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Lovers;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> LoversMat;
+	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Pole;
+	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Glow;
+	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Chunk;
+	UPROPERTY(Transient) TObjectPtr<class AAzrBoom> OwnBoom;      // 只有測試錄影用
+	azrw::fx::Collapse Fall;
+	double ConfK = 0, ConfDmg = 0; bool bConfGone = false;
+	friend struct FAzrS3BreakTest;
+	/** 測試用（azr.S3Fall）：假裝被打垮，自己跑 2.5 秒的倒塌進度 */
+	struct FTest { FString What; double T = 0; }; TArray<FTest> Tests;
+	void StepTests(double Dt);
+};
+
+/** 第三關地圖開了就把細部放上去 */
+UCLASS()
+class AZRWEATHER_API UAzrStage3DetailSubsystem : public UTickableWorldSubsystem
+{
+	GENERATED_BODY()
+public:
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UAzrStage3DetailSubsystem, STATGROUP_Tickables); }
+	virtual bool DoesSupportWorldType(const EWorldType::Type T) const override { return T == EWorldType::Game || T == EWorldType::PIE; }
+private:
+	bool bTried = false;
+};

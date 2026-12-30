@@ -17,6 +17,9 @@ inline double Len(P3 a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); }
 inline double Clamp01(double x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 inline double FadeIn(double x) { const double k = Clamp01(x); return k * k * (3 - 2 * k); }      // particleOrder.ts fadeIn
 
+/** 建築的煙和粉塵（網頁 bldSmoke.ts，導演 12-18）：2 份淺灰 .70～.80、1 份中灰 .47～.55，帶一點暖色。A、B＝兩個 0～1 的亂數 */
+inline P3 BldSmoke(double A, double B) { const double L = A < 2.0 / 3 ? .7 + .1 * B : .47 + .08 * B; return {std::min(1.0, L * 1.03), L, L * .96}; }
+
 /** 粒子池。畫的先後照網頁 setOrder：煙 5 → 飄煙 5.2 → 小爆炸 5.3 → 主爆炸 5.4 → 貼地煙圈 5.5 → 火 6 → 雷射點著的火苗 6.1 → 火球 6.2 */
 enum Kind : uint8_t { Smoke, Wisp, ExA, ExB, ExBig, Skirt, Fire, FireBall, Flame, KindCount };
 struct PoolDef { int cap, frames; double loopFps, maxPx; bool add; };      // maxPx：畫面高 1080 時一顆最大幾點，再大就改成變淡（網頁 uMax）
@@ -35,6 +38,8 @@ public:
 	std::function<double(double, double)> ground = [](double, double) { return 0.0; };      // 地面高度，海是 0
 	P3 followP;      // 音爆的震波跟著飛機
 	uint32_t seed = 1;
+	/** 打在建築上的爆炸：Explosion 之前設 true、之後關掉。煙和塵土改成 BldSmoke 的灰，逐格動畫的顏色 r 帶旗標 3（AzrBoomFx.ush 把貼圖的黑煙段換成灰），火不變。soft＝整棟倒塌：煙再少兩成、淡四成 */
+	bool bld = false, soft = false;
 	// 曳光彈、飛彈尾焰、發光處：每一格由外面（Game/AzrCombat）整份重填，不在這裡推進
 	struct Tracer { P3 head, tail; }; std::vector<Tracer> tracers;      // 網頁最多畫 600 發
 	struct Jet { P3 tail, back; double rad = .12, len = 1; }; std::vector<Jet> jets;      // 飛彈火箭尾焰：尾端、往後的方向、彈體粗細、長短（每格 .85～1.15 抖動）
@@ -60,6 +65,11 @@ public:
 	P3 axis;      // 接下來冒出來的煙的走向
 	void Emit(Kind K, P3 p, P3 v, double life, double s0, double s1, double r, double g, double b, double a, double drag = 1.5, double rise = 0, double delay = 0)
 	{
+		if (bld && K <= Skirt)
+		{
+			if (K >= ExA && K <= ExBig) r = 3;
+			else { const P3 c = BldSmoke(R01(), R01()); r = K == Wisp ? 3 + c.y : c.x; g = c.y; b = c.z; if (K == Wisp && soft) { if (R01() < .2) return; a *= .6; } }
+		}
 		const PoolDef& D = Def(K); Puff q; q.p = p; q.v = v; q.ax = axis; q.maxLife = life; q.life = life + delay; q.s0 = q.size = s0; q.s1 = s1; q.r0 = q.r = float(r); q.g0 = q.g = float(g); q.b0 = q.b = float(b); q.a0 = float(a); q.a = K == Fire && delay <= 0 ? float(a) : 0; q.drag = drag; q.rise = rise; q.serial = serial++;
 		if (D.frames) { q.rot = K == Flame ? 0 : (R01() - .5) * .6; q.spin = D.loopFps > 0 ? R01() * D.frames : 0; q.cell = q.spin; }
 		else { q.rot = R01() * 6.283185307; q.spin = (R01() - .5) * (D.add ? 2.4 : .5); q.cell = std::floor(R01() * 4); }
@@ -81,7 +91,7 @@ public:
 			const P3 D = Dir(Gr ? .1 : -.6, .8) * (R(10, 22) * S);
 			const double Dl = R(.04, .32), L = R(1.7, 2.4) * LifeK, A = R(14, 20) * S, B = R(38, 56) * S; Emit(i % 2 ? ExA : ExB, Base + D, {D.x * .9, D.y * .9, D.z * .9 + (Gr ? 5 : 1)}, L, A, B, 1, 1, 1, 1, 1.4, Gr ? 3 : .6, Dl);
 		}
-		if (!Gr && S >= .8) for (int i = 0, N = S >= 1.5 ? 2 : 1; i < N; i++) { Fall f; f.p = pos; f.v = {R(-14, 14), R(-14, 14), R(-4, 6)}; f.life = R(3.2, 4.4); f.S = S; fallers.push_back(f); }      // 往下掉的殘骸拖煙
+		if (!Gr && S >= .8) for (int i = 0, N = S >= 1.5 ? 2 : 1; i < N; i++) { Fall f; f.bld = bld; f.p = pos; f.v = {R(-14, 14), R(-14, 14), R(-4, 6)}; f.life = R(3.2, 4.4); f.S = S; fallers.push_back(f); }      // 往下掉的殘骸拖煙
 		if (Gr) for (int i = 0, N = Round(5 + 4 * S); i < N; i++)      // 火熄了以後慢慢飄散的煙
 		{
 			const P3 D = Dir(-.3, 1) * (R(6, 24) * S); const double c = R(.16, .34), Dl = R(.5, 1.3), L = R(4.5, 8), A = R(28, 40) * S, B = R(64, 100) * S;
@@ -121,7 +131,7 @@ public:
 		if (!Gr) for (int i = 0, N = size >= 1.5 ? 16 : size >= .8 ? 9 : 0; i < N; i++)      // 碎片
 		{
 			if (debris.size() >= 120) debris.erase(debris.begin());
-			Bit d; d.p = pos; d.v = Dir(-.2, 1) * R(40, 110); d.life = R(2.2, 4.5); d.burn = R01() < .75; debris.push_back(d);
+			Bit d; d.bld = bld; d.p = pos; d.v = Dir(-.2, 1) * R(40, 110); d.life = R(2.2, 4.5); d.burn = R01() < .75; debris.push_back(d);
 		}
 	}
 	/** 受損冒煙（損傷四成五以上淺煙、七成五以上濃黑煙帶火） */
@@ -277,8 +287,8 @@ public:
 	}
 
 private:
-	struct Bit { P3 p, v; double life = 0, age = 0, acc = 0; bool burn = false; }; std::vector<Bit> debris;
-	struct Fall { P3 p, v; double age = 0, life = 0, acc = 0, S = 1; }; std::vector<Fall> fallers;
+	struct Bit { P3 p, v; double life = 0, age = 0, acc = 0; bool burn = false, bld = false; }; std::vector<Bit> debris;
+	struct Fall { P3 p, v; double age = 0, life = 0, acc = 0, S = 1; bool bld = false; }; std::vector<Fall> fallers;
 	uint32_t serial = 0; size_t cursor = 0; double windT = 0, beamT = 0;
 	P3 lastBurn[8] = {{1e9}, {1e9}, {1e9}, {1e9}, {1e9}, {1e9}, {1e9}, {1e9}}, lastEmber[8] = {{1e9}, {1e9}, {1e9}, {1e9}, {1e9}, {1e9}, {1e9}, {1e9}}; double lastBurnT[8] = {};
 	/** 垂直於 d 的兩個方向 */
@@ -310,8 +320,9 @@ private:
 		{
 			Bit& d = debris[i]; d.age += dt; if (d.age > d.life || d.p.z < 0) { debris.erase(debris.begin() + i); continue; }
 			const double e = std::exp(-.35 * dt); d.v = {d.v.x * e, d.v.y * e, d.v.z * e - 9.8 * dt}; const P3 q = d.p; d.p = d.p + d.v * dt; d.acc += Len(d.p - q); const double k = 1 - d.age / d.life, c = d.burn ? .22 : .4;
+			const bool Was = bld; bld = d.bld;      // 從建築上飛出來的，拖的也是灰煙
 			while (d.acc > 4) { d.acc -= 4; Emit(Smoke, d.p, {R(-1, 1), R(-1, 1), R(-1, 1)}, R(1.8, 3), 3, 16, c, c, c, .6 * k, 1.2, 2); if (d.burn) Emit(Fire, d.p, {}, R(.25, .45), 8, 3, 1, .78, .42, .95 * k, 0); }
-			i++;
+			bld = Was; i++;
 		}
 	}
 	void StepFallers(double dt)
@@ -320,13 +331,14 @@ private:
 		{
 			Fall& f = fallers[i]; f.age += dt; if (f.age > f.life || f.p.z < std::max(0.0, ground(f.p.x, f.p.y))) { fallers.erase(fallers.begin() + i); continue; }
 			const double e = std::exp(-.6 * dt); f.v = {f.v.x * e, f.v.y * e, std::max(-75.0, f.v.z - 14 * dt)}; f.p = f.p + f.v * dt; f.acc += dt; const double k = 1 - f.age / f.life, S = f.S;
+			const bool Was = bld; bld = f.bld;
 			while (f.acc > .05)
 			{
 				f.acc -= .05; const double c = R(.11, .2), L = R(2.4, 3.4); const P3 J{R(-1, 1), R(-1, 1), R(-1, 1)}, V{R(-1.5, 1.5), R(-1.5, 1.5), R(.5, 2.5)};
 				Emit(Wisp, f.p + J * (4 * S), V, L, (10 + 8 * k) * S, (34 + 14 * k) * S, c, c * .97, c * .94, .62 * k + .12, .9, 1.2);
 				if (f.age < 1.5) Emit(Fire, f.p, {}, R(.18, .32), 9 * S, 4 * S, 1, .72, .38, .9 * (1 - f.age / 1.5), 0);
 			}
-			i++;
+			bld = Was; i++;
 		}
 	}
 };
