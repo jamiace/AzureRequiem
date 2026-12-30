@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """在 ROG 用「全新著色器快取」開打包版，每 0.25 秒記一次記憶體，查編著色器時記憶體為什麼吃光（12-29 導演的 Blade15 開 0.60.5 三次都記憶體不足）。
   python -X utf8 -I mem_watch.py <打包的 Windows 資料夾> <輸出資料夾> <名稱> [--limit=GB] [--again] [--stop=秒] [--fly=秒] [節|變數=值 ...]
-  例：python -X utf8 -I mem_watch.py D:\\azr_store\\pc_jet_out\\0.60.6\\Windows D:\\azr_store\\mem_1229 keep0 --limit=24 r.PSOPrecache.KeepInMemoryForActiveMaterials=0
+  例：python -X utf8 -I mem_watch.py D:\\Azure_Unreal\\_work\\pc_jet_out\\0.60.6\\Windows D:\\Azure_Unreal\\_work\\mem_1229 keep0 --limit=24 r.PSOPrecache.KeepInMemoryForActiveMaterials=0
 全新快取的做法：遊戲檔用硬連結做一份（不佔空間），執行檔換一個沒用過的檔名，不動、不刪這台電腦的著色器快取。
   這招有沒有效要看結果：同一個名稱加 --again 再開一次，應該明顯快很多；沒有差很多就是快取沒有真的清空，數字作廢
 --limit：這個遊戲最多能要多少記憶體（commit）。超過時 Windows 會拒絕，和 Blade15 用光時一樣。一定會設，預設 26，保護這台電腦

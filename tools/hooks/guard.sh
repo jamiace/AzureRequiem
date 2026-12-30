@@ -27,7 +27,7 @@ fi
 if [ -n "$out" ]; then
   echo "$out" | sort -u
   echo "拒絕：GitHub 只放原始碼。導演 12-16 10:33「我不是他媽的說只放原始碼嗎?」（cmsg_01L9yBdXPVuB4Ayt25crsJ8rGTbM3fEBDZ4YWM3hZwmL3t）"
-  echo "怎麼改：git rm --cached <上面的檔>。素材、建置輸出放 D:\\azr_store，截圖和影片放 /mnt/project-files 或 Google Drive；程式真的要用的小檔才寫進 tools/hooks/allow.txt。"
+  echo "怎麼改：git rm --cached <上面的檔>。素材、建置輸出放 D:\\Azure_Unreal\\_work，截圖和影片放 /mnt/project-files 或 Google Drive；程式真的要用的小檔才寫進 tools/hooks/allow.txt。"
   exit 1
 fi
 exit 0

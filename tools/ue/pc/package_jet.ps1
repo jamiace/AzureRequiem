@@ -7,11 +7,12 @@ param(
   [string]$Wt = "D:\Azure_Unreal\sky_run",      # Unreal 專案（有素材）
   [string]$Repo = "D:\Azure_Unreal\sky_wt",      # git 工作樹（有 tools、desktop）
   [string]$Ue = "$env:USERPROFILE\Epic Games\UE_5.9",
-  [string]$Out = "D:\azr_store\pc_jet_out",
+  [string]$Out = "D:\Azure_Unreal\_work\pc_jet_out",
   [string]$Game = "",
-  [string]$Islands = "D:\azr_store\assets_source\terrain\islands_soft.bin"
+  [string]$Islands = "D:\Azure_Unreal\ue_import\terrain\islands_soft.bin"
 )
 $ErrorActionPreference = "Stop"
+$env:TEMP = $env:TMP = "D:\Azure_Unreal\_work\tmp"; New-Item -ItemType Directory -Force $env:TEMP | Out-Null      # 暫存也只准放指定的資料夾（gate.py R33）
 function Run($exe, $a) { & $exe @a; if ($LASTEXITCODE -ne 0) { throw "失敗（$LASTEXITCODE）：$exe" } }
 if (!$Ver) { throw "要給 -Ver（版本）" }
 $Dst = "$Out\$Ver"; if (Test-Path $Dst) { throw "已經有 $Dst：換一個版本，不覆蓋" }; New-Item -ItemType Directory -Force $Dst | Out-Null

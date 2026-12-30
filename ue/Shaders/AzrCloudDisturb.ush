@@ -71,14 +71,15 @@ float AzrDis_Melt(float2 p, float e, float2 R) { const float x = p.x - AzrDisA[0
 // 從這裡往任何方向至少走多遠（m）以內，上層雲都曬光了（0＝沒有）
 float AzrDis_Clear(float2 p) { const float x = p.x - AzrDisA[0].x, y = p.y - AzrDisA[0].y; return AzrDisThin.y >= 1.0 && AZRD_THIN <= 0.0 ? max(0.45 * AzrDisThin.x - sqrt(x * x + y * y), 0.0) : 0.0; }
 AZRD_STATIC float AzrDisThinM = 0.0;
-void AzrDis_SetUp() { float n = floor(0.5 * AzrDisB[0].w); AzrDisThinM = floor(n / 1024.0); n -= 1024.0 * AzrDisThinM; AzrDisUp = 8.0 * n; for (int i = 0; i < AZRD_MAX; i++) AzrDisB[i].w -= 2.0 * floor(0.5 * AzrDisB[i].w); }
+AZRD_STATIC float AzrDisPush = 0.0;            // 洞邊的低雲推開幾成 R（跟在 AzrDisB.y 裡傳進來，見 NukeHole）；0＝照舊
+void AzrDis_SetUp() { AzrDisPush = 0.01 * floor(0.5 * AzrDisB[0].y); for (int j = 0; j < AZRD_MAX; j++) AzrDisB[j].y -= 2.0 * floor(0.5 * AzrDisB[j].y); float n = floor(0.5 * AzrDisB[0].w); AzrDisThinM = floor(n / 1024.0); n -= 1024.0 * AzrDisThinM; AzrDisUp = 8.0 * n; for (int i = 0; i < AZRD_MAX; i++) AzrDisB[i].w -= 2.0 * floor(0.5 * AzrDisB[i].w); }
 #if defined(AZR_DISTURB) && !AZR_DISTURB
 void AzrDis_Set(float4 A0, float4 B0, float4 A1, float4 B1) { }
 #elif AZRD_ONE
-void AzrDis_Set(float4 A0, float4 B0, float4 A1, float4 B1) { AzrDisA[0] = A0; AzrDisB[0] = B0; AzrDisN = A0.z > 1.0 ? 1 : 0; AzrDis_SetUp(); AzrDisThin = AzrDis_ThinOf(A0, B0); }
+void AzrDis_Set(float4 A0, float4 B0, float4 A1, float4 B1) { AzrDisA[0] = A0; AzrDisB[0] = B0; AzrDisN = A0.z > 1.0 ? 1 : 0; AzrDis_SetUp(); AzrDisThin = AzrDis_ThinOf(A0, AzrDisB[0]); }
 #else
 // 每支著色器一開始呼叫一次（不呼叫＝沒有事件）。沒用到的那顆傳全 0
-void AzrDis_Set(float4 A0, float4 B0, float4 A1, float4 B1) { AzrDisA[0] = A0; AzrDisB[0] = B0; AzrDisA[1] = A1; AzrDisB[1] = B1; AzrDisN = A0.z > 1.0 ? (A1.z > 1.0 ? 2 : 1) : 0; AzrDis_SetUp(); AzrDisThin = AzrDis_ThinOf(A0, B0); }
+void AzrDis_Set(float4 A0, float4 B0, float4 A1, float4 B1) { AzrDisA[0] = A0; AzrDisB[0] = B0; AzrDisA[1] = A1; AzrDisB[1] = B1; AzrDisN = A0.z > 1.0 ? (A1.z > 1.0 ? 2 : 1) : 0; AzrDis_SetUp(); AzrDisThin = AzrDis_ThinOf(A0, AzrDisB[0]); }
 #endif
 static const float AZRD_HIGH = 5320.0;        // 這個高度以上算上層雲（低雲的盒子到 5,308 m，上層雲從 5,328 m 起）
 // 推法：洞的半徑 R、影響到多遠（1.8R＋1,500 m）、多久開多大，都同網頁版 NukeFX.ts 的 hole()。洞邊怎麼推是【提案】：
@@ -104,7 +105,7 @@ float AzrDis_Toss(float r, float R, float k) { const float y = (r - 0.96 * R) / 
 // 震波還在跑的時候（前 16 秒）：影響到 1.45R＋800 m、洞邊的雲只被推開 .25R；16～32 秒慢慢變回 1.8R＋1,500 m、.5R。
 //   以前一直用後面那組：近的大雲在震波離它還有好幾公里時就先滑走，從頭到尾沒有被掃到，看起來像沒反應（12-29 驗收）。洞的半徑兩組一樣【提案】
 //   x＝影響到多遠（m）、y＝洞邊推開幾成 R。上層雲（hi）照網頁版不變
-float2 AzrDis_Reach(float R, float k, bool hi) { const float n = hi ? 0.0 : smoothstep(0.2, 0.45, k); return F2((1.8 - 0.35 * n) * R + 1500.0 - 700.0 * n, 0.5 - 0.25 * n); }
+float2 AzrDis_Reach(float R, float k, bool hi) { const float n = hi ? 0.0 : smoothstep(0.2, 0.45, k); return F2((1.8 - 0.35 * n) * R + 1500.0 - 700.0 * n, !hi && AzrDisPush > 0.0 ? AzrDisPush : 0.5 - 0.25 * n); }
 // 雲牆：被推開的雲堆在洞外面一圈，長高、變胖、變濃，跟著震波往外走（導演 12-29 13:12：「雲層被推開沒有擠壓的效果，網頁版本會有一圈雲牆」）
 //   網頁版是整圈往上抬 850 m、加濃 .3～1 倍；這裡雲底留在原地、雲頂抬高，才是一面厚的牆，不是一圈浮起來的雲【提案】
 //   堆的方法：洞邊原本的雲留著，再把從洞裡推出來的那批雲疊上去（往裡 AZRD_PILE 倍半徑的雲，整批搬出來、墊高 AZRD_LIFT，兩批取厚的）。

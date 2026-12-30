@@ -22,14 +22,15 @@
 
 - 正式網址：https://acehighlander.com/azure_requiem/（Cloudflare Worker `azr-site` 讀 R2 bucket `azure-requiem`；舊網址 https://pub-299074418e844d7caaf7bb8fef78940c.r2.dev/index.html 讀同一個 bucket）。根網域 DNS 是導演設的，不要動。
   - Worker 規則：`/azure_requiem` 301 → `/azure_requiem/`；`/azure_requiem/` → `index.html`；其他去掉前綴讀 R2 同名檔；沿用物件的 Content-Type、Cache-Control，index.html 一律 no-cache；支援 HEAD、Range（單一範圍）、If-None-Match；找不到 404。
-  - 改 Worker：先 `node worker\azr-site\test.mjs` 對本機 `wrangler dev --local --persist-to <暫存>` 測（用完關掉 wrangler／workerd），再在 `worker\azr-site` 執行 `node %TEMP%\r2up\node_modules\wrangler\bin\wrangler.js deploy`。平常發布遊戲不用重新部署 Worker。
+  - 改 Worker：先 `node worker\azr-site\test.mjs` 對本機 `wrangler dev --local --persist-to <暫存>` 測（用完關掉 wrangler／workerd），再在 `worker\azr-site` 執行 `node D:\Azure_Unreal\_work\r2up\node_modules\wrangler\bin\wrangler.js deploy`。平常發布遊戲不用重新部署 Worker。
   - Cloudflare 會在 HTML 插入約 367 bytes 的 Web Analytics 指令碼（有時有、有時沒有），HTML 沒有 Content-Length：大小用 `Range: bytes=0-0` 回應的 Content-Range 總長比對。
   - 遊戲裡的路徑一律相對路徑；新程式不要用 `/` 開頭的路徑（只有本機測試的 `/__hw`、`/__azr_report` 例外）。
 - `azr-src-46.39.zip` 是原始素材備份，要保留。
 
-**存放位置（導演 2026-12-16，再犯是嚴重錯誤）**：
+**存放位置（導演 2026-12-16，再犯是嚴重錯誤；2026-12-30 10:21：「你再在我指定的資料夾以外亂放東西，我真的會宰你」）**：
+- **在他電腦上只准寫 `D:\Azure_Unreal`**（原始碼 `D:\GitHub\AzureRequiem`）。C 槽、使用者資料夾、D 槽其他地方一律不建東西，暫存也不行。`D:\azr_store`、`D:\azr_wt` 他 12-30 刪掉了，不准重建。測試、打包都包在 `tools\ue\pc\only_here.py run` 裡跑：會改暫存位置、前後各記一次佔多少，外面多了東西就算沒做完。
 - `D:\GitHub\AzureRequiem` 只放原始碼 repo（.git＋原始碼）。素材（ktx/ktx2/glb/航照/音效）、建置輸出（dist、release、安裝檔）、部署副本、截圖、交接檔、node_modules 一律不放這裡，也不放 GitHub。
-- 這些一律放 `D:\azr_store`（素材 `assets_source`、部署 `deploy`、套件 `node_modules`）或系統暫存資料夾；建置在 `D:\azr_wt\<版本>` 的 worktree 裡做。
+- 這些一律放 `D:\Azure_Unreal\_work`（素材 `assets_source`、部署 `deploy`、套件 `node_modules`）；建置在 `D:\Azure_Unreal\_wt\<版本>` 的 worktree 裡做。
 - `D:\Dropbox` 不放任何大檔；給導演看的截圖傳他的 Google Drive「APP開發／蒼藍鎮魂曲／截圖」，上傳完成才給路徑。
 - 機械防呆：`git config core.hooksPath tools/hooks`（pre-commit／pre-push 擋 ktx、glb、zip、exe…、dist/assets/deploy 等資料夾，依類型擋、不限大小；真的需要的檔寫進 tools/hooks/allow.txt）。上線前跑 `python -I tools/store-check.py`，不通過不准上線。
 
@@ -57,12 +58,12 @@
    - **冷開拍到的每張畫面（等待畫面、選單、進場後的遊戲畫面）都要逐張看，遠方地平線放大 2 倍看**（12-18：47.11 的冷開進場畫面已拍到 D01 地平線島嶼後的整排直條紋，只看秒數沒看畫面，漏掉上線）。看到任何畫面問題一樣不准上線。
    - 冷開一律在網址加 `&shadersalt=rand`（每次開頁換一個鹽值，Chrome 與顯示卡驅動兩層著色器快取都不命中）：只換新設定檔時，驅動的全域快取還在，量到的不是玩家第一次開新版的冷開（ROG 實測 47.11 候選：驅動冷 64 秒＋被殺，驅動有快取 13 秒）。salt 模式下的 FPS 不能當效能數據。
    - **冷開、畫面關卡前先看有沒有別的遊戲視窗在跑**（47.21）：導演的 Chrome 開著遊戲分頁時，它的顯示程序吃 5.8 核心，同一版冷開 40.6 秒＋預覽器被重啟兩次；把那個視窗縮小後是 13.8 秒、預覽器 18.7 秒沒有重啟。有別的視窗在跑時量到的數字不算。
-   - **拍新版時航照要和線上一致**（47.21）：只給 `D:/Azure_Requiem` 會缺 864 張、另有 99 張舊版，第三關地表會變色（mid_down 差 17.5%；換對素材後 0.002%）。拍圖工具的素材參數依序給：`assets_local/photo_tiers=D:/azr_store/_from_dropbox/Azure_Requiem_handover/1215/2_zone_photo_tiers/photo_tiers`、`assets_local=D:/azr_store/_from_dropbox/Azure_Requiem_handover/1215/1_mosaic_patched/assets_local`、`D:/Azure_Requiem`。
-3.6 **畫面關卡（導演 2026-12-18：「你能不能再也不要犯這種低級問題?」；畫面看得到的改動每一版都要，沒通過不准上線）**：本機建置用 `node tools/visual-gate.mjs <dist> D:/Azure_Requiem`（版號從建置讀） 在 ROG 拍低空（約 1,000 ft）、中空（約 10,000 ft）、高空（約 30,000 ft）各一張近景（往下 35°）與一張往地平線看的遠景，預覽器（`?cloudview=1`）與一般遊戲各一組共 12 張，存在 `D:\azr_store\visual_gate\<版號>\`。逐張照第 1、5 節的導演規則與常識看，至少查：接縫、斷層、空白帶、疏密不一、虛線斷點、黑色或全白、新舊混雜；夜間關卡有夜景的也要拍。把 `checklist.md` 每一列的「結果」填「通過」或「不通過」、說明欄寫看到什麼（不能空）。`python -I tools/visual-gate-check.py <版號>` 全部通過才放行；回報逐張寫結果。
-3.7 **回歸對照關卡（導演 2026-12-18：「我只解決新問題，不想看見舊的東西也冒出問題」；每一版都要，沒通過不准上線）**：`tools/regress-cams.json` 是固定機位（D01、D02、D03 A／B、低中高空、白天與夜間、各關自己的天氣時刻、預覽器；每個機位記位置、方向、時刻、亂數種子，天氣與雲的樣貌固定）。上線前用同一個 Chrome 設定檔各拍一次線上版與新版：`node tools/regress-shoot.mjs https://acehighlander.com/azure_requiem/ D:/azr_store/regress/<新版號>/old`、`node tools/regress-shoot.mjs <dist> D:/azr_store/regress/<新版號>/new D:/Azure_Requiem`。先寫好這版刻意改的清單 `D:\azr_store\regress\<新版號>\expected.json`（哪幾張、畫面哪一區、預期怎麼變），再 `python -I tools/regress-compare.py <old> <new> D:/azr_store/regress/<新版號>/cmp --expected <expected.json>` 產生並排圖、差異熱圖與 `report.md`。清單外有差異一律「不通過」，先查清楚；清單內的「待檢查」要人看並排圖改成「通過」或「不通過」並寫說明。`python -I tools/regress-check.py <cmp>` 全部通過才放行；回報逐張寫結果。
+   - **拍新版時航照要和線上一致**（47.21）：只給 `D:/Azure_Requiem` 會缺 864 張、另有 99 張舊版，第三關地表會變色（mid_down 差 17.5%；換對素材後 0.002%）。拍圖工具的素材參數依序給：`assets_local/photo_tiers=D:/Azure_Unreal/_work/_from_dropbox/Azure_Requiem_handover/1215/2_zone_photo_tiers/photo_tiers`、`assets_local=D:/Azure_Unreal/_work/_from_dropbox/Azure_Requiem_handover/1215/1_mosaic_patched/assets_local`、`D:/Azure_Requiem`。
+3.6 **畫面關卡（導演 2026-12-18：「你能不能再也不要犯這種低級問題?」；畫面看得到的改動每一版都要，沒通過不准上線）**：本機建置用 `node tools/visual-gate.mjs <dist> D:/Azure_Requiem`（版號從建置讀） 在 ROG 拍低空（約 1,000 ft）、中空（約 10,000 ft）、高空（約 30,000 ft）各一張近景（往下 35°）與一張往地平線看的遠景，預覽器（`?cloudview=1`）與一般遊戲各一組共 12 張，存在 `D:\Azure_Unreal\_work\visual_gate\<版號>\`。逐張照第 1、5 節的導演規則與常識看，至少查：接縫、斷層、空白帶、疏密不一、虛線斷點、黑色或全白、新舊混雜；夜間關卡有夜景的也要拍。把 `checklist.md` 每一列的「結果」填「通過」或「不通過」、說明欄寫看到什麼（不能空）。`python -I tools/visual-gate-check.py <版號>` 全部通過才放行；回報逐張寫結果。
+3.7 **回歸對照關卡（導演 2026-12-18：「我只解決新問題，不想看見舊的東西也冒出問題」；每一版都要，沒通過不准上線）**：`tools/regress-cams.json` 是固定機位（D01、D02、D03 A／B、低中高空、白天與夜間、各關自己的天氣時刻、預覽器；每個機位記位置、方向、時刻、亂數種子，天氣與雲的樣貌固定）。上線前用同一個 Chrome 設定檔各拍一次線上版與新版：`node tools/regress-shoot.mjs https://acehighlander.com/azure_requiem/ D:/Azure_Unreal/_work/regress/<新版號>/old`、`node tools/regress-shoot.mjs <dist> D:/Azure_Unreal/_work/regress/<新版號>/new D:/Azure_Requiem`。先寫好這版刻意改的清單 `D:\Azure_Unreal\_work\regress\<新版號>\expected.json`（哪幾張、畫面哪一區、預期怎麼變），再 `python -I tools/regress-compare.py <old> <new> D:/Azure_Unreal/_work/regress/<新版號>/cmp --expected <expected.json>` 產生並排圖、差異熱圖與 `report.md`。清單外有差異一律「不通過」，先查清楚；清單內的「待檢查」要人看並排圖改成「通過」或「不通過」並寫說明。`python -I tools/regress-check.py <cmp>` 全部通過才放行；回報逐張寫結果。
 3.8 上傳前一律跑總關卡 `python -I tools/predeploy-gate.py <版號> --cold <預覽器冷開紀錄> <一般遊戲冷開紀錄>`（store-check、冷開、畫面、回歸四道），結束碼不是 0 就不准上傳。目前上傳是手動（r2put），這一步靠流程，不是上傳腳本自動擋。
-4. 用 `%TEMP%\r2up` 的 wrangler（已登入，不要登出）把有變動的檔、`assets_local\` 底下新加的檔傳到 R2：
-   `r2 object put azure-requiem/<相對路徑> --file <檔> --remote --content-type <類型>`
+4. 用 `D:\Azure_Unreal\_work\r2up` 的 wrangler（已登入，不要登出）把有變動的檔、`assets_local\` 底下新加的檔傳到 R2：
+   **不准直接用 `r2 object put` 或 API 傳**（導演 12-30「私人 R2 只有 10GB你以為無限空間嗎?」）：先在雲端 `python3 -I tools/ue/pc/r2_room.py stamp` 數總量，再 `python -I tools\ue\pc\r2_room.py put <wrangler.js> <清單.json> --go`，清單每列 `["azure-requiem/<相對路徑>", "<檔>", "<類型>", "<cache-control 或空字串>"]`。整個帳號會超過 10 GB 就不傳。
    類型：html→`text/html; charset=utf-8`、js→`text/javascript`、json→`application/json`、wasm→`application/wasm`、ktx2→`image/ktx2`、png→`image/png`、jpg→`image/jpeg`、webp→`image/webp`、glb→`model/gltf-binary`、mp3→`audio/mpeg`、ico→`image/x-icon`、其他→`application/octet-stream`。`index.html` 加 `--cache-control "no-cache"`。
 5. 驗證：`python -I tools\deploy-check.py` 全部通過（`models/CREDITS.md` 404 可以）；`https://acehighlander.com/azure_requiem/` 回 200、no-cache、版號是新的。
 6. 原始碼 commit（訊息寫版號），推上 GitHub `jamiace/AzureRequiem`（不 force push；推前確認沒有 >50 MB 的檔、token、金鑰、導演私人地址）。不要印出或存下任何 token。
@@ -88,7 +89,7 @@
 
 ## 4. 平行工作
 
-- 互不相干的項目用 git worktree（`D:\azr_wt\<名稱>`，分支 `wt-<名稱>`，`assets` 用 robocopy 複製、`node_modules` 用 junction）同時做；資料處理、建置、npm test 可同時跑；只有用顯示卡的截圖與效能測試要輪流。
+- 互不相干的項目用 git worktree（`D:\Azure_Unreal\_wt\<名稱>`，分支 `wt-<名稱>`，`assets` 用 robocopy 複製、`node_modules` 用 junction）同時做；資料處理、建置、npm test 可同時跑；只有用顯示卡的截圖與效能測試要輪流。
 - 改程式由一個主工作統一整合：依完成順序合併、版號 +0.01、跑測試、上線、回報，避免版本互相覆蓋。
 
 ## 5. 畫面與內容規則

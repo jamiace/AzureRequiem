@@ -2,7 +2,7 @@
 
 評估文件：https://claude.ai/artifact/5YuXbwwWz3GLoQPH1HqofG
 
-這個資料夾只放 UE 版的**原始碼**（C++、Python、設定檔）。UE 的 Content（.uasset／.umap）、匯入素材、建置輸出一律不進 GitHub，放 `D:\azr_store`。
+這個資料夾只放 UE 版的**原始碼**（C++、Python、設定檔）。UE 的 Content（.uasset／.umap）、匯入素材、建置輸出一律不進 GitHub，放 `D:\Azure_Unreal\_work`。
 
 ## 飛控（Source/AzureRequiem/Flight）
 

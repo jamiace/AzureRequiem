@@ -8,7 +8,7 @@ import build_weather_content as bw
 try: import azr_cloud_fx      # 前面的雲擋掉幾成（快速雲那邊提供）；整合版還沒併進來時當成沒有雲擋，引擎雲仍靠 apply_cloud_fogging
 except ImportError: azr_cloud_fx = None
 
-SRC = os.environ.get("AZR_F14_DIR", "D:/azr_store/f14_ue"); DIR = bw.ROOT + "/F14"; USH = "/Project/AzrWeather/AzrAircraft.ush"
+SRC = os.environ.get("AZR_F14_DIR", "D:/Azure_Unreal/ue_import/f14_ue"); DIR = bw.ROOT + "/F14"; USH = "/Project/AzrWeather/AzrAircraft.ush"
 F1, F3, P = U.CustomMaterialOutputType.CMOT_FLOAT1, U.CustomMaterialOutputType.CMOT_FLOAT3, U.MaterialProperty
 
 

@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 const [version, out, ...roots] = process.argv.slice(2);
 if (!version || !out || !roots.length) { console.error('usage: node tools/desktop-manifest.mjs <version> <out> <root>...'); process.exit(1); }
 const TOP = new Set(['index.html', 'favicon.ico', 'CREDITS.md', 'assets', 'models', 'music', 'voice', 'sound', 'head', 'icon', 'assets_local']);
-const SKIP = /(^|\/)(\.|Thumbs\.db$|desktop\.ini$)|\.(part|tmp)$/i;
+const SKIP = /(^|\/)(\.|Thumbs\.db$|desktop\.ini$)|\.(part|tmp)$|^assets_local\/photo17o\//i;      // photo17o＝舊航照原檔，現在的程式不讀（只讀 photo_tiers），不列進下載清單也不放 R2
 const files = new Map();
 const walk = (dir, pre) => {
   for (const en of fs.readdirSync(dir, { withFileTypes: true })) {
