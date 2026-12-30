@@ -243,7 +243,7 @@ float3 AzrP_LowUvw(float3 m) { if (AzrDisN > 0) AzrDis_Low(m); AZRP_HERE(true) c
 float3 AzrP_LowUvw(float3 m) { return AzrVol_Uvw(m); }
 #endif
 // 叫之前一定剛用 AzrVol_Dist 問過同一點
-// 舊陰雨天：當時的雲頂、雲塔本來就是平面圖推出來的高度，立體圖一格 42 m 存不下菜花狀，所以雲頂照原式另存一張細的（kit_look2d.py，一格 10.6 m；VolHi 的 a＝比立體圖高或低幾公尺，±64 m）。不是新加的形狀
+// 舊陰雨天：當時的雲頂、雲塔本來就是平面圖推出來的高度，立體圖一格 42 m 存不下菜花狀，所以雲頂照原式另存一張細的（kit_look2d.py，一格 10.6 m；VolHi 的 b＝雲底、a＝雲頂，比立體圖的雲面往外幾公尺，±64 m；1,170～1,260 m 是當時「從下面看」「從上面看」兩套的交界，同 kit_volume.py 的 zlo、zhi）。不是新加的形狀
 #define AZRP_OLDPX 10.63
 #define AZRP_OLDUP 64.0
 float2 AzrP_FineP(float3 m, float s, float pix)
@@ -252,7 +252,7 @@ float2 AzrP_FineP(float3 m, float s, float pix)
 	{
 		if (s < -20.0 - AZRP_OLDUP - pix || s > 190.0) return float2(s, 0.0);
 		const float3 u = AzrVol_Uvw(m); const float4 h = VolHi.SampleLevel(HiSmp, u.xy, max(log2(pix / AZRP_OLDPX), 0.0)); const float z = u.z * AZRV_H + AZRV_Z0;
-		return float2(s + (h.a - 0.5) * (2.0 * AZRP_OLDUP) * smoothstep(1170.0, 1260.0, z) * (1.0 - smoothstep(150.0, 300.0, abs(u.z - h.b) * AZRV_H)) * (1.0 - smoothstep(110.0, 190.0, s)), 0.0);
+		return float2(s + (lerp(h.b, h.a, smoothstep(1170.0, 1260.0, z)) - 0.5) * (2.0 * AZRP_OLDUP) * (1.0 - smoothstep(110.0, 190.0, s)), 0.0);
 	}
 	[branch] if (AzrPDetail < 0.5) return float2(s, 0.0); return AzrVol_FineP(m, s, pix, P_VOL);
 }
@@ -763,8 +763,9 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 	[branch] if (AzrVolRedoneOn < 0.0)
 	{
 		const float3 u = AzrVol_Uvw(q); const float a = VolV.SampleLevel(Smp, u, max(log2(pl / (2.0 * AZRV_VOX)), 0.0)).a, b = VolG1.SampleLevel(Smp, u, 0.0).b; kit = b * b;
-		// 細紋理：沿著雲底、雲頂各算一張平面圖（kit_look2d.py，存在這份天空用不到的 VolHi）。1,170～1,260 m 是當時「從下面看」「從上面看」兩套的交界（kit_volume.py 的 zlo、zhi）：底下用雲底那張，上面離雲頂 150 m 內用雲頂那張、350 m 外照立體圖
-		const float4 h = VolHi.SampleLevel(HiSmp, u.xy, max(log2(pl / AZRP_OLDPX), 0.0)); const float z = u.z * AZRV_H + AZRV_Z0; const float2 w = float2(1.0 - smoothstep(1170.0, 1260.0, z), saturate((350.0 - abs(u.z - h.b) * AZRV_H) / 200.0));
+		// 細紋理：雲底、雲頂各一張平面圖（kit_look2d.py，存在這份天空用不到的 VolHi；已經是照眼睛看進去累積好的）。所以一條視線從頭到尾都讀「雲面往裡 35 m」那一點，每一步各讀各的會再抹一次，紋路被拉長（離線對當時的算式：相關 .51 → .61、對比 .63 → .82）
+		const float z = u.z * AZRV_H + AZRV_Z0, s0 = AzrVol_Dist(q, pl, P_VOL), sf = AzrP_FineP(q, s0, pl).x; const float3 qs = q + d * (clamp(35.0 - sf, -200.0, 200.0) / max(abs(d.z), z < 1215.0 ? 0.12 : 0.5));      // 雲塔的側面是直的，視線平著看也很快就進去
+		const float4 h = VolHi.SampleLevel(HiSmp, AzrVol_Uvw(qs).xy, max(log2(pl / AZRP_OLDPX), 0.0)); const float2 w = float2(1.0 - smoothstep(1170.0, 1260.0, z), saturate((350.0 - s0) / 200.0));
 		// 天光的顏色照當時的算式量的（kit_render 跑 AzrKit_Media，雷雨 14:30）：雲底幾乎是灰的，1,170～1,260 m 以上（換成從高空看的那一套）偏藍
 		o.Sky = dot(KitSky, float3(0.2126, 0.7152, 0.0722)) * lerp(float3(0.958, 1.005, 1.077), float3(0.86, 1.013, 1.28), smoothstep(1170.0, 1260.0, z)) * (lerp(lerp(a * a, h.g * h.g, w.y), h.r * h.r, w.x) * AZRP_KITMAX / AZR_SL_ALBEDO); o.Alb = kit;
 	}
