@@ -150,7 +150,7 @@ def step_materials():
         tx = lambda n: g.texobj(EAL.load_asset(ROOT + "/City/" + n))
         c = g.custom("地面", "float3 Gl; float3 C = AzrS3_Forest(AzrS3_Ground(P, float4(1, 1, 1, VA), W), W, VA, Tc, TcSampler, SunD.xyz); C = AzrS3_MainRoad(C, W, S3L.z, Idx, Far, FarSampler, Rd, RdSampler, Mk, MkSampler, Gl); Glow = Gl; return C;",
                      [("P", (t, "RGB")), ("W", wp(g)), vc(g)[1], ("S3L", (lights(g, mpc3), "")), ("Idx", tx("T_S3_RoadIdx")), ("Far", tx("T_S3_RoadFar")), ("Rd", tx("TA_S3_Road")), ("Mk", tx("TA_S3_Mark")), ("Tc", tx("T_S3_TreeColor")), ("SunD", g.param("SunDirection"))], F3, include=S3, outputs=[("Glow", F3)])
-        finish(g, c, glow=pick(g, c, "Glow", F3))
+        finish(g, c, spec=0.1, glow=pick(g, c, "Glow", F3))      # 逆光斜看時遠處的山不要發白
 
     # 建築、高架各兩份：完好的那份不讀狀態（和原本一樣快）；打壞的那一塊才換成 …Broken（燒黑、瓦礫色、熄燈、往下倒）
     def city(g):
