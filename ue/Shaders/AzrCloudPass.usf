@@ -528,7 +528,7 @@ float FaceOn;
 Texture3D ThrTex;        // 上層雲擋掉幾成陽光（azr.CloudPass.HighTab）
 float ThrOn;
 float CiJump;            // 1＝卷雲：高度碰不到的幾段一次走完（azr.CloudPass.CiJump）；0＝逐段走
-static const float AZRP_CI_SLOPE = 0.11;      // 卷雲層的高度每走 1 m 最多變幾 m：兩份高空分布圖量到 .073，放寬一半
+static const float AZRP_CI_SLOPE = 0.11;      // 卷雲層的高度每走 1 m 最多變幾 m：兩份高空分布圖各自最大 .069、.059（第 5 級相鄰格東西、南北差的平方和開根），放寬六成
 float Regroup;           // 1＝走和打光分開、同一批像素一起打光；0＝原本的迴圈（說明在 CloudCS）
 float MidOn;            // 1＝中層雲往太陽的遮光讀 MidTau（AzrCloudMidTau.ush）
 Texture3D<float> MidTau;
