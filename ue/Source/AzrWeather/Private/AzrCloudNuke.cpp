@@ -5,6 +5,7 @@
 #include "AzrNukePass.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/PointLightComponent.h"
+#include "Core/AzrCloudBeam.h"
 #include "Core/AzrCloudDisturb.h"
 #include "Core/AzrNukeShow.h"
 #include "Core/AzrTrueSun.h"
@@ -52,6 +53,50 @@ FAutoConsoleCommandWithWorldAndArgs CmdNuke(TEXT("azr.Nuke"), TEXT("在鏡頭前
 		FTimerHandle H;
 		if (Wait > 0.0) World->GetTimerManager().SetTimer(H, Go, float(Wait), false); else Go();
 	}));
+}
+
+namespace
+{
+TAutoConsoleVariable<int32> CVarBeam(TEXT("azr.CloudBeam"), 1, TEXT("1＝ANZU 的震盪束會把雲打穿、震開；0＝不推雲（並排比對用）"));
+TAutoConsoleVariable<float> CVarBeamGlow(TEXT("azr.CloudBeam.Glow"), 3.f, TEXT("震盪束照亮旁邊的雲多亮：洞邊的雲是畫面全白的幾倍【提案】"));
+TAutoConsoleVariable<float> CVarBeamHold(TEXT("azr.CloudBeam.HoldSec"), -1.f, TEXT("拍照核對用：0 以上＝震盪束打的洞停在開火後第幾秒；−1＝照時間走"));
+
+FAutoConsoleCommandWithWorldAndArgs CmdBeam(TEXT("azr.CloudBeam.Test"), TEXT("只打洞、沒有光束，核對方向用：azr.CloudBeam.Test 前方幾公里 離海面幾公尺 往右轉幾度 往上幾度 [起點每秒往右移幾公尺]；clear＝拿掉"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World); if (!Dir) return; Dir->ClearCloudBeams(); if (Args.Num() < 4) return;
+		FVector P; if (!InFront(Dir, FCString::Atod(*Args[0]), FCString::Atod(*Args[1]), P)) return; const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(World, 0);
+		const FRotator R(FCString::Atod(*Args[3]), Cam->GetCameraRotation().Yaw + FCString::Atod(*Args[2]), 0.0); const FVector D = R.Vector(), Side = FRotationMatrix(R).GetUnitAxis(EAxis::Y) * (Args.Num() > 4 ? FCString::Atod(*Args[4]) * 300.0 : 0.0);
+		Dir->CloudBeam(P, D, 30480.0, 1.0); Dir->CloudBeam(P + Side, D, 30480.0, 1.0);
+	}));
+}
+
+void AAzrWeatherDirector::CloudBeam(const FVector& FromCm, const FVector& Dir, double LengthM, double K)
+{
+	const FVector P(FromCm.Y / 100.0 - WindOffsetYM, FromCm.X / 100.0 - WindOffsetXM, FromCm.Z / 100.0), D(Dir.Y, Dir.X, Dir.Z);
+	if (CloudBeams.IsEmpty() || !CloudBeams[0].bLive || (CloudBeams[0].Dir | D) < .99999)
+	{
+		if (CloudBeams.Num() >= 2) CloudBeams.Pop();
+		FCloudBeam B; B.P0 = B.P1 = P; B.Dir = D; B.Len = LengthM; CloudBeams.Insert(B, 0);
+		UE_LOG(LogAzrDisturb, Log, TEXT("震盪束打穿雲：起點 東 %.0f、北 %.0f、高 %.0f m，方向 %.3f %.3f %.3f"), FromCm.Y / 100.0, FromCm.X / 100.0, FromCm.Z / 100.0, D.X, D.Y, D.Z);
+	}
+	FCloudBeam& B = CloudBeams[0]; B.K = K; B.Miss = 0; if (K > .4) { B.P1 = P; B.Held = B.Age; }      // 收到四成以下的細光束打不動雲，洞不再跟著起點平移【提案】
+}
+
+void AAzrWeatherDirector::ClearCloudBeams() { CloudBeams.Reset(); BeamN = 0; }
+
+void AAzrWeatherDirector::UpdateCloudBeams(double Dt)
+{
+	BeamN = 0; bBeamFast = false; if (CloudBeams.IsEmpty()) return;
+	const float Hold = CVarBeamHold.GetValueOnGameThread(); const double Glow = CVarBeamGlow.GetValueOnGameThread() * DisplayWhite();
+	for (FCloudBeam& B : CloudBeams)
+	{
+		if (Dt > 0.0) { B.Age += Dt; if (B.bLive && ++B.Miss > 2) { B.bLive = false; B.K = 0.0; } }
+		const double Age = Hold >= 0.f ? Hold : B.Age, P0[3] = {B.P0.X, B.P0.Y, B.P0.Z}, P1[3] = {B.P1.X, B.P1.Y, B.P1.Z}, D[3] = {B.Dir.X, B.Dir.Y, B.Dir.Z}; azrw::CloudBeam O;
+		if (BeamN >= 2 || CVarBeam.GetValueOnGameThread() == 0 || !azrw::BeamHole(P0, P1, D, B.Len, Age, B.Held, Glow * B.K, O)) continue;
+		BeamA[BeamN] = FVector4f(O.a[0], O.a[1], O.a[2], O.a[3]); BeamB[BeamN] = FVector4f(O.b[0], O.b[1], O.b[2], O.b[3]); BeamC[BeamN] = FVector4f(O.c[0], O.c[1], O.c[2], O.c[3]); BeamD[BeamN] = FVector4f(O.d[0], O.d[1], O.d[2], O.d[3]); BeamN++; bBeamFast |= Age - B.Held < 4.0;
+	}
+	CloudBeams.RemoveAll([](const FCloudBeam& B) { return !B.bLive && B.Age >= azrw::kBeamBack; });
 }
 
 void AAzrWeatherDirector::AddCloudNuke(const FVector& PosCm)
@@ -110,6 +155,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 {
 	UpdateCloudLamps();
 	UpdateCloudFlow(Dt);
+	UpdateCloudBeams(Dt);
 	const float Hold = CVarHold.GetValueOnGameThread();
 	if (Hold != NukeHoldWas)
 	{

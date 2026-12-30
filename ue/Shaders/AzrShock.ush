@@ -1,0 +1,102 @@
+// AzrShock.ush：ANZU 震盪束（Shock Wave）的樣子：充能的光球、光束本身。ue/Scripts/build_anzu.py 的 shock() 建材質，AzrAnzu.cpp DrawBeam() 每格給數字
+//   起點、方向、粗細、長度、時間都是 Sim/ 給的（同網頁版），這裡只管好不好看。數字沒註明出處的都是【提案】
+//   做法：一個包住光束的方塊，只畫背面，每個點自己算視線穿過光束的哪一段。所以從旁邊看、站在裡面看、順著看都是同一條，不會看到網格的邊或蓋子
+//   座標一律公尺。O＝鏡頭減起點、D＝視線、X＝光束方向、Y、Z＝另外兩軸、Far＝這個點後面的東西離鏡頭多遠。傳回 rgb＝要加上的亮度（1＝螢幕剛好白）、a＝擋掉多少背景；At＝光束在這條視線上離鏡頭多遠（拿去算被雲擋幾成）
+#pragma once
+#include "/Project/AzrWeather/AzrAircraftFx.ush"
+#include "/Project/AzrWeather/AzrCloudFx.ush"
+
+float AzrSk_H(float3 p) { p = frac(p * 0.1031); p += dot(p, p.zyx + 31.32); return frac((p.x + p.y) * p.z); }
+float AzrSk_N(float3 p)
+{
+	const float3 i = floor(p); float3 f = frac(p); f = f * f * (3.0 - 2.0 * f); const float2 e = float2(0, 1);
+	return lerp(lerp(lerp(AzrSk_H(i), AzrSk_H(i + e.yxx), f.x), lerp(AzrSk_H(i + e.xyx), AzrSk_H(i + e.yyx), f.x), f.y), lerp(lerp(AzrSk_H(i + e.xxy), AzrSk_H(i + e.yxy), f.x), lerp(AzrSk_H(i + e.xyy), AzrSk_H(i + 1.0), f.x), f.y), f.z);
+}
+static const float3 AZRSK_CORE = float3(0.80, 0.92, 1.0);      // 芯：網頁版 b4dcff～白
+static const float3 AZRSK_BLUE = float3(0.16, 0.47, 1.0);      // 外層：同出口的燈 #5c9cff 換成線性，再飽和一點
+#define AZRSK_STEPS 26
+
+// 射出那一下的震波：三圈往前推的亮環、一層撐大的薄殼。位置、大小、時間照網頁版 StingrayView.ts 的光環和氣泡，樣子重做（原本是一根根又白又硬的圈）
+//   圈：找視線離那一圈最近的地方，離多近就多亮，所以有粗細、有暈，從旁邊看也不會變成一條線。只加光
+float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float Radius, float Age, float Far, out float At)
+{
+	const float A = Age * 0.5, Rb = Radius * 3.0 * (0.6 + 0.4 * min(1.0, A / 0.5)); float3 sum = 0.0; At = max(-dot(O, D), 1.0); if (A > 3.3) return 0.0;
+	[loop] for (int i = 0; i < 3; i++)
+	{
+		const float a0 = A - 0.22 * i; if (a0 <= 0.0 || a0 >= 2.8) continue; const float g = a0 / 2.8, S = Rb * (0.62 - 0.075 * i) * (0.7 + 0.3 * min(1.0, a0 / 0.3)) * (1.0 + 0.9 * g), z = a0 * 252.0, fade = smoothstep(0.0, 0.18, a0) * pow(1.0 - g, 1.6);
+		const float3 o = O - X * z; const float ox = dot(o, X), dx = dot(D, X), tp = -dot(o, D), tc = clamp(abs(dx) > 0.03 ? -ox / dx : tp, tp - 2.0 * S, tp + 2.0 * S);
+		[loop] for (int side = 0; side < 2; side++)      // 靠近鏡頭的半圈、遠的半圈
+		{
+			float t = side == 0 ? tp - S : tp + S; float3 p = o + D * t, c = 0.0; if (abs(dx) > 0.35) t = tc;
+			[loop] for (int k = 0; k < 6; k++) { p = o + D * t; float3 f = p - X * dot(p, X); c = f * (S / max(length(f), 1.0)); t = dot(c - o, D); }
+			p = o + D * t; const float d = length(p - c) / Radius; const float2 u = float2(dot(c, Y), dot(c, Z)) / S; const float n = AzrSk_N(float3(u * 3.4, i * 7.0 + a0 * 1.3)), m = AzrSk_N(float3(u * 7.0, i * 3.0 - a0 * 2.1)), w = 0.05 + 0.22 * g + 0.08 * m;
+			sum += (AZRSK_CORE * 0.75 * exp(-d * d / (w * w)) + AZRSK_BLUE * 0.45 * exp(-d / (3.0 * w))) * fade * smoothstep(0.0, 0.8, 0.8 * n + 0.2 * m) * (t > 0.0 && t < Far ? 1.0 : 0.0) * (abs(dx) > 0.35 ? 0.5 : 1.0);
+		}
+	}
+	const float b0 = A / 1.4;      // 薄殼：視線擦著殼走的地方才亮，像空氣被推開
+	[branch] if (b0 < 1.0)
+	{
+		const float S = Rb * (1.0 + 0.6 * b0); const float3 o = O - X * (0.95 * Rb); const float tp = -dot(o, D), q = length(o + D * tp) / S; const float3 v = normalize(o + D * tp); const float n = AzrSk_N(v * 5.0 + A * 2.0), e = max(q - 1.0, 0.0) * 40.0 + max(1.0 - q, 0.0) * 9.0;
+		sum += AZRSK_BLUE * (0.55 * exp(-e) * (1.0 - b0) * (1.0 - b0) * min(1.0, A / 0.08) * (0.35 + 0.9 * n)) * (tp > 0.0 && tp < Far ? 1.0 : 0.0);
+	}
+	return float4(sum, 0.0);
+}
+
+// 光束。Radius＝這時的半徑、K＝剩幾成（收尾 1 → 0）、Age＝射出幾秒
+float4 AzrShock_Beam(float3 O, float3 D, float3 X, float3 Y, float3 Z, float Radius, float Len, float K, float Age, float Far, float Dither, float Px, out float At)
+{
+	At = 1.0e6; const float R0 = max(Radius, 1.0), R = R0 * (0.35 + 0.65 * K) * (1.0 + 0.45 * exp(-Age * 7.0)), W = R * 3.0;      // 剛射出那一下比較粗
+	const float oa = dot(O, X), da = dot(D, X); const float3 op = O - X * oa, dp = D - X * da; const float a = max(dot(dp, dp), 1.0e-6), b = dot(op, dp) / a, h = b * b - (dot(op, op) - W * W) / a; if (h <= 0.0) return 0.0;
+	const float tip = min(Len, 150.0 + Age * 120000.0), e = abs(da) > 1.0e-4 ? da : 1.0e-4, s0 = (-R - oa) / e, s1 = (tip - oa) / e;      // 前端 0.25 秒跑完全長
+	const float t0 = max(max(-b - sqrt(h), min(s0, s1)), 0.0), t1 = min(min(sqrt(h) - b, max(s0, s1)), Far); if (t1 <= t0) return 0.0;
+	const float tm = clamp(-b, t0, t1), near = length(op + dp * tm), al = oa + da * tm, sl = 1.0 / sqrt(a); At = tm;
+	// 兩端：出口 1.5 個半徑內從尖的長出來；最遠一成淡掉
+	const float ends = smoothstep(-0.6 * R, 1.5 * R, al) * (1.0 - smoothstep(0.86, 1.0, al / Len)), wane = 1.0 - K;
+	// 收尾：沿著光束一段一段斷開，斷口先變細再不見，不是一截一截切開
+	const float seg = 0.6 * AzrSk_N(float3(al / 1700.0 - Age * 0.35, 3.1, 0.0)) + 0.4 * AzrSk_N(float3(al / 600.0 + Age * 0.5, 9.7, 0.0)), alive = wane <= 0.0 ? 1.0 : smoothstep(wane * 1.1 - 0.3, wane * 1.1 + 0.12, seg);
+	// 能量一波一波往前推（每秒 9 公里），整條忽明忽暗一點點
+	const float wave = pow(0.5 + 0.5 * sin(al / 420.0 - Age * 21.0), 6.0), flick = 0.93 + 0.07 * sin(Age * 61.0) * sin(Age * 37.0 + al / 1300.0), kick = 1.0 + 2.2 * exp(-Age * 5.0);
+	const float thick = min(sl, 6.0), q = near / (R * (0.15 + 0.85 * alive)), shut = 1.0 - exp(-(t1 - t0) / (0.6 * R));      // 被前面的東西切掉的，照剩下的長度淡掉
+	const float core = exp(-q * q / (0.052 + 0.05 * wave)) * thick, mid = exp(-q * q / 0.26) * thick, halo = exp(-q * 1.9) * (1.0 - smoothstep(2.2, 3.0, q));
+	// 纏在外面的電漿絲：兩組反方向的螺旋，加上往前流的亂流。太遠（一個畫面點比絲還粗）就換成平均值，不閃
+	const float detail = 1.0 - smoothstep(0.05, 0.2, tm * Px / R); float fil = 0.17;
+	[branch] if (detail > 0.01 && h > 0.0)
+	{
+		const float Ws = 1.45 * R, hs = b * b - (dot(op, op) - Ws * Ws) / a; float sum = 0.0;
+		if (hs > 0.0)
+		{
+			const float u0 = max(-b - sqrt(hs), t0), u1 = min(min(sqrt(hs) - b, t1), u0 + 14.0 * R), du = max(u1 - u0, 0.0) / AZRSK_STEPS;
+			[loop] for (int i = 0; i < AZRSK_STEPS; i++)
+			{
+				const float t = u0 + (i + Dither) * du, z = oa + da * t; const float3 p = op + dp * t; const float2 c = float2(dot(p, Y), dot(p, Z)) / R; const float r = length(c), th = atan2(c.y, c.x), s = z / R;
+				const float n = AzrSk_N(float3(c * 2.3, s * 0.55 - Age * 9.0)), m = AzrSk_N(float3(c * 6.1 + 7.0, s * 1.3 - Age * 15.0));
+				const float r1 = 0.72 + 0.34 * (n - 0.5), r2 = 1.02 + 0.5 * (m - 0.5), w1 = pow(0.5 + 0.5 * sin(3.0 * th + s * 1.15 - Age * 13.0 + 3.4 * n), 9.0), w2 = pow(0.5 + 0.5 * sin(2.0 * th - s * 0.8 - Age * 8.0 + 4.2 * m), 14.0);
+				sum += w1 * exp(-(r - r1) * (r - r1) / 0.014) * (0.35 + 1.3 * m) + 0.8 * w2 * exp(-(r - r2) * (r - r2) / 0.008) * n;
+			}
+			sum *= du / R;
+		}
+		fil = lerp(0.17 * mid, sum, detail);
+	}
+	else fil *= mid;
+	const float on = ends * alive * flick * shut;
+	const float hot = core * kick * lerp(1.0, 0.25, smoothstep(0.0, 0.5, wane)), sheath = (mid * 0.42 + fil * 1.9) * (0.75 + 0.6 * wave) * (0.4 + 0.6 * K);
+	float3 c = AZRSK_CORE * (2.6 * (1.0 - exp(-1.7 * hot))) + AZRSK_BLUE * (1.5 * (1.0 - exp(-sheath * 1.5)) + 0.3 * halo * K * kick) + AZRSK_CORE * 0.7 * (1.0 - exp(-fil * 1.3 * K));
+	return float4(c * on, saturate((1.0 - exp(-1.5 * (core + 0.6 * mid))) * 0.75 * on));      // 芯夠濃，後面的雲透不過來；外層只加光
+}
+
+// 充能：出口前面一顆越來越大的光球，四周的能量被吸進去。Radius＝光束半徑、C＝充了幾成（0～1）、T＝時間
+float4 AzrShock_Charge(float3 O, float3 D, float3 X, float3 Y, float3 Z, float Radius, float C, float T, float Far, float Dither, out float At)
+{
+	const float grow = C * C * (3.0 - 2.0 * C), Rb = Radius * (0.12 + 0.62 * grow) * (1.0 + 0.05 * sin(T * (9.0 + 26.0 * C))), W = Radius * 4.2, b = dot(O, D), h = b * b - dot(O, O) + W * W; At = 1.0e6; if (h <= 0.0) return 0.0;
+	const float t0 = max(-b - sqrt(h), 0.0), t1 = min(sqrt(h) - b, Far); if (t1 <= t0) return 0.0; const float tm = clamp(-b, t0, t1), q = length(O + D * tm) / Rb, du = (t1 - t0) / AZRSK_STEPS; At = tm;
+	float in1 = 0.0, shell = 0.0;
+	[loop] for (int i = 0; i < AZRSK_STEPS; i++)
+	{
+		const float3 p = O + D * (t0 + (i + Dither) * du); const float r = max(length(p), 1.0), ph = 1.6 * log2(r / Radius + 0.2) + T * 0.9; const float3 v = p / r; const float2 e = float2(dot(v, Y), dot(v, Z)); const float sn = sin(ph), cs = cos(ph); const float3 g = float3(dot(v, X), e.x * cs - e.y * sn, e.x * sn + e.y * cs);      // 越靠近轉越多：螺旋著吸進去
+		const float ray = smoothstep(0.66, 0.9, AzrSk_N(g * 9.0 + 5.0)), run = pow(0.5 + 0.5 * sin(r / (0.42 * Radius) + T * (7.0 + 8.0 * C) + 9.0 * AzrSk_N(g * 4.0)), 3.0), fade = smoothstep(4.2, 1.6, r / Radius) * smoothstep(0.7, 1.3, r / Rb);
+		in1 += ray * run * fade * (Radius / r); const float z = r / Rb - 1.0 - 0.35 * (AzrSk_N(g * 3.0 + T * 1.7) - 0.5); shell += exp(-z * z * 60.0) * smoothstep(0.35, 0.8, AzrSk_N(g * 7.0 - T * 2.3));
+	}
+	in1 *= du / Radius; shell *= du / Rb; const float ball = exp(-q * q * 2.6), halo = exp(-q * 1.15) * (1.0 - smoothstep(0.75, 1.0, length(O + D * tm) / W)), on = smoothstep(0.0, 0.08, C);
+	const float3 c = AZRSK_CORE * (0.4 + 2.2 * C) * (1.0 - exp(-2.2 * ball)) + AZRSK_BLUE * (0.55 * halo * (0.4 + 0.6 * C) + 1.6 * (1.0 - exp(-shell * 1.5)) + (0.5 + 1.1 * C) * (1.0 - exp(-in1 * 2.6))) + AZRSK_CORE * 0.35 * C * (1.0 - exp(-in1 * 1.4));
+	return float4(c * on, saturate((1.0 - exp(-2.0 * ball)) * 0.8 * on));
+}

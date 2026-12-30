@@ -1739,7 +1739,8 @@ void AAzrWeatherDirector::PushCloudPass()
 		if (In.VolSun) In.SunVol = V(TEXT("SunVol"));
 		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
 		In.BlastDust = BlastDust; In.DisFireW = FireWhite(); In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisturbSec = bDisturb ? DisturbSec : 0.f; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire); In.BlastAt = FVector3f(BlastAt.R, BlastAt.G, BlastAt.B); In.BlastRgb = FVector3f(BlastRgb.R, BlastRgb.G, BlastRgb.B);
-		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; }
+		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; In.BeamA[I] = BeamA[I]; In.BeamB[I] = BeamB[I]; In.BeamC[I] = BeamC[I]; In.BeamD[I] = BeamD[I]; }
+		In.BeamN = BeamN; In.bBeamFast = bBeamFast;
 		In.StormAir = SkySet == azrw::kStormSky ? F(FMath::Clamp(double(CVarStormLid.GetValueOnGameThread()), 0.0, 1.0) * (1.0 - StormPass(FMath::Sin(FMath::DegreesToRadians(FMath::Max(double(SunState.elevationDeg), 0.0)))))) : 0.f;
 		In.StormFog = FVector3f(StormFog.R, StormFog.G, StormFog.B);
 		In.SkySerial = SkySerial; In.Redone = SkySet == 0 ? 1.f : 0.f; In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;

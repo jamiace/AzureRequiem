@@ -157,9 +157,19 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 	{
 		const AzrDisPt o = AzrDis_Low(m); if (o.far > 400.0) { AzrDisV = 1.0; AzrDisFar = o.far; return -o.far; }
 		AzrDisV0 = AzrDis_Speed(o); AzrDisV = AzrDisV0 + o.steep; AzrDisFar = o.far; if (o.cut >= AZRD_GONE && o.pile.z <= 0.0) return -300.0;
-		const float raw = AzrVol_Raw(AzrVol_Keep(m + o.d), l, AZRV_PASS); AzrDisRaw = raw + o.hump; if (o.pile.z <= 0.0) return raw - o.cut;
+		const float raw = AzrVol_Raw(AzrVol_Keep(m + o.d), l, AZRV_PASS); AzrDisRaw = raw + o.hump;
+#if AZRD_BEAM
+		if (o.pile.z <= 0.0) return min(raw - o.cut, -o.hole);
+#else
+		if (o.pile.z <= 0.0) return raw - o.cut;
+#endif
 		// 雲牆：從洞裡推出來的那批疊在上面，兩批取厚的（AZRD_PILE）
-		const float two = AzrVol_Raw(AzrVol_Keep(AzrDis_Pile(m, o)), l, AZRV_PASS); AzrDisRaw = max(AzrDisRaw, two + AZRD_FAT + AZRD_PEAK_FAT); return max(raw - o.cut, AzrVol_PileS(m, o, two, pix, AZRV_PASS));
+		const float two = AzrVol_Raw(AzrVol_Keep(AzrDis_Pile(m, o)), l, AZRV_PASS); AzrDisRaw = max(AzrDisRaw, two + AZRD_FAT + AZRD_PEAK_FAT);
+#if AZRD_BEAM
+		return min(max(raw - o.cut, AzrVol_PileS(m, o, two, pix, AZRV_PASS)), -o.hole);
+#else
+		return max(raw - o.cut, AzrVol_PileS(m, o, two, pix, AZRV_PASS));
+#endif
 	}
 	return AzrVol_Raw(m, l, AZRV_PASS);
 }
@@ -189,7 +199,11 @@ float AzrVol_Den(float3 m, float pix, AZRV_ARGS) { const float dn = AzrVol_DenAt
 float AzrVol_Haze(float3 m, AZRV_ARGS)
 {
 	float3 u = AzrVol_Uvw(m); float s = AZRV_S(u, 1.0) * 640.0 - AZRV_OUT;
+#if AZRD_BEAM
+	if (AzrDisN > 0) { const AzrDisPt o = AzrDis_Sum(m); s = min(s - o.cut, -o.hole); }
+#else
 	if (AzrDisN > 0) s -= AzrDis_Sum(m).cut;
+#endif
 	return 0.985 * smoothstep(-90.0, 90.0, s);
 }
 // AzrVol_FineP 要的三個大尺度的量：這裡是不是雲底（0～1）、多濃、離大塊雲身多近。自己的雲繪製步驟（AzrCloudPass.usf）用同樣這三條式子事先算好存成一張貼圖，include 前先把這三個名字換成讀那張

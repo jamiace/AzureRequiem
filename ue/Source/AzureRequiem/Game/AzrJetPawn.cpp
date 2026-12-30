@@ -690,7 +690,7 @@ void AAzrJetPawn::FitResolution()
 }
 
 static TAutoConsoleVariable<FString> CVarHasturEye(TEXT("azr.HasturEye"), TEXT(""), TEXT("測試用：鏡頭掛在 Hastur 旁邊，前,右,上（公尺）；0,0,0＝回到玩家的鏡頭"));
-static TAutoConsoleVariable<FString> CVarAnzuEye(TEXT("azr.AnzuEye"), TEXT(""), TEXT("測試用：鏡頭掛在 ANZU 旁邊，前,右,上（公尺）；這時不畫抬頭顯示"));
+static TAutoConsoleVariable<FString> CVarAnzuEye(TEXT("azr.AnzuEye"), TEXT(""), TEXT("測試用：鏡頭掛在 ANZU 旁邊，前,右,上（公尺）[,看哪裡的前,右,上[,1＝前後左右照震盪束的方向，不照機頭]]；這時不畫抬頭顯示"));
 
 void AAzrJetPawn::DrawFlightHud(const azr::AircraftState& Now, const azr::CameraOut& C, double Dt)
 {
@@ -793,6 +793,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	FRotator R = FRotationMatrix::MakeFromXZ(FVector(F.x, F.y, F.z), FVector(U.x, U.y, U.z)).Rotator();
 	static const float TestFov = [] { float V = 30.f; FParse::Value(FCommandLine::Get(), TEXT("AzrTestFov="), V); return V; }();
 	const FVector AnzuEye = [] { TArray<FString> W; CVarAnzuEye.GetValueOnGameThread().ParseIntoArray(W, TEXT(",")); return W.Num() > 2 ? FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2])) : FVector(0); }();
+	const TArray<double> AnzuSee = [] { TArray<FString> W; CVarAnzuEye.GetValueOnGameThread().ParseIntoArray(W, TEXT(",")); TArray<double> V; for (int32 I = 3; I < W.Num(); I++) V.Add(FCString::Atod(*W[I])); return V; }();
 	const FVector HasturEye = [] { static const FString Arg = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrHasturEye="), V, false); return V; }(); const FString Now = CVarHasturEye.GetValueOnGameThread(); TArray<FString> W; (Now.IsEmpty() ? Arg : Now).ParseIntoArray(W, TEXT(",")); return W.Num() > 2 ? FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2])) : FVector(0); }();
 	FVector HasturAt, HasturFwd; const bool bHasturEye = bReady && !HasturEye.IsZero() && Combat.HasturDrawn(HasturAt, HasturFwd);      // 測試用：鏡頭掛在 Hastur 旁邊（前、右、上，公尺）
 	if (bHasturEye)
@@ -801,7 +802,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		if (TestAt < Stop->GetFloat()) { At = HasturAt; Eye = HasturAt + FRotator(0, HasturFwd.Rotation().Yaw, 0).RotateVector(HasturEye); }
 		P = {Eye.X, Eye.Y, Eye.Z}; R = (At - Eye).Rotation(); const FVector Fe = R.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1}; }
 	const auto* Boss = Combat.Boss(); const bool bAnzuEye = bReady && Boss && !AnzuEye.IsZero();      // 測試用：鏡頭掛在 ANZU 旁邊（前、右、上，公尺），只跟它的航向
-	if (bAnzuEye) { const FVector At(-Boss->pos.z, Boss->pos.x, Boss->pos.y); const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(Boss->fwd.x, -Boss->fwd.z)); FVector Eye = At + FRotator(0, Yaw, 0).RotateVector(AnzuEye); Eye.Z = FMath::Max(Eye.Z, 40.0); P = {Eye.X, Eye.Y, Eye.Z}; R = (At - Eye).Rotation(); const FVector Fe = R.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1}; }
+	if (bAnzuEye) { const FVector At(-Boss->pos.z, Boss->pos.x, Boss->pos.y); const auto& Face = AnzuSee.Num() > 3 ? Boss->beam.dir : Boss->fwd; const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(Face.x, -Face.z)); FVector Eye = At + FRotator(0, Yaw, 0).RotateVector(AnzuEye); Eye.Z = FMath::Max(Eye.Z, 40.0); P = {Eye.X, Eye.Y, Eye.Z}; R = (At + (AnzuSee.Num() > 2 ? FRotator(0, Yaw, 0).RotateVector(FVector(AnzuSee[0], AnzuSee[1], AnzuSee[2])) : FVector(0)) - Eye).Rotation(); const FVector Fe = R.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1}; }
 	if (bTestEye && bReady)      // 測試用（-AzrTestEye）：鏡頭停在引爆那一刻的位置、對著爆心，飛機照飛但不畫；核爆每一版從同一個地方比
 	{
 		static const double Turn = [] { double V = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrTestNukeDeg="), V); return V; }();

@@ -1,0 +1,87 @@
+// =====================================================================================================
+// AzrCloudBeam.ush：ANZU 的震盪束（Shock Wave）把固定立體雲打穿一條、往兩側震開，再慢慢合回來。接在核彈推雲（AzrCloudDisturb.ush）後面，同一套位移、壓濃、離雲多遠，不另外存東西。
+//   只在 AZR_DISTURB 是 1（核彈＋光束）、3（只有光束）時編進來；0、2 和加這個以前一字不差。
+//   洞的形狀：光束射出後方向固定、起點跟著 ANZU 平移，所以洞是「起點走過的那一段 × 光束方向」：把一點投到垂直光束的平面上，看離那一段多遠。斜的、平的、往上往下都是同一條式子，不分高度。
+//   會動的時間全部在 C++（Core/AzrCloudBeam.h）；這裡只有「震波沿著光束往前傳」要照離起點多遠算。收到的位置是雲的座標（東、北、高，m，扣掉開火那一刻的風），所以洞跟著雲飄。
+// =====================================================================================================
+#pragma once
+#define AZRB_MAX 2      // 同時最多幾條：連發間隔約 25 秒，一條約 30 秒合完
+#ifdef AZR_CPP
+#define AZRB_LOOP
+#else
+#define AZRB_LOOP [loop]      // 不攤開：攤開就多一份程式
+#endif
+AZRD_STATIC int AzrBmN = 0;
+AZRD_STATIC float4 AzrBmA[AZRB_MAX];      // xyz＝開火時的起點、w＝洞還剩幾成大（1＝全開、0＝合完）
+AZRD_STATIC float4 AzrBmB[AZRB_MAX];      // xyz＝方向（單位長）、w＝多長（m）
+AZRD_STATIC float4 AzrBmC[AZRB_MAX];      // xyz＝起點到現在平移了多少（m）、w＝1 ÷ 垂直光束那一份的長度²（0＝沒動）
+AZRD_STATIC float4 AzrBmD[AZRB_MAX];      // x、y＝兩端（剛開火的、最後的）震波還沒走完幾成、z＝還剩幾成被推開、w＝光束照亮雲多亮（nits，0＝光束已經收掉）
+// 以下數字全部是【提案】（網頁版的光束沒有推雲）。和 Core/AzrCloudBeam.h 同名的要一樣
+static const float AZRB_CORE = 137.0;      // 一開火馬上打穿多粗（半徑，m）＝看得到的光束外層：91 m × 1.5
+static const float AZRB_WIDE = 620.0;      // 震波把洞撐到多大（半徑，m）
+static const float AZRB_FRONT = 30000.0;      // 震波沿著光束每秒往前傳幾公尺
+static const float AZRB_TAU = 0.9;      // 撐開多快（秒）：這麼久走完六成三
+#define AZRB_LUMP 1.25      // 洞邊的凹凸最多凸到幾倍半徑
+#define AZRB_WALL 1.15      // 洞邊外面多寬的雲被推到（幾倍半徑）
+#define AZRB_PUSH 0.5      // 洞邊的雲被推開幾成半徑：.5 時沿著圈拉長兩倍，和核彈一樣
+#define AZRB_HUMP 70.0      // 被推到洞外的雲鼓起幾公尺
+#define AZRB_PACK 0.9      // 壓濃：最多多幾成
+void AzrBm_Set(int n, float4 A0, float4 B0, float4 C0, float4 D0, float4 A1, float4 B1, float4 C1, float4 D1) { AzrBmN = n; AzrBmA[0] = A0; AzrBmB[0] = B0; AzrBmC[0] = C0; AzrBmD[0] = D0; AzrBmA[1] = A1; AzrBmB[1] = B1; AzrBmC[1] = C1; AzrBmD[1] = D1; }
+// 這一點對第 k 條光束：n＝離光束軸的向量、r＝多遠、a＝沿著光束離起點多遠（起點後面是負的）、R＝這裡的洞多大（還沒加凹凸）、g＝震波走完幾成
+struct AzrBmPt { float3 n; float r; float a; float R; float g; };
+AzrBmPt AzrBm_Where(int k, float3 m)
+{
+	AzrBmPt p; const float4 A = AzrBmA[k], B = AzrBmB[k], C = AzrBmC[k], D = AzrBmD[k]; const float3 v = F3(m.x - A.x, m.y - A.y, m.z - A.z), dir = F3(B.x, B.y, B.z), c = F3(C.x, C.y, C.z);
+	const float a0 = dot(v, dir), ca = dot(c, dir); const float3 q = v - dir * a0; const float s = saturate(dot(q, c) * C.w); p.a = a0 - s * ca; const float over = max(max(-p.a, p.a - B.w), 0.0); p.n = q - (c - dir * ca) * s; p.r = sqrt(dot(p.n, p.n) + over * over);
+	p.g = 1.0 - min(lerp(D.x, D.y, s) * exp(max(p.a, 0.0) / (AZRB_FRONT * AZRB_TAU)), 1.0);
+	// 出口窄（那裡就是 ANZU 自己）、3 公里外全開；最遠那三公里收尖
+	p.R = A.w * (AZRB_CORE + (AZRB_WIDE - AZRB_CORE) * p.g) * lerp(0.45, 1.0, saturate(p.a / 3000.0)) * saturate((B.w - p.a) / 3000.0 + 0.1); return p;
+}
+// 把光束加到核彈算好的結果上（沒有核彈＝AzrDis_None）。hi＝上層雲：只往水平推（它只有薄薄一層，上下推會被切平）
+AzrDisPt AzrBm_Add(AzrDisPt o, float3 m, bool hi)
+{
+	AZRB_LOOP for (int k = 0; k < AZRB_MAX; k++)
+	{
+		if (k >= AzrBmN) break; const AzrBmPt p = AzrBm_Where(k, m); if (p.r > (1.0 + AZRB_WALL) * AZRB_LUMP * AZRB_WIDE * AzrBmA[k].w + 400.0 || p.R <= 1.0) continue;      // 400＝一步最多跨多遠
+		const float st = AzrBmD[k].z;
+		// 洞邊一大塊一大塊凹進凸出，跟著雲；剛打穿時是光滑的圓管，震開以後才參差。合的時候更碎
+		const float b1 = sin(m.x / 390.0 + 1.3 * sin(m.y / 530.0 + m.z / 450.0)) * sin(m.z / 340.0 + m.y / 410.0), b2 = sin(m.y / 170.0 + 1.4 * sin(m.z / 210.0 + m.x / 260.0)) * sin(m.x / 150.0 - m.z / 190.0);
+		const float R = p.R * min(1.0 + (0.16 * b1 + 0.07 * b2) * p.g * (1.6 - 0.6 * st), AZRB_LUMP), W = AZRB_WALL * R, x = (R + W - p.r) / W, xl = min(x + 400.0 / W, 1.0); if (xl <= 0.0) continue;
+		o.rest = 1.0; o.slip += st * 0.9 * xl + 0.55 + 1.3 * p.g; o.hole = max(o.hole, R - p.r); o.far = max(o.far, 0.7 * (R - p.r)); if (x <= 0.0) continue;
+		const float xc = min(x, 1.0), c1 = 2.0 * AZRB_PUSH / AZRB_WALL, back = min(st * (AZRB_PUSH * R * xc * xc + max(R - p.r, 0.0) * c1), p.r) / max(p.r, 1.0), up = st * p.g * smoothstep(0.3, 0.95, x);
+		o.d.x -= p.n.x * back; o.d.y -= p.n.y * back; if (!hi) o.d.z -= p.n.z * back;
+		o.gain *= 1.0 + AZRB_PACK * up; o.cut -= AZRB_HUMP * up; o.hump += AZRB_HUMP * up; o.c += st * c1 * xc;
+	}
+	return o;
+}
+// 一條直線（起點 o、方向 d）哪一段碰得到光束推的雲，同 AzrDis_Span。at＝先前算好的範圍，傳回合起來的
+float2 AzrBm_Span(float2 at, float3 o, float3 d, float pad)
+{
+	AZRB_LOOP for (int k = 0; k < AZRB_MAX; k++)
+	{
+		if (k >= AzrBmN) break; const float4 A = AzrBmA[k], B = AzrBmB[k], C = AzrBmC[k]; const float3 dir = F3(B.x, B.y, B.z), v = F3(o.x - A.x - 0.5 * C.x, o.y - A.y - 0.5 * C.y, o.z - A.z - 0.5 * C.z);
+		const float r = (1.0 + AZRB_WALL) * AZRB_LUMP * AZRB_WIDE * A.w + 0.5 * sqrt(dot(F3(C.x, C.y, C.z), F3(C.x, C.y, C.z))) + pad, oa = dot(v, dir), da = dot(d, dir); const float3 op = v - dir * oa, dp = d - dir * da;
+		const float a = max(dot(dp, dp), 1e-7), b = dot(op, dp) / a, h = b * b - (dot(op, op) - r * r) / a; if (h <= 0.0) continue;      // 沿著光束看過去時 dp 幾乎是 0：在圓管裡就是整條都碰得到
+		float x = -b - sqrt(h), y = sqrt(h) - b; const float e = max(da, -da) > 1e-5 ? da : 1e-5, t0 = (-r - oa) / e, t1 = (B.w + r - oa) / e; x = max(x, min(t0, t1)); y = min(y, max(t0, t1)); if (x >= y) continue;
+		at.x = min(at.x, x); at.y = max(at.y, y);
+	}
+	return at;
+}
+// 光束自己照亮旁邊的雲：一條很長的燈，亮度照離軸多遠反比；雲越厚照進去越淺（越過洞邊每 150 m 剩三成七）。單位 cd/m²，加到天空光上。這是光束真的發出來的光，光束一收就沒有
+float3 AzrBm_Light(float3 m)
+{
+	float e = 0.0;
+	AZRB_LOOP for (int k = 0; k < AZRB_MAX; k++)
+	{
+		if (k >= AzrBmN) break; const float w = AzrBmD[k].w; if (w <= 0.0) continue; const AzrBmPt p = AzrBm_Where(k, m);
+		e += w * (AZRB_CORE / max(p.r, AZRB_CORE)) * exp(-max(p.r - p.R, 0.0) / 150.0) * (1.0 - smoothstep(1500.0, 3000.0, p.r));
+	}
+	return F3(0.36, 0.61, 1.0) * e;      // 色調同出口的燈（#5c9cff），換成線性以後再混一點白
+}
+#ifndef AZR_CPP
+// 上層雲這一點：先換回推開以前的位置，再乘這個倍數
+float AzrBm_Hi(inout float3 m)
+{
+	if (AzrBmN == 0) return 1.0; const AzrDisPt o = AzrBm_Add(AzrDis_None(), m, true); m.x += o.d.x; m.y += o.d.y; return o.rest > 0.0 ? smoothstep(-90.0, 60.0, -o.hole) * o.gain : 1.0;
+}
+#endif

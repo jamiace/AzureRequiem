@@ -60,10 +60,22 @@ def cloak():
 def fx():
     m, g = new("M_AzrAnzuFx", shading_model=U.MaterialShadingModel.MSM_UNLIT, blend_mode=U.BlendMode.BLEND_ALPHA_COMPOSITE, apply_cloud_fogging=True, two_sided=True)
     raw = "const float3 P = float3(T1.y, T2.x, -T1.x) * 0.01;"; kp = f.keep(g)
-    ins = [S(g, "Kind"), ("Uv", uv(g, 0)), ("T1", uv(g, 1)), ("T2", uv(g, 2)), ("N", g.node(U.MaterialExpressionVertexNormalWS, -1900)), ("Vw", cam(g)), V(g, "A"), V(g, "AxisX", (1, 0, 0, 0)), V(g, "AxisY", (0, 1, 0, 0)), V(g, "AxisZ", (0, 0, 1, 0)), S(g, "Cap", .01), S(g, "Fat", .01), ("Keep", kp)]
-    call = raw + " const float4 c = Keep * AzrAnzu_Fx(Kind, P, Uv.y, normalize(N), Vw, A, AxisX.xyz, AxisY.xyz, AxisZ.xyz, Cap, Fat);"
+    ins = [S(g, "Kind"), ("Uv", uv(g, 0)), ("T1", uv(g, 1)), ("T2", uv(g, 2)), ("N", g.node(U.MaterialExpressionVertexNormalWS, -1900)), ("Vw", cam(g)), V(g, "A"), V(g, "AxisX", (1, 0, 0, 0)), V(g, "AxisY", (0, 1, 0, 0)), V(g, "AxisZ", (0, 0, 1, 0)), ("Keep", kp)]
+    call = raw + " const float4 c = Keep * AzrAnzu_Fx(Kind, P, Uv.y, normalize(N), Vw, A, AxisX.xyz, AxisY.xyz, AxisZ.xyz);"
     c = g.custom("發光的東西", call + " Cover = c.a; return c.rgb * AzrFx_FlameNits(View.OneOverPreExposure);", ins, F3, include=USH, outputs=[("Cover", F1)]); g.prop(c, P.MP_EMISSIVE_COLOR); g.prop(c, P.MP_OPACITY, "Cover")
     f.finish(m)
+
+
+def shock():
+    """震盪束和充能的光球（AzrShock.ush）：一個方塊只畫背面，每個點自己算穿過光束的哪一段。被雲擋幾成照光束真正的距離算，不照方塊的面"""
+    m, g = new("M_AzrShock", shading_model=U.MaterialShadingModel.MSM_UNLIT, blend_mode=U.BlendMode.BLEND_ALPHA_COMPOSITE, apply_cloud_fogging=False, two_sided=True, disable_depth_test=True); T = []
+    for n, rt in zip(("Cover", "Dist", "Cover2", "Dist2"), f.azr_cloud_fx.targets()): e = g.node(U.MaterialExpressionTextureObject, -1900); bw.setp(e, "texture", rt); bw.setp(e, "sampler_type", ST.SAMPLERTYPE_LINEAR_COLOR); T.append((n, e))
+    c = g.custom("震盪束", """Cover0 = 0.0; if (Parameters.TwoSidedSign > 0.0) return float3(0, 0, 0);
+const float3 O = (Cam - From.xyz) * 0.01, D = -normalize(Vw); const float Cs = max(dot(D, ResolvedView.ViewForward), 0.05), Far = SceneZ * 0.01 / Cs, Dt = InterleavedGradientNoise(Parameters.SvPosition.xy, ResolvedView.StateFrameIndexMod8); float At = 1.0e6;
+float4 c = 0.0; [branch] if (Kind < 0.5) c = AzrShock_Beam(O, D, AxisX.xyz, AxisY.xyz, AxisZ.xyz, A.x, A.y, A.z, A.w, Far, Dt, 2.0 * ResolvedView.ViewSizeAndInvSize.z / ResolvedView.ViewToClip[0][0], At); else if (Kind < 1.5) c = AzrShock_Charge(O, D, AxisX.xyz, AxisY.xyz, AxisZ.xyz, A.x, A.z, A.w, Far, Dt, At); else c = AzrShock_Fronts(O, D, AxisX.xyz, AxisY.xyz, AxisZ.xyz, A.x, A.w, Far, At);      // 不能寫成 ? :，那樣兩邊都會算，At 會被另一邊蓋掉
+const float k = c.a + dot(c.rgb, 1.0) > 0.0 ? AzrCloudFx_Keep(GetViewportUV(Parameters), ResolvedView.ViewSizeAndInvSize.xy, At, ResolvedView.StateFrameIndex, Cover, Dist, Cover2, Dist2) : 0.0; Cover0 = c.a * k; return c.rgb * k * AzrFx_FlameNits(View.OneOverPreExposure);""",
+        [S(g, "Kind"), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1900)), ("Vw", cam(g)), ("SceneZ", g.node(U.MaterialExpressionSceneDepth, -1900)), V(g, "From"), V(g, "A"), V(g, "AxisX", (1, 0, 0, 0)), V(g, "AxisY", (0, 1, 0, 0)), V(g, "AxisZ", (0, 0, 1, 0))] + T, F3, include="/Project/AzrWeather/AzrShock.ush", outputs=[("Cover0", F1)])
+    g.prop(c, P.MP_EMISSIVE_COLOR); g.prop(c, P.MP_OPACITY, "Cover0"); f.finish(m)
 
 
 def wake():
@@ -83,6 +95,8 @@ if __name__ == "__main__":
     if os.environ.get("AZR_ANZU_STEP") != "mat":
         textures(); n = U.AzrF14.save_meshes(SRC + "/anzu.bin", DIR + "/SM_Anzu_"); print("[build_anzu] 網格 %d 個" % n)
         if n != 19: raise RuntimeError("ANZU 的網格沒有存齊：%d" % n)
-    hull(); cloak(); fx(); wake(); debris()
+    only = os.environ.get("AZR_ANZU_MAT", "")      # 只做一個材質：hull、cloak、fx、shock、wake、debris
+    for k in (hull, cloak, fx, shock, wake, debris):
+        if not only or k.__name__ == only: k()
     if bw.FAILS: raise RuntimeError("失敗 %d 項：%s" % (len(bw.FAILS), bw.FAILS))
     print("[build_anzu] 完成")
