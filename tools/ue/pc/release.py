@@ -7,11 +7,13 @@
       上線一定要有：用沒開過的執行檔名稱（硬連結分身，快取對不到）像第一次玩那樣開這一包，編完、飛滿一分鐘、正常離開，寫紀錄上傳。--no-test 也不能省這步
   python -I release.py nuke   <版本> <下載頁網址> <wrangler.js>
       上線一定要有：同一包在白天、日落、夜裡各引爆一次，連續存圖到火光退完，量有沒有整片死白，寫紀錄上傳
+  python -I release.py heat   <版本> <下載頁網址> <wrangler.js> --pc-free=導演說電腦空著的原話
+      掉幀修好了沒：平飛、空戰各 10 分鐘蓋滿主螢幕，判最後 5 分鐘的張數、溫度、供電煞車。約 22 分鐘，寫紀錄上傳。沒過不可以說修好
   python -I release.py update <版本> <下載頁網址>
       舊版更新到新版 → 和打包的逐檔比 → 別人的檔、設定還在 → 移除 → 收乾淨
 守 ROG 的規矩：視窗在第二畫面、不搶焦點、不送按鍵、正常退出、不強關
 下載頁網址裡有密碼，只從參數來，不寫進檔案、不印出來。測試的安裝都不建捷徑、不登記，不會動到導演自己那份。畫面傳到私人 bucket 的 ue/shots/<版本>/，雲端看。"""
-import ctypes, glob, hashlib, json, os, shutil, subprocess, sys, time
+import ctypes, glob, hashlib, json, os, shutil, subprocess, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import first_run as fr      # -I 不會自己找隔壁的檔
 sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 if os.name == "nt": os.environ["TEMP"] = os.environ["TMP"] = r"D:\Azure_Unreal\_work\tmp"; os.makedirs(os.environ["TEMP"], exist_ok=True)      # 暫存也只准放指定的資料夾（gate.py R33）
@@ -42,13 +44,26 @@ def listed():
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\AzureRequiemUnreal") as k: return tuple(winreg.QueryValueEx(k, n)[0] for n in ("InstallLocation", "DisplayVersion"))
     except OSError: return None
 
+class Smi:
+    """每秒讀一次顯示卡：[時刻, 溫度, 供電煞車累計（微秒）, 瓦數]。讀不到的欄位是 None，判定會擋"""
+    def __init__(self):
+        self.rows = []; self.p = subprocess.Popen(["nvidia-smi", "--query-gpu=temperature.gpu,clocks_event_reasons_counters.hw_power_brake_slowdown,power.draw", "--format=csv,noheader,nounits", "-l", "1"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", creationflags=0x08000000); threading.Thread(target=self.read, daemon=True).start()
+    def read(self):
+        def n(s):
+            try: return float(s)
+            except ValueError: return None
+        for l in self.p.stdout:
+            v = [n(x.strip()) for x in l.split(",")]
+            if len(v) == 3: self.rows.append([round(time.time(), 1), *v])
+            else: say("nvidia-smi：" + l.strip()[:200])
+    def close(self): self.p.terminate(); self.p.wait(10)      # 自己開的，自己收
 def quiet_sec(u):
     """滑鼠鍵盤多久沒動了"""
     class L(ctypes.Structure): _fields_ = [("size", ctypes.c_uint), ("tick", ctypes.c_uint)]
     l = L(ctypes.sizeof(L), 0); u.GetLastInputInfo(ctypes.byref(l)); return ((ctypes.windll.kernel32.GetTickCount() - l.tick) & 0xFFFFFFFF) / 1000
 def free(u):
     """first 照玩家的開法蓋滿主螢幕 2560×1600（第二螢幕是直的，放不下）。只在導演說電腦空著時跑：--pc-free=他的原話；另外機器自己看滑鼠鍵盤是不是真的 5 分鐘沒動"""
-    if not O.get("pc-free", "").strip(): raise SystemExit("first 會蓋滿主螢幕，要導演說電腦空著才能跑：加 --pc-free=他的原話")
+    if not O.get("pc-free", "").strip(): raise SystemExit("會蓋滿主螢幕，要導演說電腦空著才能跑：加 --pc-free=他的原話")
     size = "%dx%d" % (u.GetSystemMetrics(0), u.GetSystemMetrics(1))
     if size != fr.VIEW: raise SystemExit("主螢幕是 %s，不是 %s，量了也不算數" % (size, fr.VIEW))
     if quiet_sec(u) < 300: raise SystemExit(fr.BACK)
@@ -127,15 +142,17 @@ def gate(kind):
     p = os.path.join(dst, kind + ".json"); pack = fr.man_sha(man); was = fr.failed(p, kind, pack)
     with open(p, "w", encoding="utf-8") as f: json.dump({"kind": kind, "manifest_sha256": pack, "error": "跑到一半，檢查程式自己被停掉", "failed_before": was}, f, ensure_ascii=False)      # 先寫，中途被停掉也留得下
     if kind == "first": rec = fr.first(lambda exe, *a: Game(root, *a, exe=exe, full=True), man, root, tmp, say, others=busy); rec["pc_free"] = O.get("pc-free", ""); say("貼在下載連結旁：" + fr.line(rec)); fr.near(rec) and say(fr.near(rec)); say("上限還沒定，要拿給協調者看：" + "；".join(fr.undecided(rec)))
+    elif kind == "heat":
+        rec = fr.heat(lambda exe, *a: Game(root, *a, exe=exe, full=True), man, root, tmp, Smi, say, others=busy); rec["pc_free"] = O.get("pc-free", ""); say(fr.heat_line(rec, pack))
     else:
         exe = os.path.join(TEST, "White.exe"); run([os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"), "/nologo", "/codepage:65001", "/r:System.Drawing.dll", "/out:" + exe, os.path.join(HERE, "White.cs")], "編量死白的小程式")
         rec = fr.nuke(lambda *a: Game(root, *a, wide=640), man, root, tmp, [exe], say); keep = os.path.join(TEST, "畫面"); os.makedirs(keep, exist_ok=True)
         for t, r in rec["runs"].items():      # 每個時刻留最白的一張和爆後 32 秒，其他是自己拍的，刪掉
             late = [x for x in r["frames"] if x[0] > fr.LIMITS["white_after_sec"]]
             for n, s in (("最白", max(late, key=lambda x: x[1])[0]), ("32秒", 32.0)) if late else ():
-                p = os.path.join(tmp, t, "jet_%05.2f.png" % (s + 1)); os.path.exists(p) and shutil.copy(p, os.path.join(keep, "核爆_%s_%s.png" % (fr.ZH[t], n)))
+                q = os.path.join(tmp, t, "jet_%05.2f.png" % (s + 1)); os.path.exists(q) and shutil.copy(q, os.path.join(keep, "核爆_%s_%s.png" % (fr.ZH[t], n)))
         for t in ("warm", *fr.TIMES): shutil.rmtree(os.path.join(tmp, t), ignore_errors=True)
-    rec["failed_before"] = was; json.dump(rec, open(p, "w", encoding="utf-8"), ensure_ascii=False); no = fr.judge(rec, kind, fr.man_sha(man)); soft = [] if no else fr.prove(rec, kind, fr.man_sha(man)); no += ["故意改壞的紀錄沒擋住：" + x for x in soft]; no or say("故意把這份紀錄改壞 %d 種，全部擋住" % len(fr.WRECK[kind])); say("%s：%s" % (kind, "過" if not no else "沒過\n  " + "\n  ".join(no)))
+    rec["failed_before"] = was; json.dump(rec, open(p, "w", encoding="utf-8"), ensure_ascii=False); no = fr.judge_heat(rec, pack) if kind == "heat" else fr.judge(rec, kind, fr.man_sha(man)); soft = [] if no or kind == "heat" else fr.prove(rec, kind, fr.man_sha(man)); no += ["故意改壞的紀錄沒擋住：" + x for x in soft]; no or kind == "heat" or say("故意把這份紀錄改壞 %d 種，全部擋住" % len(fr.WRECK[kind])); say("%s：%s" % (kind, "過" if not no else "沒過\n  " + "\n  ".join(no)))
     run(["node", wr, "r2", "object", "put", "azr-private/" + fr.key(kind, fr.man_sha(man)), "--file", p, "--remote", "--content-type", "application/json"], "傳紀錄"); say("紀錄傳好了"); sys.exit(2 if no else 0)
 
 def second(u):
@@ -201,4 +218,4 @@ def update():
     say("他的登記沒變：%s" % (listed() == before if win else "只有 Windows 查")); say("UPDATE " + ("過" if ok else "沒過"))
     if ok: shutil.rmtree(OLD); s = os.path.join(TEST, "Setup.exe"); os.path.exists(s) and os.remove(s); say("測試安裝收掉了，畫面留在 " + TEST)
     sys.exit(0 if ok else 1)
-{"pack": pack, "first": lambda: gate("first"), "nuke": lambda: gate("nuke"), "update": update}[STEP]()
+{"pack": pack, "first": lambda: gate("first"), "nuke": lambda: gate("nuke"), "heat": lambda: gate("heat"), "update": update}[STEP]()

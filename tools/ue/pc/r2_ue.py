@@ -70,6 +70,11 @@ def check(go, why="", seen=""):
     pack, got = hashlib.sha256(n["manifest"].encode()).hexdigest(), {}; no = proofs(b, pack, got); old = before(b, man, pack)
     print("貼在下載連結旁：" + fr.line(got["first"] or {"version": man["version"], "size": {"bytes": man.get("bytes"), "download": man.get("download")}}))
     ask = fr.undecided(got["first"]) + ["核爆：" + x for x in fr.bumps(got["nuke"])] + [x for x in (fr.near(got["first"]),) if x]
+    try: hot = json.loads(call(b + key(fr.key("heat", pack)), raw=True))
+    except Exception as e: hot = None; print("讀不到掉幀紀錄：%s" % e)
+    slow = fr.judge_heat(hot, pack); word = fr.heat_line(hot, pack); print("一起貼：" + word)
+    if slow: ask += [word] + slow + ["掉幀：" + x for x in fr.bumps(hot)]      # 沒過不自己擋，要不要先上線由協調者決定
+    if slow and fr.claims(why + "。" + seen): no.append("R24 掉幀沒過，不可以說「修好」。照實寫還剩幾次")
     if ask: print("要協調者看過才放行：\n  " + "\n  ".join(ask) + ("\n  協調者：" + seen if seen else ""))
     if ask and not seen: no.append("R22 上面幾項要先拿給協調者看，他回了再加 --seen=他的原話 重跑")
     if old:
