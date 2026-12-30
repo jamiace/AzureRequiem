@@ -120,9 +120,11 @@ bool AAzrJetPawn::MissionSky()
 {
 	if (Combat.Plan.Free()) return false;      // 自由飛行途中從暫停選單進的空戰：天空照原來的
 	const auto& All = azr::sim::MISSION_ENV(); const auto E = All.find(Combat.Plan.Mission.StartsWith(TEXT("D03")) ? "D03" : FAzrSortie::Key(Combat.Plan.Mission)); AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); if (E == All.end() || !Dir) return false;
-	azrw::Takeoff T; T.hour = E->second.hour; T.rate = SunSpeed; T.sky = E->second.weather == "clear" ? azrw::TakeoffSky::Fair : azrw::TakeoffSky::Auto; bMenuSky = false; TakeoffDone = T;      // 記下來：之後按自由飛行，才知道要換回起飛設定檔的天空。【待接】第二關的陰雨
+	azrw::Takeoff T; T.hour = E->second.hour; T.rate = SunSpeed; const bool bStorm = E->second.weather == "storm"; T.sky = E->second.weather == "clear" ? azrw::TakeoffSky::Fair : bStorm ? azrw::TakeoffSky::Sea : azrw::TakeoffSky::Auto; bMenuSky = false; TakeoffDone = T;      // 記下來：之後按自由飛行，才知道要換回起飛設定檔的天空
 	if (FString A; !FParse::Param(FCommandLine::Get(), TEXT("AzrHoldTime")) && !FParse::Value(FCommandLine::Get(), TEXT("AzrSunSpeed="), A)) { bAutoHour = true; ClockRate = SunSpeed; }
-	const double HourWas = Dir->Applied()[azrw::P::TimeHour]; const bool bSky = AAzrWeatherGameMode::ApplyTakeoff(*Dir, T); const double Gap = FMath::Abs(Dir->Target()[azrw::P::TimeHour] - HourWas); return bSky || FMath::Min(Gap, 24 - Gap) > .1;
+	const double HourWas = Dir->Applied()[azrw::P::TimeHour]; const int32 WetWas = Dir->Target().I(azrw::P::WeatherType); const bool bSky = AAzrWeatherGameMode::ApplyTakeoff(*Dir, T);
+	const int32 Kind = bStorm ? 3 : 0; if (Kind) Dir->SetWeatherType(Kind, true);
+	const double Gap = FMath::Abs(Dir->Target()[azrw::P::TimeHour] - HourWas); return bSky || WetWas != Kind || FMath::Min(Gap, 24 - Gap) > .1;
 }
 
 /** 換成這一關的島：第一關、自由飛行 7 座，第二關 6 座，第三關不用這些島。傳回 true＝真的換了，要躲在讀取畫面後面 */
@@ -524,7 +526,7 @@ void AAzrJetPawn::MenuTick(float Dt)
 	for (int32 D = 0; D < 10; D++) if (PC->WasInputKeyJustPressed(Digits[D]) || PC->WasInputKeyJustPressed(Pads[D])) K.Typed.AppendChar(TCHAR('0' + D));
 	if (PC->WasInputKeyJustPressed(EKeys::Semicolon) || PC->WasInputKeyJustPressed(EKeys::Colon)) K.Typed.AppendChar(':'); K.bErase = PC->WasInputKeyJustPressed(EKeys::BackSpace);
 	const auto Hit = [PC](const FKey& Q) { return PC->WasInputKeyJustPressed(Q); }; K.bList = Hit(EKeys::Tab) && !bAlt; K.bPrev = Hit(EKeys::PageUp); K.bNext = Hit(EKeys::PageDown); K.bHome = Hit(EKeys::Home); K.bEnd = Hit(EKeys::End);
-	if (Page == EAzrPage::Sortie && !bAlt) for (TCHAR C = TEXT('A'); C <= TEXT('Z'); C++) if (Hit(FKey(*FString::Chr(C)))) K.Letters.AppendChar(C);
+	if ((Page == EAzrPage::Sortie || Page == EAzrPage::Supply) && !bAlt) for (TCHAR C = TEXT('A'); C <= TEXT('Z'); C++) if (Hit(FKey(*FString::Chr(C)))) K.Letters.AppendChar(C);
 	Menu->Input(Dt, K);
 }
 

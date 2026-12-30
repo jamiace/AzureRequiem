@@ -90,11 +90,11 @@ void FAzrCombat::Reset(EAzrFight InMode)
 }
 
 // 導演 12-28 定案的名單：機槍到核彈。後來加的 26 款（data/special-weapons.json）不放
-static const TArray<FString>& Choices(int32 Slot) { static const TArray<FString> Std = {TEXT("MSL"), TEXT("MSL_HS")}, Sp = {TEXT("QAAM"), TEXT("4AAM"), TEXT("HVAA"), TEXT("SAAM"), TEXT("EML"), TEXT("TLS"), TEXT("MPBM"), TEXT("NUKE"), FString()}; return Slot ? Sp : Std; }
+static const TArray<FString>& Choices(int32 Slot) { static const TArray<FString> Std = {TEXT("MSL"), TEXT("MSL_HS")}, Sp = {TEXT("4AAM"), TEXT("HVAA"), TEXT("QAAM"), TEXT("SAAM"), TEXT("EML"), TEXT("TLS"), TEXT("MPBM"), TEXT("NUKE"), FString()}; return Slot ? Sp : Std; }      // 順序同網頁版 F-14 的 specialWeaponSlots
 TArray<FString> FAzrCombat::Offer(int32 Slot) { TArray<FString> C = Choices(Slot); if (C.Remove(FString())) C.Insert(FString(), 0); return C; }
 FString FAzrCombat::Arm(const FString (&Names)[3], int32 Slot, int32 Dir)
 {
-	const TArray<FString>& C = Choices(Slot); int32 I = C.IndexOfByKey(Names[Slot]); if (I == INDEX_NONE) return C[Slot == 2 ? 1 : 0]; if (!Dir) return C[I];
+	const TArray<FString>& C = Choices(Slot); int32 I = C.IndexOfByKey(Names[Slot]); if (I == INDEX_NONE) return Slot == 1 ? TEXT("QAAM") : C[0]; if (!Dir) return C[I];
 	do I = (I + Dir + C.Num()) % C.Num(); while (Slot && !C[I].IsEmpty() && C[I] == Names[3 - Slot]); return C[I];      // 兩格特殊兵裝不能一樣
 }
 void FAzrCombat::Rearm(UnitLoadout& L) const { const auto S = [](const FString& V) { return std::string(TCHAR_TO_UTF8(*V)); }; L.std = S(Load[0]); L.sp1 = S(Load[1]); L.sp2 = S(Load[2]); }

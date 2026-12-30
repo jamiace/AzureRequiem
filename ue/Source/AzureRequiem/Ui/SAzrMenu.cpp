@@ -508,6 +508,7 @@ void SAzrMenu::Input(double Dt, const FAzrMenuKeys& K)
 	const bool bOk = PadButton(0) || K.bOk, bBack = PadButton(1) || K.bBack || (Now == EAzrPage::Sortie && K.bErase), bAny = PadAny() || K.bAny;
 	if (Now == EAzrPage::Title && Revealed < 0) { if (bAny && !bAnyWas) Reveal(); bAnyWas = bAny; return; } bAnyWas = bAny;
 	const bool bSo = Now == EAzrPage::Sortie || bPick; if (bSo) SortieKeys(K); const double First = !bSo ? .38 : bPick ? .35 : .4, Next = bSo ? (bPick ? .09 : .16) : Now == EAzrPage::Title ? .16 : .13;      // 出擊準備和兵裝清單的連發同網頁版
+	if (Now == EAzrPage::Supply && !bPick) for (const TCHAR C : K.Letters) if (C == TEXT('W') || C == TEXT('S')) Move(C == TEXT('W') ? TEXT("up") : TEXT("down"));      // 補給頁網頁版 W、S 也能上下
 	if (Dir.IsEmpty()) Held.Reset(); else if (Dir != Held) { if (Held != TEXT("x")) { Held = Dir; Hold = First; Move(*Dir); } } else if ((Hold -= Dt) <= 0) { Hold = Next; Move(*Dir, true); }
 	const EAzrPage Was = Now; if (bOk && !bOkWas && T - LastOk > .3) { LastOk = T; bOkWas = true; Confirm(); } if (Now != Was) return; bOkWas = bOk;      // 換頁後要放開再按才算
 	if (bBack && !bBackWas && T - LastBack > .3) { LastBack = T; bBackWas = true; Back(); } if (Now != Was) return; bBackWas = bBack;
