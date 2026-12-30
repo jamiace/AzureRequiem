@@ -26,6 +26,8 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrStage3Detail, Log, All);
 
+static TAutoConsoleVariable<int32> CVarSmokeSpread(TEXT("azr.S3SmokeSpread"), 0, TEXT("會議中心倒了以後的煙：0＝照網頁版從五個定點冒，1＝整片瓦礫都冒、加貼地薄煙（等導演選）"));
+
 namespace
 {
 	const TCHAR* DetailPath = TEXT("/Game/AzrWeather/Stage3/Detail/DA_AzrStage3Detail.DA_AzrStage3Detail");
@@ -51,7 +53,7 @@ namespace { void ForBreak(const TArray<FString>& Args, UWorld* World) { if (AAzr
 
 AAzrStage3Detail::AAzrStage3Detail()
 {
-	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bCanEverTick = true; PrimaryActorTick.TickGroup = TG_PostUpdateWork;      // 等這一格的鏡頭定了才算：切鏡頭那一格，遠近才不會用舊的（近處路燈會變成一大塊）
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
@@ -259,7 +261,16 @@ void AAzrStage3Detail::Tick(float DeltaSeconds)
 		if (Data && !bConfGone && ConfDmg > 0) for (int32 I = 0; I < Data->Fires.Num(); I++)      // 會議中心受損：屋頂一處一處冒灰煙
 		{
 			const FVector4& F = Data->Fires[I]; if (ConfDmg < F.W) continue; const FVector P = Data->ConferenceCm * .01 + FVector(F.X, F.Y, F.Z * (1 - .86 * ConfK));
-			Boom->Sim.bld = true; Boom->Sim.SmokeColumn({P.X, P.Y, P.Z}, Data->FireSize.IsValidIndex(I) ? Data->FireSize[I] : 1.5, DeltaSeconds, FMath::Min(1.0, (ConfDmg - F.W) * 4 + .35), true); Boom->Sim.bld = false;
+			const double Size = Data->FireSize.IsValidIndex(I) ? Data->FireSize[I] : 1.5, Dens = FMath::Min(1.0, (ConfDmg - F.W) * 4 + .35);
+			// 開關（預設關＝照網頁版：一直從五個定點往上冒，倒了以後是幾根圓頭柱子）。開：倒了以後從整片瓦礫裡到處冒、大小不一，再加一層貼著地爬的薄煙【提案，等導演選】
+			const double Sp = CVarSmokeSpread.GetValueOnGameThread() ? ConfK : 0, A = FMath::FRand() * UE_DOUBLE_TWO_PI, Rad = 34 * Sp * FMath::Sqrt(FMath::FRand());
+			Boom->Sim.bld = true; Boom->Sim.SmokeColumn({P.X + Rad * FMath::Cos(A), P.Y + Rad * FMath::Sin(A), FMath::Lerp(P.Z, FMath::Min(P.Z, Data->ConferenceCm.Z * .01 + 2), Sp)}, Size * FMath::Lerp(1.0, FMath::FRandRange(.45, 1.15), Sp), DeltaSeconds, Dens, true);
+			if (Sp > .5 && FMath::FRand() < DeltaSeconds * 3)
+			{
+				const double A2 = FMath::FRand() * UE_DOUBLE_TWO_PI, R2 = 60 * FMath::Sqrt(FMath::FRand()), V2 = FMath::FRandRange(1.0, 4.0);
+				Boom->Sim.Emit(azrw::fx::Smoke, {P.X + R2 * FMath::Cos(A2), P.Y + R2 * FMath::Sin(A2), Data->ConferenceCm.Z * .01 + 3}, {V2 * FMath::Cos(A2), V2 * FMath::Sin(A2) + 2, FMath::FRandRange(.3, 1.2)}, FMath::FRandRange(9.0, 14.0), FMath::FRandRange(8.0, 14.0), FMath::FRandRange(28.0, 46.0), 1, 1, 1, FMath::FRandRange(.16, .32), .2, .12);
+			}
+			Boom->Sim.bld = false;
 		}
 	}
 	DrawChunks();
