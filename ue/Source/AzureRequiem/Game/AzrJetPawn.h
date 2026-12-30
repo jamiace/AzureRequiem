@@ -60,7 +60,9 @@ private:
 	void AimCrash();
 	void PickCrashEye();
 	double DeadWait() const { return Fight == EAzrFight::Battle ? 1e9 : 5; }      // 空戰墜毀＝任務失敗：照網頁版等結尾演完（MissionOver），不在這裡重來
-	void ToTitle();
+	void ToTitle(EAzrPage To);      // 回標題或出擊準備
+	/** 照出擊準備頁選的飛這一趟 */
+	void StartSortie(const FAzrSortie& S);
 	void MissionOver();
 	void CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane::V3& U);
 	/** 墜毀後變黑、重飛後亮回來 */
@@ -74,6 +76,9 @@ private:
 	/** 起飛設定檔（AzrTakeoffFile.h） */
 	void UseTakeoff(const azrw::Takeoff& T);
 	bool ReloadTakeoff();
+	/** 任務的天氣和時刻（網頁版 MISSION_ENV）。傳回值同 ReloadTakeoff */
+	bool MissionSky();
+	int32 MenuSong = -1;      // 標題 7、出擊準備 6；-1＝不歸選單管
 	void LiftStart();
 	void ShowTakeoffNotes();
 	void StartLoad();

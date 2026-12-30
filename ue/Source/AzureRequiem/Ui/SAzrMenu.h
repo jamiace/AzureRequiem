@@ -12,13 +12,16 @@
 #include "Ui/AzrReplayView.h"
 #include "Widgets/SLeafWidget.h"
 
-enum class EAzrPage : uint8 { None, Loading, Title, Pause, Settings, PadTest, Credits, Debrief };
+enum class EAzrPage : uint8 { None, Loading, Title, Pause, Settings, PadTest, Credits, Debrief, Sortie };
 
 /** 選單要遊戲做的事 */
 struct FAzrMenuHost
 {
 	TFunction<void()> Click, Start, Resume, Restart, ToTitle, Quit, Fullscreen, DebugPanel, Freeze, Elsewhere, Range, Battle, AutoFly, StickWizard, Shot, TakeoffFile, TestRumble, TestTriggers, Again, Sortie, Menu;      // Again、Sortie、Menu：戰果報告的再戰、返回編成、主選單
 	TFunction<void(int32 Slot, int32 Dir)> Arm;      // 換標準飛彈（0）、特殊兵裝（1、2）
+	TFunction<void(bool bFree)> Go;      // 出擊準備頁按「出擊」或「自由飛行」；選了什麼在 FSettings
+	TFunction<void()> Carry;      // 換了兵裝：檢查名字
+	TFunction<TArray<FString>(int32 Slot)> Choices;      // 這一格可以帶哪些；空字串＝不掛載
 	TFunction<void()> Changed;      // 設定改了：套用並存檔
 	TFunction<void(double Hour, int32 Weather, double SecPerHour, bool bAuto, bool bAutoWeather, bool bRandom)> Atmosphere;
 };
@@ -26,6 +29,7 @@ struct FAzrMenuHost
 struct FAzrMenuInfo
 {
 	double Seconds = 0, Score = 0, Hour = 12, SecPerHour = 450; int32 Weather = 0; bool bAutoHour = true, bAutoWeather = false, bChangingWeather = false, bFullscreen = false, bFrozen = false, bRange = false, bBattle = false, bAutoFly = false; FString Gpu, Version, PadProblem;
+	FString Op;      // 暫停畫面的任務名稱
 	FString Arms[3];      // 現在帶的標準飛彈、特殊兵裝
 	double LoadPct = 0; FString LoadText = TEXT("正在載入 場景");      // 讀取畫面：0～100、下面那幾行字（用換行分開）
 	azr::ControlInput Input; double LookX = 0, LookY = 0; const std::vector<azr::StickState>* Sticks = nullptr;
@@ -37,7 +41,7 @@ struct FAzrDebrief
 	struct FWing { FString Call, Pilot; bool bAlive = true; int32 Kills = 0; }; TArray<FWing> Wing;
 };
 /** 這一格鍵盤按了什麼；上下左右是按住 */
-struct FAzrMenuKeys { bool bUp = false, bDown = false, bLeft = false, bRight = false, bOk = false, bBack = false, bAny = false, bErase = false; FString Typed; };      // Typed：這一格打的數字和冒號
+struct FAzrMenuKeys { bool bUp = false, bDown = false, bLeft = false, bRight = false, bOk = false, bBack = false, bAny = false, bErase = false, bList = false, bPrev = false, bNext = false, bHome = false, bEnd = false; FString Typed, Letters; };      // Typed：這一格打的數字和冒號；Letters：這一格打的英文字母；bList 以後都是剛按下那一格（Tab、PageUp、PageDown、Home、End）
 
 class SAzrMenu : public SLeafWidget
 {
@@ -82,6 +86,12 @@ private:
 	void PadTest(FPainter& P, TArray<FItem>& Items) const;
 	void Credits(FPainter& P, TArray<FItem>& Items) const;
 	void Debrief(FPainter& P, TArray<FItem>& Items) const; void Rank(FPainter& P, const FString& Id, float X, float Y, float W, float H, float Alpha) const; FBox2f MapRect() const;
+	/** 出擊準備（Ui/AzrSortiePage.cpp）：機體、兵裝、任務三步；bPick 時上面蓋著兵裝清單 */
+	void Sortie(FPainter& P, TArray<FItem>& Items) const; void PickList(FPainter& P, TArray<FItem>& Items) const;
+	void SortieMove(int32 Dx, int32 Dy); void SortieOk(); void SortieBack(); void SortieKeys(const FAzrMenuKeys& K); void SortieReset(); void SortieHover();
+	void SortieStep(int32 To, int32 ToRow); void SortieChange(int32 D); void SortieTool(int32 I); void SortieGo(bool bFree); void PickOpen(int32 Slot); void PickTake(int32 I); void PickTo(int32 I);
+	struct FPickItem { FString Id, Label, Sub, Group, Desc; FBox2f R; }; TArray<FPickItem> PickItems(int32 Slot, float* Top = nullptr, float* Height = nullptr) const;
+	int32 SStep = 0, SRow = 0, STool = 0, PickAt = 0; bool bPick = false, bMoreWas[3] = {true, true, true};
 	FAzrReplayView Replay; FAzrDebrief Report; bool bReportOpen = false;
 	/** 按鈕、開關、滑桿……：畫出來並登記成可以選的項目 */
 	void Button(FPainter& P, TArray<FItem>& Items, const FString& Id, float X, float Y, float W, float H, const FString& Text, float Px, int32 Look, TFunction<void()> Act, bool bPrimary = false) const;
