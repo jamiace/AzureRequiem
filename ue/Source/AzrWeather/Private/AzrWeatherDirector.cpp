@@ -573,17 +573,19 @@ void AAzrWeatherDirector::Tick(float DeltaSeconds)
 	// 照原樣搬回來的舊陰雨天：空氣、最後調色、曝光也照當時的參數（和晴天、日落共用的那套不跑）；換進、換出都整組重設一次
 	const bool bGrey = bSun && SkySet >= azrw::kOldGreySky; const int32 Look = bGrey ? SkySet : 0; const bool bSunSwitched = bSun != bTrueSunWas || Look != GreyLook;
 	bTrueSunWas = bSun; bOldGrey = bGrey;
-	if (Look != GreyLook)
+	// 在這種天氣裡重新開始、或從選單換天氣，外面會把整組參數重設，畫面會變成晴天的光配陰雨的雲：天氣種類不是我們設的那個，就當成重設過，再換進來一次
+	const bool bGreyLost = Look != 0 && Look == GreyLook && Target().I(P::WeatherType) != GreyWeather;
+	if (Look != GreyLook || bGreyLost)
 	{
 		// 換進來：雲以外的參數（曝光、調色、雨、空氣、浪）換成當時的，原本的記著；換出去：還原。時間、地點照玩家的。這幾份天空沒有上層雲，那張圖放的是雲底的細紋理，所以上層雲要關
 		struct FRow { int32 Sky; P Key; double V; }; static const FRow Rows[] = {
 #include "AzrOldGreyLooks.inc"
 		};
-		if (GreyLook == 0) GreySaved = Target();
+		if (GreyLook == 0 || bGreyLost) GreySaved = Target();
 		azrw::Params N = Target(); int32 Set = 0;
 		for (const FRow& R : Rows) if (R.Sky == GreyLook) N[R.Key] = GreySaved[R.Key];
 		for (const FRow& R : Rows) if (R.Sky == Look) { N[R.Key] = R.V; Set++; }
-		SetAllParams(N, true); GreyLook = Look;
+		SetAllParams(N, true); GreyLook = Look; GreyWeather = Target().I(P::WeatherType);
 		if (bGrey) { if (OrigCloudHigh < 0) OrigCloudHigh = CVarCloudHigh.GetValueOnGameThread(); CVarCloudHigh->Set(0, ECVF_SetByConsole); }      // 要用主控台的權限：啟動時、主控台設過的值，程式的權限蓋不掉
 		else if (OrigCloudHigh >= 0) { CVarCloudHigh->Set(OrigCloudHigh, ECVF_SetByConsole); OrigCloudHigh = -1; }
 		UE_LOG(LogAzrWeather, Display, TEXT("以前的陰雨天：換成第 %d 份的參數 %d 個（0＝還原成原本的）"), Look, Set);

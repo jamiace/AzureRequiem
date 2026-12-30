@@ -382,7 +382,7 @@ private:
 	int32 LastLightRate = 0;      // azr.LightRate 上次套用的值
 	float LastDusk = 0.f, LastDuskGrow = -1.f;
 
-	azrw::Params Slots[2], GreySaved; int32 GreyLook = 0, OrigCloudHigh = -1;      // 以前的陰雨天：現在套的是第幾份的參數（0＝沒有）、換進來以前的參數
+	azrw::Params Slots[2], GreySaved; int32 GreyLook = 0, GreyWeather = 0, OrigCloudHigh = -1;      // 以前的陰雨天：現在套的是第幾份的參數（0＝沒有）、換進來以前的參數
 	int32 ActiveSlot = 0;
 	azrw::Params AppliedParams;
 	azrw::Params BaseApplied;          // 還沒蓋上會變的天空的值（換天氣從這裡開始內插，不從天空表的走向開始轉）
