@@ -224,7 +224,7 @@ void FAzrReplayView::Paint(const FGeometry& Geo, FSlateWindowElementList& Out, i
 	int32 N = 0; for (size_t I = Rec->kills.size(); I-- > 0 && N < 5;)
 	{
 		const RecKill& Kl = Rec->kills[I]; if (Kl.t > T) continue; const FColor C = Kl.byPlayer ? FColor(0xf4, 0xff, 0xf8) : Kl.victimSide == "enemy" ? FColor(0xff, 0x8a, 0x96) : FColor(0x7f, 0xd2, 0xff);
-		Text(Clock(Kl.t) + TEXT("  ") + (Kl.killerLabel.empty() ? FString() : Up(Kl.killerLabel) + TEXT(" ▸ ")) + Up(Kl.victimLabel) + TEXT("  DESTROYED"), FVector2f(30, Z.Y - (30 + N * 19)), 13, C, .45 + .55 * FMath::Max(0.0, 1 - (T - Kl.t) / 20)); N++;
+		Text(Clock(Kl.t) + TEXT("  ") + (Kl.killerLabel.empty() ? FString() : Up(Kl.killerLabel) + TEXT(" ▶ ")) + Up(Kl.victimLabel) + TEXT("  DESTROYED"), FVector2f(30, Z.Y - (30 + N * 19)), 13, C, .45 + .55 * FMath::Max(0.0, 1 - (T - Kl.t) / 20)); N++;
 	}
 	for (const TFunction<void()>& F : Texts) F(); L += 2; Out.PopClip();
 }
