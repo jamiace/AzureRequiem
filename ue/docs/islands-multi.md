@@ -1,0 +1,27 @@
+# 一關好幾座島（2026-12-30）
+
+- 關卡裡只放一個 `AAzrIslandActor`（主島，那一關最大的）；開場建好後由它生出同一關其他的島（`Lead`、`Mates`）。第一關 7 座、第二關 6 座，中心、大小照網頁版 `islandData.ts`、`islandData_d02.ts`（`azr::ground::Islands(關)`）。
+- 要島的東西一律問 `AAzrIslandActor::Find(World)`（主島），不要自己 TActorIterator：會拿到別座島。
+  - `LandHeightM(北, 東)`：所有島取最大。飛機撞地、敵機、飛彈、雷達、地面砲都走 `AAzrJetPawn::GroundAt` → 這裡，和看到的岩面是同一份高度檔。
+  - `UseMap(1／2)`：換關的島（影子、岸邊、倒影、樹都重建），其他數字＝沒有島。要好幾秒，只能在讀取畫面後面叫，叫完等海面和影子圖更新一格再開畫面。`GetSerial()` 變了＝島換過。
+- 影子圖、岸邊距離場、倒影山高表：全部的島拼成一張；主島的那塊和以前一樣大，其他島邊長一半。著色器用 `ShoreBox.w`（幾座島）> 1.5 走拼圖。
+- 核爆、雲影：`AzrIsleCloudMap` 只有一份，跟著離鏡頭（有核爆時離爆心）最近的島。
+- 已知限制：雲底被島照亮的反光只算主島；`azr.IsleAmbient`（預設關）的圖只有主島。
+
+## 檔案
+| 誰 | 岩面 `/Game/AzrWeather/Ground/Rock/` | 高度檔 `Content/AzrWeather/Ground/` |
+|---|---|---|
+| 第一關主島 | `SM_AzrRock_00` | `rock_height.bin` |
+| 其他 | `SM_AzrRock_D01_1_00`～`_6_`、`SM_AzrRock_D02_0_00`～`_5_` | `rock_height_D01_1.bin`… |
+
+第二關原始高度：`islands.bin` 旁邊的 `islands_soft_d02.bin`，沒有才用 `islands_d02.bin`。
+
+## 重做
+1. `python3 tools/ue/island_rock.py <輸出>/D01_1 <islands_soft.bin> D01:1`（第二關 `<islands_soft_d02.bin> D02:0`），一座 15 秒～3 分鐘。
+2. `AZR_ROCK_DIR=<輸出> AZR_ROCK_LIST=D01:1`，跑 `ue/Scripts/save_rock_tiles.py`。一座一次（記憶體）。
+3. 用到 `AzrIsleShadow.ush`、`AzrOceanV2.ush` 的材質要重建：`AZR_GROUND_ONLY=ocean_v2` 的 `build_ground_content.py`、`AZR_ISLE_ONLY=materials` 的 `build_island_real.py`。**沒重建會照舊只認得一座島**。
+
+## 核對
+- `sh tools/ue/ocean_perf/isle_atlas_check.sh <暫存> <高度檔> 1`（第二關 `2`）：拼圖和每座島各一張逐點比，約 20 秒。
+- 遊戲裡 `azr.IslandCheck`：每座島岩面的每個頂點和 `LandHeightM` 比，寫進記錄；`azr.IslandUse 2`：直接換成第二關的島。
+- 雲端沒有 Nanite：匯入時加 `AZR_ROCK_PLAIN=1`（只給雲端拍圖），開遊戲加 `azr.Isles=2`、`azr.IsleTreePaint=2`。
