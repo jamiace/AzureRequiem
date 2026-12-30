@@ -83,7 +83,7 @@ void FAzrCombat::Reset(EAzrFight InMode)
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->ClearCloudNukes();
 	if (R.settings.mission == "D03") Stage3.Open(World); else Stage3.Close();      // 要在建 Sim 之前：艦艇、防空的高度當場就讀
 	Sim = MakeUnique<azr::sim::Sim>(R); Tester = MakeShared<TestPilot>(); Sim->empLate = true; if (Sim->m3) Sim->m3->keepAbove = Sim->m3->stepOnce = true; Hastur.Reset(*Sim); bHasturJump = false; if (Sim->s2 && Sky.IsValid()) for (const auto& K : {std::pair<const TCHAR*, int32>{TEXT("UAV"), 22}, {TEXT("SF37"), 1}, {TEXT("Su-30"), 6}, {TEXT("Su-35"), 6}}) if (!Sky->Reserve(K.first, K.second)) UE_LOG(LogTemp, Warning, TEXT("沒有這種飛機的模型：%s"), K.first);      // 第二關的無人機、RAVEN 1 和自己那兩波護航機：開場先做好（多兩架給還在往下掉的）
-	bAnzuJump = false; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
+	bAnzuJump = false; AnzuPut = 0; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
 	Sim->flyPlayer = [this](Aircraft& A, double) { if (Fly) A.state.fromCore(*Fly); }; if (bBattle && MissionStore::loaded()) { Radio = MakeUnique<azr::sim::Radio>(RadioSet); Radio->audio = Talker.HasPack() ? &Talker : nullptr; }
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrGod"))) Sim->cheats.noDamage = true;      // 測試用：打不死，才測得到打贏的結尾
 	if (Units.IsValid()) Units->Begin(*Sim); if (!bRange) { Tune.Reset(); return; }
@@ -196,10 +196,17 @@ double FAzrCombat::White() const { AAzrWeatherDirector* W = AAzrWeatherDirector:
 static TAutoConsoleVariable<FString> CVarHasturFx(TEXT("azr.HasturFx"), TEXT(""), TEXT("測試用：和 -AzrHasturFx= 一樣，遊戲開著也能換（none＝都不開）"));
 static TAutoConsoleVariable<FString> CVarAnzuStage(TEXT("azr.AnzuStage"), TEXT(""), TEXT("測試用：第二關開始 6 秒後跳到哪一段：search、reveal、1～4、end；nocine+3＝不看現身演出，nocine+4+end＝第四階段打下來"));
 static TAutoConsoleVariable<FString> CVarAnzuKill(TEXT("azr.AnzuKill"), TEXT(""), TEXT("測試用：這幾個部件當作已經打掉，例：3+7"));
+static TAutoConsoleVariable<FString> CVarAnzuPut(TEXT("azr.AnzuPut"), TEXT(""), TEXT("測試拍攝用：第幾秒,往北,往東,往上（離 ANZU 幾公尺）,機頭方位幾度：那一刻把玩家搬過去，ANZU 馬上開始充能（要先跳到第三階段）。寫在 -ExecCmds 時逗號改用冒號。不用等戰況走到"));
 void FAzrCombat::AnzuTest()
 {
 	if (!Sim->s2) return; StingrayDirector& S = *Sim->s2; const FString Go = CVarAnzuStage.GetValueOnGameThread(), Kill = CVarAnzuKill.GetValueOnGameThread();
 	if (!bAnzuJump && Sim->time > 6) { bAnzuJump = true; TArray<FString> To; Go.ParseIntoArray(To, TEXT("+")); if (To.Num() && To[0] == TEXT("nocine")) { S.decloaks = 1; To.RemoveAt(0); } for (const FString& Q : To) S.debugStage(TCHAR_TO_UTF8(*Q)); TArray<FString> K; Kill.ParseIntoArray(K, TEXT("+")); for (const FString& Q : K) { const int32 N = FCString::Atoi(*Q); if (N > 0 && N < int32(S.parts.size())) { S.parts[N]->alive = false; S.parts[N]->hp = 0; } } }
+	TArray<FString> Put; CVarAnzuPut.GetValueOnGameThread().Replace(TEXT(":"), TEXT(",")).ParseIntoArray(Put, TEXT(","));
+	if (Put.Num() == 5 && bAnzuJump && AnzuPut < 2 && Sim->time > FCString::Atod(*Put[0]))
+	{
+		if (AnzuPut == 0) { AnzuPut = 1; auto& P = Sim->player->state; P.pos.copy(S.pos); P.pos.x += FCString::Atod(*Put[2]); P.pos.y += FCString::Atod(*Put[3]); P.pos.z -= FCString::Atod(*Put[1]); P.setHeading(FCString::Atod(*Put[4])); P.speed = 270; P.vel.copy(P.fwd).multiplyScalar(270); P.pitchRate = P.rollRate = P.yawRate = 0; Sim->player->prevVel.copy(P.vel); Paths.Reset(); bMoved = true; }
+		S.beam.shots = FMath::Max(S.beam.shots, 1); if (S.beam.charge > 0) AnzuPut = 2; else if (S.seq != "charge") { S.seq = "post"; S.seqT = 0; }      // 每次現身有一半機會充能：擲到為止。第一發會等台詞講完、瞄在僚機旁邊，所以當作已經開過一發
+	}
 	if (Go.Len() && FMath::Fmod(Sim->time, 2) < 1 / 60.) UE_LOG(LogTemp, Display, TEXT("ANZU %.1f 秒：%s %s，北 %.0f 東 %.0f 高 %.0f，匿蹤 %.2f，充能 %.2f，開火 %d，墜落 %.1f，離我 %.0f m、偏機頭 %.0f 度"), Sim->time, UTF8_TO_TCHAR(S.stage.c_str()), UTF8_TO_TCHAR(S.sub.c_str()), -S.pos.z, S.pos.x, S.pos.y, S.cloakK, S.beam.charge, int32(S.beam.firing), S.crashT, S.pos.distanceTo(Sim->player->pos()), FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(azr::sim::Vector3().subVectors(S.pos, Sim->player->pos()).normalize().dot(Sim->player->state.fwd), -1.0, 1.0))));
 }
 

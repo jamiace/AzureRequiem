@@ -31,14 +31,19 @@ public:
     dt = clamp(s.time - was, 1e-3, 0.1); was = s.time; sim = &s; ac = &a; if (!s.s2 || !s.s2->hull || s.cine() || s.s2->sinking) return;
     const StingrayDirector& z = *s.s2; Vector3 to; to.subVectors(z.pos, a.pos()).addScaledVector(z.fwd, -Keep); to.y += Up * Keep; const double ahead = to.dot(z.fwd);
     Vector3 aim(to); aim.addScaledVector(z.vel, clamp(to.length() / 150, 5, 12));
-    // azr.AnzuFaceBeam：充能到開火後 12 秒，機頭轉去看光束上離 ANZU 幾公尺的地方，像真的玩家會看的方向（不然光束常常往畫面外射）
-    if (Beam > 0) { if (z.beam.charge > .05 || z.beam.firing) seeUntil = s.time + 12; if (s.time < seeUntil && s.time > seeUntil - 13) { aim.subVectors(z.pos, a.pos()).addScaledVector(z.beam.dir, Beam); aim.y -= .06 * aim.length(); aim.normalize();
-      const double off = Off(aim), k = off > .15 ? .15 / off : 1; Vector3 f(a.state.fwd); f.multiplyScalar(1 - k).addScaledVector(aim, k); aim.copy(f); } }      // 慢慢轉過去，不側翻
+    // azr.AnzuFaceBeam：充能到開火後 12 秒看光束。正的＝機頭慢慢轉去看光束上離 ANZU 幾公尺的地方；負的＝充能時就掉頭平飛離開 ANZU、偏開這麼多度，光束從背後過來、打進前面的雲
+    if (Beam != 0) { if (z.beam.charge > .05 || z.beam.firing) seeUntil = s.time + 12;
+      if (s.time < seeUntil && s.time > seeUntil - 13) { 
+        if (Beam > 0) { aim.subVectors(z.pos, a.pos()).addScaledVector(z.beam.dir, Beam); aim.y -= .06 * aim.length(); }
+        else { if (s.time < firedAt) firedAt = -99; if (z.beam.firing && s.time > firedAt + 6) firedAt = s.time;
+          // 開火前偏左 |Beam| 度，開火後慢慢轉回來和光束平行：光束就在右前方，不會被自己的飛機擋住
+          const bool Shot = s.time - firedAt < 14; aim.subVectors(a.pos(), z.pos); if (Shot) aim.copy(z.beam.dir); aim.y = 0; aim.normalize(); const double q = (Shot ? 0. : -Beam) * DEG, c = std::cos(q), d = std::sin(q), x = aim.x; aim.x = x * c + aim.z * d; aim.z = -x * d + aim.z * c; aim.y = -.05; }
+        aim.normalize(); const double off = Off(aim), most = Beam < 0 ? (s.time - firedAt < 14 ? .12 : 9) : .05, k = off > most ? most / off : 1; Vector3 f(a.state.fwd); f.multiplyScalar(1 - k).addScaledVector(aim, k); aim.copy(f); } }      // 慢慢轉過去，不側翻
     Steer(aim.normalize(), true); Speed(z.vel.length() + clamp(ahead / 8, -60, 200));
   }
 
 private:
-  Sim* sim = nullptr; Aircraft* ac = nullptr; double was = 0, dt = 1. / 60, sP = 0, sR = 0, sY = 0, thr = .5, shotAt = -9, seeUntil = -99; int leg = 0;
+  Sim* sim = nullptr; Aircraft* ac = nullptr; double was = 0, dt = 1. / 60, sP = 0, sR = 0, sY = 0, thr = .5, shotAt = -9, seeUntil = -99, firedAt = -99; int leg = 0;
 
   double Off(const Vector3& dir) const { return jsm::acos(clamp(dir.dot(ac->state.fwd), -1, 1)); }
   static double Smooth(double x) { return smooth01(x); }
