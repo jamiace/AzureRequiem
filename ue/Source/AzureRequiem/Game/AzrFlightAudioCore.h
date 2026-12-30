@@ -37,7 +37,7 @@ struct Bank
 };
 
 /** 這一刻的飛行狀態（網頁版 AudioState 裡飛行用得到的） */
-struct State { bool active = false, ab = false, highG = false, stall = false, pullUp = false; bool gun = false, laser = false, locking = false, locked = false, missile = false; double missileDist = 1e9, jetDist = 1e9, jetClosing = 0, jetPan = 0, gunVol = 1.6 /* 自己的機砲，設定頁 */; double throttle = 0, abLevel = 0, speed = 0 /* 佔這個高度極速的幾成 */, g = 1, volume = 1, flight = .2 /* 設定的飛行音量預設值 */; uint32_t booms = 0, crashes = 0, bumps = 0, clicks = 0, cuts = 0; double sfx = 1, intro = 1 /* 起飛漸大、結束漸小：只乘在無線電上，別的已經乘進 volume */; /* 累計次數，變多就播一次；bumps＝撞地彈回、clicks＝選單；sfx＝設定的戰鬥音效音量 */ };
+struct State { bool active = false, ab = false, highG = false, stall = false, pullUp = false; bool gun = false, laser = false, locking = false, locked = false, missile = false; double missileDist = 1e9, jetDist = 1e9, jetClosing = 0, jetPan = 0, gunVol = 1.6 /* 自己的機砲，設定頁 */; double throttle = 0, abLevel = 0, speed = 0 /* 佔這個高度極速的幾成 */, g = 1, volume = 1, flight = .2 /* 設定的飛行音量預設值 */; uint32_t booms = 0, crashes = 0, bumps = 0, clicks = 0, cuts = 0; double deaf = 1, damp = 0; /* 第三關 Hastur 的聲音干擾：全部的音量、只有音效變悶幾成 */ double sfx = 1, intro = 1 /* 起飛漸大、結束漸小：只乘在無線電上，別的已經乘進 volume */; /* 累計次數，變多就播一次；bumps＝撞地彈回、clicks＝選單；sfx＝設定的戰鬥音效音量 */ };
 
 /** 瀏覽器的壓縮器（Blink DynamicsCompressorKernel）：門檻 −20、膝 18、比例 3.5、6 毫秒、.28 秒，含自動補償音量；前視 6 毫秒 */
 class Compressor
@@ -201,6 +201,12 @@ private:
 	/** 瀏覽器的 StereoPannerNode：單聲道等功率，雙聲道把一邊搬到另一邊 */
 	static void Pan(double& a, double& b, double p, int ch) { constexpr double H = 1.5707963267948966; if (ch == 1) { const double w = (p + 1) / 2 * H; b = a * std::sin(w); a *= std::cos(w); } else if (p <= 0) { const double w = (p + 1) * H; a += b * std::cos(w); b *= std::sin(w); } else { const double w = p * H; b += a * std::sin(w); a *= std::cos(w); } }
 	static double At(const Clip& c, double pos, int ch, bool wrap) { const int n = c.Frames(), i = int(pos), j = i + 1 < n ? i + 1 : wrap ? 0 : i; if (i >= n) return 0; const int k = std::min(ch, c.ch - 1); const double a = c.d[size_t(i) * c.ch + k], b = c.d[size_t(j) * c.ch + k]; return (a + (b - a) * (pos - i)) / 32768; }
+	/** 音效變悶（Audio.ts setDampen）：低通 20,000 → 350 Hz、音量降到 15%，.08 秒跟上 */
+	void Dampen(double want)
+	{
+		dampF += (20000 * std::pow(350 / 20000., want) - dampF) * (1 - std::exp(-32 / (SR * .08))); dampG += (1 - .85 * want - dampG) * (1 - std::exp(-32 / (SR * .08))); muffled = want > 0 || dampG < .999; if (!muffled) return;
+		const double w = 2 * 3.141592653589793 * std::min(dampF, SR * .49) / SR, cs = std::cos(w), al = std::sin(w) / (2 * std::pow(10, .5 / 20)), a0 = 1 + al; dampB[0] = (1 - cs) / 2 / a0; dampB[1] = -2 * cs / a0; dampB[2] = (1 - al) / a0;
+	}
 	void Block(const State& s, float* out, int n)
 	{
 		for (int f = 0; f < n; f++)
@@ -230,14 +236,17 @@ private:
 				if (q.swell) { const double u = q.pos / c.Frames(), g = std::min(1.0, u / .06) * std::min(1.0, (1 - u) / .5); a *= g; b *= g; }
 				a *= q.gain; b *= q.gain; if (q.panned) Pan(a, b, q.pan, c.ch); x[0] += a; x[1] += b;
 			}
+			if (f % 32 == 0) Dampen(s.damp);
+			if (muffled) for (int ch = 0; ch < 2; ch++) { const double in = x[ch], y = dampB[0] * in + dampZ[ch][0]; dampZ[ch][0] = 2 * dampB[0] * in - dampB[1] * y + dampZ[ch][1]; dampZ[ch][1] = dampB[0] * in - dampB[2] * y; x[ch] = y * dampG; }      // 無線電不受影響
 			double say = 0, hiss = 0; radio.Next(say, hiss);
 			for (int ch = 0; ch < 2; ch++) { const double in = x[ch] * s.volume + hiss * s.intro, y = B[0] * in + z[ch][0]; z[ch][0] = B[1] * in - B[3] * y + z[ch][1]; z[ch][1] = B[2] * in - B[4] * y; x[ch] = y + say * s.intro; }
-			Comp.Run(x[0], x[1]); out[2 * f] = float(x[0]); out[2 * f + 1] = float(x[1]);      // 不在這裡切平：最後一起在 AzrFlightSound 圓圓地壓住
+			Comp.Run(x[0], x[1]); deafNow += (s.deaf - deafNow) * (1 - std::exp(-1 / (SR * .012))); out[2 * f] = float(x[0] * deafNow); out[2 * f + 1] = float(x[1] * deafNow);      // 不在這裡切平：最後一起在 AzrFlightSound 圓圓地壓住
 		}
 		v.erase(std::remove_if(v.begin(), v.end(), [this](const Voice& q) { return q.pos >= bank.c[q.slot].Frames(); }), v.end());
 	}
 	Compressor Comp; std::vector<Voice> v; double SR = 48000, B[5] = {1, 0, 0, 0, 0}, z[2][2] = {}, kg[3] = {}, kr[3] = {}, t = 100, boomT = 0, abOff = 0, abKick = 0, voiceT = 0, stallT = 0; uint32_t booms = 0, crashes = 0, bumps = 0, clicks = 0, cuts = 0, seed = 1; bool abPrev = false;
 	Loop more[7]; double panT = 0, panNow = 0, tlsPos = 0, tlsNow = 0, tlsGo = 0, tlsTo = 0, burstT = 0; bool gunWas = false, tlsWas = false;
+	double deafNow = 1, dampF = 20000, dampG = 1, dampB[3] = {1, 0, 0}, dampZ[2][2] = {}; bool muffled = false;
 };
 
 /** 最後一道：太大聲（核爆）時先看到 2 毫秒後的峰值，把音量整個平順地拉低再送出去，波形不變、不會破。以前是把超過的部分壓扁，核爆疊到 1.4 倍時整段都是壓扁的波（ROG 12-29 錄到一萬多個頂到上限的取樣）。上限 .89【提案】 */

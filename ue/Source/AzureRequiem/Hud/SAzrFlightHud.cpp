@@ -18,11 +18,11 @@ namespace
 //   List 以後是打靶場的字（main.ts drawRangeHud）和中央橫條；深綠字沒有光暈
 const FColor CoreColor[] = {FColor(0x86, 0xff, 0xb4), FColor(0xff, 0xd8, 0x66), FColor(0xff, 0x4d, 0x5e), FColor(0xf2, 0xff, 0xf7), FColor(0xff, 0x6f, 0x86), FColor(0x55, 0xd4, 0xff), FColor(134, 255, 180), FColor(255, 255, 255), FColor(200, 255, 220), FColor(90, 255, 150), FColor(255, 70, 100), FColor(8, 40, 22),
 	FColor(2, 20, 11), FColor(70, 220, 130), FColor(110, 255, 170), FColor(120, 255, 170), FColor(255, 77, 94), FColor(120, 205, 255), FColor(255, 95, 105), FColor(160, 170, 175),
-	FColor(255, 66, 52), FColor(242, 255, 247), FColor(0, 0, 0), FColor(232, 185, 92), FColor(216, 38, 44), FColor(185, 190, 196), FColor(241, 230, 214), FColor(244, 241, 236), FColor(238, 240, 242), FColor(244, 246, 248), FColor(4, 8, 14)};      // 第二行：雷達底、島、島的線、格線、作戰區邊界、任務成功、失敗、墜落的僚機
+	FColor(255, 66, 52), FColor(242, 255, 247), FColor(0, 0, 0), FColor(232, 185, 92), FColor(216, 38, 44), FColor(185, 190, 196), FColor(241, 230, 214), FColor(244, 241, 236), FColor(238, 240, 242), FColor(244, 246, 248), FColor(4, 8, 14), FColor(0xff, 0xcf, 0x4a)};      // 第二行：雷達底、島、島的線、格線、作戰區邊界、任務成功、失敗、墜落的僚機
 constexpr float CoreAlpha[] = {1, 1, 1, 1, 1, 1, .5f, .72f, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, .55f, 1, .82f, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 const FColor HaloColor[] = {FColor(50, 255, 140), FColor(255, 200, 60), FColor(255, 70, 100), FColor(190, 255, 225), FColor(255, 70, 100), FColor(70, 200, 255), FColor(50, 255, 140), FColor(255, 255, 255), FColor(50, 255, 140), FColor(50, 255, 140), FColor(255, 70, 100), FColor(8, 40, 22),
-	FColor(2, 20, 11), FColor(70, 220, 130), FColor(110, 255, 170), FColor(50, 255, 140), FColor(255, 77, 94), FColor(120, 205, 255), FColor(255, 95, 105), FColor(50, 255, 140), FColor(255, 255, 255), FColor(50, 255, 140), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0)};
-constexpr float HaloAlpha[] = {.24f, .24f, .26f, .22f, .26f, .34f, .24f, .14f, .24f, .24f, .26f, 0, 0, 0, 0, .24f, 0, 0, 0, .24f, .55f, .24f, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+	FColor(2, 20, 11), FColor(70, 220, 130), FColor(110, 255, 170), FColor(50, 255, 140), FColor(255, 77, 94), FColor(120, 205, 255), FColor(255, 95, 105), FColor(50, 255, 140), FColor(255, 255, 255), FColor(50, 255, 140), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(255, 200, 60)};
+constexpr float HaloAlpha[] = {.24f, .24f, .26f, .22f, .26f, .34f, .24f, .14f, .24f, .24f, .26f, 0, 0, 0, 0, .24f, 0, 0, 0, .24f, .55f, .24f, 0, 0, 0, 0, 0, 0, 0, 0, 0, .24f};
 static_assert(UE_ARRAY_COUNT(CoreColor) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(HaloColor) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(CoreAlpha) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(HaloAlpha) == int32(azr::HudColor::Count));
 constexpr float HaloWidth = 4.5f, TextHalo = 5.5f;      // 光暈比線寬多少；字的光暈描邊多粗（一半在字外面）
 constexpr float GlowBlur[] = {9, 4};      // 發光：抄網頁版 textGlow()，同色模糊兩層，寬 9 和 4
@@ -270,6 +270,8 @@ int32 SAzrFlightHud::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlate
 		Make("ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789%", 25, azr::HudColor::BandText); Make("0123456789 READYSTHIPMCF.s×", 15, azr::HudColor::List); Make("HITS 0123456789", 20, azr::HudColor::Hud);
 		Make("MISSILE ALERT", 30, azr::HudColor::Alert); Make("WARNING", 28, azr::HudColor::Alert); Make("CRITICAL", 22, azr::HudColor::Alert); Make("OUT OF AREA 0123456789", 24, azr::HudColor::Alert); Make("RETURN TO COMBAT AREA", 22, azr::HudColor::Warn);
 		Make("TIME: SCORE TARGET <> + 0123456789 ABDFHJKLNPQUVWXYZ-", 26, azr::HudColor::Hud); Make("NESWADCFTOYRMBPI 0123456789:", 18, azr::HudColor::Hud); Make("NESW", 22, azr::HudColor::Hud); Make("0123456789 AREMP", 18, azr::HudColor::Dim); Make("MISSION ACCOMPLISHED FAILED", 25, azr::HudColor::White);
+		for (const double Px : {15., 16., 19., 20., 22., 32., 36.}) { Make("YELOWSIGHKPNATURTC 0123456789:.%/", Px, azr::HudColor::Sigh); Make("0123456789./ TARGELOSFIHDNY", Px, azr::HudColor::Alert); }      // 第三關
+		Make("FRIENDLY FIRE DEFENSES COMPROMISED IFF UNRELIABLE CHECK", 17, azr::HudColor::Alert); Make("SENSORY ATTACK", 28, azr::HudColor::Alert); Make("SENSOR DAMAGE CONTACT JUMP", 24, azr::HudColor::Warn); Make("CENTER INTEGRITY EVAC DONE 0123456789%", 16, azr::HudColor::Friend);
 		Make(TCHAR_TO_UTF8(TEXT("晴多雲海陰雨雷霧超級好天氣")), 18, azr::HudColor::Hud); Make("DAMAGE COCKPITFUSELAGEWINGTAILPROXIMITYBURSTDIRECTHIT熱焰彈誘開了來襲飛彈", 22, azr::HudColor::White);
 	}
 	if (List.Empty()) return Layer;
@@ -280,5 +282,7 @@ int32 SAzrFlightHud::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlate
 		Out.PushClip(FSlateClippingZone(G.ToPaintGeometry(FVector2f(float(R.x1 - R.x0) * K, float(R.y1 - R.y0) * K), FSlateLayoutTransform(FVector2f(float(R.x0) * K, float(R.y0) * K)))));
 		Layer = PaintList(G, Out, Layer + 1, R.list, K); Out.PopClip();
 	}
-	return PaintList(G, Out, Layer + 1, List, K);
+	Layer = PaintList(G, Out, Layer + 1, List, K);
+	if (List.veil > 0) FSlateDrawElement::MakeBox(Out, ++Layer, G.ToPaintGeometry(), Solid, ESlateDrawEffect::None, FLinearColor(0, 0, 0, float(List.veil)));      // 第三關的全盲：連抬頭顯示一起蓋掉
+	return Layer;
 }

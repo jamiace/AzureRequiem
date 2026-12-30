@@ -24,7 +24,7 @@ inline const PoolDef& Def(int K) { static const PoolDef D[KindCount] = {{18000, 
 
 struct Puff { P3 p, v, ax; float r0, g0, b0, a0, r, g, b, a = 0; double life, maxLife, s0, s1, size, drag, rise, rot, spin, cell; uint32_t serial; };      // ax：飛彈尾煙的走向（單位向量），其他是 0
 struct Spark { P3 p, v; double life, maxLife; };
-struct Wave { P3 p; double t = 0, life = 1, size = 1, r0 = 0, rv = 0, amp = 1; bool follow = false, full = false; };      // full：不是爆炸（音爆），強度不打對折
+struct Wave { P3 p; double t = 0, life = 1, size = 1, r0 = 0, rv = 0, amp = 1; bool follow = false, full = false; int tag = 0; };      // full：不是爆炸（音爆），強度不打對折。tag：圓心由外面每格搬（Hastur 的脈衝跟著它走）
 
 class Sim
 {
@@ -67,24 +67,27 @@ public:
 		size_t Best = 0; double BR = 1e9; for (int i = 0; i < 32; i++) { const size_t J = (cursor + i) % A.size(); const double T = A[J].life / std::max(1e-6, A[J].maxLife); if (T < BR) { BR = T; Best = J; } } cursor += 32; A[Best] = q;      // 池滿：蓋掉快淡完的那一顆
 	}
 
-	/** Effects.ts explosion(pos, size)。size 已經乘過倍率（自機、撞地 × 3＝COMMON.boomAircraft） */
-	void Explosion(P3 pos, double size)
+	/** Effects.ts explosion(pos, size)。size 已經乘過倍率（自機、撞地 × 3＝COMMON.boomAircraft）
+	 *  bld：1＝打在建築上（煙改淺灰、中灰，火光照舊），2＝建築倒塌（煙再散開、再淡一點）；網頁的 bldSmoke、softSmoke */
+	void Explosion(P3 pos, double size, int bld = 0)
 	{
+		const bool Bs = bld > 0, Soft = bld == 2; const double Fr = Bs ? 3 : 1;      // Fr：給著色器的旗標（bldSmoke.ts FLIP_GREY.FLAG）
 		const double S = std::max(.3, size), Gy = std::max(0.0, ground(pos.x, pos.y)), LifeK = .85 + .15 * std::min(2.0, S); const bool Gr = pos.z - Gy < 30, Sea = Gy <= .5;
 		Emit(Fire, pos, {}, .09, 70 * S, 120 * S, 1, .95, .85, 1, 0);      // 閃光
 		const P3 Base = Gr ? P3{pos.x, pos.y, Gy + 20 * S} : pos;
 		Emit(FireBall, Base, {0, 0, Gr ? 4.0 : 0.0}, .55 * LifeK, 18 * S, 44 * S, 1, 1, 1, 1, 2, 0);
-		Emit(ExBig, Base, {0, 0, Gr ? 6.0 : 1.5}, 2.6 * LifeK, (Gr ? 40 : 34) * S, (Gr ? 92 : 80) * S, 1, 1, 1, 1, 1.2, Gr ? 3 : .8);
-		if (Gr) Emit(ExBig, {pos.x, pos.y, Gy + 30 * S}, {0, 0, 9 * S}, 2.8 * LifeK, 26 * S, 80 * S, 1, 1, 1, .9, .9, 3, R(.05, .1));      // 往上衝的第二團
+		Emit(ExBig, Base, {0, 0, Gr ? 6.0 : 1.5}, 2.6 * LifeK, (Gr ? 40 : 34) * S, (Gr ? 92 : 80) * S, Fr, 1, 1, 1, 1.2, Gr ? 3 : .8);
+		if (Gr) Emit(ExBig, {pos.x, pos.y, Gy + 30 * S}, {0, 0, 9 * S}, 2.8 * LifeK, 26 * S, 80 * S, Fr, 1, 1, .9, .9, 3, R(.05, .1));      // 往上衝的第二團
 		for (int i = 0, N = Round(2 + 2 * S); i < N; i++)
 		{
 			const P3 D = Dir(Gr ? .1 : -.6, .8) * (R(10, 22) * S);
-			const double Dl = R(.04, .32), L = R(1.7, 2.4) * LifeK, A = R(14, 20) * S, B = R(38, 56) * S; Emit(i % 2 ? ExA : ExB, Base + D, {D.x * .9, D.y * .9, D.z * .9 + (Gr ? 5 : 1)}, L, A, B, 1, 1, 1, 1, 1.4, Gr ? 3 : .6, Dl);
+			const double Dl = R(.04, .32), L = R(1.7, 2.4) * LifeK, A = R(14, 20) * S, B = R(38, 56) * S; Emit(i % 2 ? ExA : ExB, Base + D, {D.x * .9, D.y * .9, D.z * .9 + (Gr ? 5 : 1)}, L, A, B, Fr, 1, 1, 1, 1.4, Gr ? 3 : .6, Dl);
 		}
-		if (!Gr && S >= .8) for (int i = 0, N = S >= 1.5 ? 2 : 1; i < N; i++) { Fall f; f.p = pos; f.v = {R(-14, 14), R(-14, 14), R(-4, 6)}; f.life = R(3.2, 4.4); f.S = S; fallers.push_back(f); }      // 往下掉的殘骸拖煙
-		if (Gr) for (int i = 0, N = Round(5 + 4 * S); i < N; i++)      // 火熄了以後慢慢飄散的煙
+		if (!Gr && S >= .8) for (int i = 0, N = S >= 1.5 ? 2 : 1; i < N; i++) { Fall f; f.p = pos; f.v = {R(-14, 14), R(-14, 14), R(-4, 6)}; f.life = R(3.2, 4.4); f.S = S; f.bld = Bs; fallers.push_back(f); }      // 往下掉的殘骸拖煙
+		if (Gr) for (int i = 0, N = Round((5 + 4 * S) * (Soft ? .8 : 1)); i < N; i++)      // 火熄了以後慢慢飄散的煙
 		{
 			const P3 D = Dir(-.3, 1) * (R(6, 24) * S); const double c = R(.16, .34), Dl = R(.5, 1.3), L = R(4.5, 8), A = R(28, 40) * S, B = R(64, 100) * S;
+			if (Bs) { const double g = Grey(), V0 = R(-1, 1), V1 = R(-1, 1); Emit(Wisp, Base + D, {D.x * .5 + V0, D.y * .5 + V1, D.z * .4 + 3}, L, A, B, 3 + g, g, g, R(.22, .4), .8, 2.5, Dl); continue; }
 			Emit(Wisp, Base + D, {D.x * .5 + R(-1, 1), D.y * .5 + R(-1, 1), D.z * .4 + 3}, L, A, B, c, c * .97, c * .94, R(.4, .6), .8, 2.5, Dl);
 		}
 		Sparks(pos, Round(55 + 45 * S), 150 + 90 * S, 1.7, Gr ? .6 : .15);
@@ -96,32 +99,40 @@ public:
 			for (int i = 0, N = Round(10 + 8 * S); i < N; i++)      // 塵土（海面：水花）貼地往外推
 			{
 				const double a = R01() * 6.283, sp = R(14, 30) * S, c = Sea ? R(.85, .95) : R(.36, .48), L = R(2.5, 4.5), B = R(30, 46) * S;
+				if (Bs && !Sea) { const double g = Grey(), Z = R(1, 4), Vz = R(1, 4); Emit(Smoke, {pos.x, pos.y, Gy + Z}, {std::cos(a) * sp, std::sin(a) * sp, Vz}, L, 8 * S, B, g * 1.03, g, g * .96, .62, 1.6, .6); continue; }
 				Emit(Smoke, {pos.x, pos.y, Gy + R(1, 4)}, {std::cos(a) * sp, std::sin(a) * sp, R(1, 4)}, L, 8 * S, B, c, c * (Sea ? 1 : .88), c * (Sea ? 1.03 : .74), Sea ? .55 : .7, 1.6, .6);
 			}
 			for (int i = 0, N = Round(8 + 6 * S); i < N; i++)      // 往上噴的土石／水柱
 			{
 				const double c = Sea ? .92 : R(.16, .26); const P3 P{pos.x + R(-3, 3) * S, pos.y + R(-3, 3) * S, Gy + 2}, V{R(-12, 12) * S, R(-12, 12) * S, R(25, 55) * S};
-				const double L = R(1.6, 2.6), B = R(10, 16) * S; Emit(Smoke, P, V, L, 3 * S, B, c, c * .92, c * .85, .85, 1.4, -9.8);
+				const double L = R(1.6, 2.6), B = R(10, 16) * S; if (Bs && !Sea) { const double g = Grey(); Emit(Smoke, P, V, L, 3 * S, B, g * 1.03, g, g * .96, .75, 1.4, -9.8); continue; } Emit(Smoke, P, V, L, 3 * S, B, c, c * .92, c * .85, .85, 1.4, -9.8);
 			}
 			for (int w = 0; w < 2; w++) for (int i = 0, N = Round(9 + 6 * S); i < N; i++)      // 貼地一圈，蓋住爆炸看板被地面切出的直線
 			{
 				const double a = (i + R01()) / N * 6.283, r = R(6, 22) * S * (1 + w * .6), sp = R(5, 13) * S, A = R(18, 28) * S, B = R(55, 85) * S * (1 + w * .3), c = Sea ? R(.86, .95) : R(.34, .46), Dl = w * .45 + R(0, .12), Vz = R(.5, 2.5), L = R(2.6, 4);
+				if (Bs && !Sea) { const double g = Grey(); Emit(Skirt, {pos.x + std::cos(a) * r, pos.y + std::sin(a) * r, Gy + A * .3}, {std::cos(a) * sp, std::sin(a) * sp, Vz}, L, A, B, g * 1.03, g, g * .96, R(.55, .7), 1.3, .25, Dl); continue; }
 				Emit(Skirt, {pos.x + std::cos(a) * r, pos.y + std::sin(a) * r, Gy + A * .3}, {std::cos(a) * sp, std::sin(a) * sp, Vz}, L, A, B, c, c * (Sea ? .99 : .9), c * (Sea ? 1.03 : .78), Sea ? R(.5, .65) : R(.55, .7), 1.3, .25, Dl);
 			}
 			if (Sea) for (int i = 0, N = Round(6 + 4 * S); i < N; i++)      // 往外濺開、很快落下的水花
 			{
 				const double a = R01() * 6.283, sp = R(18, 36) * S, Vz = R(8, 16) * S, L = R(.9, 1.5), B = R(16, 24) * S; Emit(Skirt, {pos.x, pos.y, Gy + 3 * S}, {std::cos(a) * sp, std::sin(a) * sp, Vz}, L, 4 * S, B, .93, .96, 1, .7, 1.6, -9.8);
 			}
-			else for (int i = 0, N = Round(10 * S); i < N; i++)      // 往上竄的黑煙
+			else for (int i = 0, N = Round(10 * S * (Soft ? .8 : 1)); i < N; i++)      // 往上竄的黑煙
 			{
+				if (Bs) { const double g = Grey(), Q = Soft ? 10 : 4, H = Soft ? 2 : 1, Dl = R(.3, 1.2), L = R(6, 9), B = R(70, 110) * S; const P3 P{pos.x + R(-Q, Q) * S, pos.y + R(-Q, Q) * S, Gy + R(8, 20) * S}, V{R(-2, 2) * H, R(-2, 2) * H, R(12, 22) * S}; Emit(Wisp, P, V, L, 26 * S, B, 3 + g, g, g, .4, .6, 2.5, Dl); continue; }
 				const double c = R(.1, .2), Dl = R(.3, 1.2), L = R(6, 9), B = R(70, 110) * S; const P3 P{pos.x + R(-4, 4) * S, pos.y + R(-4, 4) * S, Gy + R(8, 20) * S}, V{R(-2, 2), R(-2, 2), R(12, 22) * S};
 				Emit(Wisp, P, V, L, 26 * S, B, c, c, c, .7, .6, 2.5, Dl);
+			}
+			if (!Sea && Soft) for (int i = 0, N = Round(5 * S); i < N; i++)      // 倒塌：再混一些濃淡不一的灰煙
+			{
+				const double g = Grey(), Dl = R(.2, 1.6), L = R(6, 10), A = 26 * S * R(.8, 1.2), B = R(70, 120) * S, Al = R(.12, .34); const P3 P{pos.x + R(-12, 12) * S, pos.y + R(-12, 12) * S, Gy + R(6, 24) * S}, V{R(-5, 5), R(-5, 5), R(9, 20) * S};
+				Emit(Wisp, P, V, L, A, B, 3 + g, g, g, Al, .6, 2.5, Dl);
 			}
 		}
 		if (!Gr) for (int i = 0, N = size >= 1.5 ? 16 : size >= .8 ? 9 : 0; i < N; i++)      // 碎片
 		{
 			if (debris.size() >= 120) debris.erase(debris.begin());
-			Bit d; d.p = pos; d.v = Dir(-.2, 1) * R(40, 110); d.life = R(2.2, 4.5); d.burn = R01() < .75; debris.push_back(d);
+			Bit d; d.p = pos; d.v = Dir(-.2, 1) * R(40, 110); d.life = R(2.2, 4.5); d.burn = R01() < .75; d.bld = Bs; debris.push_back(d);
 		}
 	}
 	/** 受損冒煙（損傷四成五以上淺煙、七成五以上濃黑煙帶火） */
@@ -256,6 +267,8 @@ public:
 	static double BurnHeat(const Burn& b) { return std::pow(std::max(0.0, 1 - std::max(0.0, b.age - 3)), 1.55); }
 	static double BurnChar(const Burn& b) { return b.age < 40 ? 1 : std::max(0.0, 1 - (b.age - 40) / 20); }
 	void Sparks(P3 p, int N, double Speed, double Life, double Up) { for (int i = 0; i < N; i++) { const Spark s{p, Dir(-1 + Up, 1 + Up) * (Speed * R(.35, 1)), 0, Life * R(.5, 1.1)}; Spark q = s; q.life = q.maxLife; if (sparks.size() < 700) sparks.push_back(q); else sparks[size_t(R01() * 699.99)] = q; } }
+	/** 建築的煙和粉塵：2 份淺灰（.70～.80）、1 份中灰（.47～.55）（bldSmoke.ts）。煙、塵土用 (g × 1.03, g, g × .96)；飄煙的貼圖本身很暗，r 給 3 ＋ g，著色器照 g 上色 */
+	double Grey() { return R01() < 2 / 3. ? R(.7, .8) : R(.47, .55); }
 	void AddWave(const Wave& w) { if (waves.size() >= 8) waves.erase(waves.begin()); waves.push_back(w); }
 	/** 音爆的空氣扭曲：起始半徑 3S、每秒 47.5S、2.55 秒、強度 1.5，圓心跟著飛機 */
 	void BoomWave(P3 p, double S) { Wave w; w.p = p; w.life = 2.55; w.size = 0; w.r0 = 3 * S; w.rv = 47.5 * S; w.amp = 1.5; w.follow = w.full = true; followP = p; AddWave(w); }
@@ -277,8 +290,8 @@ public:
 	}
 
 private:
-	struct Bit { P3 p, v; double life = 0, age = 0, acc = 0; bool burn = false; }; std::vector<Bit> debris;
-	struct Fall { P3 p, v; double age = 0, life = 0, acc = 0, S = 1; }; std::vector<Fall> fallers;
+	struct Bit { P3 p, v; double life = 0, age = 0, acc = 0; bool burn = false, bld = false; }; std::vector<Bit> debris;
+	struct Fall { P3 p, v; double age = 0, life = 0, acc = 0, S = 1; bool bld = false; }; std::vector<Fall> fallers;
 	uint32_t serial = 0; size_t cursor = 0; double windT = 0, beamT = 0;
 	P3 lastBurn[8] = {{1e9}, {1e9}, {1e9}, {1e9}, {1e9}, {1e9}, {1e9}, {1e9}}, lastEmber[8] = {{1e9}, {1e9}, {1e9}, {1e9}, {1e9}, {1e9}, {1e9}, {1e9}}; double lastBurnT[8] = {};
 	/** 垂直於 d 的兩個方向 */
@@ -310,7 +323,7 @@ private:
 		{
 			Bit& d = debris[i]; d.age += dt; if (d.age > d.life || d.p.z < 0) { debris.erase(debris.begin() + i); continue; }
 			const double e = std::exp(-.35 * dt); d.v = {d.v.x * e, d.v.y * e, d.v.z * e - 9.8 * dt}; const P3 q = d.p; d.p = d.p + d.v * dt; d.acc += Len(d.p - q); const double k = 1 - d.age / d.life, c = d.burn ? .22 : .4;
-			while (d.acc > 4) { d.acc -= 4; Emit(Smoke, d.p, {R(-1, 1), R(-1, 1), R(-1, 1)}, R(1.8, 3), 3, 16, c, c, c, .6 * k, 1.2, 2); if (d.burn) Emit(Fire, d.p, {}, R(.25, .45), 8, 3, 1, .78, .42, .95 * k, 0); }
+			while (d.acc > 4) { d.acc -= 4; const double g = d.bld ? Grey() : c; Emit(Smoke, d.p, {R(-1, 1), R(-1, 1), R(-1, 1)}, R(1.8, 3), 3, 16, d.bld ? g * 1.03 : g, g, d.bld ? g * .96 : g, .6 * k, 1.2, 2); if (d.burn) Emit(Fire, d.p, {}, R(.25, .45), 8, 3, 1, .78, .42, .95 * k, 0); }
 			i++;
 		}
 	}
@@ -323,7 +336,7 @@ private:
 			while (f.acc > .05)
 			{
 				f.acc -= .05; const double c = R(.11, .2), L = R(2.4, 3.4); const P3 J{R(-1, 1), R(-1, 1), R(-1, 1)}, V{R(-1.5, 1.5), R(-1.5, 1.5), R(.5, 2.5)};
-				Emit(Wisp, f.p + J * (4 * S), V, L, (10 + 8 * k) * S, (34 + 14 * k) * S, c, c * .97, c * .94, .62 * k + .12, .9, 1.2);
+				const double g = f.bld ? Grey() : c; Emit(Wisp, f.p + J * (4 * S), V, L, (10 + 8 * k) * S, (34 + 14 * k) * S, f.bld ? 3 + g : g, g * .97, g * .94, .62 * k + .12, .9, 1.2);
 				if (f.age < 1.5) Emit(Fire, f.p, {}, R(.18, .32), 9 * S, 4 * S, 1, .72, .38, .9 * (1 - f.age / 1.5), 0);
 			}
 			i++;

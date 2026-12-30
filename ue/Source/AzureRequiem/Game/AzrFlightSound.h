@@ -34,6 +34,8 @@ public:
 	void Music(int Cue, double Fade = 0, double Level = 1);
 	/** 無線電說話時配樂小聲一半（網頁版 Music.setDuck） */
 	void Duck(bool b) { Song.duck = b; }
+	/** 第三關 Hastur 的聲音干擾：Level＝全部（含配樂、無線電）的音量 0～1；Muffle＝音效變悶幾成。只在飛行中有效，暫停時正常 */
+	void Deafen(double Level, double Muffle) { DeafLevel = Level; DampLevel = Muffle; }
 	/** 無線電的人聲（FAzrRadioVoice） */
 	void Say(const azrsnd::VoiceWant& W) { Talk = W; }
 	void PauseMusic(bool b) { Song.paused = b; }
@@ -50,6 +52,6 @@ private:
 	azrsnd::State Heard;      // 聲音執行緒讀
 	azrsnd::VoiceWant Talk;
 	azrsnd::Mixer Mix; azrsnd::Limiter Limit;
-	azrmus::Want Song, SongHeard; azrmus::Player Songs; int32 Rate = 48000;
+	double DeafLevel = 1, DampLevel = 0; azrmus::Want Song, SongHeard; azrmus::Player Songs; int32 Rate = 48000;
 	std::atomic<float> PeakFly{0}, PeakSong{0}; double NextLog = 0;      // -AzrSoundLog 用：這段時間真正送到音效卡的最大音量
 };

@@ -1,6 +1,7 @@
 // AzrCombatHudCore 實作（數字全部照網頁版，不在這裡調）
 #include "AzrCombatHudCore.h"
 #include "AzrHudPaint.h"
+#include "AzrStage3Hud.h"
 #include "../Sim/AzrHudRange.h"
 #include "../Sim/AzrTerrain.h"
 
@@ -186,7 +187,7 @@ void CombatHud::Range(Painter& p, const sim::RangeMode& rg) {
 void CombatHud::Build(HudList& out, sim::Sim& sim, const sim::RangeMode* range, const AircraftState& now, const HudView& view, double dt) {
   sim::Aircraft& pl = *sim.player; clock += std::min(.1, std::max(0.0, dt)); pl.gunAim.target = nullptr; pl.gunAim.on = false;
   Painter p{out, view, view.h / 1080}; const double k = p.k, cx = view.w / 2, cy = view.h / 2;
-  if (pl.alive) { Targets(p, sim, pl, now, dt); Weapons(p, pl); Incoming(p, pl); } if (range) Range(p, *range); Radar(p, sim, pl, now); Status(p, sim, pl);
+  if (pl.alive) { Targets(p, sim, pl, now, dt); Weapons(p, pl); Incoming(p, pl); } if (range) Range(p, *range); Radar(p, sim, pl, now); Status(p, sim, pl); Stage3Hud(p, sim, pl, long(std::floor(clock / .2)) % 2 != 0);
   if (bandT > 0) {
     bandT -= dt; const double a = Lim(bandT * 2.5, 0, 1), y0 = cy - 50 * k, y1 = cy - 12 * k, X[4] = {cx - 228 * k, cx - 173.3 * k, cx + 173.3 * k, cx + 228 * k}, A[4] = {0, .62 * a, .62 * a, 0}; const HudColor c = bandOk ? HudColor::BandOk : HudColor::BandBad;
     for (int i = 0; i < 3; i++) out.quads.push_back({{X[i], y0, X[i + 1], y0, X[i + 1], y1, X[i], y1}, {A[i], A[i + 1]}, c});
