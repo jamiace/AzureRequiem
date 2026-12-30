@@ -28,6 +28,6 @@ float4 AzrCloak_Sheen(float3 N, float3 V, float S, float T, float Gate, float3 H
 	const float f = pow(saturate(1.0 - abs(dot(N, V))), 3.0), line_ = smoothstep(0.9, 0.99, Hex.x), run = frac(T / 9.0) * 1.7 - 0.3, band = exp(-pow((S - run) / 0.035, 2.0));
 	float3 Up = reflect(-V, N); Up.z = max(Up.z, 0.10);      // 往下照到的是暗海，那幾條邊會變成黑線：機身底下其實是亮雲，一律當成映到地平線以上
 	const float3 film = 0.68 + 0.32 * cos(6.2831853 * (f * 1.6 + Hex.y * 0.12 + float3(0.0, 0.33, 0.67))), env = AzrAir_Env(Env, SE, Up, 2.0);
-	const float a = saturate(0.52 * f) * Gate;
+	const float a = saturate(0.52 * f) * (1.0 - 0.85 * smoothstep(0.45, 0.95, f)) * Gate;      // 最外緣只有半個點寬，混太重會變成一段段深色虛線：收掉
 	return float4(env * film * (a * 1.2 + (0.05 + 0.16 * f) * (line_ * 0.55 + band * (0.5 + 1.2 * line_)) * Gate) + float3(0.35, 0.72, 1.0) * AzrFx_FlameNits(White) * Near * (0.10 + 0.55 * line_) * Gate, a);
 }
