@@ -178,16 +178,16 @@ void FAzrCombat::AnzuTest()
 
 void FAzrCombat::SetAuto(bool bOn) { if (Sim && InBattle()) { if (!bOn) Sim->player->ai.reset(); else if (!Auto()) Sim->player->ai = std::make_unique<AIController>(Sim->player, Sim.Get(), 0, true); } }
 /** 網頁版的順序：先走無線電，再走戰鬥，最後把這一步的事件交給無線電（Events） */
-void FAzrCombat::StepRadio(double Dt) { if (!Radio) return; Talker.Tick(); Radio->emp = Sim->nukeInterference(*Sim->player); Radio->update(Dt, *Sim); if (Sound.IsValid()) { Sound->Duck(Radio->storySpeaking()); Sound->FullMusic(Sim->s2 && Sim->s2->musicFull()); } }
+void FAzrCombat::StepRadio(double Dt) { if (!Radio) return; Talker.Tick(Dt); Radio->emp = Sim->nukeInterference(*Sim->player); Radio->update(Dt, *Sim); if (Sound.IsValid()) { Sound->Duck(Radio->storySpeaking()); Sound->FullMusic(Sim->s2 && Sim->s2->musicFull()); } }
 
-/** 結束演出（main.ts endSeq）：安靜 5 秒 → 結尾的無線電講完 → 再 5 秒出現大字 → 再 5 秒，畫面和聲音 2.5 秒內一起淡掉 → 全黑 */
+/** 結束演出（main.ts endSeq）：安靜 5 秒 → 結尾的無線電講完 → 再 5 秒出現大字 → 再 5 秒，畫面和聲音 2.5 秒內一起淡掉 → 全黑。打下 ANZU：大字馬上出，2.1 秒後用 .9 秒變黑 */
 void FAzrCombat::StepEnd()
 {
-	if (Sim->result.empty()) return; const double T = Sim->time - Sim->resultTime; FEnd& Q = EndSeq;
+	if (Sim->result.empty()) return; const double T = Sim->time - Sim->resultTime; FEnd& Q = EndSeq; const bool bAnzu = Won() && Sim->s2 && Sim->s2->sinking; Q.fade = bAnzu ? .9 : 2.5;
 	if (T >= 5.6 && (!Radio || Radio->idle())) { if (Q.idleAt < 0) Q.idleAt = T; } else Q.idleAt = -1;
-	if (Q.banner < 0 && ((Q.idleAt >= 0 && T - Q.idleAt >= 5) || T >= 60)) { Q.banner = Hud.endAt = T; Say(Won() ? azrsnd::Play::Victory : azrsnd::Play::Defeat); UE_LOG(LogTemp, Display, TEXT("任務%s：%.1f 秒（%s）"), Won() ? TEXT("成功") : TEXT("失敗"), Sim->time, UTF8_TO_TCHAR(Sim->resultReason.c_str())); }      // 60 秒是網頁版的上限
-	if (Q.banner >= 0 && Q.fadeAt < 0 && T >= Q.banner + 5) Q.fadeAt = T;
-	if (Q.fadeAt >= 0 && Q.black < 0 && T >= Q.fadeAt + 2.5) { Q.black = Sim->time; if (Radio) Radio->stop(); Tune.cue = 0; TuneFade = .1; Hud.endAt = -1; }
+	if (Q.banner < 0 && (bAnzu || (Q.idleAt >= 0 && T - Q.idleAt >= 5) || T >= 60)) { Q.banner = Hud.endAt = T; Say(Won() ? azrsnd::Play::Victory : azrsnd::Play::Defeat); UE_LOG(LogTemp, Display, TEXT("任務%s：%.1f 秒（%s）"), Won() ? TEXT("成功") : TEXT("失敗"), Sim->time, UTF8_TO_TCHAR(Sim->resultReason.c_str())); }      // 60 秒是網頁版的上限
+	if (Q.banner >= 0 && Q.fadeAt < 0 && T >= Q.banner + (bAnzu ? 2.1 : 5)) Q.fadeAt = T;
+	if (Q.fadeAt >= 0 && Q.black < 0 && T >= Q.fadeAt + Q.fade) { Q.black = Sim->time; if (Radio) Radio->stop(); Tune.cue = 0; TuneFade = .1; Hud.endAt = -1; }
 }
 bool FAzrCombat::EnemyAhead(double Far) const
 {
@@ -325,10 +325,11 @@ void FAzrCombat::ResupplyDone(const FString& Sp1, const FString& Sp2)
 	Sim->s2->resupplyDone(Id(Sp1), Id(Sp2)); SupplyAt = -1; bPage = false; bTook = bRepair = true; Paths.Reset(); bMoved = true; Hud.Toast("RESUPPLY COMPLETE｜補給完成，返回戰場", 5);
 }
 
-/** 還沒有補給頁（沒人來拿）時的暫時做法【提案】：1.8 秒後照原本的兵裝補滿、從邊界進場，不會卡在場外 */
+/** 補給頁由 AAzrJetPawn::OpenSupply 開。沒有選單的時候（自動測試）沒人來拿：1.8 秒後照原本的兵裝補滿、從邊界進場，不會卡在場外 */
 void FAzrCombat::StepResupply(azr::AircraftState& Air)
 {
 	if (SupplyAt >= 0 && !bPage && Sim->time >= SupplyAt + 1.8) if (FResupply Q; TakeResupply(Q)) ResupplyDone(Q.Sp1, Q.Sp2);
+	static double Out = [] { double V = -1; FParse::Value(FCommandLine::Get(), TEXT("AzrTestSupply="), V); return V; }(); if (Out >= 0 && Sim->s2 && Sim->time > Out && SupplyAt < 0) { Out = -1; Air.pos.x = azr::sim::ARENA_HALF * 1.01; }      // 測試用（-AzrTestSupply=秒）：第二關開打這麼久以後搬到戰場外面，測補給頁，只做一次
 	if (bMoved) { bMoved = false; Sim->player->state.toCore(Air); }      // 進場的位置要先給外面那架，不然下一步又被拉回場外
 }
 
@@ -445,7 +446,7 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 }
 
 void FAzrCombat::DrawHud(azr::HudList& Out, const azr::AircraftState& Now, const azr::HudView& View, double Dt) {
-	if (!Sim) return; const double E = Radio ? Radio->emp : 0; if (InCine()) { Hud.Cine(Out, *Sim, Radio.Get(), View, E, Dt); return; }
+	if (!Sim) return; const double E = Radio ? Radio->emp : 0; if (InCrash()) return; if (InCine()) { Hud.Cine(Out, *Sim, Radio.Get(), View, E, Dt); return; }
 	Hud.Build(Out, *Sim, Range.Get(), Now, View, Dt); if (Radio) Hud.Story(Out, *Sim, Radio.Get(), View, E); Hud.Stage2(Out, *Sim, View, Dt); Glitch.Apply(Out, Range ? 0 : Sim->nukeInterference(*Sim->player), FPlatformTime::Seconds(), Dt, View.w, View.h);
 }
 void FAzrCombat::ViewDir(const azr::V3& V) { if (Sim && !InCine()) Sim->viewDir = Vector3(V.x, V.y, V.z); }
