@@ -241,7 +241,7 @@ void AAzrStage3Detail::StepLamps(bool bWarm)
 	const FVector Eye = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector; const double PerM = 2 * FMath::Tan(FMath::DegreesToRadians((PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 60) / 2)) / FMath::Max(1.0, V.X);
 	for (int32 I = 0; I < Cells.Num(); I++)
 	{
-		FLampCell& C = Cells[I]; const double Near = FMath::Sqrt(C.Box.ComputeSquaredDistanceToPoint(Eye)) * .01, Px = FMath::Max(Near, FVector::Dist(Eye, C.Box.GetCenter()) * .01) * PerM;
+		FLampCell& C = Cells[I]; const double Near = FMath::Sqrt(C.Box.ComputeSquaredDistanceToPoint(Eye)) * .01, Px = Near * PerM;      // 照這一批最近的那盞算；照中心算的話，眼前的燈會變成一顆大菱形
 		const double Size = FMath::Max(Near < 300 ? .35 : .6, Px) * (1 - FMath::SmoothStep(6.0, 20.0, Px)); const bool bShow = (bOn && Size > .05) || (bWarm && I == 0);
 		if (Halo.IsValidIndex(I)) Halo[I]->SetVisibility((bOn && Near < HaloFarM) || (bWarm && I == 0));
 		Glow[I]->SetVisibility(bShow); if (!bShow || (C.SizeM > 0 && FMath::Abs(Size - C.SizeM) < .12 * C.SizeM)) continue;
@@ -292,7 +292,7 @@ void AAzrStage3Detail::StepStreet(const FVector& Eye, bool bOn, double PerM)
 			}
 			StreetPole[C.Slot]->AddInstances(P, false); StreetGlow[C.Slot]->AddInstances(G, false); if (Data->Halo) StreetHalo[C.Slot]->AddInstances(A, false);
 		}
-		const double Px = FMath::Max(Near, FVector::Dist(Eye, C.Box.GetCenter()) * .01) * PerM, Size = FMath::Max(Near < 300 ? .3 : .5, Px) * (1 - FMath::SmoothStep(StreetFarM * .7, StreetFarM, Near)); const bool bShow = bOn && Size > .05;
+		const double Px = Near * PerM, Size = FMath::Max(Near < 300 ? .3 : .5, Px) * (1 - FMath::SmoothStep(StreetFarM * .7, StreetFarM, Near)); const bool bShow = bOn && Size > .05;
 		StreetPole[C.Slot]->SetVisibility(Near < StreetPoleM); if (Data->Halo) StreetHalo[C.Slot]->SetVisibility(bOn && Near < HaloFarM); StreetGlow[C.Slot]->SetVisibility(bShow); if (!bShow || FMath::Abs(Size - C.SizeM) < .12 * C.SizeM) continue;
 		C.SizeM = Size; TArray<FTransform> X; X.SetNum(C.Num); for (int32 J = 0; J < C.Num; J++) { StreetGlow[C.Slot]->GetInstanceTransform(J, X[J], true); X[J].SetScale3D(FVector(Size)); }
 		StreetGlow[C.Slot]->BatchUpdateInstancesTransforms(0, X, true, true, true);

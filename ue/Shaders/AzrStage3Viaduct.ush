@@ -37,7 +37,7 @@ const float3 diffuse = 1.0; float4 diffuseColor = 1.0; vLampE = 0.0; vWinE = 0.0
               float alO = (frac(v / 64.0 - (1.0 - sd) * 0.5 + 0.5) - 0.5) * 64.0, acO = hw + abs(u) - 1.5;
               float wS = hw < 6.0 ? sd : 1.0, wO = hw < 6.0 ? 1.0 - sd : 1.0; float bl = al - sign(al) * 64.0, blO = alO - sign(alO) * 64.0;
               float fp = fwidth(v), k = smoothstep(18.0, 60.0, fp);
-              vLampE = float4(((float3)(wS * AzrS3_LampSide(al, ac, 64.0, 14.0, fp) + wO * AzrS3_LampSide(alO, acO, 64.0, 14.0, fp))), 0.0) * uD3Lamp;
+              vLampE = float4(((float3)(wS * AzrS3_LampSide(al, ac, 64.0, 11.0, fp) + wO * AzrS3_LampSide(alO, acO, 64.0, 11.0, fp))), 0.0) * uD3Lamp;
 }
           } else if (p == 4.0) {
             if (u < 8.2) { c = asphalt * float3(1.55, 1.0, 0.9); c = lerp(c, paint, max(AzrV3_vCov(u, 7.8, 0.3), AzrV3_vCov(u, 0.7, 0.3))); }
@@ -259,7 +259,7 @@ const float3 diffuse = 1.0; float4 diffuseColor = 1.0, vLampE = 0.0; float vWinE
               float alO = (frac(v / 64.0 - (1.0 - sd) * 0.5 + 0.5) - 0.5) * 64.0, acO = hw + abs(u) - 1.5;
               float wS = hw < 6.0 ? sd : 1.0, wO = hw < 6.0 ? 1.0 - sd : 1.0; float bl = al - sign(al) * 64.0, blO = alO - sign(alO) * 64.0;
               float fp = fwidth(v), k = smoothstep(18.0, 60.0, fp);
-              vLampE = float4(((float3)(wS * AzrS3_LampSide(al, ac, 64.0, 14.0, fp) + wO * AzrS3_LampSide(alO, acO, 64.0, 14.0, fp))), 0.0) * uD3Lamp;
+              vLampE = float4(((float3)(wS * AzrS3_LampSide(al, ac, 64.0, 11.0, fp) + wO * AzrS3_LampSide(alO, acO, 64.0, 11.0, fp))), 0.0) * uD3Lamp;
 }
           } else if (p == 4.0) {
             if (u < 8.2) { c = asphalt * float3(1.55, 1.0, 0.9); c = lerp(c, paint, max(AzrV3_vCov(u, 7.8, 0.3), AzrV3_vCov(u, 0.7, 0.3))); }

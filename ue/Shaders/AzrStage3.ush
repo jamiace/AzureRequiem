@@ -132,13 +132,12 @@ float3 AzrS3_MainRoad(float3 C, float3 WCm, float Lamp, Texture2D Idx, Texture2D
 	// 路面
 	float K = 1.0 - smoothstep(-rw, rw, rd), n1 = AzrS3_RNoise(xz / 55.0), n2 = AzrS3_RNoise(xz / 9.0 + 3.7);
 	float curb = saturate((min(rd + rw, 1.2) - max(rd - rw, 0.0)) / (2.0 * rw)); C = lerp(C, float3(0.31, 0.31, 0.30), curb * 0.45 * (1.0 - smoothstep(1.5, 6.0, fd)));
-	C = lerp(C, lerp(float3(0.075, 0.076, 0.08) * (0.84 + 0.26 * n1 + 0.12 * (n2 - 0.5)), float3(0.56, 0.56, 0.54), line1), K);
+	const float3 Cr = lerp(float3(0.075, 0.076, 0.08) * (0.84 + 0.26 * n1 + 0.12 * (n2 - 0.5)), float3(0.56, 0.56, 0.54), line1); C = lerp(C, Cr, K);
 	if (Lamp > 0.0 && lin0 > 0.0)      // 半寬 13.9 m 以上或單向的道路才有路燈（網頁版）
 	{
 		float mk = lin0 * (1.0 - smoothstep(0.0, 3.0, rd)) * max(step(13.9, hwMax), md.w), h2 = max(hw, hwMax), c2 = h2 >= 1.0 ? h2 - ao : -rd;
 		float al = (frac(md.y + 0.5) - 0.5) * 32.0, ac = c2 - 1.5, acO = h2 * 2.0 - c2 - 1.5;      // 同側 32 公尺一盞，兩側對著放：錯開的話 16 公尺就有一盞，又疊成一片
-		float head = saturate(1.0 - (sqrt(al * al + ac * ac) - 0.6) / max(fc, 0.3)) * (1.0 - smoothstep(6.0, 20.0, dph));
-		Glow = (AzrS3_LampLit(C, AzrS3_LampSide(al, ac, 32.0, 10.0, dph) + AzrS3_LampSide(al, acO, 32.0, 10.0, dph), 1.0) + float3(1.0, 0.86, 0.66) * head * 3.0) * mk * Lamp;
+		Glow = AzrS3_LampLit(Cr, AzrS3_LampSide(al, ac, 32.0, 10.0, dph) + AzrS3_LampSide(al, acO, 32.0, 10.0, dph), 1.0) * mk * Lamp;      // 照在柏油的顏色上：照草地的顏色算，路邊會冒出黃綠色的光。燈頭由燈桿那邊畫，不畫在地上
 	}
 	return C;
 }

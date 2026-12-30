@@ -31,7 +31,7 @@ function lamps(t: string): string {
   sub('if (hw >= 13.9 && uD3Lamp > 0.0) {', 'if (uD3Lamp > 0.0) {'); sub('float bl = al', 'float wS = hw < 6.0 ? sd : 1.0, wO = hw < 6.0 ? 1.0 - sd : 1.0; float bl = al');
   // 光圈用全第三關同一套（AzrStage3.ush 的 AzrS3_LampSide）；燈頭由真的燈桿和光暈畫，路面上不再畫
   const a = t.indexOf('float near = exp('), z = t.indexOf('}', t.indexOf('vLampE = vec4(', a) < 0 ? t.indexOf('vLampE = float4(', a) : t.indexOf('vLampE = vec4(', a)); if (a < 0 || z < 0) throw new Error('路燈那一段的樣子變了');
-  t = t.slice(0, a) + 'vLampE = float4(((float3)(wS * AzrS3_LampSide(al, ac, 64.0, 14.0, fp) + wO * AzrS3_LampSide(alO, acO, 64.0, 14.0, fp))), 0.0) * uD3Lamp;\n' + t.slice(z);
+  t = t.slice(0, a) + 'vLampE = float4(((float3)(wS * AzrS3_LampSide(al, ac, 64.0, 11.0, fp) + wO * AzrS3_LampSide(alO, acO, 64.0, 11.0, fp))), 0.0) * uD3Lamp;\n' + t.slice(z);
   return t;
 }
 const T = lamps(hl(body)).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).join('\n');

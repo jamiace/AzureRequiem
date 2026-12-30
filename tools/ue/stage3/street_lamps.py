@@ -1,5 +1,5 @@
 """街道的路燈放在哪裡：照 AzrStage3.ush 的 AzrS3_Road 畫光圈的同一個位置（離路緣 1.5 公尺，同側每 48 或 36 公尺一盞，兩側錯開），燈才會站在光圈正中間。
-用法：python3 -I tools/ue/stage3/street_lamps.py <R_*.s3m 的資料夾（road_order.py 之後）> <輸出 stage3_street_lamps.bin> [洞口外燈頭.json]
+用法：python3 -I tools/ue/stage3/street_lamps.py <R_*.s3m 的資料夾（road_order.py 之後）> <輸出 stage3_street_lamps.bin> [洞口外燈頭.json] [網頁版素材資料夾：加上主要道路]
 格式：'S3S1'、格數、盞數（int32）；每格（1 公里）int32×4：北、東（公里）、第一盞、幾盞；每盞 8 bytes：uint16 北、東（格內 0～65535）、int16 高（5 公分）、uint8 朝路內的方向（256＝一圈，UE yaw）、uint8 燈桿高（10 公分）"""
 import glob, json, os, struct, sys
 import numpy as np
@@ -28,13 +28,18 @@ def tile(path):
     L = L[~bad]; yaw = np.arctan2(-L[:, 4], -L[:, 3]); return np.c_[L[:, 0] - (j + 0.5) * CELL, L[:, 1] + (i + 0.5) * CELL, L[:, 2], yaw, np.where(L[:, 5] >= 13.9, BIG_M, SMALL_M)], al
 
 
-def main(src, dst, extra=None):
+def main(src, dst, extra=None, assets=None):
     R, al = [], 0
     if extra: H = np.array(json.load(open(extra))); R.append(np.c_[-H[:, 2], H[:, 0], H[:, 1], np.zeros((len(H), 2))])      # 別的模型已經有桿子的燈頭（網頁座標 東、高、南）：桿高 0＝只加光
     for p in sorted(glob.glob(os.path.join(src, "R_*.s3m"))): r, a = tile(p); R.append(r); al += a
-    L = np.concatenate(R); c = np.floor(L[:, :2] / 1000).astype(int); o = np.lexsort((c[:, 1], c[:, 0])); L, c = L[o], c[o]; u, first, num = np.unique(c, axis=0, return_index=True, return_counts=True)
+    if assets: import main_lamps; R.append(main_lamps.lamps(src, assets))
+    save(np.concatenate(R), al, dst)
+
+
+def save(L, al, dst):
+    c = np.floor(L[:, :2] / 1000).astype(int); o = np.lexsort((c[:, 1], c[:, 0])); L, c = L[o], c[o]; u, first, num = np.unique(c, axis=0, return_index=True, return_counts=True)
     rec = np.zeros(len(L), np.dtype([("n", "<u2"), ("e", "<u2"), ("z", "<i2"), ("y", "u1"), ("h", "u1")])); f = L[:, :2] / 1000 - c; rec["n"], rec["e"] = (f * 65535).round().T; rec["z"] = (L[:, 2] / 0.05).round(); rec["y"] = (L[:, 3] / (2 * np.pi) * 256).round().astype(int) & 255; rec["h"] = (L[:, 4] * 10).round()
     open(dst, "wb").write(b"S3S1" + struct.pack("<ii", len(u), len(L)) + np.c_[u, first, num].astype("<i4").tobytes() + rec.tobytes()); print("街道路燈 %d 盞（落在別條路上不放 %d），%d 格，最擠的一格 %d 盞，%.1f MB" % (len(L), al - len(L), len(u), num.max(), os.path.getsize(dst) / 1e6))
 
 
-if __name__ == "__main__": main(*sys.argv[1:4])
+if __name__ == "__main__": main(*sys.argv[1:5])
