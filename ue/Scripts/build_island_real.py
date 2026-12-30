@@ -122,6 +122,9 @@ def near(g, base, nrm, rock, wp, vn):
 
 def canopy_tex(name):
     """線性、BC7、有 mip；圖由 tools/ue/canopy_bake.py 產生"""
+    if not os.path.isfile(os.path.join(CANOPY, name + ".png")):      # 沒有原圖（雲端、別台電腦）：沿用已經匯入的那張。以前會接成空的，樹變成一片片黑板
+        x = bw.EAL.load_asset(bw.TEX_DIR + "/" + name) if bw.EAL.does_asset_exist(bw.TEX_DIR + "/" + name) else None
+        if x is not None: print("[build_island_real] 沒有 %s.png，沿用已經匯入的" % name); return x
     x = bw.import_texture(CANOPY, name + ".png", name)
     if x is not None:
         bw.set_texture_settings(x, gray=False, mips=True)
