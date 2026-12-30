@@ -12,7 +12,6 @@
 #include "Core/AzrDuskKeys.h"
 #include "Core/AzrSkyVariation.h"
 #include "Core/AzrSunMoon.h"
-#include "Core/AzrTakeoff.h"
 #include "Core/AzrWeatherParams.h"
 #include "AzrWeatherDirector.generated.h"
 
@@ -32,15 +31,13 @@ class UMaterialInstanceDynamic;
 
 class UPointLightComponent;
 
-/** 上層雲用哪一種（azr.CloudHigh 0～3）；陰雨那份天空帶小數＝加厚幾倍（AzrCloudVolHigh.ush 的 AZRH_MID_THICK）。畫雲、雲影圖、海、島都要用這一個 */
-AZRWEATHER_API float AzrHighKind();
-
 UCLASS(Config = Game)
 class AZRWEATHER_API AAzrWeatherDirector : public AActor
 {
 	GENERATED_BODY()
 
 public:
+	float VolShadowUp() const { return float(LowCloudUpM * 1e-5); }      // 加到雲影材質的 VolOn 上（AzrSeaShadow.ush 的 AzrSea_Up）
 	/** 畫面裡有飛機：鏡頭附近的雲邊改看大塊雲形（AzrVol_Haze）。鏡頭附近的雲不變淡（導演 12-27） */
 	bool bVolJet = false;
 	/** 飛機投在雲面上的影子（AzrPlaneShade.ush）：位置（cm）、機鼻、機背、翼尖離中線多遠（m）。AAzrF14 每格擺好就寫，不等下一格 */
@@ -365,9 +362,6 @@ private:
 	double LastTrueSunHaze = -1.0, LastTrueSunDayHaze = -1.0, LastTrueSunClear = -1.0, LastTrueSunTwilight = -1.0, LastTrueSunOzone = -1.0, LastTrueSunSet = -1.0, LastTrueSunSetViolet = -1.0, LastTrueSunDisc = -1.0;
 	float LastAirShadow = -1.f;
 	FLinearColor TrueSunLid[6] = {};      // 只給低雲的光（azrw::TrueSunLight::lid）
-	double StormSeaWas[6] = {};      // 換成陰雨之前的海（ChooseSky）
-	FLinearColor StormFog = FLinearColor::Black;      // 陰雨：遠處化進去的那片灰（nits，RenderClouds 用）
-	void StepStormRain(const FVector4f& Lid, const FVector4f& Sky); FVector RainVel = FVector::ZeroVector, RainCamWas = FVector::ZeroVector, RainDrift = FVector::ZeroVector; bool bRainWas = false;      // 陰雨的雨絲
 	FLinearColor TrueSunSkyE = FLinearColor::Black;      // 天空照在水平面上的照度（lux）
 	int32 OrigMsHQ = -1, OrigMsSamples = -1;
 	FLinearColor LastSunCloudK = FLinearColor(-1, -1, -1), LastMoonCloudK = FLinearColor(-1, -1, -1);

@@ -27,8 +27,6 @@ static const float AZRH_DECK1 = 8400.0;      // 分布 2、3 在哪一段高度�
 static const float AZRH_CI0 = 10000.0;
 static const float AZRH_CI1 = 13000.0;      // 中層、高層各在哪一段高度
 static const float AZRH_MID_EXT = 0.015;
-// 陰雨（第 2 份天空）的上層雲比較厚：HiKind 的小數每 .025 多一倍（1.325＝14 倍），其他天空是整數 1，乘 1 不變
-#define AZRH_MID_THICK (AZRH_MID_EXT * (HiKind < 1.5 ? 1.0 + 40.0 * (HiKind - 1.0) : 1.0))
 static const float AZRH_MID_H = 460.0;      // 中層雲最濃的消光（1/m）、最厚多少（m）
 static const float AZRH_CUT = 0.002;      // 一段的光學厚度小於這個就當成沒有：看不出來，卻要整套算光
 static const float AZRH_TAU1 = 0.37;
@@ -171,7 +169,7 @@ float AzrHi_MidExt(float3 m, float pix, float vp, AZRH_ARGS)
 		b = max(b + w * smoothstep(0.0, 0.10, b) * (r - 0.05) * (1.0 - 0.45 * (1.0 - near) * smoothstep(0.35, 0.8, b)), 0.0);
 	}
 	float top = AzrHi_MidTop(b), wide = top + min(3.0 * vp / AZRH_MID_H, 0.8), v = (v0 - 0.35 * (1.0 - top) - dip + 0.5 * (wide - top)) / wide;      // 透鏡狀的薄塊：厚的地方頂高底低，邊緣薄而透；底不是一刀切平
-	const float e0 = AZRH_MID_THICK * top / wide * smoothstep(0.02, lerp(0.42, 0.8, near), b) * smoothstep(0.0, 0.35, v) * (1.0 - smoothstep(0.45, 1.0, v)); if (e0 <= 0.0) return 0.0;
+	const float e0 = AZRH_MID_EXT * top / wide * smoothstep(0.02, lerp(0.42, 0.8, near), b) * smoothstep(0.0, 0.35, v) * (1.0 - smoothstep(0.45, 1.0, v)); if (e0 <= 0.0) return 0.0;
 	if (near > 0.0)      // 厚薄只乘在有雲的點上，所以最後才讀
 	{
 		const float ax = m.x + 420.0 * ex + 160.0 * gx, ay = m.y + 420.0 * gx - 160.0 * tl;      // 縫的邊也推歪，不是用圓模切的
@@ -185,7 +183,7 @@ float AzrHi_MidExt(float3 m, float pix, float vp, AZRH_ARGS)
 float AzrHi_MidTau(float x, float y, float pix, AZRH_ARGS)
 {
 	if (HiKind > 1.5) { AzrHiDeck D = AzrHi_Deck(x, y, pix, AZRH_PASS); return AzrHi_DeckTau(D.A.x, (HiKind > 2.5 ? AZRH_D3_H : AZRH_DA_H), AZRH_DA_EXT) + AzrHi_DeckTau(D.B.x, AZRH_DB_H, AZRH_DB_EXT); }
-	float b = AzrHi_Mid(x, y, pix, AZRH_PASS).z; return AZRH_MID_THICK * AZRH_MID_H * 0.55 * smoothstep(0.02, 0.42, b) * AzrHi_MidTop(b);
+	float b = AzrHi_Mid(x, y, pix, AZRH_PASS).z; return AZRH_MID_EXT * AZRH_MID_H * 0.55 * smoothstep(0.02, 0.42, b) * AzrHi_MidTop(b);
 }
 // 這附近有沒有中層雲（給繪製步驟跳過空的地方用）
 float AzrHi_MidAny(float x, float y, float pix, AZRH_ARGS) { if (HiKind > 1.5) { AzrHiDeck D = AzrHi_Deck(x, y, pix, AZRH_PASS); return max(D.A.x, D.B.x); } return AzrHi_Mid(x, y, pix, AZRH_PASS).z; }
@@ -360,5 +358,5 @@ AzrHiSeg AzrHi_Seg(float3 m, float3 d, float t, float pix, float seg, float Step
 		o.Tot = up > 0.5 ? tb : ta; o.Up = o.Tot * saturate(1.0 - ((zc - (up > 0.5 ? D.B.y : D.A.y)) / (up > 0.5 ? AZRH_DB_H : (HiKind > 2.5 ? AZRH_D3_H : AZRH_DA_H)) - 0.55 * (1.0 - tp)) / tp) + (up > 0.5 ? 0.0 : tb); o.Tot = max(o.Tot, 0.02); return o;
 	}
 	float4 a = AzrHi_Mid(m.x, m.y, max(pix, 60.0), AZRH_PASS); float top = AzrHi_MidTop(a.z), zb = AZRH_MID0 + 40.0 + 420.0 * saturate((a.w - 0.2) / 0.6);
-	o.Tot = AZRH_MID_THICK * AZRH_MID_H * 0.55 * top * smoothstep(0.02, 0.42, a.z); o.Up = o.Tot * saturate(1.0 - (zs / e - zb) / (AZRH_MID_H * top) + 0.35 * (1.0 - top) / top); return o;
+	o.Tot = AZRH_MID_EXT * AZRH_MID_H * 0.55 * top * smoothstep(0.02, 0.42, a.z); o.Up = o.Tot * saturate(1.0 - (zs / e - zb) / (AZRH_MID_H * top) + 0.35 * (1.0 - top) / top); return o;
 }

@@ -81,7 +81,6 @@ void AAzrWeatherGameMode::PickSky(AAzrWeatherDirector& Director, double Hour, az
 	const TCHAR* Cmd = FCommandLine::Get(); FString A;
 	if (FParse::Value(Cmd, TEXT("AzrSkySet="), A) || (!FParse::Value(Cmd, TEXT("AzrTakeoff="), A) && (FParse::Param(Cmd, TEXT("AzrUnfocused")) || FParse::Param(Cmd, TEXT("AzrStickTest")) || FParse::Value(Cmd, TEXT("AzrAutoStick="), A)))) return;
 	// 自動：白天（8～17 時）起飛一律晴天：第 1 份「認可白天05」（低雲蓋 28%）；第 0 份雲海蓋 79%，在雲下面像陰天（導演 12-27 23:54「我不是叫你做晴天」）。清晨、日落、夜裡照舊第 0 份。飛行途中不換
-	if (Sky == azrw::TakeoffSky::Storm) { Director.ChooseSky(AAzrWeatherDirector::HasSky(azrw::kStormSky) ? azrw::kStormSky : 0); return; }      // 沒裝陰雨那份就用雲海
 	const bool bFair = Sky == azrw::TakeoffSky::Auto ? Hour >= 8.0 && Hour < 17.0 : Sky != azrw::TakeoffSky::Sea;
 	Director.ChooseSky(bFair && AAzrWeatherDirector::HasSky(1) ? 1 : 0);
 }
