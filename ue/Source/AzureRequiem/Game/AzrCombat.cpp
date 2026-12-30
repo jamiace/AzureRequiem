@@ -66,7 +66,8 @@ void FAzrCombat::Reset(EAzrFight InMode)
 	 static const bool bNoStory = FParse::Param(FCommandLine::Get(), TEXT("AzrNoStory")); R.settings.story = bBattle && MissionStore::loaded() && !bNoStory && Plan.bStory; R.settings.groundDefenses = false;      // -AzrNoStory：測試用。【待接】島上防空：模型還沒畫，先不放，不然會被看不見的東西打
 	 Plan.Into(R.settings); R.settings.freeFlight = !bBattle; Wrecks.Reset(); Paths.Reset(); Passed.Reset(); HitStop = 0; Anzu.Reset();
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->ClearCloudNukes();
-	Sim = MakeUnique<azr::sim::Sim>(R); Sim->empLate = true; bAnzuJump = false; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
+	Sim = MakeUnique<azr::sim::Sim>(R); Sim->empLate = true; if (Sim->s2 && Sky.IsValid()) for (const auto& K : {std::pair<const TCHAR*, int32>{TEXT("UAV"), 22}, {TEXT("SF37"), 1}}) if (!Sky->Reserve(K.first, K.second)) UE_LOG(LogTemp, Warning, TEXT("沒有這種飛機的模型：%s"), K.first);      // 第二關的無人機和 RAVEN 1：開場先做好
+	bAnzuJump = false; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
 	Sim->flyPlayer = [this](Aircraft& A, double) { if (Fly) A.state.fromCore(*Fly); }; if (bBattle && MissionStore::loaded()) { Radio = MakeUnique<azr::sim::Radio>(RadioSet); Radio->audio = Talker.HasPack() ? &Talker : nullptr; }
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrGod"))) Sim->cheats.noDamage = true;      // 測試用：打不死，才測得到打贏的結尾
 	if (!bRange) { Tune.Reset(); return; }
