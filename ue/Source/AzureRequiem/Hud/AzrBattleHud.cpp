@@ -16,8 +16,6 @@ void Dart(Painter& p, double x, double y, double a, double sz, HudColor col, dou
   const double c = std::cos(a), s = std::sin(a); auto at = [&](double u, double v, std::vector<double>& o) { o.push_back(x + u * c - v * s); o.push_back(y + u * s + v * c); };
   std::vector<double> t; at(sz, 0, t); at(-sz * tail, -sz * half, t); at(-sz * back, 0, t); at(-sz * tail, sz * half, t); p.Area({t}, col, 1); p.Line({t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7]}, col, 1, true);
 }
-/** 結束演出的時間（main.ts endSeq，沒有無線電）：分出勝負後安靜 5 秒，再 5 秒出現大字，大字留 5 秒 */
-constexpr double EndAt = 10.6, EndFor = 5;
 } // namespace
 
 void CombatHud::BuildMap() {
@@ -152,8 +150,8 @@ void CombatHud::Status(Painter& p, sim::Sim& sim, sim::Aircraft& pl) {
 
 /** 任務結束：畫面中央偏上一條兩端淡出的亮帶，.3 秒由中央往兩側展開 */
 void CombatHud::End(Painter& p, sim::Sim& sim) {
-  if (sim.result.empty()) return; const double e = sim.time - sim.resultTime - EndAt; if (e < 0 || e > EndFor) return;
-  auto ease = [](double v) { return 1 - std::pow(1 - Lim(v, 0, 1), 3); }; const double k = p.k, cx = p.v.w / 2, cy = p.v.h / 2 - 62 * k, W = 430 * k * (.15 + .85 * ease(e / .3)), H = 30 * k, A = Lim(sim::COMMON().bannerAlpha, 0, 1) * Lim((EndFor - e) / .4, 0, 1); const bool ok = sim.result == "victory"; const HudColor c = ok ? HudColor::EndOk : HudColor::EndBad;
+  if (sim.result.empty() || endAt < 0) return; const double e = sim.time - sim.resultTime - endAt; if (e < 0) return;
+  auto ease = [](double v) { return 1 - std::pow(1 - Lim(v, 0, 1), 3); }; const double k = p.k, cx = p.v.w / 2, cy = p.v.h / 2 - 62 * k, W = 430 * k * (.15 + .85 * ease(e / .3)), H = 30 * k, A = Lim(sim::COMMON().bannerAlpha, 0, 1) ; const bool ok = sim.result == "victory"; const HudColor c = ok ? HudColor::EndOk : HudColor::EndBad;
   auto strip = [&](double w, double h, std::initializer_list<std::pair<double, double>> st, HudColor col) { const auto* b = st.begin(); for (size_t i = 0; i + 1 < st.size(); i++) { const double l = cx - w / 2 + w * b[i].first, r = cx - w / 2 + w * b[i + 1].first; p.out.quads.push_back({{l, cy - h / 2, r, cy - h / 2, r, cy + h / 2, l, cy + h / 2}, {b[i].second * A, b[i + 1].second * A}, col}); } };
   strip(W * 1.24, H * 1.9, {{0, 0}, {.2, .22}, {.8, .22}, {1, 0}}, c); strip(W, H, {{0, 0}, {.12, .85}, {.5, .95}, {.88, .85}, {1, 0}}, c);
   p.alpha = Lim((e - .22) / .3, 0, 1) * std::min(1.0, A + .15); p.Text(ok ? "MISSION ACCOMPLISHED" : "MISSION FAILED", cx, cy + 1 * k, 25, HudColor::White, 0); p.alpha = 1;

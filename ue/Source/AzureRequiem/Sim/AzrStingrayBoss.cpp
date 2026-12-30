@@ -226,7 +226,7 @@ void StingrayDirector::releaseUavs(int n, bool doomOld) {
 }
 /** 舊一批 UAV 的自毀倒數：衝向最近的我方，近接引信同 SAAM；時間到還沒撞上就原地引爆（同 MPBM） */
 void StingrayDirector::updateUavDoom() {
-  const double t = sim->time; const WeaponDefinition &S = *WEAPONS("SAAM"), &MP = *WEAPONS("MPBM");
+  const double t = sim->time; const WeaponDefinition &BP = *WEAPONS("SAAM"), &MP = *WEAPONS("MPBM");
   for (Uav& u : uavs) {
     if (!u.doomAt || !u.ac->alive) continue;
     Aircraft* ac = u.ac; AIController* ai = ac->ai.get();
@@ -244,13 +244,13 @@ void StingrayDirector::updateUavDoom() {
       if ((best && best != ai->ram && bd2 < cur * 0.49) || !ai->ram || !ai->ram->active()) { u.prevD.reset(); ai->ram = best; ac->target = best; }
     }
     Aircraft* tg = ai ? ai->ram : nullptr; if (!tg) continue;
-    const double d = tg->pos().distanceTo(ac->pos()), hitR = S.fuseRadius + tg->radius() * 0.5, pr = S.proxRadius && *S.proxRadius != 0 ? *S.proxRadius : 30.5;
+    const double d = tg->pos().distanceTo(ac->pos()), hitR = BP.fuseRadius + tg->radius() * 0.5, pr = BP.proxRadius && *BP.proxRadius != 0 ? *BP.proxRadius : 30.5;
     const bool closest = u.prevD && d > *u.prevD;
     if (d <= hitR || (d < pr && closest) || (u.prevD && *u.prevD < pr && closest)) {
-      const double dd = std::min(d, u.prevD.value_or(d)), p0 = S.proxDmg ? (*S.proxDmg)[0] : 0.5, p1 = S.proxDmg ? (*S.proxDmg)[1] : 0.1;
+      const double dd = std::min(d, u.prevD.value_or(d)), p0 = BP.proxDmg ? (*BP.proxDmg)[0] : 0.5, p1 = BP.proxDmg ? (*BP.proxDmg)[1] : 0.1;
       const double mul = dd <= hitR ? 1 : p0 + (p1 - p0) * std::min(1.0, std::max(0.0, (dd - hitR) / std::max(1.0, pr - hitR)));
       boom(*sim, ac->pos(), 1.15);
-      sim->damage(*tg, S.damage * mul, ac, "UAV", "prox");
+      sim->damage(*tg, BP.damage * mul, ac, "UAV", "prox");
       sim->destroy(*ac, nullptr, "自爆"); continue;
     }
     u.prevD = d;
@@ -278,17 +278,17 @@ void StingrayDirector::addShadow() {
   }
 }
 void StingrayDirector::rippleTick(double dt) {
-  const double t = sim->time; const auto& S = STINGRAY().search;
+  const double t = sim->time; const auto& BP = STINGRAY().search;
   for (Shadow& s : shadows) if (s.alive) { s.a += (60 / s.r) * dt; s.pos.set(s.cx + jsm::cos(s.a) * s.r, s.pos.y, s.cz + jsm::sin(s.a) * s.r); }
-  ripples.erase(std::remove_if(ripples.begin(), ripples.end(), [&](const Ripple& r) { return !(t - r.t < S.rippleLife); }), ripples.end());
+  ripples.erase(std::remove_if(ripples.begin(), ripples.end(), [&](const Ripple& r) { return !(t - r.t < BP.rippleLife); }), ripples.end());
   for (int i = int(pend.size()) - 1; i >= 0; i--) if (pend[size_t(i)].t <= t) { const Ripple p = pend[size_t(i)]; ripples.push_back({ p.x, p.z, t }); pend.erase(pend.begin() + i); sim->emit(SimEvent::of("s2ripple")); }
   rippleNext -= dt;
   if (rippleNext > 0) return;
-  rippleNext = rnd(S.rippleGap[0], S.rippleGap[1]);
-  const double d0 = resync ? rnd(S.resync[0], S.resync[1]) : 0, jx = rnd(-S.jitter, S.jitter), jz = rnd(-S.jitter, S.jitter);
+  rippleNext = rnd(BP.rippleGap[0], BP.rippleGap[1]);
+  const double d0 = resync ? rnd(BP.resync[0], BP.resync[1]) : 0, jx = rnd(-BP.jitter, BP.jitter), jz = rnd(-BP.jitter, BP.jitter);
   pend.push_back({ pos.x + jx, pos.z + jz, t + d0 });
   bool live = false;
-  for (const Shadow& s : shadows) if (s.alive) { live = true; const double x = rnd(-S.jitter, S.jitter), z = rnd(-S.jitter, S.jitter), r = rnd(S.relay[0], S.relay[1]); pend.push_back({ s.pos.x + x, s.pos.z + z, t + r }); }
+  for (const Shadow& s : shadows) if (s.alive) { live = true; const double x = rnd(-BP.jitter, BP.jitter), z = rnd(-BP.jitter, BP.jitter), r = rnd(BP.relay[0], BP.relay[1]); pend.push_back({ s.pos.x + x, s.pos.z + z, t + r }); }
   if (live) doubleRipples++;
 }
 /** 測試用（d02Search）：跳過開場與兩波，僚機放在 ANZU 附近，直接開打 */
@@ -337,13 +337,13 @@ void StingrayDirector::updateDistance(double dt) {
   }
 }
 void StingrayDirector::updateJam(double dt) {
-  const double t = sim->time; const auto& S = STINGRAY().search;
+  const double t = sim->time; const auto& BP = STINGRAY().search;
   if (jam.on && t >= jam.until) jam.on = false;
   if (t < jamBlockedUntil || repairing()) { jam.on = false; ghosts.clear(); return; }
   jam.next -= dt;
   if (!jam.on && jam.next <= 0) {
-    jam.on = true; jam.until = t + S.jamSec; jam.next = rnd(S.jamGap[0], S.jamGap[1]); jam.count++;
-    SimEvent e = SimEvent::of("s2jam"); e.sec = S.jamSec; sim->emit(std::move(e));
+    jam.on = true; jam.until = t + BP.jamSec; jam.next = rnd(BP.jamGap[0], BP.jamGap[1]); jam.count++;
+    SimEvent e = SimEvent::of("s2jam"); e.sec = BP.jamSec; sim->emit(std::move(e));
   }
   const Aircraft& pl = *sim->player;
   if (!pl.alive || t > T0("ghostEnd", 0)) ghosts.clear();

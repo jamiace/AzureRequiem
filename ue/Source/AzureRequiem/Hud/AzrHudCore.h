@@ -12,16 +12,18 @@
 namespace azr {
 
 // 前四個和 Tgt、Friend、Dim、Gnd 是 CombatHUD.ts 的 C；後面是打靶場的字（main.ts drawRangeHud）和中央橫條
-enum class HudColor { Hud, Warn, Alert, White, Tgt, Friend, Dim, Gnd, List, BandOk, BandBad, BandText, MapBg, MapLand, MapLine, MapGrid, Border, EndOk, EndBad, Lost, Count };      // Map*、Border：雷達；End*：任務結束的橫帶；Lost：已經墜落的僚機
+enum class HudColor { Hud, Warn, Alert, White, Tgt, Friend, Dim, Gnd, List, BandOk, BandBad, BandText, MapBg, MapLand, MapLine, MapGrid, Border, EndOk, EndBad, Lost, Foe, Soft, Black, Gold, Red, Steel, CineLumen, CineCerb, CineAnzu, CineSub, CineBack, Count };      // Map*、Border：雷達；End*：任務結束的橫帶；Lost：已經墜落的僚機；Foe：敵方無線電；Soft：中文字幕；Gold～CineBack：演出的隊名底線、介紹的字和底
 struct HudLine { std::vector<std::pair<double, double>> pts; HudColor col = HudColor::Hud; double width = 2; bool close = false; double dashOn = 0, dashOff = 0; bool clip = false; double cx0 = 0, cy0 = 0, cx1 = 0, cy1 = 0; double alpha = 1; bool plain = false; };      // plain：只有線，沒有光暈
-struct HudText { std::string s; double x = 0, y = 0, px = 0; HudColor col = HudColor::Hud; int align = 0; bool clip = false; double cx0 = 0, cy0 = 0, cx1 = 0, cy1 = 0; double alpha = 1; };      // align：-1 左、0 中、1 右；y 是字的中線
+struct HudText { std::string s; double x = 0, y = 0, px = 0; HudColor col = HudColor::Hud; int align = 0; bool clip = false; double cx0 = 0, cy0 = 0, cx1 = 0, cy1 = 0; double alpha = 1; bool serif = false; };      // serif：演出的介紹，古典襯線字、深色描邊、字距拉開。align：-1 左、0 中、1 右；y 是字的中線
 struct HudFill { double x = 0, y = 0, w = 0, h = 0; HudColor col = HudColor::Hud; double alpha = 1; };
 struct HudQuad { double p[8]; double a[2]; HudColor col; double b[2] = {-1, -1}; };      // 左上、右上、右下、左下；a＝左邊、右邊的不透明度；b＝下緣左右的（-1 和上緣一樣）
+/** 一張圖（Content/AzrWeather/Story/<name>.png；"noise0"～"noise3" 是程式做的雜訊）。畫在這份清單所有東西的下面 */
+struct HudImage { const char* name = ""; double x = 0, y = 0, w = 0, h = 0, u0 = 0, v0 = 0, u1 = 1, v1 = 1, alpha = 1; };
 struct HudLayer;
-/** layers：先畫、而且只在自己的框裡看得到的東西（雷達），照順序一層一層疊 */
-struct HudList { std::vector<HudLine> lines; std::vector<HudText> texts; std::vector<HudFill> fills; std::vector<HudQuad> quads; std::vector<HudLayer> layers; void Clear(); bool Empty() const { return lines.empty() && texts.empty() && fills.empty() && quads.empty() && layers.empty(); } };
+/** cine：演出中，整個畫面不壓暗。layers：先畫、而且只在自己的框裡看得到的東西（雷達），照順序一層一層疊 */
+struct HudList { std::vector<HudLine> lines; std::vector<HudText> texts; std::vector<HudFill> fills; std::vector<HudQuad> quads; std::vector<HudImage> images; std::vector<HudLayer> layers; bool cine = false; void Clear(); bool Empty() const { return lines.empty() && texts.empty() && fills.empty() && quads.empty() && images.empty() && layers.empty(); } };
 struct HudLayer { HudList list; double x0 = 0, y0 = 0, x1 = 0, y1 = 0; };
-inline void HudList::Clear() { lines.clear(); texts.clear(); fills.clear(); quads.clear(); layers.clear(); }
+inline void HudList::Clear() { lines.clear(); texts.clear(); fills.clear(); quads.clear(); images.clear(); layers.clear(); cine = false; }
 /** 中央的警告字：pr 小的重要，最多同時兩行（CombatHUD.ts drawWarnings） */
 struct HudWarn { std::string t; HudColor col = HudColor::Alert; double size = 27; bool flash = false; int pr = 5; };
 

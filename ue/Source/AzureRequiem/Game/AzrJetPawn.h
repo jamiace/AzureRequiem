@@ -59,7 +59,9 @@ private:
 	void FadeIn(double Real);
 	void AimCrash();
 	void PickCrashEye();
-	double DeadWait() const { return Fight == EAzrFight::Battle ? FAzrCombat::EndSec : 5; }      // 空戰：等 MISSION FAILED 演完再重來。網頁版接著是戰果報告，這裡還沒有那一頁【提案】
+	double DeadWait() const { return Fight == EAzrFight::Battle ? 1e9 : 5; }      // 空戰墜毀＝任務失敗：照網頁版等結尾演完（MissionOver），不在這裡重來
+	void ToTitle();
+	void MissionOver();
 	void CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane::V3& U);
 	/** 墜毀後變黑、重飛後亮回來 */
 	void FadeDead(double Dt);
@@ -114,6 +116,7 @@ private:
 	azr::StickWizard Wizard;
 	azr::RumbleMix Shake;
 	azrsnd::BoomWatch MachWatch;
+	bool bWasCine = false;
 	double Intro = -1;      // 淡入走了幾秒，−1＝還沒開始
 	TArray<float> FrameMs;
 	azr::StickOut Was, PadNow;

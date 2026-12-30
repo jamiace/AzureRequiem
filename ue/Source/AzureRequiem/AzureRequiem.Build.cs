@@ -16,6 +16,8 @@ public class AzureRequiem : ModuleRules
 		RuntimeDependencies.Add("$(ProjectDir)/Content/AzrWeather/Fonts/ShareTechMono-Regular.ttf", Path.Combine(ModuleDirectory, "Hud/Font/ShareTechMono-Regular.ttf"), StagedFileType.UFS);
 		// 選單的字型（網頁版同一套 Saira Semi Condensed，OFL 授權）
 		foreach (string W in new string[] { "Regular", "SemiBold", "Bold" }) RuntimeDependencies.Add("$(ProjectDir)/Content/AzrWeather/Fonts/SairaSemiCondensed-" + W + ".ttf", Path.Combine(ModuleDirectory, "Ui/Font/SairaSemiCondensed-" + W + ".ttf"), StagedFileType.UFS);
+		// 任務腳本、台詞表：和網頁版同一份（data/），編譯時複製到 Content，打包時放進 pak
+		foreach (string F in new string[] { "mission-script", "radio-lines" }) RuntimeDependencies.Add("$(ProjectDir)/Content/AzrWeather/Story/" + F + ".json", Path.Combine(ModuleDirectory, "../../../data/" + F + ".json"), StagedFileType.UFS);
 		bUseUnity = false;
 		bEnableExceptions = true;      // 讀任務腳本用 try/catch（檔案不在或壞掉＝沒有）
 	}

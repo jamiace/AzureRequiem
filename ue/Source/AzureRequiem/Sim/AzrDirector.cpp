@@ -326,9 +326,9 @@ void Director::cineStep() {
 
 // ------------------------------------------------------------------ Tyrant 的階段
 AIGroup Director::phaseStats(const std::string& name) {
-  const Value& P = S["tyrant"][name]; auto& G = AI_GROUPS();
-  const auto it = P["group"].isString() ? G.find(P["group"].asString()) : G.end();
-  AIGroup g = it != G.end() ? it->second : G.at(name == "held" ? "tyrantHeld" : "tyrantFree");
+  const Value& P = S["tyrant"][name]; auto& groups = AI_GROUPS();
+  const auto it = P["group"].isString() ? groups.find(P["group"].asString()) : groups.end();
+  AIGroup g = it != groups.end() ? it->second : groups.at(name == "held" ? "tyrantHeld" : "tyrantFree");
   const Value& s = P["stats"];
   if (s.isObject()) { g.aggression = num(s, "aggression", g.aggression); g.accuracy = num(s, "accuracy", g.accuracy); g.evasion = num(s, "evasion", g.evasion); g.hp = num(s, "hp", g.hp); if (!s["dmgTaken"].isNull()) g.dmgTaken = s["dmgTaken"].toNumber(); }
   return g;
@@ -352,8 +352,8 @@ void Director::releaseTyrant(Aircraft& ty, bool talk) {
   if (P["music"].truthy()) setMusic(int(P["music"].toNumber()));
   if (talk && story) play(on(P));
 }
-double Director::damageMul(const Aircraft& t) {
-  if (t.pilot != "TYRANT" || t.faction != "enemy" || cerbWave < 0 || released) return 1;
+double Director::damageMul(const Aircraft& tgt) {
+  if (tgt.pilot != "TYRANT" || tgt.faction != "enemy" || cerbWave < 0 || released) return 1;
   if (cerberusAlive() - 1 <= escortsLeftToRelease()) return 1;
   const auto d = phaseStats("held").dmgTaken;
   return d && std::isfinite(*d) ? *d : 0.1;

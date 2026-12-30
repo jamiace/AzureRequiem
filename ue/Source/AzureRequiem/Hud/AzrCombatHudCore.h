@@ -7,6 +7,7 @@
 
 namespace azr {
 namespace hud { struct Painter; struct Proj; }
+namespace sim { class Radio; }
 
 /** 目標指引的長三角形（TargetLocator.ts）：指出選定的目標相對機鼻在哪個方向 */
 struct TargetLocator {
@@ -31,12 +32,23 @@ public:
   void Env(const std::string& weather, double hour) { sky = weather; skyHour = hour; }
   /** 描島的輪廓（讀畫面上的山高，約 0.1 秒）：讀取時叫一次，飛行中第一次切到區域雷達才不會卡 */
   void BuildMap();
+  /** 勝負確定後第幾秒出現 MISSION ACCOMPLISHED／FAILED（−1＝還沒）：什麼時候出現由 FAzrCombat 看無線電講完了沒 */
+  double endAt = -1;
+  // ---- AzrStoryHud.cpp
+  /** 無線電字幕、頭像、戰況訊息、任務目標。接在 Build 後面 */
+  void Story(HudList& out, sim::Sim& sim, sim::Radio* radio, const HudView& view, double emp);
+  /** 演出中的畫面：上下黑邊、字幕、隊徽和隊名。別的都不畫 */
+  void Cine(HudList& out, sim::Sim& sim, sim::Radio* radio, const HudView& view, double emp, double dt);
+  void Objective(const std::string& en, const std::string& zh, double now);
 private:
   double clock = 0, bandT = 0, toastT = 0, nextAt = -9; std::string band, toast; bool bandOk = false; sim::Aircraft* next = nullptr;
   TargetLocator locator; double readyAt[8] = {-9, -9, -9, -9, -9, -9, -9, -9}; int railPrev[8] = {-1, -1, -1, -1, -1, -1, -1, -1}; const void* railWs = nullptr;
   void Weapons(hud::Painter& p, sim::Aircraft& pl);
   void Targets(hud::Painter& p, sim::Sim& sim, sim::Aircraft& pl, const AircraftState& now, double dt);
   void Range(hud::Painter& p, const sim::RangeMode& r);
+  std::string obj; double objAt = -99, cineTop = 0, logBottom = 0;
+  void Log(hud::Painter& p, sim::Sim& sim, sim::Radio* radio, double portraitY, double emp);
+  void Portrait(hud::Painter& p, const std::string& who, double px, double py, double sz, double G);
   // ---- AzrBattleHud.cpp
   int radar = 0; std::string sky; double skyHour = 12; std::vector<double> edgeL, edgeR;
   struct Isle { double x, z, r; std::vector<std::vector<float>> coast, inner; std::vector<HudQuad> land; }; std::shared_ptr<std::vector<Isle>> map;      // 世界座標；重新開始時留著

@@ -215,25 +215,25 @@ AIController::SpeedCmd AIController::demoEngage(double dt, Aircraft& t, double c
 
 /** 攻擊地面與海上目標：在上空約 2,400 公尺接近 → 7 公里內淺俯衝開火 → 拉起脫離，再轉回來下一輪 */
 AIController::SpeedCmd AIController::demoGround(double dt, Aircraft& t, double corner, Vector3& aim) {
-  const FlightState& s = ac->state; Gnd& G = gnd; Vector3 rel, los;
+  const FlightState& s = ac->state; Gnd& Gd = gnd; Vector3 rel, los;
   rel.subVectors(t.pos(), ac->pos());
   const double R = std::max(1.0, rel.length()), horiz = hypot2(rel.x, rel.z);
   los.copy(rel).multiplyScalar(1 / R);
   const double ATA = jsm::acos(clamp(los.dot(s.fwd), -1, 1));
   const double gy = t.pos().y, agl = ac->pos().y - gy, cruiseAlt = gy + 2400; const bool beam = ac->weapons->laser.on;
-  auto set = [&](const char* ph) { if (G.phase != ph) { G.phase = ph; G.since = sim->time; } };
-  auto leave = [&] { set("egress"); G.side = mathRandom() < 0.5 ? -1 : 1; };
-  if (G.phase == "approach" && horiz < 7000 && agl > 1500 && ATA < 0.6) set("dive");
-  else if (G.phase == "dive" && !beam && (agl < 1150 || R < 1500 || (ATA > 0.7 && sim->time - G.since > 2.5))) leave();
-  else if (G.phase == "dive" && beam && agl < 800) leave();
-  else if (G.phase == "egress" && sim->time - G.since > 5 && (horiz > 5500 || sim->time - G.since > 14) && agl > 1700) set("approach");
+  auto set = [&](const char* ph) { if (Gd.phase != ph) { Gd.phase = ph; Gd.since = sim->time; } };
+  auto leave = [&] { set("egress"); Gd.side = mathRandom() < 0.5 ? -1 : 1; };
+  if (Gd.phase == "approach" && horiz < 7000 && agl > 1500 && ATA < 0.6) set("dive");
+  else if (Gd.phase == "dive" && !beam && (agl < 1150 || R < 1500 || (ATA > 0.7 && sim->time - Gd.since > 2.5))) leave();
+  else if (Gd.phase == "dive" && beam && agl < 800) leave();
+  else if (Gd.phase == "egress" && sim->time - Gd.since > 5 && (horiz > 5500 || sim->time - Gd.since > 14) && agl > 1700) set("approach");
   double speed = corner * 1.15; bool highG = false;
-  if (G.phase == "approach") {
+  if (Gd.phase == "approach") {
     aim.set(rel.x, 0, rel.z).normalize();
     aim.y = clamp((cruiseAlt - ac->pos().y) / 3000, -0.25, 0.3);
     speed = ac->def->cruiseSpeed * 1.1;
     note = "GND APPROACH";
-  } else if (G.phase == "dive") {
+  } else if (Gd.phase == "dive") {
     aim.copy(los);
     speed = std::min(corner * 1.15, ac->def->cruiseSpeed * 1.05);
     note = "GND ATTACK";
@@ -241,11 +241,11 @@ AIController::SpeedCmd AIController::demoGround(double dt, Aircraft& t, double c
     fireControl(dt, t, R, ATA);
     if (!ac->weapons->laser.on && !ac->cmdFire && salvoAt < 0 && ac->weapons->readyRails() <= 0) demoWeapon(t);
   } else {
-    const double a = jsm::atan2(rel.x, rel.z) + kPi + G.side * 0.6;      // 偏離目標方向 35°、往上爬
+    const double a = jsm::atan2(rel.x, rel.z) + kPi + Gd.side * 0.6;      // 偏離目標方向 35°、往上爬
     aim.set(jsm::sin(a), 0, jsm::cos(a));
     aim.y = clamp((cruiseAlt + 300 - ac->pos().y) / 1500, 0.05, 0.45);
     speed = ac->def->maxSpeed;
-    highG = sim->time - G.since < 1.5 && s.speed > corner;
+    highG = sim->time - Gd.since < 1.5 && s.speed > corner;
     note = "GND EGRESS";
   }
   aim.normalize();
