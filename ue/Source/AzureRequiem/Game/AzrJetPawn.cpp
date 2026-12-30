@@ -338,6 +338,7 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 		static double ShotFps = [] { double V = 2; FParse::Value(FCommandLine::Get(), TEXT("AzrTestShotFps="), V); return V; }(); static FString Dir = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrTestShots="), V); return V; }();
 		// -AzrTestCmd=檔案：雲端載入一次要十幾分鐘，所以開著不關。一輪拍到 -AzrTestSecs= 秒就停著等這個檔出現；裡面每行一個主控台指令，「run 時刻 每秒幾張 秒數 資料夾 [eye]」＝從頭再拍一輪，「quit」＝關掉
 		static const FString Cmd = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrTestCmd="), V); return V; }(); static double Secs = [] { double V = 10; FParse::Value(FCommandLine::Get(), TEXT("AzrTestSecs="), V); return V; }();
+		static double SkipSec = 0; static FString SkipTo;
 		static TArray<FString> Queue; static double Step = 0.0;      // Queue：排著還沒做的指令，一輪拍完才做下一行。Step：一格幾秒，要在遊戲這一拍以外設，在裡面設會被引擎還原（5.9）
 		if (!Cmd.IsEmpty() && (TestAt >= Secs || FPaths::FileExists(Cmd)))
 		{
@@ -347,10 +348,11 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 				const FString L = Queue[0]; Queue.RemoveAt(0);
 				TArray<FString> W; L.ParseIntoArrayWS(W); if (W.Num() == 0) continue; UE_LOG(LogTemp, Display, TEXT("測試指令：%s"), *L);
 				if (W[0] == TEXT("quit")) FPlatformMisc::RequestExit(false);
+				else if (W[0] == TEXT("skip") && W.Num() >= 2) { SkipSec = FCString::Atod(*W[1]); SkipTo = W.Num() > 2 ? W[2] : FString(); }      // skip 秒 [beam／aim／fire／sink]：下一次 run 先不畫，走這麼久（或走到 ANZU 開始充能、墜落為止）
 				else if (W[0] == TEXT("run") && W.Num() >= 5)
 				{
 					ShotFps = FCString::Atod(*W[2]); Secs = FCString::Atod(*W[3]); Dir = W[4]; bTestEye = W.Num() > 5; TestEyeAt.Reset(); static const FDelegateHandle Begin = FCoreDelegates::OnBeginFrame.AddLambda([] { if (Step > 0.0) { FApp::SetFixedDeltaTime(Step); Step = 0.0; } }); Step = 1 / ShotFps; IFileManager::Get().MakeDirectory(*Dir, true);
-					if (AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(GetWorld())) Sky->SetParam(azrw::P::TimeHour, FCString::Atod(*W[1])); TestAt = 0; Respawn(false); break;
+					if (AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(GetWorld())) Sky->SetParam(azrw::P::TimeHour, FCString::Atod(*W[1])); TestAt = 0; Respawn(false); if (SkipSec > 0) { double Went = 0; while (Went < SkipSec && !Combat.AnzuAt(SkipTo)) { if (!SimOnce()) break; Went += SimStep; } Revive = 0; UE_LOG(LogTemp, Display, TEXT("測試：先走 %.1f 秒（%s）"), Went, *SkipTo); SkipSec = 0; } break;
 				}
 				else GEngine->Exec(GetWorld(), *L);
 			}
@@ -672,6 +674,8 @@ void AAzrJetPawn::FitResolution()
 	Set(TEXT("r.ScreenPercentage"), Pct); Set(TEXT("r.TSR.History.ScreenPercentage"), FMath::Max(100.f, 2 * Pct));
 }
 
+static TAutoConsoleVariable<FString> CVarAnzuEye(TEXT("azr.AnzuEye"), TEXT(""), TEXT("測試用：鏡頭掛在 ANZU 旁邊，前,右,上（公尺）；這時不畫抬頭顯示"));
+
 void AAzrJetPawn::DrawFlightHud(const azr::AircraftState& Now, const azr::CameraOut& C, double Dt)
 {
 	UGameViewportClient* V = GetWorld()->GetGameViewport(); if (!V) return;
@@ -683,7 +687,7 @@ void AAzrJetPawn::DrawFlightHud(const azr::AircraftState& Now, const azr::Camera
 	azr::HudPlane P; P.throttle = LastInput.throttle; P.brake = LastInput.brake; P.highG = LastInput.highG; P.warns = Combat.Warnings(); Combat.Gauge(P.speedOff, P.altOff);
 	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { static const TCHAR* const Sky[] = {TEXT("晴"), TEXT("多雲"), TEXT("陰"), TEXT("雨"), TEXT("雷雨"), TEXT("霧"), TEXT("超級好天氣")}; const int32 Wx = FMath::Clamp(WeatherNow(*Dir), 0, 6); Combat.Env(Wx == 0 && Dir->CurrentSky() == 0 && TakeoffDone.sky == azrw::TakeoffSky::Sea ? TEXT("雲海") : Sky[Wx], Dir->Applied()[azrw::P::TimeHour]); }      // 名稱同選單 SAzrMenu；起飛設定檔指定雲海就寫雲海
 	if (DeadFor >= 0) HudView->List.Clear(); else Hud.Build(HudView->List, Now, W, P, bPullUp, Dt, FPlatformTime::Seconds());
-	Combat.DrawHud(HudView->List, Now, W, Dt); if (!bHud) HudView->List.Clear();      // 藏起來也要算：機砲往準星指的地方打
+	Combat.DrawHud(HudView->List, Now, W, Dt); if (!bHud || !CVarAnzuEye.GetValueOnGameThread().IsEmpty()) HudView->List.Clear();      // 藏起來也要算：機砲往準星指的地方打
 }
 
 /** 走 1/60 秒。傳回 false＝飛機剛剛沒了，這一格剩下的時間丟掉 */
@@ -767,7 +771,6 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	azrw::plane::V3 F = Rot(0, 0, -1), U = Rot(0, 1, 0), P = azrjet::N(C.pos); if (DeadFor >= 0 && !bCine) CrashView(P, F, U);
 	FRotator R = FRotationMatrix::MakeFromXZ(FVector(F.x, F.y, F.z), FVector(U.x, U.y, U.z)).Rotator();
 	static const float TestFov = [] { float V = 30.f; FParse::Value(FCommandLine::Get(), TEXT("AzrTestFov="), V); return V; }();
-	static TAutoConsoleVariable<FString> CVarAnzuEye(TEXT("azr.AnzuEye"), TEXT(""), TEXT("測試用：鏡頭掛在 ANZU 旁邊，前,右,上（公尺）"));
 	const FVector AnzuEye = [] { TArray<FString> W; CVarAnzuEye.GetValueOnGameThread().ParseIntoArray(W, TEXT(",")); return W.Num() > 2 ? FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2])) : FVector(0); }();
 	static const FVector HasturEye = [] { FString V; FVector A(0); if (FParse::Value(FCommandLine::Get(), TEXT("AzrHasturEye="), V, false)) { TArray<FString> W; V.ParseIntoArray(W, TEXT(",")); if (W.Num() > 2) A = FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2])); } return A; }();
 	FVector HasturAt, HasturFwd; const bool bHasturEye = bReady && !HasturEye.IsZero() && Combat.HasturDrawn(HasturAt, HasturFwd);      // 測試用：鏡頭掛在 Hastur 旁邊（前、右、上，公尺）

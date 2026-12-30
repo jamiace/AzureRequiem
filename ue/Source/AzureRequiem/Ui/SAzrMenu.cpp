@@ -321,7 +321,8 @@ void SAzrMenu::Rank(FPainter& P, const FString& Id, float X, float Y, float W, f
 	else if (Ch == 'D') Set({{V(0, 0), V(44, 0), V(60, 16), V(60, 64), V(44, 80), V(0, 80)}, {V(16, 14), V(16, 66), V(38, 66), V(44, 60), V(44, 20), V(38, 14)}}, FColor(0xd9, 0xe0, 0xe6), FColor(0x97, 0xa3, 0xae), FColor(0x4c, 0x56, 0x60), FColor(0xb4, 0xbe, 0xc7));
 	else Set({{V(6, 33), V(54, 33), V(54, 47), V(6, 47)}}, FColor(0x7f, 0x93, 0xa6), FColor(0x5d, 0x71, 0x86), FColor(0x3b, 0x4b, 0x5a), FColor(0x6a, 0x7f, 0x92));
 	const float Sc = FMath::Min(W / 84, H / 92), Ox = X + W / 2 - 25 * Sc, Oy = Y + H / 2 - 40 * Sc; const auto At1 = [&](const V& Q) { return V(Ox + (Q.X - Q.Y * .176f) * Sc, Oy + Q.Y * Sc); }; const float Was = P.A; P.A *= Alpha;
-	for (const FLoop& L : Lp) { TArray<FVector2f> Q; for (const V& Z : L) Q.Add(At1(Z)); Q.Add(Q[0]); Q.Add(Q[1]); P.Lines(Q, FColor(0x07, 0x11, 0x1b), 1, 7 * Sc); }
+	for (const FLoop& L : Lp) { TArray<FVector2f> Q; for (const V& Z : L) Q.Add(At1(Z)); const V A0 = Q[0], A1 = Q[1]; Q.Add(A0); Q.Add(A1);      // 先抄出來：陣列滿了會搬家，直接加自己的元素會當掉（失敗的「—」剛好 4 點）
+		P.Lines(Q, FColor(0x07, 0x11, 0x1b), 1, 7 * Sc); }
 	const FStop Metal[] = {{0, C[0], 1}, {.44f, C[1], 1}, {.5f, C[2], 1}, {.6f, C[1], 1}, {1, C[3], 1}}; TArray<FSlateVertex> Vx; TArray<SlateIndex> Ix; const FSlateRenderTransform Tr = P.G->GetAccumulatedRenderTransform();
 	TArray<float> Ys; for (int32 I = 0; I <= 80; I += 2) Ys.Add(float(I)); for (const FLoop& L : Lp) for (const V& Z : L) Ys.Add(Z.Y); Ys.Add(38.6f); Ys.Add(40.8f); Ys.Sort();
 	for (int32 I = 0; I + 1 < Ys.Num(); I++)      // 一條一條梯形填滿（奇偶規則）
