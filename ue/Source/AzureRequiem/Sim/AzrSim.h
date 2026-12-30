@@ -246,6 +246,13 @@ public:
   void destroy(Aircraft& victim, Aircraft* killer, const std::string& cause);
 private:
   Vector3 _pbDir; Vector3 _pbEnd;
+  // ---- 第二關（AzrSimS2.cpp）
+  bool s2Frozen(const Aircraft& ac) const;
+  bool s2PartOff(const Aircraft& ac, const Aircraft& g) const;
+  bool s2PartHit(Aircraft& target, double& amount, const std::string& cause, const std::string& part);
+  void s2Share(Aircraft& target, double amount, Aircraft* source, const std::string& cause, const std::string& part);
+  void s2Collide();
+  void s2Rules();
   Aircraft* partBehindProxy(const Vector3& p0, const Vector3& p1, Aircraft& proxy, const std::function<double(const Aircraft&)>& rOf);
 public:
   void stepProjectiles(double dt);

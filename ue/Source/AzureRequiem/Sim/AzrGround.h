@@ -57,6 +57,7 @@ void placeShip(GroundUnit& g, double dt);
 void updateGround(Sim& sim, double dt);
 /** 用 Math.random（gauss 兩次 → 共 6 次） */
 void fireShell(Sim& sim, GroundUnit& g, Aircraft& t, double acc);
+void shareShellVel(Sim& sim, const Vector3 vel);
 bool firePathClear(const Vector3& from, const Aircraft& t, double lead = 3);
 bool samPathClear(const GroundUnit& g, const Aircraft& t);
 Missile* launchSam(Sim& sim, GroundUnit& g, Aircraft& t);

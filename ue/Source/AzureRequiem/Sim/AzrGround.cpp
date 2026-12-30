@@ -142,6 +142,8 @@ void updateGround(Sim& sim, double dt) {
   }
 }
 
+/** 網頁版的地面砲彈全部共用同一個速度向量（Ground.ts 的 _aim）：每開一發，還在飛的砲彈一起改成新的方向 */
+void shareShellVel(Sim& sim, const Vector3 vel) { for (Bullet& b : sim.bullets) if (b.owner->ground) b.vel = vel; }
 void fireShell(Sim& sim, GroundUnit& g, Aircraft& t, double acc) {
   const bool ship = g.kind == "ship";
   if (!g.bossPart) g.state.vel.set(0, 0, 0);
@@ -154,7 +156,7 @@ void fireShell(Sim& sim, GroundUnit& g, Aircraft& t, double acc) {
   aim.sub(muzzle).normalize();
   if (ship) { const double v = GROUND().ship.speed; g.state.vel.set(jsm::sin(g.yaw) * v, 0, -jsm::cos(g.yaw) * v); }
   Bullet b; b.pos = b.prev = muzzle; b.vel = aim.multiplyScalar(GUN().bulletSpeed).add(g.state.vel); b.owner = &g;
-  sim.bullets.push_back(b);
+  sim.bullets.push_back(b); shareShellVel(sim, b.vel);
   g.shots = (g.shots + 1) % 4;      // 每四發發一次事件（聲音與特效用）
   if (g.shots == 0) { SimEvent e = SimEvent::of("gun"); e.owner = &g; sim.emit(std::move(e)); }
 }
