@@ -188,6 +188,8 @@ function joinT64(lines: L[], main: L[]): string {
   { const g = new Map<string, number[]>(), A = lines.filter((l) => l.walls); A.forEach((m, a) => { for (let i = 0; i < m.pts.length; i += 4) { const c = Math.floor(m.pts[i] / 32) + ',' + Math.floor(m.pts[i + 1] / 32); (g.get(c) || g.set(c, []).get(c)!).push(a, i); } }); let n = 0;
     for (const l of lines) if (RAMP.has(l)) for (let k = 0; k < l.pts.length; k += 4) { const x = l.pts[k], z = l.pts[k + 1]; let b = 28, y = NaN; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const c = g.get((Math.floor(x / 32) + i) + ',' + (Math.floor(z / 32) + j)) || []; for (let q = 0; q < c.length; q += 2) { const P = A[c[q]].pts, e = c[q + 1], d = Math.hypot(P[e] - x, P[e + 1] - z); if (d < b) { b = d; y = P[e + 2]; for (const f of [e - 4, e + 4]) if (f >= 0 && f < P.length) { const u = P[f] - P[e], v = P[f + 1] - P[e + 1], t = ((x - P[e]) * u + (z - P[e + 1]) * v) / (u * u + v * v || 1); if (t > 0 && t <= 1) y = P[e + 2] + (P[f + 2] - P[e + 2]) * t; } } } }
       const dy = Math.abs(y - l.pts[k + 2]); if (dy < 1.3) { const t = Math.min(1, (1.3 - dy) / 0.6); l.pts[k + 2] += (y - 0.08 - l.pts[k + 2]) * t; n++; } } said.push(`匝道貼主線 ${n} 點`); }
+  // 接長過的匝道會先把地面往下挖；沒接長的那一段記的還是挖之前的地面高，Viaducts 會照它把橋面抬起來，挖到哪裡就突然掉 3.7 m：一律照路面高往下算
+  { let n = 0; for (const l of lines) if (RAMP.has(l) && l.reach === 75) for (let k = 0; k < l.pts.length; k += 4) if (l.pts[k + 3] > l.pts[k + 2] - 0.1 && raw0(l.pts[k], l.pts[k + 1]) - l.pts[k + 2] < 6) { l.pts[k + 3] = l.pts[k + 2] - 0.7; n++; } said.push(`匝道照路面高算地面 ${n} 點`); }
   // 兩條匝道自己也會疊在一起（交流道合流前那幾百公尺），高度差幾公分，一段露這條、一段露那條，夜裡看是一道一道橫的亮帶：排後面的貼到排前面的下面 8 公分
   { const g = new Map<string, number[]>(), A = lines.filter((l) => RAMP.has(l)); let n = 0; A.forEach((l, a) => { const P = l.pts, R0 = P.slice();
     for (let k = 0; k < P.length; k += 4) { const x = P[k], z = P[k + 1]; let b = 27, y = NaN; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const c = g.get((Math.floor(x / 32) + i) + ',' + (Math.floor(z / 32) + j)) || []; for (let q = 0; q < c.length; q += 2) { const Q = A[c[q]].pts, e = c[q + 1]; for (const f of [e - 4, e + 4]) { if (f < 0 || f >= Q.length) continue; const u = Q[f] - Q[e], v = Q[f + 1] - Q[e + 1], t = Math.max(0, Math.min(1, ((x - Q[e]) * u + (z - Q[e + 1]) * v) / (u * u + v * v || 1))), d = Math.hypot(Q[e] + u * t - x, Q[e + 1] + v * t - z); if (d < b && Math.abs(Q[e + 2] + (Q[f + 2] - Q[e + 2]) * t - R0[k + 2]) < 1.5) { b = d; y = Q[e + 2] + (Q[f + 2] - Q[e + 2]) * t; } } } }
@@ -200,10 +202,18 @@ function joinT64(lines: L[], main: L[]): string {
   { const p: number[] = [], P = S[0].pts; for (let i = 0; i < P.length; i += 4) if (P[i] > 2690 && P[i] < 3700) p.push(P[i], P[i + 1]); T64_ERASE.push({ p, r: 85, all: 1 }); }      // 這一段的台64 和兩邊的匝道在地面上畫成一大片，附近沒有別的路，整片擦掉
   return '主線：' + said.join('；') + '。';
 }
+/** 原本接在「地面上多畫的那條台64」上的小路，那條擦掉以後會斷頭：接到真的有的路上【提案】
+    end＝那條小路斷頭的那一點，via＝往前接的點；LINK＝接進匝道的地方（onDeck 要認得那條匝道，小路才會墊在它下面） */
+const JOIN: { end: number[]; via: number[][] }[] = [{ end: [4321, 15690], via: [[4320.5, 15678], [4320, 15667]] }, { end: [4586, 15701], via: [[4597, 15695], [4609, 15689], [4622, 15684], [4636, 15680], [4650, 15677]] }];
+const LINK = [[4646, 15674]];
+export function joinStreets(lines: { p: Float32Array; jn?: Float32Array }[]): string {
+  let n = 0; for (const J of JOIN) for (const l of lines) for (const e of [0, 1]) { const P = l.p, k = e ? P.length - 2 : 0; if (Math.hypot(P[k] - J.end[0], P[k + 1] - J.end[1]) > 3) continue; n++; if (l.jn) l.jn[e * 2] = l.jn[e * 2 + 1] = NaN; l.p = Float32Array.from(e ? [...P, ...J.via.flat()] : [...J.via.slice().reverse().flat(), ...P]); }
+  return `斷頭的小路接回去 ${n} 條`;
+}
 /** (x, y, z) 在台64 走廊裡某條高架線的路面上（高差 1.8 m 內）就回那個路面的高，不在就 null：重疊的地面道路不畫，只壓到一部分的把壓到的那幾個角墊到橋面下 */
 export function onDeck(lines: L[]) {
   const inC = corridor(NEAR), cells = new Map<string, number[][]>();
-  for (const l of lines) { if (l.kind === 1 || l.main >= 2 || RAMP.has(l)) continue; const P = l.pts; for (let k = 0; k + 7 < P.length; k += 4) { if (!inC(P[k], P[k + 1])) continue; const s = [P[k], P[k + 1], P[k + 2], P[k + 4], P[k + 5], P[k + 6], l.w / 2]; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const q = Math.floor((P[k] + P[k + 4]) / 64 + a) + ',' + Math.floor((P[k + 1] + P[k + 5]) / 64 + b); (cells.get(q) || cells.set(q, []).get(q)!).push(s); } } }
+  for (const l of lines) { if (l.kind === 1 || l.main >= 2 || RAMP.has(l) && !l.pts.some((v, k) => k % 4 === 0 && LINK.some((q) => Math.hypot(q[0] - v, q[1] - l.pts[k + 1]) < 6))) continue; const P = l.pts; for (let k = 0; k + 7 < P.length; k += 4) { if (!inC(P[k], P[k + 1])) continue; if (RAMP.has(l) && !LINK.some((q) => Math.hypot(q[0] - P[k], q[1] - P[k + 1]) < 80)) continue; const s = [P[k], P[k + 1], P[k + 2], P[k + 4], P[k + 5], P[k + 6], l.w / 2]; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const q = Math.floor((P[k] + P[k + 4]) / 64 + a) + ',' + Math.floor((P[k + 1] + P[k + 5]) / 64 + b); (cells.get(q) || cells.set(q, []).get(q)!).push(s); } } }
   return (x: number, y: number, z: number) => { for (const s of cells.get(Math.floor(x / 32) + ',' + Math.floor(z / 32)) || []) { const dx = s[3] - s[0], dz = s[4] - s[1], t = Math.max(0, Math.min(1, ((x - s[0]) * dx + (z - s[1]) * dz) / (dx * dx + dz * dz || 1))); const u = ((x - s[0]) * dx + (z - s[1]) * dz) / (dx * dx + dz * dz || 1); if (u >= 0 && u <= 1 && Math.hypot(x - s[0] - dx * t, z - s[1] - dz * t) < s[6] - 0.3 && Math.abs(s[2] + (s[5] - s[2]) * t - y) < 1.8) return s[2] + (s[5] - s[2]) * t; } return null; };
 }
 /** 台64 兩個方向的中心線現在的路面高（t64_check.py 用） */
