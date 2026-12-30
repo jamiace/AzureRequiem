@@ -58,7 +58,7 @@ FAutoConsoleCommandWithWorldAndArgs CmdNuke(TEXT("azr.Nuke"), TEXT("在鏡頭前
 namespace
 {
 TAutoConsoleVariable<int32> CVarBeam(TEXT("azr.CloudBeam"), 1, TEXT("1＝ANZU 的震盪束會把雲打穿、震開；0＝不推雲（並排比對用）"));
-TAutoConsoleVariable<float> CVarBeamGlow(TEXT("azr.CloudBeam.Glow"), 3.f, TEXT("震盪束照亮旁邊的雲多亮：洞邊的雲是畫面全白的幾倍【提案】"));
+TAutoConsoleVariable<float> CVarBeamGlow(TEXT("azr.CloudBeam.Glow"), 6.f, TEXT("震盪束照亮旁邊的雲多亮：洞邊的雲是畫面全白的幾倍【提案】"));
 TAutoConsoleVariable<float> CVarBeamHold(TEXT("azr.CloudBeam.HoldSec"), -1.f, TEXT("拍照核對用：0 以上＝震盪束打的洞停在開火後第幾秒；−1＝照時間走"));
 
 FAutoConsoleCommandWithWorldAndArgs CmdBeam(TEXT("azr.CloudBeam.Test"), TEXT("只打洞、沒有光束，核對方向用：azr.CloudBeam.Test 前方幾公里 離海面幾公尺 往右轉幾度 往上幾度 [起點每秒往右移幾公尺]；clear＝拿掉"),
