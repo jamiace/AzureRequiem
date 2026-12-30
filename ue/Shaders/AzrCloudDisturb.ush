@@ -70,7 +70,8 @@ float4 AzrDis_ThinOf(float4 A, float4 B)
 float AzrDis_Melt(float2 p, float e, float2 R) { const float x = p.x - AzrDisA[0].x, y = p.y - AzrDisA[0].y; return 1.0 - R.y * (1.0 - AZRD_THIN) * (1.0 - smoothstep(e, 1.0, sqrt(x * x + y * y) / max(R.x, 1.0))); }
 // 從這裡往任何方向至少走多遠（m）以內，上層雲都曬光了（0＝沒有）
 float AzrDis_Clear(float2 p) { const float x = p.x - AzrDisA[0].x, y = p.y - AzrDisA[0].y; return AzrDisThin.y >= 1.0 && AZRD_THIN <= 0.0 ? max(0.45 * AzrDisThin.x - sqrt(x * x + y * y), 0.0) : 0.0; }
-void AzrDis_SetUp() { const float n = floor(0.5 * AzrDisB[0].w); AzrDisUp = 8.0 * n; for (int i = 0; i < AZRD_MAX; i++) AzrDisB[i].w -= 2.0 * floor(0.5 * AzrDisB[i].w); }
+AZRD_STATIC float AzrDisThinM = 0.0;
+void AzrDis_SetUp() { float n = floor(0.5 * AzrDisB[0].w); AzrDisThinM = floor(n / 1024.0); n -= 1024.0 * AzrDisThinM; AzrDisUp = 8.0 * n; for (int i = 0; i < AZRD_MAX; i++) AzrDisB[i].w -= 2.0 * floor(0.5 * AzrDisB[i].w); }
 #if defined(AZR_DISTURB) && !AZR_DISTURB
 void AzrDis_Set(float4 A0, float4 B0, float4 A1, float4 B1) { }
 #elif AZRD_ONE
@@ -292,7 +293,8 @@ float3 AzrDis_Q(float3 m) { return m + AzrDis_Sum(m).d; }
 float AzrDis_Gain(float3 m) { return AzrDis_Sum(m).gain; }
 // 疊上來的那批往裡削幾公尺：還沒疊的時候全部削掉（存得到的最厚 256 m），疊滿時反過來長胖
 // 越靠近雲層上限（5.25 km）越不長胖，不然頂端會被切平
-float AzrDis_PileCut(AzrDisPt o, float z) { return lerp(300.0, -(AZRD_FAT + AZRD_PEAK_FAT * o.peak) * (1.0 - smoothstep(3600.0, 4900.0, z)), o.pile.z); }
+//   AzrDisThinM（azr.Nuke.PileThin，預設 0＝關）：疊滿時再往裡削幾公尺。雲搬出來會橫向拉開，細脖子斷掉，雲頂的小凸塊有時剩一顆浮著的小白雲；25 m 剛好拿掉，40 m 會把整塊雲切成兩片。會改到雲牆的輪廓，導演看過才可以開（12-30）
+float AzrDis_PileCut(AzrDisPt o, float z) { return lerp(300.0, AzrDisThinM - (AZRD_FAT + AZRD_PEAK_FAT * o.peak) * (1.0 - smoothstep(3600.0, 4900.0, z)), o.pile.z); }
 // 這一點的濃度。牆裡面一律接近濃雲：疊上來的雲不會因為底下原本是薄層就變成淡淡一片
 float AzrDis_Thick(float3 m, float dn) { const AzrDisPt o = AzrDis_Sum(m); return max(dn, 0.9 * smoothstep(0.15, 0.6, o.pile.z)) * o.gain; }
 // 往前走 1 m，離雲面的距離最多變幾公尺。離雲面多遠是在推開以前的位置量的（同網頁版：雲形、小鼓包、濃淡全部在那裡算），跨步時才除以它
