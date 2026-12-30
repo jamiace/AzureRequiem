@@ -8,6 +8,7 @@
 #include "../../../ue/Source/AzureRequiem/Sim/AzrRadio.h"
 #include "../../../ue/Source/AzureRequiem/Sim/AzrSim.h"
 #include "../../../ue/Source/AzureRequiem/Sim/AzrTerrain.h"
+#include <deque>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -105,8 +106,14 @@ struct Play {
       a->hidden = a->cloakT > 0 && (!in || a->plasma);
     }
   }
+  /** follow：第三關追擊到出隧道，把玩家放在 Hastur 2 秒前的位置和方向（代飛鑽不過隧道），出來後交還代飛 */
+  bool follow = false; std::deque<FlightState> trail;
+  void Follow() {
+    auto* m = follow ? sim->m3.get() : nullptr; if (!m || !m->hastur || (m->phase != "chase" && m->phase != "tunnel")) return;
+    trail.push_back(m->hastur->state); if (trail.size() < 120) return; FlightState& p = sim->player->state; p.pos.copy(trail.front().pos); p.quat = trail.front().quat; p.fwd = trail.front().fwd; p.up = trail.front().up; p.right = trail.front().right; p.vel = trail.front().vel; p.speed = trail.front().speed; trail.pop_front();
+  }
   bool Step(double dt) {      // false＝這場結束
-    radio->emp = sim->nukeInterference(*sim->player); radio->update(dt, *sim); Outside(dt); HudHides(); sim->step(dt);
+    radio->emp = sim->nukeInterference(*sim->player); radio->update(dt, *sim); Follow(); Outside(dt); HudHides(); sim->step(dt);
     if (voice.now && sim->time >= voice.now->at) { const auto fn = std::move(voice.now->f); voice.now.reset(); if (fn) fn(); }
     for (size_t i = 0; i < sim->events.size(); i++) {
       const SimEvent e = sim->events[i]; radio->onEvent(e, *sim); const std::string& t = e.type;
@@ -140,7 +147,7 @@ int main(int n, char** v) {
     Play R; const uint32_t seed = s0 + uint32_t(k);
     try {
       if (mode == "restart") { R.Start(map, diff, seed + 5000); R.sim->player->ai = std::make_unique<AIController>(R.sim->player, R.sim.get(), 0, true); while (R.sim->time < 90) R.Step(1. / 60); R.bad.clear(); R.log.clear(); R.seen.clear(); R.subtitle.clear(); R.cineWas.clear(); R.endIdle = R.banner = -1; }
-      R.Start(map, diff, seed); if (mode == "god" || mode == "city" || mode == "final" || mode == "strong") R.sim->cheats.noDamage = true; if (mode == "strong" || mode == "final") { auto& C = R.sim->cheats; C.infMissiles = C.noMslCooldown = true; C.lockMul = 3; } if (mode == "win" || mode == "restart" || mode == "god" || mode == "city" || mode == "final" || mode == "strong") { R.sim->player->ai = std::make_unique<AIController>(R.sim->player, R.sim.get(), 0, true); }
+      R.Start(map, diff, seed); R.follow = mode == "follow"; R.trail.clear(); if (mode == "god" || mode == "city" || mode == "final" || mode == "strong" || mode == "follow") R.sim->cheats.noDamage = true; if (mode == "strong" || mode == "final") { auto& C = R.sim->cheats; C.infMissiles = C.noMslCooldown = true; C.lockMul = 3; } if (mode == "win" || mode == "restart" || mode == "god" || mode == "city" || mode == "final" || mode == "strong" || mode == "follow") { R.sim->player->ai = std::make_unique<AIController>(R.sim->player, R.sim.get(), 0, true); }
       bool jumped = false;
       while (R.sim->time < maxMin * 60) {
         if ((mode == "city" || mode == "final") && R.sim->m3 && R.sim->time > 150 && !jumped) { jumped = true; R.sim->m3->debugPhase(mode); }      // 代飛鑽不過隧道，跳到城市段看後面
