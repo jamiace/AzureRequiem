@@ -630,7 +630,7 @@ void AAzrJetPawn::DrawFlightHud(const azr::AircraftState& Now, const azr::Camera
 	UGameViewportClient* V = GetWorld()->GetGameViewport(); if (!V) return;
 	if (!HudView.IsValid()) V->AddViewportWidgetContent(SAssignNew(HudView, SAzrFlightHud), 4);      // 在左上角的 FPS 和裝置文字下面
 	bPullUp = bReady && !bPaused && DeadFor < 0 && azr::GroundDanger(Now.pos, Now.vel, 30.48, [this](double X, double Z) { return GroundAt(-Z, X); });      // 100 ft，網頁版 src/data/common.ts 的 pullUpAlt
-	HudView->bWarm = !bReady; if (!bPaused) Combat.Feel(Dt, bReady && DeadFor < 0); HudView->Danger = Combat.Danger(); HudView->Flash = Combat.Blink(); HudView->Bleach = Combat.NukeWhite();
+	HudView->bWarm = !bReady; if (!bPaused) Combat.Feel(Dt, bReady && DeadFor < 0); HudView->Danger = Combat.Danger(); HudView->Flash = Combat.Blink(); HudView->Hit = Combat.BeamRed(); HudView->Bleach = Combat.NukeWhite();
 	if (!bReady || (DeadFor >= 0 && !Combat.InBattle())) { HudView->List.Clear(); return; }      // 墜毀後不顯示速度、高度、機頭（同網頁版）；空戰還有無線電和 MISSION FAILED
 	azr::HudView W; W.pos = C.pos; W.quat = C.quat; W.fovDeg = VerticalFovDeg; W.nose = Chase.noseView; W.look = Chase.LookAmount(); W.h = 1080; W.w = LastView.Y > 0 ? 1080.0 * LastView.X / LastView.Y : 1920;
 	azr::HudPlane P; P.throttle = LastInput.throttle; P.brake = LastInput.brake; P.highG = LastInput.highG; P.warns = Combat.Warnings();
@@ -645,7 +645,7 @@ bool AAzrJetPawn::SimOnce()
 	if (!Auto.way.empty()) { Auto.Step(Air, SimStep); Raw.hasPad = true; const bool bLetGo = Combat.Tumbling(); if (bLetGo) Auto.Release(); Raw.padRoll = bLetGo ? 0 : Auto.roll; Raw.padPitch = bLetGo ? 0 : Auto.pitch; Raw.padYaw = bLetGo ? 0 : Auto.yaw;      /* 被震波掀翻時放手：不然自動推桿兩秒就扳平，錄出來像沒被掀（導演 12-29） */ Raw.padThrottle = Auto.throttle; }
 	LastInput = Input.Poll(Raw, SimStep); if (Combat.Auto()) { Combat.Hand(LastInput); LastInput = Combat.AutoInput(); } else if (Combat.InCine()) { const double Thr = LastInput.throttle; LastInput = azr::ControlInput(); LastInput.throttle = Thr; LastInput.autoLevel = true; }      // 演出中自動改平、維持油門（main.ts:1872）
 	azr::ControlInput Real = LastInput; Combat.Jam(Real, SimStep); Combat.Knock(Air, SimStep, false); azr::StepFlight(Air, Def, Common, azr::kHardCeilingFt, Real, SimStep); Combat.Knock(Air, SimStep, true);
-	SonicBoom(SimStep); const bool bDied = HitGround(SimStep); Combat.Step(SimStep, Air, LastInput, Hull, bDied); if (bDied) { DeadAcc = 0; return false; }
+	SonicBoom(SimStep); const bool bDied = HitGround(SimStep); if (Combat.TakeRepair()) Hull = 1; Combat.Step(SimStep, Air, LastInput, Hull, bDied); if (bDied) { DeadAcc = 0; return false; }
 	if (Fight == EAzrFight::Battle && (Hull = Combat.Hull()) <= 0) { CrashNow(); return false; }      // 中彈、相撞：耐久由戰鬥那邊算
 	azrw::plane::PlaneState St = azrjet::ToPlane(Air); if (Combat.TookPlayer()) { Path.Clear(); Path.Push(St); Chase.Reset(); } if (Air.pos.y < 70) St.land = GroundAt(-Air.pos.z, Air.pos.x) > .1; Path.Push(St); return true;      // 貼海水花只在海上
 }
@@ -695,7 +695,8 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	azrw::plane::V3 F = Rot(0, 0, -1), U = Rot(0, 1, 0), P = azrjet::N(C.pos); if (DeadFor >= 0 && !bCine) CrashView(P, F, U);
 	FRotator R = FRotationMatrix::MakeFromXZ(FVector(F.x, F.y, F.z), FVector(U.x, U.y, U.z)).Rotator();
 	static const float TestFov = [] { float V = 30.f; FParse::Value(FCommandLine::Get(), TEXT("AzrTestFov="), V); return V; }();
-	static const FVector AnzuEye = [] { FString V; FVector A(0); if (FParse::Value(FCommandLine::Get(), TEXT("AzrAnzuEye="), V, false)) { TArray<FString> W; V.ParseIntoArray(W, TEXT(",")); if (W.Num() > 2) A = FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2])); } return A; }();
+	static TAutoConsoleVariable<FString> CVarAnzuEye(TEXT("azr.AnzuEye"), TEXT(""), TEXT("測試用：鏡頭掛在 ANZU 旁邊，前,右,上（公尺）"));
+	const FVector AnzuEye = [] { TArray<FString> W; CVarAnzuEye.GetValueOnGameThread().ParseIntoArray(W, TEXT(",")); return W.Num() > 2 ? FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2])) : FVector(0); }();
 	const auto* Boss = Combat.Boss(); const bool bAnzuEye = bReady && Boss && !AnzuEye.IsZero();      // 測試用：鏡頭掛在 ANZU 旁邊（前、右、上，公尺），只跟它的航向
 	if (bAnzuEye) { const FVector At(-Boss->pos.z, Boss->pos.x, Boss->pos.y); const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(Boss->fwd.x, -Boss->fwd.z)); FVector Eye = At + FRotator(0, Yaw, 0).RotateVector(AnzuEye); Eye.Z = FMath::Max(Eye.Z, 40.0); P = {Eye.X, Eye.Y, Eye.Z}; R = (At - Eye).Rotation(); const FVector Fe = R.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1}; }
 	if (bTestEye && bReady)      // 測試用（-AzrTestEye）：鏡頭停在引爆那一刻的位置、對著爆心，飛機照飛但不畫；核爆每一版從同一個地方比

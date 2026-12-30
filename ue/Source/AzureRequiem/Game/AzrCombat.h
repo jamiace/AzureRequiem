@@ -61,6 +61,12 @@ public:
 	bool InCine() const { return Sim && InBattle() && Sim->cine().has_value(); }
 	bool CineCamera(double Frac, double Aspect, azr::CameraOut& Out) { return InCine() && CineCam.Frame(*Sim, (Frac - 1) / 60, Aspect, Out); }
 	/** 劇情剛剛把飛機搬到別的地方：軌跡和鏡頭要重來 */
+	/** 第二關飛出戰場的補給（main.ts resupplyOpen、resupplyDone）。補給頁：TakeResupply 傳回真的那一刻打開，選好叫 ResupplyDone；自動飛行自己挑，1.8 秒後走 */
+	struct FResupply { TArray<FString> Allowed; FString Sp1, Sp2; int32 Slots = 0; bool bAuto = false; };
+	bool TakeResupply(FResupply& Out);
+	void ResupplyDone(const FString& Sp1, const FString& Sp2);
+	/** 補給完：機身修好（受損記在外面那架） */
+	bool TakeRepair() { const bool b = bRepair; bRepair = false; return b; }
 	bool TookPlayer() { const bool b = bTook; bTook = false; return b; }
 	/** 暫停：無線電停在那個字 */
 	void Pause(bool b) { if (Radio) Radio->setPaused(b); }
@@ -93,6 +99,7 @@ public:
 	azr::ControlInput Mine;
 	/** 近處爆炸、打下王牌那一下的白光（0～.35）；有飛彈追著我時畫面邊上發紅多少（main.ts redPulse、blastFlash） */
 	double Blink() const { return FMath::Min(.35, Flash); } double Danger() const { return Red; }
+	double BeamRed() const;      // 被震盪束打中：.65 秒的紅色閃爍蓋滿畫面（main.ts:2580）
 	double NukeWhite() const;      // 核爆閃光還剩幾成
 	void Feel(double Real, bool bActive);
 	const azr::V3* TrackPoint();      // 鏡頭注視用：選定的目標在哪，沒有就是空的
@@ -124,9 +131,10 @@ private:
 public:
 	const azr::sim::StingrayDirector* Boss() const { return Sim ? Sim->s2.get() : nullptr; }
 private:
+	double BeamHitAt = -1e9; TMap<int32, double> SparkHits; void BeamHit(const azr::sim::SimEvent& E); void BeamSparks(double Dt);      // 打中後 10 秒機身冒火花
 	double White() const; void AnzuTest(); bool bAnzuJump = false;
 	UWorld* World = nullptr; TWeakObjectPtr<AAzrBoom> Boom; TWeakObjectPtr<AAzrArms> Arms; azr::ChaseCamera* Cam = nullptr; azr::RumbleMix* Shake = nullptr;
 	TUniquePtr<azr::sim::Sim> Sim, Saved; EAzrFight SavedMode = EAzrFight::Free; TUniquePtr<azr::sim::RangeMode> Range; azr::CombatHud Hud; azr::HudGlitch Glitch; FKeys Keys; azr::V3 Track; FVector Eye = FVector::ZeroVector; const azr::AircraftState* Fly = nullptr;
 	FAzrRadioVoice Talker; azr::sim::RadioSettings RadioSet; TUniquePtr<azr::sim::Radio> Radio, SavedRadio;      // 排隊的台詞記著 Sim 的東西：一定要排在 Sim 後面宣告（先刪），Sim 換掉之前先清
-	struct FEnd { double idleAt = -1, banner = -1, fadeAt = -1, black = -1; } EndSeq, SavedEnd; azrcine::Camera CineCam; bool bTook = false;
+	struct FEnd { double idleAt = -1, banner = -1, fadeAt = -1, black = -1; } EndSeq, SavedEnd; azrcine::Camera CineCam; bool bTook = false, bRepair = false, bPage = false; double SupplyAt = -1; bool bMoved = false; void StepResupply(azr::AircraftState& Air);
 };

@@ -1,6 +1,7 @@
 // AzrCombatHudCore 實作（數字全部照網頁版，不在這裡調）
 #include "AzrCombatHudCore.h"
 #include "AzrHudPaint.h"
+#include "../Sim/AzrS2State.h"
 #include "../Sim/AzrHudRange.h"
 #include "../Sim/AzrTerrain.h"
 
@@ -92,6 +93,7 @@ void CombatHud::Targets(Painter& p, sim::Sim& sim, sim::Aircraft& pl, const Airc
     if (sel) { selP = q; bSel = true; selD = d; }
     if (!q.on) { if (!foe && !ac->ground) EdgeName(p, q, ac->name()); continue; }      // 僚機在畫面外：畫面邊緣的箭頭與名字
     double size = Lim(ac->radius() * 2.4 * focal / std::max(d, 1.0), (foe ? 38 : 30) * k, 120 * k);
+    if (ac->bossPart) size = ac->isHull() ? Lim(ac->radius() * 2.4 * focal / std::max(d, 1.0), 60 * k, 260 * k) * .5 : Lim(ac->radius() * 2.2 * focal / std::max(d, 1.0), (ac == pl.target ? 30 : 12) * k, 70 * k);      // ANZU 本體和部件
     if (ac->rangeTarget) size = 2 * std::max(16 * k, std::min(h * .45, ac->radius() * focal / std::max(d, 1.0)));      // 標靶的框照打靶場的畫法：跟著靶面變大（最大的靶直徑 2,960 m，120 點的框會縮在正中央）
     if (foe && d > hudR) continue;
     if (!foe) { p.Box(q.x - size / 2, q.y - size / 2, size, size, HudColor::Friend, 1.6); if (d < 6000 || ac->ground) p.Text(ac->ground ? ac->def->shortName : ac->name(), q.x + size / 2 + 7 * k, q.y - size / 2 + 7 * k, 16, HudColor::Friend, -1); continue; }
@@ -110,7 +112,7 @@ void CombatHud::Targets(Painter& p, sim::Sim& sim, sim::Aircraft& pl, const Airc
   auto draw = [&](const Ent& e) {
     Aircraft& ac = *e.ac; const double h2 = e.size / 2, x = e.p.x, y = e.p.y; const bool sel = &ac == pl.target; const sim::LockState* lock = nullptr; for (auto& l : ws.locks) if (l.target == &ac) { lock = &l; break; }
     const bool locked = lock && lock->locked; const HudColor col = locked ? HudColor::Tgt : ac.isHull() ? HudColor::Warn : ac.ground ? HudColor::Gnd : HudColor::Hud;
-    const double lw = sel || locked ? 2.6 : 1.8, dash = sim::lineOfSight(pl.pos().x, pl.pos().y, pl.pos().z, ac.pos().x, ac.pos().y, ac.pos().z) ? 0 : 6 * k;      // 虛線＝被山擋住
+    const double lw = sel || locked ? 2.6 : 1.8, dash = sim::lineOfSight(pl.pos().x, pl.pos().y, pl.pos().z, ac.pos().x, ac.pos().y, ac.pos().z) && !(ac.bossPart && !ac.isHull() && sim::belowStingray(pl.pos().y)) ? 0 : 6 * k;      // 虛線＝被山擋住，或是從 ANZU 底下看它的部件
     const double A = (sel || locked || &ac == nxt) && !ac.hidden ? 1 : ac.boxA; if (A <= 0) return; p.alpha = A;      // 匿蹤：框淡出
     if (sel && !locked) p.alpha = .62 + .38 * std::cos(clock * 6.283185307 * 1.25);      // 選定：閃爍
     if (ac.ground && !ac.bossPart) { const double hx = h2 * 1.1, hy = h2 * .95 * .87; p.Line({x - hx, y, x - hx / 2, y - hy, x + hx / 2, y - hy, x + hx, y, x + hx / 2, y + hy, x - hx / 2, y + hy}, col, lw, true, dash, dash * 5 / 6); }
@@ -186,7 +188,7 @@ void CombatHud::Range(Painter& p, const sim::RangeMode& rg) {
 void CombatHud::Build(HudList& out, sim::Sim& sim, const sim::RangeMode* range, const AircraftState& now, const HudView& view, double dt) {
   sim::Aircraft& pl = *sim.player; clock += std::min(.1, std::max(0.0, dt)); pl.gunAim.target = nullptr; pl.gunAim.on = false;
   Painter p{out, view, view.h / 1080}; const double k = p.k, cx = view.w / 2, cy = view.h / 2;
-  if (pl.alive) { Targets(p, sim, pl, now, dt); Weapons(p, pl); Incoming(p, pl); } if (range) Range(p, *range); Radar(p, sim, pl, now); Status(p, sim, pl);
+  if (pl.alive) { Targets(p, sim, pl, now, dt); Weapons(p, pl); Incoming(p, pl); Ghosts(p, sim); } if (range) Range(p, *range); Radar(p, sim, pl, now); Status(p, sim, pl);
   if (bandT > 0) {
     bandT -= dt; const double a = Lim(bandT * 2.5, 0, 1), y0 = cy - 50 * k, y1 = cy - 12 * k, X[4] = {cx - 228 * k, cx - 173.3 * k, cx + 173.3 * k, cx + 228 * k}, A[4] = {0, .62 * a, .62 * a, 0}; const HudColor c = bandOk ? HudColor::BandOk : HudColor::BandBad;
     for (int i = 0; i < 3; i++) out.quads.push_back({{X[i], y0, X[i + 1], y0, X[i + 1], y1, X[i], y1}, {A[i], A[i + 1]}, c});

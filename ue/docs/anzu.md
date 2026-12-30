@@ -15,7 +15,7 @@
 沒有另外的 Begin／Step：ANZU 只有一架，煙火照每格的秒數補，跟網頁版一樣在畫的時候算。部件被打掉時的爆炸由這裡出，`destroyed` 那段看到 `bossPart` 就跳過（網頁版 GameView.ts:523 也是）。
 第二關開始前要先備好無人機和 RAVEN 1：`Q->Reserve(TEXT("UAV"), 22)`、`Reserve(TEXT("SF37"), 1)`（一次最多 20 架，多 2 架給還在往下掉的）。這行等選關接好再加。
 
-測試開關：`-AzrAnzuStage=search／reveal／1～4／end`（第 1 秒跳段）、`-AzrAnzuKill=3+7`（那幾個部件當作已經打掉）、`-AzrAnzuEye=前,右,上`（公尺，鏡頭掛在 ANZU 旁邊）。
+測試用的主控台變數：`azr.AnzuStage`（search、reveal、1～4、end：第 1 秒跳段）、`azr.AnzuKill 3+7`（那幾個部件當作已經打掉）、`azr.AnzuEye 前,右,上`（公尺，鏡頭掛在 ANZU 旁邊）。
 
 ## 素材（不進 repo）
 `/mnt/project-files/Azure_Requiem/UE_第二關/`
@@ -29,3 +29,9 @@
 - 貼著機身的煙火：網頁版有「跟著機身走」的錨點；這裡是帶著機身速度、不受空氣阻力。
 - 浪花用一般煙的粒子池（網頁版另外有一池）。
 - 島的峭壁照第一關的做法削緩：豪勳爵島最高點 804 → 631 公尺。
+
+## 抬頭顯示、聲音、補給（12-30）
+- `Hud/AzrStage2Hud.cpp`：血條與引擎數、到射擊位置的距離、近距離分析圈、SHOCK WARNING、SYSTEM REBOOT 和恢復、雷達的漣漪／假飛彈／射擊軌道／雪花。`HudList::over` 是最後畫、蓋在最上面的一層。
+- 事件在 `Game/AzrCombat.cpp` 的 `Events()`、`Voices()`、`BeamHit()`，對照 `src/main.ts:1991`～`2017`。
+- 飛出戰場：`TakeResupply()` 傳回真就開補給頁，選好叫 `ResupplyDone(SP1, SP2)`。還沒有頁面時，1.8 秒後照原本兵裝補滿【提案，暫時】。
+- 和網頁版不同：恢復時的紅青錯開墊在字下面（網頁是加上去的光）。
