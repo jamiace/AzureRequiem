@@ -288,11 +288,23 @@ azrw::fx::Sim::Beam FAzrCombat::Beam(const Aircraft& A) const { const auto& L = 
 void FAzrCombat::Say(azrsnd::Play What) const { if (Sound.IsValid()) Sound->Play(What); }
 void FAzrCombat::Say(azrsnd::Play What, const FVector& AtM) const { if (!Sound.IsValid()) return; const FVector To = AtM - Eye; const double L = To.Size(); Sound->Play(What, L, L > 1 ? (To | Right) / L : 0); }
 
+/** ANZU 墜機演出的聲音（src/main.ts crashSound()）：下墜的引擎轟鳴、每 .5～1.6 秒一聲小爆炸、碰海後的水流聲；鏡頭離它多遠決定大小、多悶和都普勒 */
+void FAzrCombat::CrashHear(bool bActive)
+{
+	azrsnd::State& O = Sound->Loops(); O.crEngine = O.crSkim = 0; const StingrayDirector* S = Sim ? Sim->s2.get() : nullptr; if (!S || !S->sinking || !S->crashCameraActive() || S->crashElapsed() < 0) { Fall = FFall(); return; }
+	const double Now = Sim->time, Dt = Fall.At < 0 ? 0 : Now - Fall.At, El = S->crashElapsed(); const FVector To = D(S->pos) - Eye; const double L = To.Size(), Pan = L > 1 ? (To | Right) / L : 0; Fall.At = Now;
+	if (Dt > 0) { const double Raw = FMath::Clamp(343 / FMath::Max(1.0, 343 + (L - Fall.Far) / Dt), .75, 1.25); Fall.Dop += (Raw - Fall.Dop) * (1 - FMath::Exp(-Dt / .3)); } Fall.Far = L; if (!bActive) return;
+	const double Wet = S->seaT < 0 ? -1 : Now - S->seaT; O.crEngine = FMath::Min(1.0, El) * (Wet < 0 ? 1 : FMath::Max(0.0, 1 - Wet / 1.2)); O.crDist = L; O.crPan = Pan; O.crDop = Fall.Dop;
+	if (Wet >= 0) { O.crSkim = FMath::Min(1.0, Wet / .2) * FMath::Max(.2, 1 - FMath::Square(FMath::Min(8.0, Wet)) / 64); if (S->crashT >= 0) O.crSkim *= FMath::Max(0.0, 1 - (Now - S->crashT) / 1.5); }
+	else if (Dt > 0 && (Fall.Pop -= Dt) <= 0) { Fall.Pop = FMath::FRandRange(.5, 1.6); Sound->Play(azrsnd::Play::CrashPop, L, Pan, 1, Fall.Dop); }
+}
+
 void FAzrCombat::Hear(bool bActive)      // src/main.ts「持續音」那一段
 {
 	if (!Sound.IsValid()) return; { const HasturDirector* M3 = Sim && !Sim->freeFlight ? Sim->m3.get() : nullptr; Sound->Deafen(M3 ? M3->deaf : 1, M3 ? M3->deafMuffle * .8 : 0); } azrsnd::State& O = Sound->Loops(); O.gun = O.laser = O.locking = O.locked = O.missile = false; O.missileDist = O.jetDist = 1e9; O.jetClosing = O.jetPan = 0; if (!Sim) return;
 	Aircraft& Me = *Sim->player;
 	const double E = Range ? 0 : Sim->nukeInterference(Me); if (Emp < .05 && E > .2) Sound->Play(azrsnd::Play::Static, 0, 0, FMath::Min(1.0, .5 + E)); Emp = E;
+	CrashHear(bActive);
 	if (!bActive || !Me.alive) return;
 	O.gun = Me.weapons->gunFiring; O.laser = Me.weapons->laser.on; O.locked = Me.weapons->hasLock(); for (const LockState& L : Me.weapons->locks) O.locking |= !L.locked;
 	O.missile = !Me.incoming.empty(); for (const Missile* M : Me.incoming) O.missileDist = FMath::Min(O.missileDist, M->pos.distanceTo(Me.pos()));
@@ -323,6 +335,7 @@ void FAzrCombat::Voices(const azr::sim::SimEvent& E) const      // src/main.ts d
 	if (T == "s2static") { Say(ExplBig); Noise(Talk, E.sec.value_or(2), false); } else if (T == "s2lockTone") Say(BeamLock); else if (T == "s2ripple") { if (Me->pos().distanceTo(Sim->s2->pos) < 40000) Say(Select); }
 	else if (T == "s2cloak") { if (Sound.IsValid() && E.pos) { const FVector At = D(*E.pos) - Eye; Sound->Play(Cloak, FMath::Min(5500 / 3.28084, At.Size() * .15), At.GetSafeNormal() | Right); } }
 	else if (T == "s2laser") Say(TlsStart, D(*E.pos)); else if (T == "s2beam") { if (E.phase == "fire") Say(BeamFire); } else if (T == "s2down") { Say(ExplBig, D(*E.pos)); Say(azrsnd::Play::Crash, D(*E.pos)); }
+	else if ((T == "s2splash" || T == "s2slap") && E.pos && Sound.IsValid()) { const FVector To = D(*E.pos) - Eye; const double L = To.Size(); Sound->Play(T == "s2splash" ? CrashSplash : CrashSlap, L, L > 1 ? (To | Right) / L : 0, E.amt.value_or(1), Fall.Dop); }
 	else if (T == "s2beamHit" && E.target == Me) { if (const double Left = Sim->s2->blackoutUntil - Sim->time; Left > 0) Noise(Talk * 1.6, Left + 3, true); Say(HitMissile); }
 }
 

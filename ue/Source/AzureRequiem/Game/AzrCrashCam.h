@@ -68,7 +68,7 @@ public:
 			Vector3 d(look.x - p.x, look.y - p.y, look.z - p.z); d.normalize(); Key now{et, (p.x - fr.o.x) * hx + (p.z - fr.o.z) * hz, (p.x - fr.o.x) * -hz + (p.z - fr.o.z) * hx, p.y, wrap(std::atan2(-d.x, -d.z) - base, 0), std::asin(std::max(-1., std::min(1., d.y))), 42};
 			if (et >= start)
 			{
-				std::vector<Key> k{now}; for (size_t i = 1; i < KEYS().size(); i++) { Key q = KEYS()[i]; q.t += shift(); q.yaw = wrap(q.yaw, k.back().yaw); k.push_back(q); }
+				std::vector<Key> k{now}; for (size_t i = 1; i < KEYS().size(); i++) { Key q = KEYS()[i]; q.t += shift(); if (q.t <= now.t + .05) { if (i + 1 < KEYS().size()) continue; q.t = now.t + .1; } /* 從中途才開始看（測試跳段、卡很久）：過了的關鍵點不要，不然曲線的時間倒退，鏡頭飛到幾千公里外 */ q.yaw = wrap(q.yaw, k.back().yaw); k.push_back(q); }
 				const double dt = now.t - prev.t; const bool bV = bPrev && dt > 1e-3; std::vector<double> xs; for (const Key& q : k) xs.push_back(q.t);
 				for (double Key::*c : {&Key::f, &Key::r, &Key::u, &Key::yaw, &Key::pitch, &Key::fov}) { std::vector<double> ys; for (const Key& q : k) ys.push_back(q.*c); const double was = c == &Key::yaw ? wrap(prev.yaw, now.yaw) : prev.*c, d0 = c == &Key::fov ? 0 : (now.*c - was) / (bV ? dt : 1); curve.emplace_back(xs, ys, bV ? &d0 : nullptr); }
 			}

@@ -134,6 +134,7 @@ public:
 
 private:
 	void Events();
+	struct FFall { double At = -1, Far = 0, Dop = 1, Pop = 0; } Fall; void CrashHear(bool bActive);      // ANZU 墜機演出的聲音：上一格的時間、多遠、都普勒、下一聲小爆炸
 	void Voices(const azr::sim::SimEvent& E) const; void Say(azrsnd::Play What) const; void Say(azrsnd::Play What, const FVector& AtM) const;      // 自己的；從某個地方傳來的
 	TWeakObjectPtr<UAzrFlightSound> Sound; FVector Right = FVector::RightVector; TMap<int32, double> Passed; double Emp = 0, NukeQuake = 0, Flash = 0, Red = 0, Buzz = 0; 
 	void StepRadio(double Dt); void StepEnd(); void LoadStory();

@@ -16,6 +16,8 @@ Vector3 W(const FVector& V) { return Vector3(V.Y, V.Z, -V.X); }
 azrw::fx::P3 P(const FVector& V) { return {V.X, V.Y, V.Z}; }
 double R(double A, double B) { return FMath::FRandRange(A, B); }
 double R01() { return FMath::FRand(); }
+FAutoConsoleVariable CVarMist(TEXT("azr.AnzuMist"), TEXT("1,1,1"), TEXT("測試用：落海水花，大小、濃度、數量各幾倍"));
+FVector Mist() { TArray<FString> V; CVarMist->GetString().ParseIntoArray(V, TEXT(",")); return V.Num() > 2 ? FVector(FCString::Atod(*V[0]), FCString::Atod(*V[1]), FCString::Atod(*V[2])) : FVector(1); }
 constexpr double SZ = STINGRAY_SIZE, FT = .3048, kWakeLen = 100000 * FT, kWakeStep = 120, kWakeY = 20000 * FT + 12;      // 尾流的高度：導演 12-18「anzu尾流，都在20000ft」
 struct FBurnLook { double Scale, Cover, R; };
 const FBurnLook Variants[6] = {{.08, .55, 1.3}, {.14, .75, 1.7}, {.22, .9, 1.1}, {.05, .6, 2.2}, {.3, .45, 1.5}, {.11, .95, 2.6}};
@@ -38,17 +40,17 @@ void FAzrAnzuView::Reset()
 
 void FAzrAnzuView::Event(const SimEvent& E, Sim& Sim)
 {
-	if (!Sim.s2 || !Boom.IsValid()) return; FX& X = Boom->Sim; const std::string& T = E.type;
+	if (!Sim.s2 || !Boom.IsValid()) return; FX& X = Boom->Sim; const std::string& T = E.type; const FVector M = Mist();
 	const auto Wave = [&X](const FVector& At, double R0, double Rv, double Amp, double Life) { azrw::fx::Wave O; O.p = P(At); O.size = 0; O.r0 = R0; O.rv = Rv; O.amp = Amp; O.life = Life; O.full = true; X.AddWave(O); };
 	if (T == "s2splash" && E.pos)      // 落海：一根巨大的水柱
-		for (int32 I = 0; I < 480; I++) { const double A = R(0, 2 * UE_DOUBLE_PI), Q = R(0, 52), Up = R(45, 145), C = R(.85, .98), Sn = FMath::Sin(A), Cs = FMath::Cos(A), V0 = R(10, 60), V1 = R(10, 60), Lf = R(4, 7), S1 = R(48, 105); FVector O = U(*E.pos); O.X -= Sn * Q; O.Y += Cs * Q; O.Z = 2; X.Emit(azrw::fx::Smoke, P(O), {-Sn * V1, Cs * V0, Up * 2}, Lf, 16, S1, C, C, C * 1.02, .9, .5, -32); }
+		for (int32 I = 0; I < 480 * M.Z; I++) { const double A = R(0, 2 * UE_DOUBLE_PI), Q = R(0, 52), Up = R(45, 145), C = R(.85, .98), Sn = FMath::Sin(A), Cs = FMath::Cos(A), V0 = R(10, 60), V1 = R(10, 60), Lf = R(4, 7), S1 = R(48, 105); FVector O = U(*E.pos); O.X -= Sn * Q; O.Y += Cs * Q; O.Z = 2; X.Emit(azrw::fx::Smoke, P(O), {-Sn * V1, Cs * V0, Up * 2}, Lf, 16 * M.X, S1 * M.X, C, C, C * 1.02, .9 * M.Y, .5, -32); }
 	else if (T == "s2slap" && E.pos && E.out)      // 機翼、機頭拍到水
 	{
 		const double Amt = E.amt.value_or(0); const FVector Out = U(*E.out), Vl = E.vel ? U(*E.vel) * .3 : FVector(0), O = U(*E.pos);
-		for (int32 I = 0, N = FMath::RoundToInt(140 + 360 * Amt); I < N; I++)
+		for (int32 I = 0, N = FMath::RoundToInt((140 + 360 * Amt) * M.Z); I < N; I++)
 		{
 			const double A = R(0, 2 * UE_DOUBLE_PI), Q = R(0, 30 * SZ), H = (40 + 160 * Amt) * (.25 + .75 * FMath::Pow(R01(), 1.6)), Tm = 2.2 + 7 * FMath::Pow(H / 300, .8), Sp = R(8, 30) * (.6 + Amt), C = R(.88, .98), Sn = FMath::Sin(A), Cs = FMath::Cos(A), S1 = R(40, 85), J = R(2, 10);
-			X.Emit(azrw::fx::Smoke, {O.X - Sn * Q, O.Y + Cs * Q, 1}, {Out.X * Sp - Sn * J + Vl.X, Out.Y * Sp + Cs * J + Vl.Y, 4 * H / Tm}, Tm * 1.05, 10, S1, C, C, C * 1.02, .85, .02, -8 * H / (Tm * Tm));
+			X.Emit(azrw::fx::Smoke, {O.X - Sn * Q, O.Y + Cs * Q, 1}, {Out.X * Sp - Sn * J + Vl.X, Out.Y * Sp + Cs * J + Vl.Y, 4 * H / Tm}, Tm * 1.05, 10 * M.X, S1 * M.X, C, C, C * 1.02, .85 * M.Y, .02, -8 * H / (Tm * Tm));
 		}
 	}
 	else if (T == "s2crash" && E.pos) { FVector O = U(*E.pos); O.Z = FMath::Max(O.Z, 2.0); Wave(O, 38.4, 896, 3.5, 2.2); }
@@ -160,14 +162,14 @@ void FAzrAnzuView::Throw()
 
 void FAzrAnzuView::Spray(Sim& Sim, double Dt, double Since)
 {
-	StingrayDirector& S = *Sim.s2; if (S.sprayT < 0 || (Since >= 0 && Since >= BURN_SEC)) return;
+	const FVector M = Mist(); StingrayDirector& S = *Sim.s2; if (S.sprayT < 0 || (Since >= 0 && Since >= BURN_SEC)) return;
 	const double Wet = Sim.time - S.sprayT, Front = FMath::Min(1.0, Wet / 2.8), K = FMath::Min(1.0, Wet / 6), F = Since < 0 ? 1 : .5 * FMath::Max(0.0, 1 - Since / BURN_SEC), Top = 50 + 350 * FMath::Max(K, Since >= 0 ? 1.0 : 0.0), Deg = UE_DOUBLE_PI / 180;
 	const auto Wb = Since < 0 ? S.skimWobble() : std::nullopt; const double Sd = Wb ? FMath::Clamp(Wb->sideDown / (14 * Deg), -1.0, 1.0) : 0, Nd = Wb ? FMath::Clamp(Wb->noseDown / (6 * Deg), -1.0, 1.0) : 0, Nose = STINGRAY_NOSE()[2];
-	for (int32 I = 0, N = FMath::Min(500, FMath::FloorToInt((400 + 2600 * K) * F * Dt + R01())); I < N; I++)
+	for (int32 I = 0, N = FMath::Min(500, FMath::FloorToInt((400 + 2600 * K) * F * Dt * M.Z + R01())); I < N; I++)
 	{
 		const double Deep = Front * 145 * SZ * FMath::Sqrt(R01()) * (R01() < .35 * FMath::Max(0.0, Nd) ? .3 : 1), Wide = FMath::Min(1.0, Deep / (82 * SZ)), Sg = R01() < .5 + .42 * Sd ? 1 : -1; const FVector Gd = Rot.RotateVector(FVector(-(Nose + Deep), Sg * R01() * (26 + 164 * Wide) * SZ, 0)), Out = FVector(Gd.X, Gd.Y, 0).GetSafeNormal();
 		const double H = FMath::Max(16.0, Top * FMath::Max(.35, 1 + .9 * Sd * Sg) * FMath::Pow(R01(), 1.8)), T = 2.5 + 12.5 * FMath::Pow(FMath::Min(1.5, H / 400), .8), Sp = R(2, 10) * (.5 + K), C = R(.88, .98);
-		Boom->Sim.Emit(azrw::fx::Smoke, {Pos.X + Gd.X, Pos.Y + Gd.Y, 1}, {Out.X * Sp + Vel.X * .2, Out.Y * Sp + Vel.Y * .2, 4 * H / T}, T * 1.05, 8 + 10 * K, 30 + 70 * K, C, C, C * 1.02, .85, .02, -8 * H / (T * T));
+		Boom->Sim.Emit(azrw::fx::Smoke, {Pos.X + Gd.X, Pos.Y + Gd.Y, 1}, {Out.X * Sp + Vel.X * .2, Out.Y * Sp + Vel.Y * .2, 4 * H / T}, T * 1.05, (8 + 10 * K) * M.X, (30 + 70 * K) * M.X, C, C, C * 1.02, .85 * M.Y, .02, -8 * H / (T * T));
 	}
 }
 
