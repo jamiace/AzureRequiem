@@ -55,7 +55,7 @@ void CombatHud::Portrait(Painter& p, const std::string& who, double px, double p
 
 void CombatHud::Log(Painter& p, sim::Sim& sim, sim::Radio* radio, double portraitY, double emp) {
   const double k = p.k, cx = p.v.w / 2; double y = (sim.s2 && !sim.freeFlight && sim.s2->revealed && sim.s2->stage != "end" ? 82 : 58) * k; const auto cur = radio ? radio->current : std::nullopt;      // ANZU 的耐久條出現時，字幕往下讓
-  if (const auto pc = radio ? radio->portraitCue() : std::nullopt; pc && Face(pc->who)) {
+  if (const auto pc = radio ? radio->portraitCue() : std::nullopt; pc && Face(pc->who) && !(sim.cine() && sim.time - sim.cine()->t0 < azrcine::FaceFrom(sim.cine()->name))) {
     const bool foe = Foe(pc->who); const HudColor col = foe ? HudColor::Foe : HudColor::Hud; const double sz = 264 * k, px = p.v.w - 95 * k - sz, py = portraitY >= 0 ? portraitY : 92 * k, q = 21 * k;
     Portrait(p, pc->who, px, py, sz, pc->glitch || emp > .2 ? 5 + 6 * emp : 1); p.Box(px, py, sz, sz, col, 2.4);
     for (const int sx : {0, 1}) for (const int sy : {0, 1}) p.Line({px + sx * sz + (sx ? -q : q), py + sy * sz, px + sx * sz, py + sy * sz, px + sx * sz, py + sy * sz + (sy ? -q : q)}, HudColor::White, 2.4);
