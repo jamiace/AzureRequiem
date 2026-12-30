@@ -18,10 +18,10 @@
 模型沒有可動的部位：無人機那個檔裡沒有關節節點，網頁版也沒有動它，所以這裡也不動（不自做關節）。
 
 ## 換到第三關
-`FAzrCombat::Reset` 在建 Sim 之前看 `settings.mission`：是 `D03` 就叫 `Stage3.Open(World)`，其他關叫 `Stage3.Close()`。選關接好以後，只要把 `mission` 設成 `D03`、`d03Mission` 設成 true。
+選關選「D03M」（`FAzrSortie::Into`）就是這一關的任務。`FAzrCombat::Reset` 在建 Sim 之前看 `settings.mission`：是 `D03` 就叫 `Stage3.Open(World)`，其他關叫 `Stage3.Close()`。
 
 ## 測試開關
-- `-AzrMission=D03`：空戰直接打第三關。
+- `-AzrMission=D03M`：空戰直接打第三關的任務（D03 是沒有任務的自由空戰）。
 - `-AzrHasturPhase=ys1|tunnel|city|final`：第 1 秒跳到那一段。
 - `-AzrHasturFx=hud+radar+gauge+visual+blind+sensor+cloak+laser+pulse`：第 3 秒起每 5 秒換一種強制打開。
 - `-AzrHasturEye=前,右,上`（公尺）：鏡頭掛在 Hastur 旁邊。
