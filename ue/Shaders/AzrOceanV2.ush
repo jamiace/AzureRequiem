@@ -1379,7 +1379,11 @@ float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float Rough, float4 L, flo
 	// 靠近爆炸是淡黃，往外變金、變橘、變暗（網頁版的層次；整合組 12-29 看圖提的）。顏色比網頁版的燈濃：Unreal 的底片曲線會把亮的顏色洗淡，照原色出來是土黃，像沙地【提案】
 	const float r = L.w > 0.0 ? d / L.w : 0.3, close = exp(-r * r * 30.0), knee = 1.5 + 0.3 * close, top = max(C.x, max(C.y, C.z)); const float3 tint = C / max(top, 1e-6);
 	const float noon = smoothstep(0.25, 0.65, View.DirectionalLightDirection.z);      // 太陽高時整片海已經很亮，火光只在浪尖看得到；不減的話一大片海變橘褐（整合組 12-29 正午）【提案】
-	float e = top * (q * q / d2 * 0.3183) * (face * lerp(0.3, 0.05, noon) + spec * lerp(1.0, 0.6, noon)) * (0.75 * View.PreExposure); e = e / (1.0 + e / knee); const float hot = e / knee;
+	// 散射和反光分開收：合在一起收時，近的大爆炸整片海都頂到上限，浪的明暗不見，白天有一格像沙灘（12-30 船爆炸，400 公尺、大小 4.8）。
+	// 散射的上限跟著浪面走（浪背仍是暗的），白天水面幾乎不散射，只留很小的底；反光只給朝火球的浪面【提案：份量】。離線對照：tools/ue/sea_flash/near.py
+	const float E = top * (q * q / d2 * 0.3183) * (0.75 * View.PreExposure), ed = E * face * lerp(0.3, 0.05, noon), cap = lerp(1.1 * (0.03 + face), 0.015, noon);
+	const float toFire = smoothstep(0.0, 0.35, face), es = E * spec * lerp(1.0, 0.6, noon) * lerp(0.35 + 0.65 * toFire, toFire, noon);
+	const float e = min(ed / (1.0 + ed / cap) + es / (1.0 + es / knee), knee), hot = e / knee;
 	const float3 deep = tint * tint * tint, gold = float3(pow(tint.x, 1.8), pow(tint.y, 1.8), pow(tint.z, 1.8)), pale = float3(pow(tint.x, 0.6), pow(tint.y, 0.6), tint.z);
 	return lerp(lerp(deep, gold, hot * hot), pale, min(1.0, close * hot * 1.3)) * (e / View.PreExposure * lerp(0.55, 1.1, close));
 }
