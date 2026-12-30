@@ -60,8 +60,8 @@ namespace
 	{
 		FString File, LateFirst; TStaticArray<int32, 2000> Hist{InPlace, 0}; double FrameMax = -1;      // 飛的時候每一張花幾毫秒（半毫秒一格）：平均張數看不出頓
 		TArray<FString> Old; TFuture<void> Writing; FString Ver; double FlyAt = -1, NextPlay = 0; int32 Step = 0, Skies = 0; int64 VramPeak = -1, SharedPeak = -1;      // Old＝之前幾次開的那幾行
-		FIntPoint View{0, 0};
-		 int64 LateAt = 0; int32 Late = 0; double Last = 0, Wrote = 0, Stall = 0, CompileSec = -1, FlySec = 0, CompilePeak = -1, FlyLow = -1; int32 Most = 0, Left = 0, Frames = 0; uint64 Made = 0, MadeWhenFlying = 0; bool bFlying = false, bClean = false; FVector Eye = FVector::ZeroVector, From = FVector::ZeroVector;
+		FIntPoint View{0, 0}; TArray<float> Secs; double SecAt = 0, Warm = 0; WarmAt = 0; int32 SecFrames = 0;      // Secs＝起飛後每一秒的張數（只寫進 -AzrRunRecord 的檔）；Warm＝飛這麼多秒以後，最慢 1% 和最慢一張才開始算
+		int64 LateAt = 0; int32 Late = 0; double Last = 0, Wrote = 0, Stall = 0, CompileSec = -1, FlySec = 0, CompilePeak = -1, FlyLow = -1; int32 Most = 0, Left = 0, Frames = 0; uint64 Made = 0, MadeWhenFlying = 0; bool bFlying = false, bClean = false; FVector Eye = FVector::ZeroVector, From = FVector::ZeroVector;
 
 		// 修當機那組寫的：玩的時候真的漏編，一次一行（AzrPsoPlan.cpp）。檔案會一直接下去，只算這一趟多出來的
 		static FString LateFile() { return FPaths::ProjectSavedDir() / TEXT("azr_late_shaders.txt"); }
@@ -91,6 +91,12 @@ namespace
 				// 鏡頭每秒 20～3000 公尺才算在飛：停著、暫停、重飛時跳一大段都不算
 				const FVector At = C->GetCameraLocation(); const double Speed = Dt > 0 ? FVector::Dist(At, Eye) / 100 / FMath::Max(FApp::GetDeltaTime(), 1e-4) : 0; Eye = At;      // 用遊戲自己的這一格幾秒：固定步長時也對
 				if (Speed > 20 && Speed < 3000) { if (!bFlying) { bFlying = true; FlyAt = Now - GStartTime; MadeWhenFlying = Made; From = At; } Frames++; Hist[FMath::Clamp(int32(Dt * 2000), 0, 1999)]++; FrameMax = FMath::Max(FrameMax, Dt * 1000); FlySec += FMath::Min(Dt, 1.0); }
+				if (bFlying && !File.IsEmpty())
+				{
+					if (SecAt <= 0) SecAt = Now; else SecFrames++;
+					if (const double Gone = Now - SecAt; Gone >= 1) { for (int32 I = 0; I < FMath::RoundToInt(Gone) && Secs.Num() < 3600; I++) Secs.Add(float(SecFrames / Gone)); SecAt = Now; SecFrames = 0; }      // 一格停好幾秒，就算好幾秒都掉
+					if (Warm > 0 && FlySec >= Warm) { Warm = 0; FrameMax = -1; Frames = 0; WarmAt = FlySec; for (int32& H : Hist) H = 0; }
+				}
 				if (bFlying && Now - Wrote >= 1) if (const AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(C->GetWorld())) Skies |= 1 << FMath::Clamp(Sky->CurrentSky(), 0, 9);      // 飛過哪幾份天空
 				if (bFlying && Now - Wrote >= 1) { const double M = FPlatformMemory::GetStats().UsedVirtual / 1048576.0; FlyLow = FlyLow < 0 ? M : FMath::Min(FlyLow, M); }      // 飛行時最低用多少；編譯吃的＝編完前的最高減這個
 			}
@@ -110,7 +116,13 @@ namespace
 			TArray<FString> L = Old; L.Add(Line()); Writing = Async(EAsyncExecution::ThreadPool, [L] { FFileHelper::SaveStringToFile(FString::Join(L, TEXT("\n")) + TEXT("\n"), *PlayFile(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM); });
 			if (bWait) Writing.Wait();
 		}
-		void Save() const { FFileHelper::SaveStringToFile(Line() + TEXT("\n"), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM); }
+		// 檢查用的檔多寫：每秒幾張、暖機多久、引擎真的在用的設定
+		FString Full() const
+		{
+			auto Var = [](const TCHAR* Name) { const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name); return V ? V->GetFloat() : -1.f; };
+			return Line().LeftChop(1) + FString::Printf(TEXT(",\"max_fps\":%.0f,\"history_pct\":%.1f,\"warm_sec\":%.1f,\"secs\":[%s]}"), Var(TEXT("t.MaxFPS")), Var(TEXT("r.TSR.History.ScreenPercentage")), WarmAt, *FString::JoinBy(Secs, TEXT(","), [](float V) { return FString::Printf(TEXT("%.1f"), V); }));
+		}
+		void Save() const { FFileHelper::SaveStringToFile(Full() + TEXT("\n"), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM); }
 		FString Line() const
 		{
 			static IConsoleVariable* Slow = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.PsoSlowSec")); static IConsoleVariable* SlowName = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.PsoSlowName"));      // 修當機那組記的；沒有就是沒量到
@@ -120,14 +132,14 @@ namespace
 			const FPlatformMemoryStats M = FPlatformMemory::GetStats(); const double Mb = 1048576.0;
 			return FString::Printf(TEXT("{\"format\":\"AzrRun1\",\"version\":\"%s\",\"when\":\"%s\",\"to_fly_sec\":%.1f,\"vram_mb\":%.0f,\"vram_shared_mb\":%.0f,\"stage\":\"%s\",\"uptime_sec\":%.1f,\"shaders_most\":%d,\"shaders_left\":%d,\"psos_made\":%llu,\"compile_sec\":%.1f,\"stall_sec\":%.1f,\"fly_sec\":%.1f,\"made_while_flying\":%llu,\"peak_ram_mb\":%.0f,\"peak_commit_mb\":%.0f,\"compile_peak_mb\":%.0f,\"fly_low_mb\":%.0f,\"compile_mem_mb\":%.0f,\"slowest_sec\":%.2f,\"slowest_name\":\"%s\",\"skies\":%d,\"list_missing\":%d,\"late_shaders\":%d,\"late_first\":\"%s\",\"frame_p99_ms\":%.1f,\"frame_max_ms\":%.1f,\"fps\":%.1f,\"view\":\"%dx%d\",\"scale_pct\":%.1f,\"fly_from_m\":[%.0f,%.0f,%.0f],\"fly_now_m\":[%.0f,%.0f,%.0f],\"gpu\":\"%s\",\"driver\":\"%s\",\"clean_exit\":%s}"),
 				*Ver.ReplaceCharWithEscapedChar(), *FDateTime::Now().ToString(), FlyAt, VramPeak < 0 ? -1.0 : VramPeak / Mb, SharedPeak < 0 ? -1.0 : SharedPeak / Mb,
-				bFlying ? TEXT("fly") : CompileSec >= 0 ? TEXT("ready") : TEXT("compile"), FPlatformTime::Seconds() - GStartTime, Most, Left, Made, CompileSec, Stall, FlySec, bFlying ? Made - MadeWhenFlying : 0ull, M.PeakUsedPhysical / Mb, M.PeakUsedVirtual / Mb, CompilePeak, FlyLow, CompilePeak >= 0 && FlyLow >= 0 ? FMath::Max(0.0, CompilePeak - FlyLow) : -1.0, Slow ? Slow->GetFloat() : -1.f, SlowName ? *SlowName->GetString().ReplaceCharWithEscapedChar() : TEXT(""), Skies, Missing && CompileSec >= 0 ? Missing->GetInt() : -1, Missing ? Late : -1, *LateFirst.ReplaceCharWithEscapedChar(), P99, Frames >= 100 ? FrameMax : -1.0, FlySec > 1 ? Frames / FlySec : -1.0, View.X, View.Y, Scale ? Scale->GetFloat() : -1.f, From.X / 100, From.Y / 100, From.Z / 100, Eye.X / 100, Eye.Y / 100, Eye.Z / 100, *GRHIAdapterName.ReplaceCharWithEscapedChar(), *GRHIAdapterUserDriverVersion.ReplaceCharWithEscapedChar(), bClean ? TEXT("true") : TEXT("false"));
+				bFlying ? TEXT("fly") : CompileSec >= 0 ? TEXT("ready") : TEXT("compile"), FPlatformTime::Seconds() - GStartTime, Most, Left, Made, CompileSec, Stall, FlySec, bFlying ? Made - MadeWhenFlying : 0ull, M.PeakUsedPhysical / Mb, M.PeakUsedVirtual / Mb, CompilePeak, FlyLow, CompilePeak >= 0 && FlyLow >= 0 ? FMath::Max(0.0, CompilePeak - FlyLow) : -1.0, Slow ? Slow->GetFloat() : -1.f, SlowName ? *SlowName->GetString().ReplaceCharWithEscapedChar() : TEXT(""), Skies, Missing && CompileSec >= 0 ? Missing->GetInt() : -1, Missing ? Late : -1, *LateFirst.ReplaceCharWithEscapedChar(), P99, Frames >= 100 ? FrameMax : -1.0, FlySec - WarmAt > 1 ? Frames / (FlySec - WarmAt) : -1.0, View.X, View.Y, Scale ? Scale->GetFloat() : -1.f, From.X / 100, From.Y / 100, From.Z / 100, Eye.X / 100, Eye.Y / 100, Eye.Z / 100, *GRHIAdapterName.ReplaceCharWithEscapedChar(), *GRHIAdapterUserDriverVersion.ReplaceCharWithEscapedChar(), bClean ? TEXT("true") : TEXT("false"));
 		}
 	};
 
 	FDelayedAutoRegisterHelper GAzrRunRecord(EDelayedRegisterRunPhase::EndOfEngineInit, []
 	{
 		if (GIsEditor || IsRunningCommandlet()) return;
-		static FRunRecord R; FParse::Value(FCommandLine::Get(), TEXT("AzrRunRecord="), R.File);
+		static FRunRecord R; FParse::Value(FCommandLine::Get(), TEXT("AzrRunRecord="), R.File); FParse::Value(FCommandLine::Get(), TEXT("AzrRunWarm="), R.Warm);
 		FFileHelper::LoadFileToStringArray(R.Old, *FRunRecord::PlayFile()); R.Old.RemoveAll([](const FString& L) { return L.IsEmpty(); }); if (R.Old.Num() > 49) R.Old.RemoveAt(0, R.Old.Num() - 49);
 		TArray<FString> V; if (FFileHelper::LoadFileToStringArray(V, *(FPaths::RootDir() / TEXT("版本.txt"))) && V.Num() > 0) R.Ver = V[0].Left(80);      // 打包時放在遊戲旁邊的（package_jet.ps1）
 		R.Last = FPlatformTime::Seconds(); R.LateAt = FMath::Max<int64>(0, IFileManager::Get().FileSize(*FRunRecord::LateFile())); if (!R.File.IsEmpty()) R.Save(); R.Play(false);
