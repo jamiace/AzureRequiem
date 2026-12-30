@@ -114,8 +114,10 @@ struct SAzrMenu::FPainter
 	}
 	/** 小三角形 ◀ ▶：不靠字型，Cx、Cy 是中心，Dir -1 朝左、1 朝右 */
 	void Tri(float Cx, float Cy, float W, float H, int32 Dir, const FColor& C, float Al = 1) { const float Xs[] = {Cx - W / 2, Cx + W / 2}; Strip(Xs, [&](float V) { const float T = (V > Cx) == (Dir > 0) ? 0.f : H / 2; return FVector2f(Cy - T, Cy + T); }, [&](float) { return WithA(C, Al); }); }
+	/** 小鎖頭（還沒開放）：不靠字型，Cx、Cy 是中心，S 是高度 */
+	void Lock(float Cx, float Cy, float S, const FColor& C, float Al = 1) { Round(Cx - S * .27f, Cy - S * .5f, S * .54f, S * .7f, S * .27f, Black, 0, C, Al, FMath::Max(1.f, S * .12f)); Round(Cx - S * .4f, Cy - S * .08f, S * .8f, S * .58f, S * .08f, C, Al, C, 0, 0); }
 	/** 空心字（-webkit-text-stroke） */
-	void Hollow(const FString& S, float X, float Yc, float Px, EWeight W, float Sp, const FColor& C, float Alpha) { if (!Out) return; FSlateFontInfo F = Face.Info(Px * K, W); F.OutlineSettings = FFontOutlineSettings(FMath::Max(1, FMath::RoundToInt32(K)), Tint(C, Alpha * A)); F.OutlineSettings.bSeparateFillAlpha = true; Draw(S, X, Yc, F, Sp, FLinearColor(0, 0, 0, 0)); }
+	void Hollow(const FString& S, float X, float Yc, float Px, EWeight W, float Sp, const FColor& C, float Alpha) { if (!Out) return; FSlateFontInfo F = Face.Info(Px * K, W); F.OutlineSettings = FFontOutlineSettings(FMath::Max(1, FMath::RoundToInt32(K)), Tint(C, Alpha * A)); F.OutlineSettings.bSeparateFillAlpha = true; Draw(S, X, Yc, F, Sp, FLinearColor(0, 0, 0, .0005f)); }      // 填色全透明時引擎連外框都不畫
 	void Gradient(float X, float Y, float W, float H, TConstArrayView<FStop> S, bool bDown = false) { TArray<float, TInlineAllocator<8>> Xs; const float O = bDown ? Y : X, Len = bDown ? H : W; for (const FStop& Q : S) Xs.Add(O + Q.T * Len); Strip(Xs, [&](float) { return bDown ? FVector2f(X, X + W) : FVector2f(Y, Y + H); }, [&](float V) { return At(S, (V - O) / Len); }, bDown); }
 	/** 貼圖的格子，每個角各自的透明度（四邊柔和淡出用） */
 	void Soft(const TSharedPtr<FSlateDynamicImageBrush>& B, const FBox2f& R, const FBox2f& Uv, TConstArrayView<FVector2f> Mx, TConstArrayView<FVector2f> My)
