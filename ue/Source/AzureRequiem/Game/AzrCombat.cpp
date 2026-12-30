@@ -79,7 +79,7 @@ void FAzrCombat::Reset(EAzrFight InMode)
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->ClearCloudNukes();
 	if (R.settings.mission == "D03") Stage3.Open(World); else Stage3.Close();      // 要在建 Sim 之前：艦艇、防空的高度當場就讀
 	Sim = MakeUnique<azr::sim::Sim>(R); Tester = MakeShared<TestPilot>(); Sim->empLate = true; if (Sim->m3) Sim->m3->keepAbove = Sim->m3->stepOnce = true; Hastur.Reset(*Sim); bHasturJump = false; if (Sim->s2 && Sky.IsValid()) for (const auto& K : {std::pair<const TCHAR*, int32>{TEXT("UAV"), 22}, {TEXT("SF37"), 1}, {TEXT("Su-30"), 6}, {TEXT("Su-35"), 6}}) if (!Sky->Reserve(K.first, K.second)) UE_LOG(LogTemp, Warning, TEXT("沒有這種飛機的模型：%s"), K.first);      // 第二關的無人機、RAVEN 1 和自己那兩波護航機：開場先做好（多兩架給還在往下掉的）
-	bAnzuJump = bCerbJump = false; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
+	bAnzuJump = false; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
 	Sim->flyPlayer = [this](Aircraft& A, double) { if (Fly) A.state.fromCore(*Fly); }; if (bBattle && MissionStore::loaded()) { Radio = MakeUnique<azr::sim::Radio>(RadioSet); Radio->audio = Talker.HasPack() ? &Talker : nullptr; }
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrGod"))) Sim->cheats.noDamage = true;      // 測試用：打不死，才測得到打贏的結尾
 	if (Units.IsValid()) Units->Begin(*Sim); if (!bRange) { Tune.Reset(); return; }
@@ -184,7 +184,6 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 	if (Radio && !bDead && Me.pos().distanceToSquared(Vector3(Air.pos.x, Air.pos.y, Air.pos.z)) > 1e-9) Me.state.toCore(Air);      // 劇情帶著飛：外面那架跟著
 	if (Me.frozenVel && Sim->frozen(Me)) { Me.state.toCore(Air); const Vector3& V = *Me.frozenVel; Air.vel = azr::V3(V.x, V.y, V.z); }      // 演出中自機停在空中：Sim 把速度當 0（給前置量用），外面那架要留著原本的速度，不然演出一結束就失速（Sim.ts 981 存起來、解凍還原）
 	if (Sim->playerMoved) { Sim->playerMoved = false; bTook = true; Paths.Reset(); }
-	static TAutoConsoleVariable<int32> CVarCerb(TEXT("azr.CerbCut"), 0, TEXT("測試用：1＝第一關開始 11 秒後直接演地獄犬登場")); if (!bCerbJump && Sim->time > 11 && Sim->story.d1 && CVarCerb.GetValueOnGameThread() > 0) { bCerbJump = true; Sim->story.d1->debugCerbCut(); }
 	AnzuTest(); HasturTest(); if (Stage3.IsOpen()) { static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("AzrStage3Test")); if (bTest) Stage3.Test(*Sim, Dt); Stage3.Sync(*Sim); }
 	Events(); if (Units.IsValid()) Units->Step(*Sim, Dt, Boom.Get()); if (InBattle()) { StepEnd(); Planes(Dt); }
 }

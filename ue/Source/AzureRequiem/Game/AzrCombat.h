@@ -71,7 +71,7 @@ public:
 	/** 測試用：ANZU 現形、在自機正前方 16 度內、離 1.2～4 公里；bBeam＝還要正在充能 */
 	bool AnzuSeen(bool bBeam) const { const auto& S = *Sim->s2; const auto& Q = Sim->player->state; const azr::sim::Vector3 To = azr::sim::Vector3().subVectors(S.pos, Q.pos); const double L = To.length(); return S.cloakK < .1 && !S.sinking && L > 1200 && L < 4000 && To.dot(Q.fwd) > .96 * L && (!bBeam || (S.beam.charge > .05 && S.beam.charge < .35)); }
 	bool HasturAhead() const;      // 測試用（skip 秒 near）：Hastur 在正前方、2～3.5 公里，雷射射得到
-	bool AnzuAt(const FString& What) const { return (What == TEXT("near") && HasturAhead()) || (Sim && Sim->s2 && Sim->s2->hull && ((What.StartsWith(TEXT("see")) && AnzuSeen(What == TEXT("seebeam"))) || (What == TEXT("beam") && Sim->s2->beam.charge > 0) || (What == TEXT("aim") && Sim->s2->beam.charge > .85) || (What == TEXT("fire") && Sim->s2->beam.firing) || (What == TEXT("sink") && Sim->s2->sinking))); }
+	bool AnzuAt(const FString& What) const { return (What == TEXT("near") && HasturAhead()) || (Sim && Sim->cine() && What == FString(TEXT("cine:")) + UTF8_TO_TCHAR(Sim->cine()->name.c_str())) || (Sim && Sim->s2 && Sim->s2->hull && ((What.StartsWith(TEXT("see")) && AnzuSeen(What == TEXT("seebeam"))) || (What == TEXT("beam") && Sim->s2->beam.charge > 0) || (What == TEXT("aim") && Sim->s2->beam.charge > .85) || (What == TEXT("fire") && Sim->s2->beam.firing) || (What == TEXT("sink") && Sim->s2->sinking))); }
 	double EndFade() const { return EndSeq.fadeAt < 0 ? 0 : EndSeq.black >= 0 ? 1 : FMath::Clamp((Sim->time - Sim->resultTime - EndSeq.fadeAt) / EndSeq.fade, 0.0, 1.0); }
 	/** 演出（動畫）中：玩家不能操作，鏡頭從 CineCamera 拿 */
 	bool InCine() const { return Sim && InBattle() && (Sim->cine().has_value() || InCrash()); }
@@ -166,7 +166,7 @@ public:
 	void Gauge(double& SpeedOff, double& AltOff) const { if (Sim) azr::Stage3Gauge(*Sim, SpeedOff, AltOff); }
 private:
 	double BeamHitAt = -1e9; TMap<int32, double> SparkHits; void BeamHit(const azr::sim::SimEvent& E); void BeamSparks(double Dt);      // 打中後 10 秒機身冒火花
-	double White() const; void AnzuTest(); bool bAnzuJump = false, bCerbJump = false; void HasturTest(); void HasturFollow(); struct FTrail { azr::sim::Vector3 Pos, Fwd, Up, Right, Vel; azr::sim::Quaternion Quat; double Speed = 0; }; TArray<FTrail> Trail; bool bHasturJump = false; double Interference() const;      // 核爆和 Hastur 的干擾取大的
+	double White() const; void AnzuTest(); bool bAnzuJump = false; void HasturTest(); void HasturFollow(); struct FTrail { azr::sim::Vector3 Pos, Fwd, Up, Right, Vel; azr::sim::Quaternion Quat; double Speed = 0; }; TArray<FTrail> Trail; bool bHasturJump = false; double Interference() const;      // 核爆和 Hastur 的干擾取大的
 	UWorld* World = nullptr; TWeakObjectPtr<AAzrBoom> Boom; TWeakObjectPtr<AAzrArms> Arms; azr::ChaseCamera* Cam = nullptr; azr::RumbleMix* Shake = nullptr;
 	TSharedPtr<azr::sim::TestPilot> Tester; TUniquePtr<azr::sim::Sim> Sim, Saved; EAzrFight SavedMode = EAzrFight::Free; TUniquePtr<azr::sim::RangeMode> Range; azr::CombatHud Hud; azr::HudGlitch Glitch; FKeys Keys; azr::V3 Track; FVector Eye = FVector::ZeroVector; const azr::AircraftState* Fly = nullptr;
 	FAzrRadioVoice Talker; azr::sim::RadioSettings RadioSet; TUniquePtr<azr::sim::Radio> Radio, SavedRadio;      // 排隊的台詞記著 Sim 的東西：一定要排在 Sim 後面宣告（先刪），Sim 換掉之前先清
