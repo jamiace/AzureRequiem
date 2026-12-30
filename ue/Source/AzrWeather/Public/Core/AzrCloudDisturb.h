@@ -22,7 +22,6 @@ inline double NukeHoleR(double t, double dz) { const double rs = NukeShockR(std:
 // up：這份天空的低雲整片移高了幾公尺（tools/ue/cloud_vol/raise_sky.py；0＝沒移高）。震波碰到低雲的高度、洞邊哪裡抬高都跟著移。跟 deep（0～1）放同一個數字：b[3]＝deep＋2×(up/8 m)，AzrDis_Set 拆開，每個讀的地方都不用多傳一格
 // 低雲的洞緊跟著震波（sweep＝1，azr.Nuke.Sweep）【提案】：網頁版那條線後面慢下來，25 秒時震波到 24 公里、洞才 19 公里，洞邊的雲又只被推開兩成半，
 //   離爆心 15 公里的雲震波掃過了還在，只往鏡頭挪 1.5 公里，剛好擋住火環（導演 12-30）。最大一樣收在網頁版的 22.5 公里
-constexpr double kNukeSweep = 0.12;      // 洞邊的雲被推開幾成 R：越小，留在洞邊的雲越少
 inline double NukeHoleSweep(double t, double dz) { const double rs = NukeShockR(std::min(t, kNukeRecover)); dz = std::max(300.0, std::abs(dz)); if (rs <= dz) return 0.0; const double r = 0.98 * std::sqrt(rs * rs - dz * dz); return r * std::pow(1.0 + std::pow(r / 22500.0, 8.0), -0.125); }
 inline bool NukeHole(double east, double north, double alt, double t, CloudDisturb& o, double up = 0.0, bool sweep = false)
 {
@@ -30,8 +29,8 @@ inline bool NukeHole(double east, double north, double alt, double t, CloudDistu
 	const double low = sweep ? NukeHoleSweep(t, 1700.0 + up - alt) : NukeHoleR(t, 1700.0 + up - alt), high = NukeHoleR(t, 7600.0 - alt), R = std::max(low, high); if (R < 1.0) return false;
 	const double s = 1.0 - DisturbSmooth((t - kNukeRecover) / (kNukeBack - kNukeRecover)), deep = DisturbSmooth(R / 600.0);
 	if (s <= 0.0) return false;
-	o.a[0] = float(east); o.a[1] = float(north); o.a[2] = float(std::max(low, 1.01)); { const double k = std::exp(-t / 20.0), q = std::clamp((k - 0.2) / 0.25, 0.0, 1.0), n = q * q * (3.0 - 2.0 * q); o.a[3] = float(std::max((1.8 - 0.35 * n) * low + 1500.0 - 700.0 * n, high > 1.0 ? 1.8 * high + 1500.0 : 0.0)); }      // 影響到多遠，同 AzrDis_Reach
-	o.b[0] = float(s); o.b[1] = float(0.7 * std::exp(-t / 20.0) + 0.3 + (sweep ? 2.0 * std::round(kNukeSweep * 100.0) : 0.0));      /* 推開幾成放在 2 以上，AzrDis_SetUp 拆開 */ o.b[2] = float(high); o.b[3] = float(deep + 2.0 * std::round(up / 8.0));
+	o.a[0] = float(east); o.a[1] = float(north); o.a[2] = float(std::max(low, 1.01)); { const double k = std::exp(-t / 20.0), q = std::clamp((k - 0.2) / 0.25, 0.0, 1.0), n = q * q * (3.0 - 2.0 * q); const double m = DisturbSmooth((k - 0.17) / 0.19); o.a[3] = float(std::max(sweep ? (1.8 - 0.68 * m) * low + 1500.0 - 300.0 * m : (1.8 - 0.35 * n) * low + 1500.0 - 700.0 * n, high > 1.0 ? 1.8 * high + 1500.0 : 0.0)); }      // 影響到多遠，同 AzrDis_Reach
+	o.b[0] = float(s); o.b[1] = float(0.7 * std::exp(-t / 20.0) + 0.3 + (sweep ? 2.0 : 0.0));      /* 加 2＝記號，AzrDis_SetUp 拆開；推法在 AzrDis_Reach */ o.b[2] = float(high); o.b[3] = float(deep + 2.0 * std::round(up / 8.0));
 	return true;
 }
 // 從鏡頭看過去，後面那一點被蕈狀雲擋住幾成（0～1）。c、p＝鏡頭、那一點，相對於爆心正下方的海面（東、北、高，m）；alt＝爆心高度。
