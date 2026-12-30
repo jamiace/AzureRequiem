@@ -2,6 +2,7 @@
 #include "AzrWeaponSystem.h"
 #include "AzrAircraft.h"
 #include "AzrTerrain.h"
+#include "AzrM3Geo.h"
 #include "AzrS2State.h"
 #include "AzrSim.h"
 #include <algorithm>
@@ -257,7 +258,17 @@ void WeaponSystem::updateLaser(double dt, Sim& sim) {
     const double perp2 = q.lengthSq() - along * along, r = laserHitRadius(*o, *ac, *d, along);
     if (perp2 < r * r) { best = along; hit = ac; }
   }
-  // 【待接】第二關：光束先碰到 Stingray 的命中判定球時，往前找這個階段打得壞的部件（s2.partAllowed）
+  if (hit && hit->proxyOf) {      // 光束先碰到 Stingray 的命中判定球：直徑範圍內再往前有這個階段打得壞的部件，就算打中部件
+    double pa = best + hit->radius() * 2; Aircraft* pb = nullptr;
+    for (Aircraft* ac : sim.ground) {
+      if (!ac->bossPart || ac->isHull() || !ac->active() || (sim.s2 && !sim.s2->partAllowed(static_cast<const BossPart&>(*ac)))) continue;
+      Vector3 q; q.subVectors(ac->pos(), L.start);
+      const double along = q.dot(dir); if (along <= 0 || along >= pa) continue;
+      const double r = laserHitRadius(*o, *ac, *d, along);
+      if (q.lengthSq() - along * along < r * r) { pa = along; pb = ac; }
+    }
+    if (pb) { hit = pb; best = pa; }
+  }
   L.end.copy(L.start).addScaledVector(dir, best);
   L.surf = hit ? "air" : groundHit ? (terrainHeight(L.end.x, L.end.z) > 0.5 ? "ground" : "sea") : "";
   if (hit != L.hit) { if (L.hit && L.dmg > 0) sim.damage(*L.hit, L.dmg, o, "TLS"); L.dmg = 0; L.dmgT = 0; L.hit = hit; if (hit) o->stats.mslHits++; }
@@ -466,8 +477,20 @@ void Missile::update(double dt, Sim& sim) {
     const double dist = los.length();
     los.multiplyScalar(1 / std::max(dist, 0.01));
     const double off = jsm::acos(clamp(los.dot(dir), -1, 1));
-    // （第三關友軍打 Hastur 的 dodge 分支省略：第一、二關 hasturDodges 永遠 false）
-    if (age > 0.5 && off > d.seekerFov * DEG) {
+    // 第三關友軍打 Hastur 的飛彈：一路緊追，接近到 dudR（140～360 m）時失去導引，偏開幾度後直線飛走（不引爆）
+    const bool dodge = target && !decoy && sim.hasturDodges(*target, owner);
+    if (dodge) {
+      if (dudR == 0) dudR = 140 + mathRandom() * 220;
+      if (dist < dudR) {
+        const double a = mathRandom() - 0.5, b = mathRandom() - 0.5, c = mathRandom() - 0.5; Vector3 o(a, b, c);
+        o.addScaledVector(dir, -o.dot(dir)); if (o.lengthSq() < 1e-6) o.set(0, 1, 0);
+        aim.copy(dir).addScaledVector(o.normalize(), jsm::tan((4 + mathRandom() * 4) * DEG)).normalize();
+        rotateToward(dir, aim, 20 * DEG);
+        target = nullptr; outcome = "lost";
+      }
+    }
+    if (!target && !decoy) { /* 失去導引：直線飛行 */ }
+    else if (age > 0.5 && off > d.seekerFov * DEG && !dodge) {
       if (target) lost();      // 目標離開尋標器視角 → 失鎖，之後直線飛行
       target = nullptr; decoy = nullptr; outcome = "lost";
     } else {
@@ -485,6 +508,7 @@ void Missile::update(double dt, Sim& sim) {
       const bool vsAce = firstTarget && sim.wingFeints(*firstTarget) && owner->faction == "ally";
       if (!owner->isPlayer && !vsAce && !sure) homing *= jsm::pow(clamp(owner->aiAccuracy, 0.03, 1.6), 1.2);
       if (sure) homing = std::max(homing, 3.0);
+      if (dodge) homing = std::max(homing, 2.5);
       if (owner->faction == "ally" && target && sim.inEcm(target->pos())) homing *= GROUND().ship.ecmHoming;
       if (target && target->faction != owner->faction && sim.isStealth(*target)) homing *= COMMON().stealthHoming;
       const double turned = rotateToward(dir, aim, d.turnRate * DEG * authority * homing * dt);
@@ -528,8 +552,8 @@ void Missile::update(double dt, Sim& sim) {
       Vector3 at(prev); at.addScaledVector(seg, u);
       const double dist = at.distanceTo(target->pos());
       if (wide && dist < (d.nuke ? 150 : *d.burstRadius) + target->radius() * 0.5) { pos.copy(at); burstAt(sim, "hit"); return; }
-      // 【待接】第三關：隔著山體（隧道裡外）不會近炸
-      if (d.proxRadius && *d.proxRadius != 0 && dist < *d.proxRadius && !sim.aceImmuneTo(*target, owner)) {
+      if (d.proxRadius && *d.proxRadius != 0 && dist < *d.proxRadius && !sim.aceImmuneTo(*target, owner)
+        && (terrainMap() != "D03" || tunnelBlastDist(at, target->pos(), true) < *d.proxRadius * 1.5)) {      // 第三關：隔著山體（隧道裡外）不會近炸
         const double hitR = d.fuseRadius + target->radius() * 0.5, p0 = d.proxDmg ? (*d.proxDmg)[0] : 0.5, p1 = d.proxDmg ? (*d.proxDmg)[1] : 0.1;
         proxMul = p0 + (p1 - p0) * clamp((dist - hitR) / std::max(1.0, *d.proxRadius - hitR), 0, 1);
         pos.copy(at); alive = false; outcome = "hit"; hitPart = "prox";

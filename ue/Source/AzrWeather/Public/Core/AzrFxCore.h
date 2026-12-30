@@ -26,8 +26,8 @@ struct PoolDef { int cap, frames; double loopFps, maxPx; bool add; };      // ma
 inline const PoolDef& Def(int K) { static const PoolDef D[KindCount] = {{18000, 0, 0, 320, false}, {900, 64, 20, 1100, false}, {160, 25, 0, 1100, false}, {160, 25, 0, 1100, false}, {80, 25, 0, 1100, false}, {4000, 0, 0, 1100, false}, {3000, 0, 0, 400, true}, {120, 64, 0, 1100, true}, {260, 64, 30, 1100, true}}; return D[K]; }
 
 struct Puff { P3 p, v, ax; float r0, g0, b0, a0, r, g, b, a = 0; double life, maxLife, s0, s1, size, drag, rise, rot, spin, cell; uint32_t serial; };      // ax：飛彈尾煙的走向（單位向量），其他是 0
-struct Spark { P3 p, v; double life, maxLife; };
-struct Wave { P3 p; double t = 0, life = 1, size = 1, r0 = 0, rv = 0, amp = 1; bool follow = false, full = false; };      // full：不是爆炸（音爆），強度不打對折
+struct Spark { P3 p, v; double life, maxLife; P3 base{0, 0, 0}; };      // base：跟著哪個速度走，不受阻力（網頁版 sparksMoving）
+struct Wave { P3 p; double t = 0, life = 1, size = 1, r0 = 0, rv = 0, amp = 1; bool follow = false, full = false; int tag = 0; };      // full：不是爆炸（音爆），強度不打對折。tag：圓心由外面每格搬（Hastur 的脈衝跟著它走）
 
 class Sim
 {
@@ -75,6 +75,22 @@ public:
 		else { q.rot = R01() * 6.283185307; q.spin = (R01() - .5) * (D.add ? 2.4 : .5); q.cell = std::floor(R01() * 4); }
 		auto& A = pool[K]; if (int(A.size()) < D.cap) { A.push_back(q); return; }
 		size_t Best = 0; double BR = 1e9; for (int i = 0; i < 32; i++) { const size_t J = (cursor + i) % A.size(); const double T = A[J].life / std::max(1e-6, A[J].maxLife); if (T < BR) { BR = T; Best = J; } } cursor += 32; A[Best] = q;      // 池滿：蓋掉快淡完的那一顆
+	}
+
+	/** Effects.ts explosionBlue：震盪束產生器的藍白色大爆炸，size 不乘倍率 */
+	void ExplosionBlue(P3 pos, double size)
+	{
+		const double S = std::max(.3, size), Bl = 2;
+		Emit(Fire, pos, {}, .14, 90 * S, 160 * S, .8, .92, 1, 1, 0);
+		Emit(FireBall, pos, {}, .7, 22 * S, 54 * S, 1, 1, Bl, 1, 2, 0);
+		Emit(ExBig, pos, {0, 0, 1.5}, 3, 36 * S, 90 * S, 1, 1, Bl, 1, 1.2, .8);
+		for (int i = 0, N = Round(3 + 3 * S); i < N; i++)
+		{
+			const P3 D = Dir(-.6, .8) * (R(12, 26) * S); const double Dl = R(.04, .4), L = R(1.8, 2.6), A = R(16, 22) * S, B = R(40, 60) * S;
+			Emit(i % 2 ? ExA : ExB, pos + D, {D.x * .9, D.y * .9, D.z * .9 + 1}, L, A, B, 1, 1, Bl, 1, 1.4, 1, Dl);
+			const double D2 = R(.02, .3), L2 = R(.5, .8), A2 = R(10, 16) * S, B2 = R(26, 40) * S; Emit(FireBall, pos + D * .6, {}, L2, A2, B2, 1, 1, Bl, 1, 2, 0, D2);
+		}
+		Sparks(pos, Round(80 + 50 * S), 180 + 100 * S, 1.8, .15);
 	}
 
 	/** Effects.ts explosion(pos, size)。size 已經乘過倍率（自機、撞地 × 3＝COMMON.boomAircraft） */
@@ -265,6 +281,7 @@ public:
 	}
 	static double BurnHeat(const Burn& b) { return std::pow(std::max(0.0, 1 - std::max(0.0, b.age - 3)), 1.55); }
 	static double BurnChar(const Burn& b) { return b.age < 40 ? 1 : std::max(0.0, 1 - (b.age - 40) / 20); }
+	void SparksMoving(P3 p, P3 Base, int N, double Speed, double Life) { const size_t a = sparks.size(); Sparks(p, N, Speed, Life, 0); for (size_t i = a; i < sparks.size(); i++) sparks[i].base = Base * .98; }
 	void Sparks(P3 p, int N, double Speed, double Life, double Up) { for (int i = 0; i < N; i++) { const Spark s{p, Dir(-1 + Up, 1 + Up) * (Speed * R(.35, 1)), 0, Life * R(.5, 1.1)}; Spark q = s; q.life = q.maxLife; if (sparks.size() < 700) sparks.push_back(q); else sparks[size_t(R01() * 699.99)] = q; } }
 	void AddWave(const Wave& w) { if (waves.size() >= 8) waves.erase(waves.begin()); waves.push_back(w); }
 	/** 音爆的空氣扭曲：起始半徑 3S、每秒 47.5S、2.55 秒、強度 1.5，圓心跟著飛機 */
@@ -278,7 +295,7 @@ public:
 		for (size_t i = 0; i < sparks.size();)
 		{
 			Spark& s = sparks[i]; s.life -= dt; if (s.life <= 0) { s = sparks.back(); sparks.pop_back(); continue; }
-			const double k = std::exp(-1.1 * dt); s.v = {s.v.x * k, s.v.y * k, s.v.z * k - 9.8 * dt}; s.p = s.p + s.v * dt; i++;
+			const double k = std::exp(-1.1 * dt); s.v = {s.v.x * k, s.v.y * k, s.v.z * k - 9.8 * dt}; s.p = s.p + (s.v + s.base) * dt; i++;
 		}
 		for (size_t i = 0; i < waves.size();) { Wave& w = waves[i]; w.t += dt / w.life; if (w.follow) w.p = followP; if (w.t >= 1) waves.erase(waves.begin() + i); else i++; }
 		for (size_t i = 0; i < bursts.size();) { Burst& b = bursts[i]; b.t += dt; b.p.z += b.R * b.rise * dt; if (b.t >= kBurstLife) bursts.erase(bursts.begin() + i); else i++; }

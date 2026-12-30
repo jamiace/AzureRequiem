@@ -3,6 +3,7 @@
 #include "AzrWeatherDirector.h"
 #include "Algo/BinarySearch.h"
 #include "Async/ParallelFor.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -25,17 +26,19 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrStage3, Log, All);
 
-static TAutoConsoleVariable<FString> CVarS3Hide(TEXT("azr.S3Hide"), TEXT(""), TEXT("第三關：量時間用，不畫哪幾種（G 地面、B 建築、V 高架、U 隧道、F 港口、L 吊車燈、R 街道、K 街道的橋、W 內陸水面），例如 BV"));
+static TAutoConsoleVariable<FString> CVarS3Hide(TEXT("azr.S3Hide"), TEXT(""), TEXT("第三關：量時間用，不畫哪幾種（G 地面、B 建築、V 高架、U 隧道、F 港口、L 吊車燈、R 街道、K 街道的橋、W 內陸水面、T 樹），例如 BV"));
 
 static TAutoConsoleVariable<float> CVarS3Near(TEXT("azr.S3Near"), 0.f, TEXT("第三關：只在雲端拍圖用，鏡頭多少公里以外的塊不畫（軟體算圖太慢）；0＝全部都畫"));
 
 namespace
 {
 	const TCHAR* DataPath = TEXT("/Game/AzrWeather/Stage3/DA_AzrStage3.DA_AzrStage3");
-	const TCHAR* HeightFile = TEXT("AzrWeather/Stage3/stage3_height.bin");      // Content 底下
-	const TCHAR* HeightFarFile = TEXT("AzrWeather/Stage3/stage3_height_far.bin");
-	const TCHAR* SolidFile = TEXT("AzrWeather/Stage3/stage3_solid.bin");
-	const TCHAR* RoofFile = TEXT("AzrWeather/Stage3/stage3_roofs.bin");
+	const TCHAR* HeightFile = TEXT("AzrWeather/Stage3Data/stage3_height.bin");      // Content 底下
+	const TCHAR* HeightFarFile = TEXT("AzrWeather/Stage3Data/stage3_height_far.bin");
+	const TCHAR* SolidFile = TEXT("AzrWeather/Stage3Data/stage3_solid.bin");
+	const TCHAR* TreeFile = TEXT("AzrWeather/Stage3Data/stage3_trees.bin");
+	constexpr double TreeChunkM = 1008.0, TreeFarM = 7000.0;
+	const TCHAR* RoofFile = TEXT("AzrWeather/Stage3Data/stage3_roofs.bin");
 	constexpr double RoofCell = 64.0, RoofUnit = 0.05, Rubble = 0.12, TileM = 4032.0;      // 瓦礫剩 12%：網頁版 DES_RUBBLE
 	constexpr int32 StateW = 1024, StateH = 256, NumRegionSlots = 256, Region0 = StateW * StateH - NumRegionSlots;      // 和 AzrStage3.ush 一致
 }
@@ -110,7 +113,7 @@ AAzrStage3Actor* AAzrStage3Actor::Open(UWorld* World)
 	if (AAzrStage3Actor* A = Find(World)) return A;
 	AAzrStage3Actor* A = World->SpawnActor<AAzrStage3Actor>();
 	if (!A || !A->Build()) { if (A) A->Destroy(); return nullptr; }
-	for (TActorIterator<AAzrIslandActor> It(World); It; ++It) It->Destroy();
+	for (TActorIterator<AAzrIslandActor> It(World); It; ++It) It->UseMap(3);      // 島清空但演員留著，回第一、二關時再蓋
 	return A;
 }
 
@@ -122,6 +125,7 @@ bool AAzrStage3Actor::Build()
 	Data = LoadObject<UAzrStage3Data>(nullptr, DataPath);
 	if (!Data) { UE_LOG(LogAzrStage3, Error, TEXT("找不到 %s：先跑 ue/Scripts/build_stage3.py"), DataPath); return false; }
 	if (!Near.Load(HeightFile) || !Far.Load(HeightFarFile) || !LoadRoofs() || !LoadSolid()) return false;
+	LoadTrees();
 	BuildShoreTexture();
 	int32 Missing = 0;
 	for (const FAzrStage3Item& I : Data->Items)
@@ -145,6 +149,10 @@ bool AAzrStage3Actor::Build()
 		const TObjectPtr<UStaticMeshComponent>* P = Parts.FindByPredicate([K](const UStaticMeshComponent* C) { return C->ComponentHasTag(K); });
 		UMaterialInterface* M = *K == TEXT('B') ? Data->CityBroken : Data->ViaductBroken; if (!P || !M) continue;
 		UStaticMeshComponent* W = NewObject<UStaticMeshComponent>(this); W->SetMobility(EComponentMobility::Movable); W->SetStaticMesh((*P)->GetStaticMesh()); W->SetMaterial(0, M); W->PrecachePSOs(); Warm.Add(W);      // 不註冊，不會畫
+	}
+	for (UMaterialInterface* M : TreeMats)      // 開場附近可能沒有樹（在海上起飛），先把樹的管線編好，第一次飛近才不會卡
+	{
+		UInstancedStaticMeshComponent* W = NewObject<UInstancedStaticMeshComponent>(this); W->SetMobility(EComponentMobility::Movable); W->SetStaticMesh(TreeMesh); W->SetMaterial(0, M); W->SetCastShadow(false); W->PrecachePSOs(); Warm.Add(W);
 	}
 	if (Missing) UE_LOG(LogAzrStage3, Error, TEXT("有 %d 塊網格不見了"), Missing);
 	UE_LOG(LogAzrStage3, Log, TEXT("第三關地圖：%d 塊、%d 棟建築，%.2f 秒"), Parts.Num(), Roofs.Num(), FPlatformTime::Seconds() - T0);
@@ -386,6 +394,68 @@ void AAzrStage3Actor::BuildShoreTexture()
 	ShoreTexture = T; ShoreBoxCm = FVector4(X0 * 100.0, Y0 * 100.0, Size * 100.0, 1.0);
 }
 
+void AAzrStage3Actor::LoadTrees()
+{
+	// 格式見 tools/ue/stage3/trees.ts。缺檔、缺樹圖片只是沒有樹，地圖照開
+	const FString Path = FPaths::Combine(FPaths::ProjectContentDir(), TreeFile); TArray<uint8> Raw; int32 N = 0; static_assert(sizeof(FTree) == 8, "樹資料的格式");
+	if (FFileHelper::LoadFileToArray(Raw, *Path) && Raw.Num() > 24 && FMemory::Memcmp(Raw.GetData(), "S3T1", 4) == 0)
+	{
+		const uint8* P = Raw.GetData(); FMemory::Memcpy(&TreeI0, P + 4, 4); FMemory::Memcpy(&TreeJ0, P + 8, 4); FMemory::Memcpy(&TreeW, P + 12, 4); FMemory::Memcpy(&TreeH, P + 16, 4); FMemory::Memcpy(&N, P + 20, 4);
+	}
+	if (N <= 0 || TreeW <= 0 || TreeH <= 0 || int64(Raw.Num()) != 24 + (int64(TreeW) * TreeH + 1) * 4 + int64(N) * 8) { UE_LOG(LogAzrStage3, Error, TEXT("讀不到第三關的樹：%s"), *Path); TreeW = TreeH = 0; return; }
+	TreeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/AzrWeather/Meshes/SM_AzrGroveCard.SM_AzrGroveCard"), nullptr, LOAD_Quiet | LOAD_NoWarn);
+	for (const TCHAR* K : {TEXT("A"), TEXT("B"), TEXT("C"), TEXT("D"), TEXT("E")}) if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Materials/M_S3GroveCard_%s.M_S3GroveCard_%s"), K, K), nullptr, LOAD_Quiet | LOAD_NoWarn)) TreeMats.Add(M);
+	if (!TreeMesh || TreeMats.Num() < 5) { UE_LOG(LogAzrStage3, Error, TEXT("缺樹的圖片（SM_AzrGroveCard、M_S3GroveCard 的五個實例）：第三關不種樹。先跑 tools/ue/canopy_bake.py 和 build_island_real.py（AZR_ISLE_ONLY=stage3）")); TreeW = TreeH = 0; return; }
+	const int64 Cells = int64(TreeW) * TreeH + 1; TreeCells.SetNumUninitialized(Cells); FMemory::Memcpy(TreeCells.GetData(), Raw.GetData() + 24, Cells * 4);
+	Trees.SetNumUninitialized(N); FMemory::Memcpy(Trees.GetData(), Raw.GetData() + 24 + Cells * 4, int64(N) * 8);
+}
+
+void AAzrStage3Actor::BuildTreeChunk(int32 Cell)
+{
+	FTreeChunk& Q = TreeChunks.Add(Cell); const double E0 = (TreeI0 + Cell % TreeW) * TreeChunkM, Z0 = (TreeJ0 + Cell / TreeW) * TreeChunkM; TArray<FTransform> Rows[5];
+	for (int32 K = TreeCells[Cell]; K < TreeCells[Cell + 1]; K++)
+	{
+		const FTree& T = Trees[K]; const int32 Kind = FMath::Min(T.Kind & 7, 4);
+		Rows[Kind].Emplace(FQuat(FVector::UpVector, (T.Kind >> 3) * UE_TWO_PI / 32.0), FVector(-(Z0 + T.South / 64.0), E0 + T.East / 64.0, T.Dm * 0.1) * 100.0, FVector(T.Size * 0.01));
+	}
+	for (int32 K = 0; K < 5; K++)
+	{
+		if (Rows[K].Num() == 0) continue;
+		UInstancedStaticMeshComponent* C = TreePool.Num() ? TreePool.Pop(EAllowShrinking::No).Get() : nullptr;
+		if (!C)
+		{
+			C = NewObject<UInstancedStaticMeshComponent>(this); C->SetStaticMesh(TreeMesh); C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(RootComponent); C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			C->SetCullDistances(550000, 700000); C->SetCastShadow(false);      // 和第一關的島一樣，樹圖片不投影子
+			C->bAffectDistanceFieldLighting = false; C->bAffectDynamicIndirectLighting = false; C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bVisibleInRayTracing = false;
+			C->RegisterComponent();
+		}
+		C->SetMaterial(0, TreeMats[K]); C->AddInstances(Rows[K], false, true, false); C->SetVisibility(true); Q.Parts.Add(C);
+	}
+}
+
+void AAzrStage3Actor::UpdateTrees(const FVector& EyeCm, bool bAll)
+{
+	if (TreeW <= 0) return;
+	const double E = EyeCm.Y * 0.01, Z = -EyeCm.X * 0.01, Up = EyeCm.Z * 0.01;
+	auto Dist = [&](int32 C) { const double X0 = (TreeI0 + C % TreeW) * TreeChunkM, Y0 = (TreeJ0 + C / TreeW) * TreeChunkM; return FMath::Sqrt(FMath::Square(E - FMath::Clamp(E, X0, X0 + TreeChunkM)) + FMath::Square(Z - FMath::Clamp(Z, Y0, Y0 + TreeChunkM)) + FMath::Square(FMath::Max(0.0, Up - 1200.0))); };
+	for (auto It = TreeChunks.CreateIterator(); It; ++It)
+		if (Dist(It.Key()) > TreeFarM + 800.0)
+		{
+			for (TWeakObjectPtr<UInstancedStaticMeshComponent>& P : It.Value().Parts) if (P.IsValid()) { P->ClearInstances(); P->SetVisibility(false); TreePool.Add(P.Get()); }
+			It.RemoveCurrent(); break;      // 一格拆一塊
+		}
+	const int32 I0 = FMath::Max(0, FMath::FloorToInt32((E - TreeFarM) / TreeChunkM) - TreeI0), I1 = FMath::Min(TreeW - 1, FMath::FloorToInt32((E + TreeFarM) / TreeChunkM) - TreeI0), J0 = FMath::Max(0, FMath::FloorToInt32((Z - TreeFarM) / TreeChunkM) - TreeJ0), J1 = FMath::Min(TreeH - 1, FMath::FloorToInt32((Z + TreeFarM) / TreeChunkM) - TreeJ0);
+	int32 Best = -1; double Near1 = TreeFarM;
+	for (int32 J = J0; J <= J1; J++) for (int32 I = I0; I <= I1; I++)
+	{
+		const int32 C = J * TreeW + I; if (TreeChunks.Contains(C)) continue;
+		const double D = Dist(C); if (D >= TreeFarM) continue;
+		if (bAll) BuildTreeChunk(C); else if (D < Near1) { Near1 = D; Best = C; }
+	}
+	if (Best >= 0) BuildTreeChunk(Best);
+	if (bAll) { int32 N = 0, P = 0; for (const auto& Q : TreeChunks) { N += TreeCells[Q.Key + 1] - TreeCells[Q.Key]; P += Q.Value.Parts.Num(); } UE_LOG(LogAzrStage3, Log, TEXT("第三關的樹：全部 %d 叢，鏡頭附近先建 %d 塊、%d 叢、%d 份元件"), Trees.Num(), TreeChunks.Num(), N, P); }
+}
+
 void AAzrStage3Actor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -401,8 +471,9 @@ void AAzrStage3Actor::Tick(float DeltaSeconds)
 		if (UMaterialParameterCollectionInstance* I = GetWorld()->GetParameterCollectionInstance(Data->Params)) I->SetVectorParameterValue(TEXT("S3Lights"), FLinearColor(float(Sub), float(City), float(Lamp), 1.f));
 	}
 	const FString Hide = CVarS3Hide.GetValueOnGameThread(); const double NearCm = CVarS3Near.GetValueOnGameThread() * 1e5;
-	const APlayerController* PC = NearCm > 0 ? GetWorld()->GetFirstPlayerController() : nullptr; FVector Eye = FVector::ZeroVector; FRotator Rot; if (PC) PC->GetPlayerViewPoint(Eye, Rot);
-	for (UStaticMeshComponent* C : Parts) if (C && C->ComponentTags.Num()) C->SetVisibility(!Hide.Contains(C->ComponentTags[0].ToString(), ESearchCase::CaseSensitive) && (!PC || C->Bounds.GetBox().ComputeSquaredDistanceToPoint(Eye) < NearCm * NearCm));
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController(); FVector Eye = FVector::ZeroVector; FRotator Rot; if (PC) PC->GetPlayerViewPoint(Eye, Rot);
+	if (PC) { UpdateTrees(Hide.Contains(TEXT("T"), ESearchCase::CaseSensitive) ? FVector(0, 0, 1e12) : Eye, bTreesFirst); bTreesFirst = false; }
+	for (UStaticMeshComponent* C : Parts) if (C && C->ComponentTags.Num()) C->SetVisibility(!Hide.Contains(C->ComponentTags[0].ToString(), ESearchCase::CaseSensitive) && (!PC || NearCm <= 0 || C->Bounds.GetBox().ComputeSquaredDistanceToPoint(Eye) < NearCm * NearCm));
 }
 
 void UAzrStage3Subsystem::OnWorldBeginPlay(UWorld& World)

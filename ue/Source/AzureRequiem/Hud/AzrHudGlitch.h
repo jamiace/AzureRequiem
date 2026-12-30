@@ -20,7 +20,7 @@ public:
     {
       Box = &Y; Bend(Y.list); Y.x0 -= W; Y.x1 += W; Y.y0 -= H; Y.y1 += H;
     }
-    Box = nullptr; Bend(L);
+    Box = nullptr; for (HudLayer& Y : L.over) Bend(Y.list); Bend(L);
     const double Edge = bandY + bandH * .55; if (Edge > 0 && Edge < H) { HudLine B; B.pts = {{0, Edge}, {W, Edge}}; B.col = HudColor::White; B.width = std::max(1.0, 1.5 * s); B.alpha = .1 + .3 * k; B.plain = true; L.lines.push_back(std::move(B)); }
   }
 

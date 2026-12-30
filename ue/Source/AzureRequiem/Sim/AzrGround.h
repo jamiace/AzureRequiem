@@ -1,6 +1,5 @@
 // src/game/Ground.ts：地面與艦艇單位（防空砲、SAM 發射車、我方 DDG-1000 艦艇；Stingray 的部件也是 GroundUnit）
 //   只有宣告（實作待寫：約 220 行）。單位沿用 Aircraft（不放進 sim.aircraft、不跑飛行物理）
-//   第三關用的 forceTarget／ysReach／m3Center、hasturDodges 分支：C++ 版省略（第一、二關永遠不成立）
 #pragma once
 #include "AzrAircraft.h"
 
@@ -57,6 +56,7 @@ void placeShip(GroundUnit& g, double dt);
 void updateGround(Sim& sim, double dt);
 /** 用 Math.random（gauss 兩次 → 共 6 次） */
 void fireShell(Sim& sim, GroundUnit& g, Aircraft& t, double acc);
+void shareShellVel(Sim& sim, const Vector3 vel);
 bool firePathClear(const Vector3& from, const Aircraft& t, double lead = 3);
 bool samPathClear(const GroundUnit& g, const Aircraft& t);
 Missile* launchSam(Sim& sim, GroundUnit& g, Aircraft& t);

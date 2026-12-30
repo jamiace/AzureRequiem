@@ -10,7 +10,7 @@
 - 不准用降低畫質假裝效能優化，也不准用延長預熱掩蓋卡頓。正確性優先於效能。
 - 光線參數最後由導演用面板調好貼回預設值，不要自己亂定死。自己決定的預設值標【提案】。
 - 對導演一律繁體中文（面板文字、註解、文件）；距離對導演用 ft（括號附公尺）。
-- 檔案：GitHub 只放原始碼（C++、.ush、Python、.ini、.uproject、文件）。uasset／umap／貼圖／建置輸出一律不進 git，放 ROG 的 D:\azr_store。
+- 檔案：GitHub 只放原始碼（C++、.ush、Python、.ini、.uproject、文件）。uasset／umap／貼圖／建置輸出一律不進 git，放 ROG 的 D:\Azure_Unreal\_work。
 - 沒驗到的寫「未實測」。
 
 ## 環境（ROG，2026-12-21 實測）
@@ -30,5 +30,5 @@
 4. **空拍機 Pawn（C++）**：照網頁預覽器操作：W/S 前後（沿視線）、A/D 平移、E/Q 升降、滑鼠/方向鍵轉視角、V 切速度段、Shift ×4；手把也能飛。高度 0～50,000 ft。畫面左上顯示高度（ft／m）、速度（km/h／節）、時刻、天氣。固定機位書籤（低 1,000 ft、中 10,000 ft、高 30,000 ft；各一張往下 35° 近景與一張往地平線遠景），數字鍵切換；F9 截圖存 D:\Azure_Unreal\ue_shots\。
 5. **調整面板（C++ Slate，F1 開關）**：每個參數一條滑桿或下拉，分類摺疊，中文標籤＋單位；按鈕：存檔、讀檔、A/B 切換、重設為預設。
 6. **體積雲材質**：UE Volumetric Cloud 元件＋自訂雲材質；密度與雲型的邏輯寫在 `ue/Shaders/AzrCloud.ush`（材質只有一個 Custom 節點呼叫它），移植網頁版雲型 v2（weather map、雲屬、雲塔、下垂雲底、低積雲、高積雲/卷雲、細節侵蝕照每朵雲的高度比例）。噪聲貼圖用網頁版同一套（takram three-clouds 的 shape.bin、shape_detail.bin、local_weather.png、turbulence.png，轉成 UE 可匯入格式）。光照交給 UE 的體積雲（多重散射近似、陰影、與大氣結合），以「只能變好」為標準調。
-7. **地面參考**：平面海（海面材質，浪與反光可調）＋第一關一座島（真實地形 islands.bin，以 C++ 執行時建網格；資料檔在 ROG D:\azr_store\assets_source\terrain\islands.bin）。海平面網格（1 km 細線、10 km 粗線）可開關。
+7. **地面參考**：平面海（海面材質，浪與反光可調）＋第一關一座島（真實地形 islands.bin，以 C++ 執行時建網格；資料檔在 ROG D:\Azure_Unreal\ue_import\terrain\islands.bin）。海平面網格（1 km 細線、10 km 粗線）可開關。
 8. **自動截圖（給驗證與並排比較）**：命令列參數 `-AzrShots=<json>` 依清單（位置、方向、時刻、天氣預設）逐張拍、存檔、自動結束；網頁版那邊用同樣的機位清單（tools/regress-cams.json 的格式）拍。

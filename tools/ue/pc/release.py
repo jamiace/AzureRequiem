@@ -14,9 +14,10 @@
 import ctypes, glob, hashlib, json, os, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import first_run as fr      # -I 不會自己找隔壁的檔
 sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-OUT, HERE = r"D:\azr_store\pc_jet_out", os.path.dirname(os.path.abspath(__file__))
+if os.name == "nt": os.environ["TEMP"] = os.environ["TMP"] = r"D:\Azure_Unreal\_work\tmp"; os.makedirs(os.environ["TEMP"], exist_ok=True)      # 暫存也只准放指定的資料夾（gate.py R33）
+OUT, HERE = r"D:\Azure_Unreal\_work\pc_jet_out", os.path.dirname(os.path.abspath(__file__))
 A = [x for x in sys.argv[1:] if not x.startswith("--")]; O = dict(x[2:].split("=", 1) for x in sys.argv[1:] if x.startswith("--") and "=" in x)
-STEP, VER, PAGE = A[0], A[1], A[2].rstrip("/") + "/"; TEST = O.get("test", r"D:\azr_store\installer_test_" + VER); OLD = os.path.join(TEST, "更新測試"); T0 = time.time()
+STEP, VER, PAGE = A[0], A[1], A[2].rstrip("/") + "/"; TEST = O.get("test", r"D:\Azure_Unreal\_work\installer_test_" + VER); OLD = os.path.join(TEST, "更新測試"); T0 = time.time()
 
 def say(s): print("[%4d 秒] %s" % (time.time() - T0, s.replace(PAGE, "<下載頁>/")))
 def run(a, what):

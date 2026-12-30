@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """把島上太陡的峭壁削緩，產生 Unreal 專用的高度檔（格式和 islands.bin 相同；原檔不動，網頁版照舊讀原檔）。
 做法：從海邊往上走，每一公尺最多只能升高這麼多（山腳緩、越高越陡，每個地方的上限不同），超過的削掉。只削低、不墊高，所以海岸線和海底一格都不變。數值【提案】。
-用法：python tools/ue/soften_islands.py <islands.bin> <輸出 islands_soft.bin>　需要 numpy、scipy、numba"""
+用法：python tools/ue/soften_islands.py <islands.bin> <輸出 islands_soft.bin> [D01 或 D02]　第二關的六座島：islands_d02-32c5bb80.bin → islands_soft_d02.bin，最後加 D02。需要 numpy、scipy、numba"""
 import os, re, sys
 import numpy as np
 from numba import njit
@@ -12,8 +12,8 @@ FOOT, TOP, RISE_M = 31.0, 46.0, 420.0       # 坡度上限（度）：山腳、�
 HEAD = 11.0                                  # 少數岬角可以再陡幾度（還看得到一段岩壁，不是全島同一種坡）
 
 
-def islands():
-    s = open(HERE + "/../../ue/Source/AzureRequiem/Sim/AzrIslandData.generated.h", encoding="utf-8").read().split("ISLAND_HM_D02")[0]
+def islands(stage="D01"):
+    s = open(HERE + "/../../ue/Source/AzureRequiem/Sim/AzrIslandData.generated.h", encoding="utf-8").read(); at = [m.start() for m in re.finditer(r"ISLAND_HM\w*\(\)", s)] + [len(s)]; k = {"D01": 0, "D02": 1}[stage]; s = s[at[k]:at[k + 1]]
     return [(int(a), float(b), int(c), float(z)) for a, b, c, z in re.findall(r"\{(\d+), ([\d.]+), (\d+), [\d.]+, (-?[\d.]+), \"", s)]
 
 
@@ -57,8 +57,8 @@ def slope(h, dx):
 
 if __name__ == "__main__":
     src = np.fromfile(sys.argv[1], "<u2"); out = src.copy()
-    for k, (n, half, off, z0) in enumerate(islands()):
-        u = src[off:off + n * n].reshape(n, n); raw = u * 0.1 + z0; h = soften(raw, half, 100 * k + 7); new = np.where(raw > 0, np.maximum(np.round((h - z0) * 10), np.floor(-z0 * 10) + 1), u).astype("<u2")      # 陸地最低留 0.1 m：海岸線不動
+    for k, (n, half, off, z0) in enumerate(islands(*sys.argv[3:4])):
+        u = src[off:off + n * n].reshape(n, n); raw = u * 0.1 + z0; h = soften(raw, half, 100 * k + 7 + 5000 * (sys.argv[3:4] == ["D02"])); new = np.where(raw > 0, np.maximum(np.round((h - z0) * 10), np.floor(-z0 * 10) + 1), u).astype("<u2")      # 陸地最低留 0.1 m：海岸線不動
         out[off:off + n * n] = np.minimum(new, u).ravel(); L = raw > 2; f = new * 0.1 + z0; dx = 2 * half / (n - 1); s0, s1 = slope(raw, dx)[L], slope(f, dx)[L]
         assert ((raw > 0) == (f > 0)).all() and (np.minimum(new, u) <= u).all()
         print("第 %d 座：最高 %.0f → %.0f m，削掉最多 %.0f m；超過 45 度 %.1f%% → %.1f%%，超過 55 度 %.1f%% → %.1f%%" % (k, raw.max(), f.max(), (raw - f).max(), (s0 > 45).mean() * 100, (s1 > 45).mean() * 100, (s0 > 55).mean() * 100, (s1 > 55).mean() * 100))

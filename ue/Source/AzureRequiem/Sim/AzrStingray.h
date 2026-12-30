@@ -1,5 +1,5 @@
 // src/game/Stingray.ts：第二關的關卡導演（ANZU／Stingray 雲中巨艦：部件、匿蹤、震盪束、UAV、RAVEN 1、台詞流程、墜毀）
-//   只有宣告（實作待寫：約 2,300 行）。
+//   實作在 AzrStingray.cpp（行為）、AzrStingrayBoss.cpp（魔王戰）；台詞流程表 AzrStingrayLines.generated.h 由 tools/ue/export-stingray-lines.mjs 產生。
 //   對 Sim 來說它和 Director 是同一組介面（story、music、muteKill、firstWaveAt、startAltitude、damageMul、preferTarget、assist、
 //   onDestroyed、onDamage、onMissileEnd、onResult、afterFlight、pilotGoal、update…）：Sim 用 Story 介面（AzrSim.h）同時接兩種導演。
 //   亂數：模組層的 rnd(a, b) = a + Math.random() * (b - a)；欄位 flickT = rnd(8, 15) 在建構時抽（宣告順序見下方），見 RANDOM_SITES.md
@@ -16,6 +16,36 @@ constexpr double CRASH_START_FT = 2700;
 extern const double CRASH_DIVE;      // 10°
 extern const double CRASH_FWD;       // (500 / 3.6) * cos(10°)
 
+/** 台詞流程的一步：台詞鍵、停頓秒數，或條件函式（回傳 true 才往下走） */
+struct RunStep {
+  enum class Kind { Key, Wait, Fn } kind = Kind::Key;
+  std::string key; double sec = 0; std::function<bool()> fn;
+  RunStep(const char* k) : key(k) {}
+  RunStep(const std::string& k) : key(k) {}
+  RunStep(double s) : kind(Kind::Wait), sec(s) {}
+  RunStep(int s) : kind(Kind::Wait), sec(s) {}
+  RunStep(std::function<bool()> f) : kind(Kind::Fn), fn(std::move(f)) {}
+};
+using Steps = std::vector<RunStep>;
+struct Run {
+  Steps steps; size_t i = 0; double wait = 0; bool busy = false; double pr = 1; bool force = false; std::string lane;
+  std::function<void()> onEnd; std::function<bool()> ok; std::function<void()> onStart; bool keep = false;
+};
+using RunPtr = std::shared_ptr<Run>;
+/** 網頁版 say 的第二個參數（沒寫 = 預設）；寫法：Opt().Lane("c").Ok(…) */
+struct SayOptS2 {
+  using Opt = SayOptS2;
+  std::optional<double> pr; bool force = false; std::function<void()> onEnd; bool clear = false, cut = false; std::string lane; std::function<bool()> ok; std::function<void()> onStart; bool keep = false;
+  Opt& Pr(double v) { pr = v; return *this; }
+  Opt& Force() { force = true; return *this; }
+  Opt& End(std::function<void()> f) { onEnd = std::move(f); return *this; }
+  Opt& Clear() { clear = true; return *this; }
+  Opt& Lane(const std::string& l) { lane = l; return *this; }
+  Opt& Ok(std::function<bool()> f) { ok = std::move(f); return *this; }
+  Opt& Start(std::function<void()> f) { onStart = std::move(f); return *this; }
+  Opt& Keep() { keep = true; return *this; }
+};
+
 namespace stingray_detail {
 constexpr double HOLD_BACK = 15240;
 /** 本體外形點＋左右翼端＋機首（觸地判定用） */
@@ -23,8 +53,8 @@ const std::vector<Vec3a>& GROUND_PTS();
 /** 震盪束遮擋判定用的球：STINGRAY_HULL ＋ GROUND_PTS 最後三點與 STINGRAY_PRONGS（半徑 0） */
 const std::vector<std::array<double, 4>>& BEAM_HULL();
 inline std::string M(const std::string& n) { return "M2-" + n; }
-/** 台詞流程（V）：每一步是台詞編號（字串）或停頓秒數（數字）；條件步驟在 Run 裡 */
-const std::map<std::string, std::vector<json::Value>>& V();
+/** 台詞流程（V）：每一步是台詞編號（字串）或停頓秒數（數字）；條件步驟在程式裡插入 */
+const std::map<std::string, Steps>& V();
 const std::map<std::string, std::vector<std::string>>& KILL();
 struct Pin { std::vector<std::string> on, clear, self, many, manyClear, longOn, longClear; };      // long → longOn（C++ 關鍵字）
 const std::map<std::string, Pin>& PIN();
@@ -38,24 +68,10 @@ constexpr Wander WANDER{18000, 28000, 38500};
 double wanderExcursion(double x, double z, double h, double d, double v);
 struct XZ { double x, z; };
 struct D02Pos { XZ wave1, chase, escape, lost; };
-const D02Pos& D02_POS();
+constexpr D02Pos D02_POS{{-43500, 43000}, {53600, -30500}, {-4500, -55000}, {1200, -38900}};
 constexpr double TRAIL_SEE = 20000, GLASS_SEE = 4000, ANALYZE_SEC = 10, BAR_SEC = 1.6;
 extern const double SINK_DIVE;       // 15°
 }
-
-/** 台詞流程的一步：台詞鍵、停頓秒數，或條件函式（回傳 true／false／要說的鍵） */
-struct RunStep {
-  enum class Kind { Key, Wait, Fn } kind = Kind::Key;
-  std::string key; double sec = 0;
-  /** 回傳空字串 + ok=false：還沒成立；ok=true 且 key 空：繼續；key 非空：說這句 */
-  std::function<std::pair<bool, std::string>()> fn;
-};
-struct Run {
-  std::vector<RunStep> steps; size_t i = 0; double wait = 0; bool busy = false; double pr = 1; bool force = false; std::string lane;
-  std::function<void()> onEnd; std::function<bool()> ok; std::function<void()> onStart; bool keep = false;
-  double t = 0;      // 加進來的時間（過期判定用；網頁版 Run 後面還有的欄位依實作補齊）
-};
-using RunPtr = std::shared_ptr<Run>;
 
 class BossPart : public GroundUnit {
 public:
@@ -68,11 +84,13 @@ public:
   // proxyOf：沿用 Aircraft::proxyOf（網頁版這裡宣告成 BossPart | null，實際只放本體）
   BossPart* proxyPart() const { return static_cast<BossPart*>(proxyOf); }
   double laserT = 0; Aircraft* laserTarget = nullptr;
+  double burstT = -1;      // 上一次受到範圍傷害的時間
   /** CIWS：下一次可以攔截飛彈的時間 */
   double icd = 0;
   bool laserOn = false; Vector3 laserOff;
-  struct BeamRef { Vector3 s, e; double until; bool hit = false; BossPart* from = nullptr; };
-  std::optional<BeamRef> beamRef;
+  /** 雷射光束：網頁版 lasers 清單和 beamRef 指同一個物件，所以用 shared_ptr */
+  struct Laser { Vector3 s, e; double until = 0; bool hit = false; BossPart* from = nullptr; std::optional<Vector3> off; bool track = false; };
+  std::shared_ptr<Laser> beamRef;
   /** super(part 是 sam／aagun 就用那一種，否則 'boss', 'enemy', 500 + index)；def 換成 S2:part（C.part[part] 的名稱、半徑、耐久） */
   BossPart(const PartKind& part, const std::string& node, int index, std::optional<double> r = std::nullopt);
   bool isHull() const override { return part == "hull"; }
@@ -144,8 +162,7 @@ public:
   double pushT = -99;
   struct Shadow { Vector3 pos; double a, cx, cz, r; bool alive; };
   std::vector<Shadow> shadows;
-  struct Laser { Vector3 s, e; double until; bool hit = false; BossPart* from = nullptr; std::optional<Vector3> off; };
-  std::vector<Laser> lasers;
+  std::vector<std::shared_ptr<BossPart::Laser>> lasers;
   bool sinking = false;
   bool hpZero = false;
 private:
@@ -198,6 +215,11 @@ public:
   double seaT = -1; double crashT = -1;
 private:
   void crashBoom();
+  bool F(const char* k) const { const auto it = f.find(k); return it != f.end() && it->second; }
+  double T0(const std::string& k, double d) const { const auto it = t0.find(k); return it == t0.end() ? d : it->second; }      // t0[k] ?? d
+  void clearScene(bool purge = false);           // emit scene { ids: [], pr: 0, clear, cut }
+  std::vector<Aircraft*> dronesOf90() const;
+  void behindAt(double dist, double high, Vector3& out) const;
   Vector3 w1c{-25000, 0, 25000};
   double distStep;                              // = C.base.startKm
   double revealT = -1;
@@ -221,15 +243,13 @@ public:
   bool wave2Active() const { return stage == "wave2"; }
 private:
   std::vector<RunPtr> runs;
-  struct SayOpt { std::optional<double> pr; bool force = false; std::function<void()> onEnd; bool clear = false, cut = false; std::optional<std::string> lane; std::function<bool()> ok; std::function<void()> onStart; bool keep = false; };
+  using Opt = SayOptS2;
   /** key = V 的流程名稱，或直接給步驟 */
-  RunPtr say(const std::string& key, const SayOpt& opt);
-  RunPtr say(const std::string& key);
-  RunPtr say(const std::vector<RunStep>& steps, const SayOpt& opt);
-  RunPtr say(const std::vector<RunStep>& steps);
+  RunPtr say(const std::string& key, const Opt& opt = Opt());
+  RunPtr say(const Steps& steps, const Opt& opt = Opt());
   void sayOne(const std::vector<std::string>& keys, double cool = 0, const std::string& tag = "");
   void tickRuns(double dt);
-  void pickGlassLine();
+  std::string pickGlassLine();
   bool talking(const RunPtr& r) const;
   void objective(const std::string& en, const std::string& zh);
   Aircraft* wing(const std::string& slot);
@@ -241,7 +261,7 @@ private:
   std::vector<BossPart*> alive(const PartKind& kind);
 public:
   const decltype(StingrayParams::collide)& collideCfg() const;      // C.collide（匿名結構）
-  double hullResist() const;
+  const std::map<std::string, double>& hullResist() const;
   double hpFrac() const;
   bool jamming() const { return jam.on; }
   struct Ghost { Vector3 pos, vel; };
@@ -307,9 +327,9 @@ private:
   void place(double dt);
 public:
   double beamFadeSec() const;
-  /** 回傳點到震盪束直線的距離等（簽名同網頁版；實作時對照回傳型別） */
-  double beamLineTo(const Vector3& point, const Vector3& origin, const Vector3& dir);
-  void beamShift(Vector3& origin, Vector3& dir, const Vector3* aim = nullptr);
+  /** 起點取 ANZU 的發射口、方向對準 point */
+  void beamLineTo(const Vector3& point, Vector3& origin, Vector3& dir);
+  void beamShift(Vector3& origin, const Vector3& dir, Vector3* aim = nullptr);
   Vector3& beamSource(const Vector3& direction, Vector3& out);
   void update(double dt);
 private:
@@ -333,8 +353,8 @@ private:
   void ravenNorth();
   void markLost();
   bool engaged(const std::vector<Aircraft*>& list, double range);
-  bool ravenChased();
-  Vector3 lossPoint;                            // (D02_POS.lost.x, 0, D02_POS.lost.z)
+  void ravenChased();
+  Vector3 lossPoint{1200, 0, -38900};           // (D02_POS.lost.x, 0, D02_POS.lost.z)
   void planRavenLoss();
   Vector3 inboundDir{0, 0, 1};
   std::string anzuScript = "hold";              // '' | 'hold' | 'inbound' | 'east'
@@ -375,7 +395,8 @@ private:
   bool playerFired = false;
   std::map<BossPart*, double> est;
   double estPrev = 0; double actPrev = 0; double estSoonT = -99; int resetN = 0;
-  int estCount();
+  struct EstCount { int n; double soonest; };
+  EstCount estCount();
   void updateEstimates();
   void onIntercept(BossPart& by);
   void startWave(int i);
@@ -391,7 +412,7 @@ private:
   std::vector<Uav*> uavAlive(std::optional<int> batch = std::nullopt);
   void selfDestruct(int batch);
   void addShadow();
-  void rippleTick(double dt, int n);
+  void rippleTick(double dt);
   void skipToSearch();
   void startFight();
   void updateDistance(double dt);
@@ -402,6 +423,10 @@ private:
   void updateIntercept(double dt);
   struct Aam { Missile* m; Vector3 from; };
   std::vector<Aam> aams;
+  /** 網頁版 (m as any).s2By／s2Roll：每枚我方飛彈被哪幾座攔過、各座擲骰的結果（飛彈整場不釋放，用指標當鍵） */
+  struct IcptInfo { bool seen = false; std::set<BossPart*> by; std::map<BossPart*, bool> roll; };
+  std::map<Missile*, IcptInfo> icptInfo;
+  std::set<Aircraft*> guardInit;                  // 網頁版 s2GuardNext === undefined 判斷用
   double ciwsNext = 0;
   double samT = 0; double nextAam = 0; double samRoll = 0; double gunRoll = 0; double gunT = 0; double gunBurst = 0; double gunCd = 0; BossPart* gunBy = nullptr; Aircraft* gunAt = nullptr;
 public:
@@ -423,9 +448,9 @@ private:
   double cineEnd = -1;
   void startCine();
 public:
-  void debugAnzuCut();
+  bool debugAnzuCut();
 private:
-  void updateCine();
+  bool updateCine();
   void setCloak(bool on);
 public:
   bool partsLive = false;

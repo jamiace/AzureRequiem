@@ -209,9 +209,9 @@ struct MissionSettings {
   double startDistanceKm = 12, altitude = 4000;
   std::string weather = "clear", difficulty = "normal";
   double nextWaveRemain = 1, waveInterval = 150;
-  std::string mission = "D01";            // 'D01' | 'D02'（D03 省略）
+  std::string mission = "D01";            // 'D01' | 'D02' | 'D03'
   bool d02Search = false;
-  bool d03Mission = false;                // D03 專用（保留欄位，C++ 不用）
+  bool d03Mission = false;                // D03：true = 任務「淡水河口保衛戰」，false = 地圖預覽
   bool story = true;
   // ---- 網頁版用 `(st as any).xxx` 讀的額外欄位（main.ts 在出擊前設定）
   bool freeFlight = false;
