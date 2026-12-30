@@ -128,6 +128,7 @@ def finish(g, base, rough=0.9, spec=0.2, glow=None, n=None, keep=None, screen=No
     nl = g.custom("影子裡的天光", "return E + AzrS3_ShadeFill(B, N, MaterialExpressionSkyAtmosphereLightIlluminanceOnGround(Parameters, 0), SunD.z, R.a) + AzrS3_NightFill(B, N, SunD, K);", [("E", nl), ("B", base), ("N", n), ("SunD", g.param("SunDirection")), ("R", (lights(g, EAL.load_asset(ROOT + "/MPC_AzrStage3")), "")), ("K", g.param("SkyIslandFill"))], F3, include=S3)
     if keep: nl = g.custom("隧道裡", "return E * K + S * View.OneOverPreExposure;", [("E", nl), ("K", keep), ("S", screen)], F3); base = g.custom("隧道裡照不到外面", "return B * K;", [("B", base), ("K", keep)], F3)
     g.prop(base, MP.MP_BASE_COLOR); g.prop(n, MP.MP_NORMAL); g.prop(nl, MP.MP_EMISSIVE_COLOR)
+    if keep: spec = g.custom("隧道裡照不到外面的反光", "return %.3f * K;" % spec, [("K", keep)], F1)      # 月光、陽光照不進隧道，反光也要跟著收掉，不然夜裡半邊路面泛白（12-30 驗收量到）
     for v, p in ((rough, MP.MP_ROUGHNESS), (spec, MP.MP_SPECULAR)):
         g.prop(g.custom("數值", "return %.3f;" % v, [], F1) if isinstance(v, float) else v, p)
 
