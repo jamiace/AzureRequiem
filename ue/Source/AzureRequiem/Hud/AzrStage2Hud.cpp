@@ -72,7 +72,7 @@ void CombatHud::Stage2(HudList& out, sim::Sim& sim, const HudView& view, double 
   if (s2.distKm >= 0 && live) {
     p.Text("ANZU → FIRING POSITION", W - 95 * k, 428 * k, 15, HudColor::Dim, 1); std::snprintf(s, sizeof s, "%.1f KM", s2.distKm); p.Text(s, W - 95 * k, 454 * k, 26, s2.distKm < 20 ? (blink ? HudColor::Alert : HudColor::Warn) : HudColor::Hud, 1);
   }
-  if (const double bk = s2.barK(); s2.revealed && live && bk > 0) {      // 耐久條：從左邊長到目前的耐久
+  if (const double bk = s2.barK(); s2.hull && s2.revealed && live && bk > 0) {      // 耐久條：從左邊長到目前的耐久
     const double bw = 300 * k, bh = 9 * k, x = cx - bw / 2, y = 30 * k, f = std::min(s2.hpFrac(), bk * bk * (3 - 2 * bk)), a = std::min(1., bk * 3); p.alpha = a;
     Slab(out, x - 2 * k, y - 2 * k, bw + 4 * k, bh + 4 * k, HudColor::MapBg, .55 * a); Slab(out, x, y, bw * f, bh, f > .4 ? HudColor::Warn : HudColor::Alert, a); for (const double m : {.8, .4, .2}) Slab(out, x + bw * m - 1, y - 2 * k, 2, bh + 4 * k, HudColor::EndOk, .55 / .82 * a);
     p.Text("ANZU", x, y - 13 * k, 16, HudColor::Warn, -1); p.Text("ENGINES " + Num(s2.enginesLeft()) + "/8" + (s2.hpZero && s2.coreAlive() ? " ・ SHOCK GEN" : ""), x + bw, y - 13 * k, 16, s2.hpZero ? (blink ? HudColor::Alert : HudColor::Warn) : HudColor::Dim, 1);
