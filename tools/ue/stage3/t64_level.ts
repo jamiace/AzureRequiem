@@ -2,7 +2,7 @@
 //   原本主線和匝道是一條一條各自算高度，並排合流的地方差 0.3～3 m，畫出來就是一層壓一層。這裡讓比較窄的那條在重疊的地方照比較寬的那條的高度，
 //   離開之後 160 m 內慢慢回到自己的高度。往八里、往五股在北側洞口外的高低差也在這裡接上（guanyinPortals.ts 的 northDy）
 import * as fs from 'fs';
-import { MOVED } from './portals';
+import { MOVED, TRIM } from './portals';
 import { D03_TUNNELS } from '../../../src/world/d03Tunnels';
 import { setTerrainMap, terrainHeightSigned, visualHeight } from '../../../src/world/terrain';
 /** 還沒為了橋面和路壓過的地形高（這時候畫面上的地面還沒建好，meshY 量不到） */
@@ -137,9 +137,10 @@ function joinT64(lines: L[], main: L[]): string {
       if (gate) { const e = last ? Q.length - 1 : 0, f = last ? e - 1 : 1, L = Math.hypot(gate.x[1] - gate.x[0], gate.z[1] - gate.z[0]), D = Math.hypot(Q[f][0] - Q[e][0], Q[f][1] - Q[e][1]), X = Q[e][0] - (gate.x[1] - gate.x[0]) / L * D, Z = Q[e][1] - (gate.z[1] - gate.z[0]) / L * D, off = Math.hypot(X - Q[f][0], Z - Q[f][1]); if (off < 2) { Q[f][0] = X; Q[f][1] = Z; } said.push(`洞口接點方向差 ${off.toFixed(2)} m、高差 ${(Q[e][2] - gate.y[0]).toFixed(2)} m`); } else said.push('這一段沒有接洞口！');
       if (gate) { const e = last ? Q.length - 1 : 0, dy = gate.y[0] - Q[e][2]; let c = 0; for (let i = 0; i < Q.length && c < 150; i++) { const k = last ? e - i : i; if (i) c += Math.hypot(Q[k][0] - Q[last ? k + 1 : k - 1][0], Q[k][1] - Q[last ? k + 1 : k - 1][1]); const t = Math.max(0, 1 - c / 150); Q[k][2] += dy * t * t * (3 - 2 * t); Q[k][3] = Math.min(Q[k][3], Q[k][2] - 0.7); } }      // 高度在 150 m 內接到洞口的路面
       { const c0 = !gate || last ? 1 : 13, c1 = Q.length - (gate && last ? 14 : 2); for (let it = 0; it < 12; it++) { const o = Q.map((q) => q[2]); for (let k = c0; k <= c1; k++) Q[k][2] = (o[k - 1] + 2 * o[k] + o[k + 1]) / 4; } for (const q of Q) q[3] = Math.min(q[3], q[2] - 0.7); }      // 坡度轉折磨圓
+      if (gate) { let c = 0; for (let i = 0; i + 1 < Q.length && c < 70; i++) { const k = last ? Q.length - 1 - i : i, m = last ? k - 1 : k + 1, d = Math.hypot(Q[m][0] - Q[k][0], Q[m][1] - Q[k][1]), n = Math.ceil(d); for (let j = 0; j < n; j++) TRIM.push([0, 1, 2].map((v) => Q[k][v] + (Q[m][v] - Q[k][v]) * j / n)); c += d; } }
       let len = 0; for (let k = 1; k < Q.length; k++) len += Math.hypot(Q[k][0] - Q[k - 1][0], Q[k][1] - Q[k - 1][1]);
       const low = Q.map((q) => q[2] - q[3] < 5 ? 1 : 0), run = (v: number, n: number) => { for (let i = 0; i < low.length;) { let j = i; while (j < low.length && low[j] === low[i]) j++; if (low[i] === v && j - i < n && i && j < low.length) low.fill(1 - v, i, j); i = j; } }; run(1, 5); run(0, 5);
-      lines.unshift({ pts: Float32Array.from(Q.flat()), kind: 2, w: 25, main: 0, wall: 0, walls: Uint8Array.from(low), a0: last ? 64 * Math.ceil(len / 64) - len : 0, reach: Q[0][0] < 0 ? 45 : 20 });      // 排最前面：和匝道一樣寬、疊在一起時主線在上
+      lines.unshift({ pts: Float32Array.from(Q.flat()), kind: 2, w: 25, main: 0, wall: 0, walls: Uint8Array.from(low), a0: last ? 64 * Math.ceil(len / 64) - len : 0, reach: 45 });      // 排最前面：和匝道一樣寬、疊在一起時主線在上
       said.push(`${d ? '往八里' : '往五股'} ${w.s[A.a].toFixed(0)}～${w.s[B.b].toFixed(0)} m：${S.length} 段併成一條（${(len / 1000).toFixed(1)} km，擋土牆佔 ${(100 * low.filter(Boolean).length / low.length).toFixed(0)}%）`); }
   });
   // 五股端的匝道原本接到地面上多畫的那條台64，主線在它上面十幾公尺；那條擦掉之後匝道會斷在草地上：沿著主線旁邊爬上來，最後併進主線（坡度 7% 以內）【提案】
@@ -200,7 +201,7 @@ function joinT64(lines: L[], main: L[]): string {
   // 五股端 5.6 km 內：原本照地面那條台64 整平地形，現在由橋面和匝道自己壓
   const cell = new Set<string>(); for (const l of S) for (let i = 0; i < l.pts.length; i += 4) if (l.pts[i] < 7600) for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) if (Math.hypot(a, b) < 3.3) cell.add((Math.floor(l.pts[i] / 24) + a) + ',' + (Math.floor(l.pts[i + 1] / 24) + b));
   UE_PORTALS.noGrade = (x, z) => cell.has(Math.floor(x / 24) + ',' + Math.floor(z / 24));
-  { const p: number[] = [], P = S[0].pts; for (let i = 0; i < P.length; i += 4) if (P[i] > 2690 && P[i] < 3700) p.push(P[i], P[i + 1]); T64_ERASE.push({ p, r: 85, all: 1 }); }      // 這一段的台64 和兩邊的匝道在地面上畫成一大片，附近沒有別的路，整片擦掉
+  { const p: number[] = [], P = S[0].pts; for (let i = 0; i < P.length; i += 4) if (P[i] > 2690 && P[i] < 3700) p.push(P[i], P[i + 1]); T64_ERASE.push({ p, r: 85, all: 1 }); const q: number[] = []; for (let i = 0; i < P.length; i += 4) if (P[i] > 3150 && P[i] < 3690) q.push(P[i], P[i + 1]); T64_ERASE.push({ p: q, r: 122, all: 1 }); }      // 南邊匝道外側還會露出一條（3150～3690），再擦寬一點；這一段的台64 和兩邊的匝道在地面上畫成一大片，附近沒有別的路，整片擦掉
   return '主線：' + said.join('；') + '。';
 }
 /** 原本接在「地面上多畫的那條台64」上的小路，那條擦掉以後會斷頭：接到真的有的路上【提案】
@@ -210,6 +211,14 @@ const LINK = [[4646, 15674]];
 export function joinStreets(lines: { p: Float32Array; jn?: Float32Array }[]): string {
   let n = 0; for (const J of JOIN) for (const l of lines) for (const e of [0, 1]) { const P = l.p, k = e ? P.length - 2 : 0; if (Math.hypot(P[k] - J.end[0], P[k + 1] - J.end[1]) > 3) continue; n++; MOVED.push({ p: Float32Array.from([...J.end, ...J.via.flat()]), hw: (l as { hw?: number }).hw }); if (l.jn) l.jn[e * 2] = l.jn[e * 2 + 1] = NaN; l.p = Float32Array.from(e ? [...P, ...J.via.flat()] : [...J.via.slice().reverse().flat(), ...P]); }
   return `斷頭的小路接回去 ${n} 條`;
+}
+/** 五股環狀匝道落地的地方：兩條匝道的尾巴和北邊那條街之間只有畫在地面上的一大片（8 m 一格），夜裡一塊一塊的。改成兩條真的路面，地上那片擦掉【提案】 */
+const ADD = [[3990, 15405, 4040, 15404, 4100, 15402, 4180, 15400], [3988, 15426, 4040, 15426, 4100, 15425, 4186, 15424]];
+export function addStreets(R: { lines: { p: Float32Array; hw: number; one: number }[]; chunks: Map<number, unknown>; index(): void }): string {
+  const like = R.lines.find((l) => { const n = l.p.length; return Math.hypot(l.p[n - 2] - 4321, l.p[n - 1] - 15690) < 3; }); if (!like) return '找不到五股那條街，匝道落地的路面沒有加！';
+  for (const a of ADD) { const o: number[] = []; for (let k = 0; k + 3 < a.length; k += 2) { const m = Math.ceil(Math.hypot(a[k + 2] - a[k], a[k + 3] - a[k + 1]) / 10); for (let i = 0; i < m; i++) o.push(a[k] + (a[k + 2] - a[k]) * i / m, a[k + 1] + (a[k + 3] - a[k + 1]) * i / m); } o.push(...a.slice(-2)); const l = { ...like, p: Float32Array.from(o), hw: 12.5, one: 1, j0: -1, j1: -1, bridge: false } as typeof like & { jn?: unknown; jw?: unknown; an?: unknown; prof?: unknown }; delete l.jn; delete l.jw; delete l.an; delete l.prof; R.lines.push(l); MOVED.push(l); }
+  T64_ERASE.push({ p: [3965, 15416, 4146, 15414], r: 42, all: 1 }, { p: [4034, 15440, 4014, 15545], r: 44, all: 1 });
+  R.chunks.clear(); R.index(); return '五股環狀匝道落地：加兩條路面接到北邊那條街';
 }
 /** (x, y, z) 在台64 走廊裡某條高架線的路面上（高差 1.8 m 內）就回那個路面的高，不在就 null：重疊的地面道路不畫，只壓到一部分的把壓到的那幾個角墊到橋面下 */
 export function onDeck(lines: L[]) {

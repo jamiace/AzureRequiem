@@ -11,7 +11,7 @@ import { cutGround, loadSdf } from './ground';
 import { saveHeights, saveRoofs } from './height';
 import { boresIn, cutPortals } from './tunnel';
 import { buildPortals, clipTube, detour, ERASED, gradeMesh, onSlope } from './portals';
-import { levelT64, mainDy, onDeck, saveDesign, T64_ERASE, onMain, alongMain, joinStreets } from './t64_level';
+import { levelT64, mainDy, onDeck, saveDesign, T64_ERASE, onMain, alongMain, joinStreets, addStreets } from './t64_level';
 import { D03_TUNNELS } from '../../../src/world/d03Tunnels';
 import { Solid, regionOf } from './solid';
 import { CityBuildings, cityChunkKeys } from '../../../src/render/Buildings';
@@ -198,7 +198,7 @@ async function main() {
       { const c = [0, 1, 2].map((k) => (Q[0][k] + Q[1][k] + Q[2][k]) / 3); if (deck(c[0], c[1], c[2]) !== null) { const on = Q.filter((v) => sunk.has(v) || deck(v[0], up(v), v[2]) !== null).length; if (on === 0 || on === 3) { off++; return false; } } if (onMain(c[0], up([c[0], c[1], c[2]]), c[2])) { off++; return false; } if (dup(c[0], c[1], c[2])) { dj++; return false; } }
       const y = Q.map((v) => { if (seen.has(v)) return v[1]; const h = deck(v[0], up(v), v[2]); if (h !== null) { sunk.add(v); return h - 0.35; } return onSlope(v[0], up(v), v[2]); }); if (y.some((v) => v === null)) return false; Q.forEach((v, k) => { if (!seen.has(v)) { seen.add(v); v[1] = y[k]!; } }); return true;
     };
-    if (R.ready) { for (const l of R.lines) if (alongMain(l.p)) { gone.push(l); lap(`疊在台64 橋上的小路不畫：(${l.p[0].toFixed(0)}, ${l.p[1].toFixed(0)}) 到 (${l.p[l.p.length - 2].toFixed(0)}, ${l.p[l.p.length - 1].toFixed(0)})`); } lap(detour(R.lines)); lap(joinStreets(R.lines)); fs.writeFileSync(path.join(OUT, 'roads_erase.json'), JSON.stringify([...ERASED, ...T64_ERASE])); }
+    if (R.ready) { lap(addStreets(R)); for (const l of R.lines) if (alongMain(l.p)) { gone.push(l); lap(`疊在台64 橋上的小路不畫：(${l.p[0].toFixed(0)}, ${l.p[1].toFixed(0)}) 到 (${l.p[l.p.length - 2].toFixed(0)}, ${l.p[l.p.length - 1].toFixed(0)})`); } lap(detour(R.lines)); lap(joinStreets(R.lines)); fs.writeFileSync(path.join(OUT, 'roads_erase.json'), JSON.stringify([...ERASED, ...T64_ERASE])); }
     if (!R.ready) console.warn('街道沒有讀到');
     else for (const key of R.chunks.keys()) {
       const g = R.build(key) as THREE.Object3D | null; if (!g) continue;

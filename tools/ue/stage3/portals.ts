@@ -25,6 +25,9 @@ export function cover(x: number, z: number): number[] {
   return r;
 }
 /** street：街道網格。切到 5 m 以下、貼著整理過的山坡，不會被坡面蓋住 */
+/** 洞口引道接高架的那幾十公尺：[x, z, 路面高]（t64_level.ts 填）。整理過的山坡只管到引道的盡頭，過了那條線地面回到粗格子，草會冒上路面 */
+export const TRIM: number[][] = [];
+const trimmed = (x: number, z: number, y: number) => { let b = 24, t = 0; for (const q of TRIM) { const d = Math.hypot(q[0] - x, q[1] - z); if (d < b) { b = d; t = q[2]; } } return b < 24 && y - t < 6 ? Math.min(y, t - 0.7 + Math.max(0, b - 13.5) * 0.6) : y; };
 export function gradeMesh(M: Mesh, street = false): number {
   // 地面的頂點色先全部設成 1（＝用航照）：原本帶的是網頁版的底色，留著會被當成草坡，整張地圖的航照都被蓋掉。下面只有洞口一帶改
   if (!street) for (let i = 0; i < M.nv; i++) M.v.a.fill(1, i * 16 + 12, i * 16 + 15);
@@ -38,7 +41,7 @@ export function gradeMesh(M: Mesh, street = false): number {
   const put = (p: number[]) => {
     const k = p[0].toFixed(3) + ',' + p[2].toFixed(3) + ',' + p[1].toFixed(2); let i = ids.get(k); if (i !== undefined) return i;
     if (street) { const q = p.slice(); if (L.some((l) => portalAt(l, p[0], p[2]))) { let g = -1e9; for (const [x, z] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]]) g = Math.max(g, portalGrade(p[0] + x, p[2] + z, nat(p[0] + x, p[2] + z, p[1]))); if (g - p[1] < 4) q[1] = Math.max(q[1], g + 0.08); } M.v.put(q); i = M.nv++; ids.set(k, i); return i; }
-    const q = p.slice(), y = portalGrade(p[0], p[2], p[1]); q[1] = y; const e = 1.5, f = (x: number, z: number) => { const g = nat(x, z, p[1]); return [portalGrade(x, z, g), g]; }, a = f(p[0] + e, p[2]), b = f(p[0] - e, p[2]), c = f(p[0], p[2] + e), d = f(p[0], p[2] - e);
+    const q = p.slice(), y = trimmed(p[0], p[2], portalGrade(p[0], p[2], p[1])); q[1] = y; const e = 1.5, f = (x: number, z: number) => { const g = nat(x, z, p[1]); return [portalGrade(x, z, g), g]; }, a = f(p[0] + e, p[2]), b = f(p[0] - e, p[2]), c = f(p[0], p[2] + e), d = f(p[0], p[2] - e);
     if ([a, b, c, d].some((r) => Math.abs(r[0] - r[1]) > 0.02) || Math.abs(y - p[1]) > 0.02) { const nx = b[0] - a[0], nz = d[0] - c[0], ny = 2 * e, l = Math.hypot(nx, ny, nz); q[3] = nx / l; q[4] = ny / l; q[5] = nz / l; }
     if (q[15] < 0.5) { const c = cover(p[0], p[2]); q[12] = 1 - c[0]; q[13] = 1 - c[1]; q[14] = 1 - c[2]; }      // 頂點色：1＝航照，0＝整片草／藤／樹籬
     M.v.put(q); i = M.nv++; ids.set(k, i); return i;
