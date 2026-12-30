@@ -1654,6 +1654,7 @@ float AzrP_SeaHaze(float3 dir, float far, float3 cam)
 	float path = up * smoothstep(0.951, 0.990, dot(normalize(dir.xy), L.xy / max(length(L.xy), 1e-4))); [branch] if (path > 0.0) path *= AzrP_SunSeen(cam);
 	return smoothstep(-0.0044, 0.0, dir.z) * smoothstep(25000.0, 60000.0, far) * (1.0 - path);
 }
+float ShowKeep;      // 核對用，見 ComposePS 最後
 float3 BlastAt;      // 核爆的火光離鏡頭多遠（引擎座標，m）、多亮（nits；0＝沒有）
 float3 BlastRgb;
 float BlastDust;      // 炸起來的塵土把火光散到整片天空多少（日落、夜裡；白天 0）
@@ -1733,6 +1734,13 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	}
 	// 網頁版只加在天空、島和海前面；這裡貼海平線的遠雲（25～60 km 漸入）也加同一份空氣的亮：不加的話天全白，那一排雲還是黑的，海平線上會多一條黑線【提案】
 	[branch] if (BlastRgb.x > 0.0) Out.rgb += (AzrP_BlastSky(dir, far) * a0 + AzrP_BlastSky(dir, 1.0e6) * ((1.0 - a0) * (tc < 1.0e8 ? smoothstep(25000.0, 60000.0, tc) : 1.0)) + AzrP_BlastCloud(dir, tc) * (1.0 - a0)) * View.PreExposure;
+	// 核對用（azr.CloudPass.ShowKeep 公尺）：這麼遠的煙、火在這一點還剩幾成，白＝沒被雲擋、黑＝全擋。算法同 AzrCloudFx.ush 的 KeepIn
+	[branch] if (ShowKeep > 0.0)
+	{
+		static const int2 O[4] = { int2(-2, -3), int2(1, -1), int2(-1, 2), int2(2, 4) }; float inv = 0.0, n1 = 0.0, n2 = 0.0; const int2 hi = int2(View.ViewSizeAndInvSize.xy) - 1;
+		UNROLL for (int i = 0; i < 4; i++) { const float v = 1.0 / max(DistTex.Load(int3(clamp(px + O[i], 0, hi), 0)).r, 1.0); inv += v; n2 = max(n2, min(n1, v)); n1 = max(n1, v); }
+		const float front = n1 > 4.0 * n2 && n2 > 1.0e-6 ? 3.0 / max(inv - n1, 3.0e-9) : 4.0 / max(inv, 4.0e-9); Out = float4(0.3 * (1.0 - (1.0 - saturate(a0)) * smoothstep(front * 0.9 - 150.0, front * 1.12 + 250.0, ShowKeep)).xxx, 0.0);
+	}
 }
 #endif
 #endif

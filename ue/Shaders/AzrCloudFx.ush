@@ -7,10 +7,12 @@
 float AzrCloudFx_KeepIn(float2 Uv, float2 Size, float DistM, Texture2D Cover, Texture2D Dist)
 {
 	const int2 hi = int2(Size) - 1, p = clamp(int2(Uv * Size), 0, hi); const float cov = 1.0 - saturate(Cover.Load(int3(p, 0)).a); if (cov <= 0.001) return 1.0;
-	// 前緣取 5 點的倒數平均：雲邊的距離每格跳一點，只讀一點會跟著閃（網頁版 46.82）。沒有雲的點存 1e9，倒數就是 0
-	float inv = 0.0; static const int2 O[5] = { int2(0, 0), int2(2, 2), int2(-2, 2), int2(2, -2), int2(-2, -2) };
-	[unroll] for (int i = 0; i < 5; i++) inv += 1.0 / max(Dist.Load(int3(clamp(p + O[i], 0, hi), 0)).r, 1.0);
-	const float front = 5.0 / max(inv, 5.0e-9); return 1.0 - cov * smoothstep(front * 0.9 - 150.0, front * 1.12 + 250.0, DistM);
+	// 前緣取附近 4 點的倒數平均：雲邊的距離每格跳一點，只讀一點會跟著閃（網頁版 46.82）。沒有雲的點存 1e9，倒數就是 0
+	//   雲隔著點算，單雙格的距離差一點：4 點單雙四種位置各一個，差的剛好抵掉（以前 5 點全是同一種，煙的邊排成一格一格的細點）
+	//   有一點比第二近的還近 4 倍以上，是雜點不是雲，不算：以前會把後面的煙挖掉一個叉形。4 點上下都隔 2 排以上，一兩排的橫線也只碰得到一點（12-31）【提案】
+	static const int2 O[4] = { int2(-2, -3), int2(1, -1), int2(-1, 2), int2(2, 4) }; float inv = 0.0, n1 = 0.0, n2 = 0.0;
+	[unroll] for (int i = 0; i < 4; i++) { const float v = 1.0 / max(Dist.Load(int3(clamp(p + O[i], 0, hi), 0)).r, 1.0); inv += v; n2 = max(n2, min(n1, v)); n1 = max(n1, v); }
+	const float front = n1 > 4.0 * n2 && n2 > 1.0e-6 ? 3.0 / max(inv - n1, 3.0e-9) : 4.0 / max(inv, 4.0e-9); return 1.0 - cov * smoothstep(front * 0.9 - 150.0, front * 1.12 + 250.0, DistM);
 }
 // Frame＝ResolvedView.StateFrameIndex，要和 AzrCloudPass.cpp 的 FxSet 同一個算法
 float AzrCloudFx_Keep(float2 Uv, float2 Size, float DistM, uint Frame, Texture2D Cover, Texture2D Dist, Texture2D Cover2, Texture2D Dist2)
