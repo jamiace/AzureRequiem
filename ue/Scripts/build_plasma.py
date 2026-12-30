@@ -12,7 +12,7 @@ SRC = os.environ.get("AZR_PLASMA_DIR", "D:/Azure_Unreal/ue_import/plasma"); USH 
 
 def volume(png, name, tx, ty):
     s = bw.import_texture(SRC, png, "T_" + name + "_Atlas"); bw.set_texture_settings(s, False, False); bw.EAL.save_loaded_asset(s)
-    v = bw.load_or_create(bw.TEX_DIR + "/VT_" + name, U.VolumeTexture, U.VolumeTextureFactory()); bw.setp(v, "source2d_texture", s); bw.setp(v, "source2d_tile_size_x", tx); bw.setp(v, "source2d_tile_size_y", ty); bw.set_texture_settings(v, False, False); bw.EAL.save_loaded_asset(v)
+    v = bw.load_or_create(bw.ROOT + "/Plasma/VT_" + name, U.VolumeTexture, U.VolumeTextureFactory()); bw.setp(v, "source2d_texture", s); bw.setp(v, "source2d_tile_size_x", tx); bw.setp(v, "source2d_tile_size_y", ty); bw.set_texture_settings(v, False, False); bw.EAL.save_loaded_asset(v)
 
 
 def material():
@@ -24,7 +24,7 @@ def material():
     def vec(n, d): e = g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(e, "parameter_name", n); bw.setp(e, "default_value", U.LinearColor(*d)); return e
     ins = []
     for n, d in (("Mid", (0, 0, 0, .05)), ("Size", (40, 20, 20, 0)), ("Stage", (-60, 0, 0, 0)), ("Glow", (9, .09, 2.0, .9)), ("Path", (0, 0, 0, 1))): e = vec(n, d); ins += [(n + "V", e), (n + "W", (e, "A"))]
-    for n, t in (("MapT", "Map"), ("NoiT", "Noise")): ins.append((n, g.texobj(bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrPlasma" + t))))
+    for n, t in (("MapT", "Map"), ("NoiT", "Noise")): e = g.texparam(U.load_asset("/Engine/EngineResources/DefaultVolumeTexture"), t); ins.append((n, e))      # 材質不直接抓著貼圖：離開第一關才放得掉
     code = """Cover = 0.0; if (Parameters.TwoSidedSign > 0.0) return 0.0;
 const float3 Ro = Cam * SizeV * 0.01 + MidV, Rp = Pix * SizeV * 0.01 + MidV; const float L = length(Rp - Ro); AzrPlasma S; S.On = 1.0; S.Front = StageV.x; S.Burn = StageV.y; S.Gone = StageV.z; S.T = StageW; S.Wide = SizeW; S.Gain = GlowV.z; S.Cover = GlowW; S.Mode = PathW; S.BendY = PathV.x; S.BendZ = PathV.y;
 const float4 c = AzrPl_Box(Ro, (Rp - Ro) / L, min(Depth / max(Parameters.SvPosition.w, 1e-3) * L, 1e7), MidW, Keep, GlowV.x, GlowV.y, S, MapT, MapTSampler, NoiT, NoiTSampler); Cover = c.a; return c.rgb * max(View.OneOverPreExposure, 1e-3);"""

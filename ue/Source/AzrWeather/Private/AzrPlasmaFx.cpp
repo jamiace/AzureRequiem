@@ -3,6 +3,7 @@
 #include "AzrPrewarm.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/VolumeTexture.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -29,7 +30,15 @@ bool AAzrPlasmaFx::Build()
 	UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/Plasma/M_AzrPlasma.M_AzrPlasma")); UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")); if (!M || !Cube) return false;
 	Mat = UMaterialInstanceDynamic::Create(M, this); UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this); C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(RootComponent); C->SetStaticMesh(Cube); C->SetMaterial(0, Mat);
 	C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(false); C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bAffectDistanceFieldLighting = false; C->TranslucencySortPriority = 1; C->SetVisibility(false); C->RegisterComponent(); Box = C;
-	FAzrPrewarm::Get().Add(WarmPlasma); return true;
+	if (!Stock(true)) return false; FAzrPrewarm::Get().Add(WarmPlasma); return true;      // 開遊戲時先載：預熱要畫過它
+}
+
+bool AAzrPlasmaFx::Stock(bool bWant)
+{
+	if (!Mat || bWant == bStocked) return false;
+	if (!bWant) { Box->SetVisibility(false); Mat->ClearParameterValues(); Age = Off = -1; bStocked = false; return true; }
+	UTexture* Map = LoadObject<UVolumeTexture>(nullptr, TEXT("/Game/AzrWeather/Plasma/VT_AzrPlasmaMap.VT_AzrPlasmaMap")); UTexture* Noise = LoadObject<UVolumeTexture>(nullptr, TEXT("/Game/AzrWeather/Plasma/VT_AzrPlasmaNoise.VT_AzrPlasmaNoise")); if (!Map || !Noise) return false;
+	Mat->SetTextureParameterValue(TEXT("Map"), Map); Mat->SetTextureParameterValue(TEXT("Noise"), Noise); bStocked = true; return true;
 }
 
 void AAzrPlasmaFx::Show(const FTransform& Body, double Front, double Burn, double Gone, double Halo, const FVector& EyeM, double MPerPx)
@@ -47,7 +56,7 @@ void AAzrPlasmaFx::Show(const FTransform& Body, double Front, double Burn, doubl
 
 void AAzrPlasmaFx::Draw(const FTransform* Body, bool bOn, double Dt, const FVector& EyeM, double MPerPx)
 {
-	if (!Box) return; T += Dt;
+	if (!Box || !bStocked) return; T += Dt;
 	if (!Body) bWas = false;      // 彗尾跟著航跡彎：從位置算速度、加速度，換成每公尺平方偏幾公尺
 	else if (Dt > 1e-4)
 	{
@@ -63,6 +72,6 @@ void AAzrPlasmaFx::Draw(const FTransform* Body, bool bOn, double Dt, const FVect
 
 void AAzrPlasmaFx::Warm(const FVector& EyeCm, const FVector& Ahead)
 {
-	if (!Box) return; if (!FAzrPrewarm::Get().Drawing()) { if (Box->IsVisible() && Age < 0 && Off < 0) Box->SetVisibility(false); return; }
+	if (!Box || !bStocked) return; if (!FAzrPrewarm::Get().Drawing()) { if (Box->IsVisible() && Age < 0 && Off < 0) Box->SetVisibility(false); return; }
 	Show(FTransform(FRotationMatrix::MakeFromX(Ahead).ToQuat(), EyeCm / 100 + Ahead * 90 + FVector(0, 0, GFrameCounter % 2 ? .2 : 0)), 0, 1, 0, .1, EyeCm / 100, .0005); FAzrPrewarm::Get().Mark(WarmPlasma);
 }

@@ -17,6 +17,8 @@ public:
 	AAzrPlasmaFx();
 	/** 缺素材回傳 false：一樣能打，只是看不到這層光 */
 	bool Build();
+	/** 第一關才留著兩張立體圖（共 2.1 MB），其他關放掉（第二關的顯示卡記憶體很緊）。只在讀取畫面後面叫；材質留著，回來不用重編。傳回 true＝有變，放掉的等回收 */
+	bool Stock(bool bWant);
 	/** 一格一次。Body：機身位置（公尺）、方向，沒有＝暴君不在場，馬上收掉；bOn：匿蹤中；EyeM：鏡頭；MPerPx：離鏡頭 1 公尺的東西，一個像素幾公尺 */
 	void Draw(const FTransform* Body, bool bOn, double Dt, const FVector& EyeM, double MPerPx);
 	/** 讀取時：在鏡頭前畫一份看不見的 */
@@ -26,6 +28,7 @@ private:
 	void Show(const FTransform& Body, double Front, double Burn, double Gone, double Halo, const FVector& EyeM, double MPerPx);
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Box;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Mat;
+	bool bStocked = false;
 	double T = 0, Age = -1, Off = -1;      // Age：點燃後幾秒，−1＝沒開；Off：解除後幾秒，−1＝不在解除
 	FVector WasAt = FVector::ZeroVector, WasV = FVector::ZeroVector; bool bWas = false; double BendY = 0, BendZ = 0;      // 彗尾怎麼彎
 };

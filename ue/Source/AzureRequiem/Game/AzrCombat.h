@@ -132,6 +132,7 @@ public:
 	bool Tumbling() const { return Sim && Sim->player && Sim->player->tumble.lengthSq() > .0025; }      // 正被核彈震波掀著翻
 	/** 讀取時：把模型先畫一份看不見的 */
 	void Warm(const FVector& EyeCm, const FVector& Ahead);
+	bool StockPlasma(bool bWant);      // 第一關才留著暴君的電漿匿蹤
 	/** 現在該放第幾號配樂、音量幾倍 */
 	const azrbgm::Bgm& Bgm() const { return Tune; }
 	FString Report() const;      // 測試紀錄用的一行
