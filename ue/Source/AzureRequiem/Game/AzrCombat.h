@@ -77,6 +77,9 @@ public:
 	bool InCine() const { return Sim && InBattle() && (Sim->cine().has_value() || InCrash()); }
 	/** ANZU 墜機動畫：也算演出（main.ts:1872），但畫面上不畫字 */
 	bool InCrash() const { return Sim && Sim->s2 && Sim->s2->crashCameraActive(); }
+	/** 演出裡剛換鏡頭：前幾格留下來的畫面要丟掉。CineHome：演出的鏡頭已經滑回遊戲原本的位置，結束那一格不算換鏡頭 */
+	bool CineCut() { return CineCam.TookCut(); }
+	bool CineHome() const { return CineCam.Home(); }
 	bool CineCamera(double Frac, double Aspect, azr::CameraOut& Out) { if (!InCrash()) CrashCam.Reset(); else if (InCine()) { CrashCam.Frame(*Sim->s2, Sim->time, Aspect, Out); return true; } return InCine() && CineCam.Frame(*Sim, (Frac - 1) / 60, Aspect, Out); }
 	/** 劇情剛剛把飛機搬到別的地方：軌跡和鏡頭要重來 */
 	/** 第二關飛出戰場的補給（main.ts resupplyOpen、resupplyDone）。補給頁：TakeResupply 傳回真的那一刻打開，選好叫 ResupplyDone；自動飛行自己挑，1.8 秒後走 */
@@ -163,7 +166,7 @@ public:
 	void Gauge(double& SpeedOff, double& AltOff) const { if (Sim) azr::Stage3Gauge(*Sim, SpeedOff, AltOff); }
 private:
 	double BeamHitAt = -1e9; TMap<int32, double> SparkHits; void BeamHit(const azr::sim::SimEvent& E); void BeamSparks(double Dt);      // 打中後 10 秒機身冒火花
-	double White() const; void AnzuTest(); bool bAnzuJump = false; void HasturTest(); void HasturFollow(); struct FTrail { azr::sim::Vector3 Pos, Fwd, Up, Right, Vel; azr::sim::Quaternion Quat; double Speed = 0; }; TArray<FTrail> Trail; bool bHasturJump = false; double Interference() const;      // 核爆和 Hastur 的干擾取大的
+	double White() const; void AnzuTest(); bool bAnzuJump = false, bCerbJump = false; void HasturTest(); void HasturFollow(); struct FTrail { azr::sim::Vector3 Pos, Fwd, Up, Right, Vel; azr::sim::Quaternion Quat; double Speed = 0; }; TArray<FTrail> Trail; bool bHasturJump = false; double Interference() const;      // 核爆和 Hastur 的干擾取大的
 	UWorld* World = nullptr; TWeakObjectPtr<AAzrBoom> Boom; TWeakObjectPtr<AAzrArms> Arms; azr::ChaseCamera* Cam = nullptr; azr::RumbleMix* Shake = nullptr;
 	TSharedPtr<azr::sim::TestPilot> Tester; TUniquePtr<azr::sim::Sim> Sim, Saved; EAzrFight SavedMode = EAzrFight::Free; TUniquePtr<azr::sim::RangeMode> Range; azr::CombatHud Hud; azr::HudGlitch Glitch; FKeys Keys; azr::V3 Track; FVector Eye = FVector::ZeroVector; const azr::AircraftState* Fly = nullptr;
 	FAzrRadioVoice Talker; azr::sim::RadioSettings RadioSet; TUniquePtr<azr::sim::Radio> Radio, SavedRadio;      // 排隊的台詞記著 Sim 的東西：一定要排在 Sim 後面宣告（先刪），Sim 換掉之前先清
