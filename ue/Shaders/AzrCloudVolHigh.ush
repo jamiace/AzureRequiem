@@ -54,7 +54,7 @@ float4 AzrHi_Read(float x, float y, float c, float s, float L, float2 off, float
 {
 	const float l = max(log2(max(pix, 1.0) * 4096.0 / L), 0.0); float k = 1.0;
 #if !defined(AZR_DISTURB) || AZR_DISTURB
-	if (AzrDisThin.x > 0.0) k = AzrDis_Melt(F2(x, y), melt, melt > 0.5 ? AzrDisThin.z : AzrDisThin.x);
+	if (AzrDisThin.x > 0.0) k = AzrDis_Melt(F2(x, y), melt, melt > 0.5 ? AzrDisThin.zw : AzrDisThin.xy);
 #endif
 	// 核彈：同網頁版，上層雲和低雲用同一個推法（往外推、雲環加濃）。抬高在 AzrCloudPass.usf 的 AzrP_HiSeg。先換好位置再讀，只讀一次
 	if (AzrDisN > 0) { const AzrDisHiPt o = AzrDis_Hi(F2(x, y)); x += o.d.x; y += o.d.y; k *= o.k; }

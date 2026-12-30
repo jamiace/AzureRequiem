@@ -55,17 +55,18 @@ AZRV_STATIC float3 AzrDisDir = F3(0.0, 0.0, 0.0);      // 現在這條視線往�
 #define AZRD_THIN_M 26000.0
 #define AZRD_THIN_MID 0.85
 #define AZRD_THIN_MIDT 8.0
-AZRD_STATIC float3 AzrDisThin = F3(0.0, 0.0, 0.0);      // z＝中層雲燒到多遠
-float3 AzrDis_ThinOf(float4 A, float4 B)
+AZRD_STATIC float4 AzrDisThin = F4(0.0, 0.0, 0.0, 0.0);      // z、w＝中層雲的 x、y
+float4 AzrDis_ThinOf(float4 A, float4 B)
 {
-	const float k = saturate((B.y - 0.3) / 0.7); if (A.z <= 1.0 || k <= 0.2) return F3(0.0, 0.0, 0.0);
+	const float k = saturate((B.y - 0.3) / 0.7); if (A.z <= 1.0 || k <= 0.1) return F4(0.0, 0.0, 0.0, 0.0);
 	const float t = -20.0 * log(k), r = AZRD_THIN_M * smoothstep(0.0, 4.0, t);
-	return F3(r, smoothstep(0.2, 0.45, k), max(AZRD_THIN_M * smoothstep(0.0, AZRD_THIN_MIDT, t), r * (0.45 / AZRD_THIN_MID)));      // max：AzrDis_Clear 跨過去的那一段一定已經曬光
+	return F4(r, smoothstep(0.2, 0.45, k), max(AZRD_THIN_M * smoothstep(0.0, AZRD_THIN_MIDT, t), r * (0.45 / AZRD_THIN_MID)), smoothstep(0.1, 0.25, k));      // max：AzrDis_Clear 跨過去的那一段一定已經曬光
 }
-// 上層雲這裡剩幾成（1＝沒變）。p＝現在的位置（東、北）、R＝燒到多遠、e＝這個範圍裡，從裡面算起幾成全部曬光
+// 上層雲這裡剩幾成（1＝沒變）。p＝現在的位置（東、北）、R＝燒到多遠和多薄（AzrDisThin 的 xy 或 zw）、e＝這個範圍裡，從裡面算起幾成全部曬光
 //   卷雲 .45。中層雲（6,500～7,470 m）.85【提案】：鏡頭剛好飛在那層的高度時，蕈狀雲前面 3～6 公里的中層雲會把雲帽整條蓋掉（12-30）；震波 18 秒後才到那裡，等它推就太晚。
-//   中層雲燒 8 秒才到 26 公里：4 秒的話，擋在前面的整條雲半秒內就不見；8 秒時約 2 秒散完，剛好在雲帽升上來之前【提案】
-float AzrDis_Melt(float2 p, float e, float R) { const float x = p.x - AzrDisA[0].x, y = p.y - AzrDisA[0].y; return 1.0 - AzrDisThin.y * (1.0 - AZRD_THIN) * (1.0 - smoothstep(e, 1.0, sqrt(x * x + y * y) / max(R, 1.0))); }
+//   中層雲燒 8 秒才到 26 公里：4 秒的話，擋在前面的整條雲半秒內就不見；8 秒時約 2 秒散完，剛好在雲帽升上來之前。
+//   中層雲 28～46 秒才慢慢恢復（卷雲照舊 16～32 秒）：震波 26 秒才過 25 公里，提早恢復的話，第 20 秒那條雲又長回來蓋住雲帽頂【提案】
+float AzrDis_Melt(float2 p, float e, float2 R) { const float x = p.x - AzrDisA[0].x, y = p.y - AzrDisA[0].y; return 1.0 - R.y * (1.0 - AZRD_THIN) * (1.0 - smoothstep(e, 1.0, sqrt(x * x + y * y) / max(R.x, 1.0))); }
 // 從這裡往任何方向至少走多遠（m）以內，上層雲都曬光了（0＝沒有）
 float AzrDis_Clear(float2 p) { const float x = p.x - AzrDisA[0].x, y = p.y - AzrDisA[0].y; return AzrDisThin.y >= 1.0 && AZRD_THIN <= 0.0 ? max(0.45 * AzrDisThin.x - sqrt(x * x + y * y), 0.0) : 0.0; }
 #if defined(AZR_DISTURB) && !AZR_DISTURB
