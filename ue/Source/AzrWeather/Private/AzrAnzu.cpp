@@ -174,7 +174,8 @@ void AAzrAnzu::Draw(const FAnzuLook& L, double White)
 	for (UStaticMeshComponent* C : Shiny) C->SetVisibility(false); for (UStaticMeshComponent* C : Caps) C->SetVisibility(false);
 	for (int32 I = 0; I < Engines.Num(); I++)      // 尾焰：粗細照部件的命中半徑（buildFlames）
 	{
-		const double K = L.Flame.IsValidIndex(I) ? L.Flame[I] : 0; if (K <= .03) continue; const FPartInfo& P = Parts()[Engines[I]]; const bool bMain = P.Kind == TEXT("mainEngine"); const double Hit = L.Yaw.IsValidIndex(Engines[I]) ? L.Yaw[Engines[I]] : 20;      // 引擎的 Yaw 欄借放命中半徑
+		const FPartInfo& P = Parts()[Engines[I]]; const double Seen = FMath::Clamp((L.Open * 1.02 - .07 - .88 * (-P.Pos.X - Span.X) / FMath::Max(1.0, double(Span.Y))) * 14, 0.0, 1.0);      // 現形掃到這具引擎之前，火不能先亮
+		const double K = (L.Flame.IsValidIndex(I) ? L.Flame[I] : 0) * FMath::Lerp(1.0, Seen, double(L.Sweep)); if (K <= .03) continue; const bool bMain = P.Kind == TEXT("mainEngine"); const double Hit = L.Yaw.IsValidIndex(Engines[I]) ? L.Yaw[Engines[I]] : 20;      // 引擎的 Yaw 欄借放命中半徑
 		const double R = Hit * (bMain ? .5 : .42), Len = R * (bMain ? 6 : 4.5); const FVector Mouth = At + Q.RotateVector(P.Pos - FVector(Hit * kEngineR, 0, 0));
 		for (int32 J = 0; J < 2; J++) Shine(Shiny[kFlame + I * 2 + J], ShinyMat[kFlame + I * 2 + J], Mouth, Q, FVector(Len * (J ? .8 : 1.15), R * (J ? 1 : .55), R * (J ? 1 : .55)), FVector4(K, T, 0, 0));
 	}

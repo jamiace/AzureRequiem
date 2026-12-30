@@ -41,7 +41,7 @@ bool OnBuilding(const Vector3& At)
 FString Kind(const Aircraft& A) { return FString(UTF8_TO_TCHAR(A.def->id.c_str())); }
 }
 
-static FAutoConsoleVariable CVarFace(TEXT("azr.AnzuFace"), 0, TEXT("測試拍攝用：代飛時跟在 ANZU 後下方幾公尺，平行飛（0＝不管）"));
+static FAutoConsoleVariable CVarFace(TEXT("azr.AnzuFace"), 0, TEXT("測試拍攝用：代飛時跟在 ANZU 後下方幾公尺，平行飛（0＝不管，負的＝在它後上方）"));
 static FAutoConsoleVariable CVarCrashCam(TEXT("azr.CrashCam"), 1, TEXT("ANZU 墜機的鏡頭：1＝新的運鏡加震動【提案】，0＝網頁版"));
 bool FAzrCombat::WebCrashCam() { return CVarCrashCam->GetInt() == 0; }
 void FAzrCombat::Init(UWorld* InWorld, AAzrBoom* InBoom, std::function<double(double, double)> GroundNE, azr::ChaseCamera* InCam, azr::RumbleMix* InShake, AAzrF14* Jet)
@@ -165,7 +165,7 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 			if (F.throttle > Dead || F.brake > Dead) { Q.throttle = F.throttle; Q.brake = F.brake; }
 			Q.highG |= F.highG; Q.psm |= F.psm; Q.autoLevel |= F.autoLevel; A.cmdGun |= K.bGun; A.cmdFire |= K.bFire; A.cmdFireHeld = K.bFireHeld; A.cmdFlare |= K.bFlare;
 #if !UE_BUILD_SHIPPING
-			if (CVarFace->GetInt() > 0 && Tester && Sim->s2) Tester->Face(*Sim, A, CVarFace->GetInt()); else
+			if (CVarFace->GetInt() != 0 && Tester && Sim->s2) Tester->Face(*Sim, A, CVarFace->GetInt()); else
 			if (static const bool bHuman = FParse::Param(FCommandLine::Get(), TEXT("AzrHuman")); bHuman && Tester) { Tester->Step(*Sim, A); static double Said = 0; if (FMath::Abs(Sim->time - Said) > 15) { Said = Sim->time; UE_LOG(LogTemp, Display, TEXT("測試代飛：%.0f 秒 %s，機體 %.0f"), Sim->time, UTF8_TO_TCHAR(Tester->note.c_str()), A.hp); } }
 #endif
 		};

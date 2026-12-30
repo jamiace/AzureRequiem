@@ -40,6 +40,7 @@ private:
 	void Spots(azr::sim::Sim& Sim, double Dt);
 	TWeakObjectPtr<AAzrAnzu> Body; TWeakObjectPtr<AAzrBoom> Boom; FAnzuLook L; FVector Pos = FVector::ZeroVector, Vel = FVector::ZeroVector; FQuat Rot = FQuat::Identity;
 	TWeakObjectPtr<UWorld> Home; TWeakObjectPtr<UTextureRenderTargetCube> Sky; TArray<TStrongObjectPtr<UMaterialInterface>> Keep;
+	TMap<int32, double> Lit;      // 每具引擎點著幾成：修好的那一刻慢慢點燃，不是一格就全亮
 	TArray<int32> Variant; TArray<double> Burnt; TMap<int32, FVector> Last; TArray<FBit> Bits;
 	double Open = -1, Sweep = 1, Rush = 0; TArray<FAnzuLook::FLaser> Shots; TMap<const void*, double> Hits;      // 現形；雷射收掉的那一下
 	double Char = 0, Charge = 0, Glow = 0, FlameK = 0, SmokeFade = 1, RepAcc = 0, ChgAcc = 0, SinkAcc = 0, TrailAcc = 0, BitAcc = 0, BurnAcc = 0, BurnSmoke = 0, BurnMp = 0, LocalAcc = 0; bool bSmokeHid = false;

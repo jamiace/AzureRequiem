@@ -17,7 +17,7 @@ float AzrCloak_Edge(float3 Hex, float D) { return D < 0.0 ? 0.0 : exp(-D * 26.0)
 // 背景推開多少（畫面座標，橫向已除過寬高比）。N 畫面座標的法線（x 右、y 上、z 朝鏡頭），Near＝離正在現形的邊緣多近
 float2 AzrCloak_Bend(float2 Uv, float3 N, float Aspect, float T, float Gate, float3 Hex, float Near)
 {
-	const float2 cn = N.xy; const float e = 1.0 - abs(N.z), rim = e * e * e; Uv.y = 1.0 - Uv.y;
+	const float2 cn = N.xy; const float e = 1.0 - abs(N.z), rim = e * e * e * (1.0 - smoothstep(0.86, 1.0, e)); Uv.y = 1.0 - Uv.y;
 	const float2 flow = float2(sin(Uv.y * 21.0 + T * 1.3 + cn.x * 2.0) * cos(Uv.x * 9.0 - T * 0.7), cos(Uv.x * 17.0 - T * 1.1 + cn.y * 2.0) * sin(Uv.y * 11.0 + T * 0.9));
 	const float2 facet = (float2(Hex.y, Hex.z) - 0.5) * (0.006 + 0.02 * Near) * (0.6 + 0.4 * sin(T * 1.7 + Hex.z * 40.0));      // 每片面板的角度差一點點：玻璃磚的感覺，不是水波
 	const float2 d = (cn * (0.008 + 0.065 * rim + 0.03 * Near) + flow * 0.0045 * (1.0 - 0.6 * rim) + facet) * Gate; return float2(d.x / Aspect, -d.y);
@@ -26,6 +26,8 @@ float2 AzrCloak_Bend(float2 Uv, float3 N, float Aspect, float T, float Gate, flo
 float4 AzrCloak_Sheen(float3 N, float3 V, float S, float T, float Gate, float3 Hex, float Near, TextureCube Env, SamplerState SE, float White)
 {
 	const float f = pow(saturate(1.0 - abs(dot(N, V))), 3.0), line_ = smoothstep(0.9, 0.99, Hex.x), run = frac(T / 9.0) * 1.7 - 0.3, band = exp(-pow((S - run) / 0.035, 2.0));
-	const float3 film = 0.68 + 0.32 * cos(6.2831853 * (f * 1.6 + Hex.y * 0.12 + float3(0.0, 0.33, 0.67))), env = AzrAir_Env(Env, SE, reflect(-V, N), 2.0);
-	const float a = saturate(0.62 * f) * Gate; return float4(env * film * (a * 1.15 + (0.05 + 0.16 * f) * (line_ * 0.55 + band * (0.5 + 1.2 * line_)) * Gate) + float3(0.35, 0.72, 1.0) * AzrFx_FlameNits(White) * Near * (0.10 + 0.55 * line_) * Gate, a);
+	float3 Up = reflect(-V, N); Up.z = max(Up.z, 0.10);      // 往下照到的是暗海，那幾條邊會變成黑線：機身底下其實是亮雲，一律當成映到地平線以上
+	const float3 film = 0.68 + 0.32 * cos(6.2831853 * (f * 1.6 + Hex.y * 0.12 + float3(0.0, 0.33, 0.67))), env = AzrAir_Env(Env, SE, Up, 2.0);
+	const float a = saturate(0.52 * f) * Gate;
+	return float4(env * film * (a * 1.2 + (0.05 + 0.16 * f) * (line_ * 0.55 + band * (0.5 + 1.2 * line_)) * Gate) + float3(0.35, 0.72, 1.0) * AzrFx_FlameNits(White) * Near * (0.10 + 0.55 * line_) * Gate, a);
 }

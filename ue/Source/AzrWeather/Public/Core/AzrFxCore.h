@@ -94,6 +94,7 @@ public:
 		Sparks(pos, Round(80 + 50 * S), 180 + 100 * S, 1.8, .15);
 	}
 
+	double sparkK = 1;      // 爆炸噴幾成的火花（1＝網頁版）。一秒炸好幾次時調低，不然一直是一球球白點，像放煙火
 	double seaSpray = 1;      // 海面爆炸帶多少水花、白霧（1＝網頁版）。在機身上炸、機身泡在海裡時調低
 
 	/** Effects.ts explosion(pos, size)。size 已經乘過倍率（自機、撞地 × 3＝COMMON.boomAircraft） */
@@ -116,7 +117,7 @@ public:
 			const P3 D = Dir(-.3, 1) * (R(6, 24) * S); const double c = R(.16, .34), Dl = R(.5, 1.3), L = R(4.5, 8), A = R(28, 40) * S, B = R(64, 100) * S;
 			Emit(Wisp, Base + D, {D.x * .5 + R(-1, 1), D.y * .5 + R(-1, 1), D.z * .4 + 3}, L, A, B, c, c * .97, c * .94, R(.4, .6), .8, 2.5, Dl);
 		}
-		Sparks(pos, Round(55 + 45 * S), 150 + 90 * S, 1.7, Gr ? .6 : .15);
+		Sparks(pos, Round((55 + 45 * S) * sparkK), 150 + 90 * S, 1.7, Gr ? .6 : .15);
 		if (S >= .25) { Wave w; w.p = pos; w.size = S; w.life = (S >= .8 ? .55 : .45) + .12 * S; AddWave(w); }
 		if (S >= .8) SetFlash(pos, S, Gr && !Sea);
 		for (int i = 0; i < 8; i++) { const P3 V = Dir(-.3, 1) * (R(60, 140) * S); Emit(Fire, pos, V, R(.25, .6), 2.2 * S, .6, 1, .8, .45, 1, 1.2, -9.8); }

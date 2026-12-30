@@ -96,7 +96,7 @@ float4 AzrAnzu_Fx(float Kind, float3 P, float T01, float3 N, float3 V, float4 A,
 	}
 	// CIWS 雷射：很細很亮的白芯、藍的光鞘、外面淡淡的散射；能量一段段往目標跑。圓筒比芯粗很多，亮度照離中線多遠算，近看遠看都不會斷成虛線
 	const float s2 = saturate(1.0 - f * f), m = saturate(-P.z) * A.w, core = exp(-s2 * 70.0), sheath = exp(-s2 * 13.0), haze = exp(-s2 * 3.2) * (1.0 - s2), run = 0.70 + 0.30 * AzrAnzu_N1(m * 0.035 - A.y * 55.0) + 0.45 * pow(AzrAnzu_N1(m * 0.011 - A.y * 21.0), 5.0), ends = smoothstep(0.0, 6.0, m) * (1.0 - smoothstep(0.985, 1.0, saturate(-P.z)));
-	return float4((float3(1.0, 1.0, 1.0) * core * 3.4 + float3(0.22, 0.52, 1.0) * sheath * 1.5 * run + float3(0.06, 0.20, 0.75) * haze * 0.30 * run) * A.x * ends, saturate(sheath * 0.45 + core * 0.4) * saturate(A.x) * ends);      // 擋掉一點背景：後面是白雲、亮天空時才不會淡成一片
+	return float4((float3(1.0, 1.0, 1.0) * core * 3.4 + float3(0.12, 0.46, 1.0) * sheath * 2.1 * run + float3(0.06, 0.20, 0.75) * haze * 0.30 * run) * A.x * ends, saturate(sheath * 0.85 + core * 0.3 + haze * 0.12) * saturate(A.x) * ends);      // 擋掉一點背景：後面是白雲、亮天空時才不會淡成一片
 }
 
 // 雲頂的 V 字尾流（CloudWake）：兩條翻起的雲脊和旁邊的影子。XZ 世界的東、南（公尺），W＝(離中線幾公尺, 這裡的半寬, 離翼尖幾公尺, 強度)。傳回 rgb 反照率、a 濃度

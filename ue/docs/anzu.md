@@ -56,4 +56,6 @@
 - `skip` 可以停的地方多了 `laser`、`repair`、`crash`、`veil`、`cine`。
 - 材質的預設貼圖是 4×4 的 `T_AnzuBlank_*`：真的貼圖由 `AAzrAnzu` 建立時才接上，所以只載材質不會把 28 MB 貼圖帶進來。改 `build_anzu.py` 只重建材質：`AZR_ANZU_STEP=mat`。
 - `FAzrAnzuView::Stock()`：第一、三關不留 ANZU 的網格和貼圖；材質一直留著，換回第二關不用重編。
-- `Sim::seaSpray`（`AzrFxCore.h`）：海面爆炸帶多少白霧。炸機身時調到 .08，用完改回 1。
+- `Sim::seaSpray`、`sparkK`（`AzrFxCore.h`）：海面爆炸帶多少白霧、噴幾成火花。炸機身時調到 .08、.3，用完改回 1。
+- 拍近防雷射：它只掃比 ANZU 高、914 公尺內的飛機，用 `azr.AnzuFace -650`（負的＝飛在它後上方）加 `skip 900 laser`。
+- 雲端連拍的寬高要是 16 的倍數（1024×576）；960×540 時最下面 7 排偶爾是青色，不是 ANZU 造成的。
