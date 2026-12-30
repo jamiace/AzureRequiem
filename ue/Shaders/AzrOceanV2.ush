@@ -321,15 +321,55 @@ struct AzrV2Shore
 	float2 dir;     // 離岸方向（世界 X、Y 的單位向量；往外海）
 	float on;
 };
-/** Box＝(貼圖左下角 X cm, Y cm, 邊長 cm, 開關)；貼圖外＝外海 */
+// 好幾座島拼一張（Box.w＝幾座，大於 1）：排法同 AzrGroundCore.h 的 IsleTile；最下面 64 列左邊是「這一格歸哪座島」，右邊是每座島的範圍和圓
+static float4 AZR_ISLE_DISC = float4(0.0, 0.0, 1e9, 1e9);      // 材質節點寫入：包住整座島的圓（中心 X、Y、半徑，m）和最高點（m）；好幾座時是現在看的那一座
+static float3 AZR_SHORE_TILE = float3(0.0, 0.0, 0.0);          // 現在看的那座島在拼圖裡的左上角和邊長（像素）；0＝沒有拼
+static float2 AZR_SHORE_DIM = float2(1.0, 1.0);
+static float AZR_SHORE_SLOT = 0.0;
+static float4 AZR_ISLE_BOX = float4(0.0, 0.0, 0.0, 0.0);        // 現在看的那座島的範圍（公分）
+float3 AzrV2_Tile(float K, float N)
+{
+	float H = N * 0.5, Q = K - 1.0, R = floor(Q * 0.5);
+	if (K < 0.5) return float3(0.0, 0.0, N);
+	return float3((Q - 2.0 * R) * H, N + R * H, H);
+}
+/** 接下來都看第 K 座島：換掉範圍、圓、拼圖位置（呼叫後把 Box 換成 AZR_ISLE_BOX） */
+void AzrV2_PickIsle(Texture2D ST, float K)
+{
+	uint W, H; ST.GetDimensions(W, H); AZR_SHORE_DIM = float2(W, H);
+	float4 a = ST.Load(int3(64 + int(K) * 3, int(H) - 64, 0));
+	AZR_ISLE_DISC = ST.Load(int3(65 + int(K) * 3, int(H) - 64, 0));
+	AZR_ISLE_BOX = float4(a.x * 3200.0, a.y * 3200.0, a.z * 3200.0, 1.0);
+	AZR_SHORE_TILE = AzrV2_Tile(K, AZR_SHORE_DIM.x); AZR_SHORE_SLOT = K;
+}
+/** 這一點歸哪座島（−1＝附近沒有） */
+float AzrV2_IsleOf(Texture2D ST, float2 PM)
+{
+	float2 g = floor(PM / 1536.0) + 32.0;
+	if (g.x < 0.0 || g.y < 0.0 || g.x > 63.0 || g.y > 63.0) return -1.0;
+	uint W, H; ST.GetDimensions(W, H);
+	return ST.Load(int3(int(g.x), int(H) - 64 + int(g.y), 0)).x - 1.0;
+}
+float2 AzrV2_ShoreUV(float2 uv)
+{
+	if (AZR_SHORE_TILE.z < 1.0) return uv;
+	float lo = 0.5 / AZR_SHORE_TILE.z;
+	return (AZR_SHORE_TILE.xy + float2(clamp(uv.x, lo, 1.0 - lo), clamp(uv.y, lo, 1.0 - lo)) * AZR_SHORE_TILE.z) / AZR_SHORE_DIM;
+}
+/** Box＝(貼圖左下角 X cm, Y cm, 邊長 cm, 幾座島；0＝沒有)；貼圖外＝外海 */
 AzrV2Shore AzrV2_Shore(Texture2D ST, SamplerState SS, float2 PCm, float4 Box)
 {
 	AzrV2Shore S;
 	S.dist = 1.0e5; S.depth = 1.0e4; S.dir = float2(1, 0); S.on = 0.0;
 	if (Box.w < 0.5 || Box.z <= 0.0) return S;
+	if (Box.w > 1.5)
+	{
+		float K = AzrV2_IsleOf(ST, PCm * 0.01); if (K < 0.0) return S;
+		AzrV2_PickIsle(ST, K); Box = AZR_ISLE_BOX;
+	}
 	float2 uv = (PCm - float2(Box.x, Box.y)) / Box.z;
 	if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return S;
-	float4 t = ST.SampleLevel(SS, uv, 0.0);
+	float4 t = ST.SampleLevel(SS, AzrV2_ShoreUV(uv), 0.0);
 	S.dist = t.x; S.depth = max(t.y, 0.0);
 	float2 g = float2(t.z, t.w);
 	float gl = length(g);
@@ -667,7 +707,6 @@ float AzrV2_Grain(Texture2D NT, SamplerState NS, float2 P, float2 Al, float FR, 
 }      //cu54
 float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, Texture3D IT, SamplerState ITS, float2 PM, float3 R, float4 Box, float3 L, float3 SunN, float3 SkyL, float Width, float Jit, out float Cover, out float HitZ);      //sea22
 float AzrV2_ReflWidth(float Rough, float DistM);      //sea22
-static float4 AZR_ISLE_DISC = float4(0.0, 0.0, 1e9, 1e9);      // 材質節點寫入：包住整座島的圓（中心 X、Y、半徑，m）和最高點（m）
 static float AzrV2_gBack = 0.0;      // 島逆光的程度（AzrV2_IslandReflect 寫，AzrV2_ReflTint 讀）      //sea22
 static const float2 AZR_V2_BACK_DARK = float2(1.00, 1.00);      // 島在水裡的倒影也不再另外塗暗（12-26，和 AzrIslandReal.ush 的 AZR_BACK_ON 一起關掉）
 // 島逆光的程度 0～1：太陽仰角與方位的算法和 AzrIslandReal.ush 的 AZR_BACK_* 相同；D＝倒影的方向（水平方位和視線相同）      //sea22
@@ -1203,7 +1242,7 @@ float4 AzrV2_JitterNormal(float3 N, float3 V, float Rough, float2 Rnd, float Par
 float4 AzrV2_LandTap(Texture2D ST, SamplerState SS, float2 PM, float4 Box)
 {
 	float2 uv = (PM * 100.0 - float2(Box.x, Box.y)) / Box.z;
-	return ST.SampleLevel(SS, uv, 0.0);
+	return ST.SampleLevel(SS, AzrV2_ShoreUV(uv), 0.0);
 }
 
 static float AZR_ISLE_NEAR = 900.0;      // m；四格多一點（isle_tab_check 試過 400、600、900）
@@ -1213,11 +1252,16 @@ static float AZR_ISLE_NEAR = 900.0;      // m；四格多一點（isle_tab_check
  */
 float3 AzrV2_IslandTab(Texture3D IT, SamplerState ITS, float2 PM, float2 d)
 {
-	float size = 2.0 * (AZR_ISLE_DISC.z + 8450.0), rim = size * (0.5 - 1.0 / 256.0);      // 同 AzrGroundCore.h 的 IsleTabSizeM；差一格不碰到邊（取樣是繞圈的）
+	float size = 2.0 * (AZR_ISLE_DISC.z + 8450.0), hp = AZR_SHORE_SLOT < 0.5 ? 0.5 / 256.0 : 0.5 / 128.0, rim = size * (0.5 - 2.0 * hp);      // 同 AzrGroundCore.h 的 IsleTabSizeM；差一格不碰到邊（取樣是繞圈的）
 	float2 id = float2(1.0 / (abs(d.x) > 1e-5 ? d.x : 1e-5), 1.0 / (abs(d.y) > 1e-5 ? d.y : 1e-5)), g = AZR_ISLE_DISC.xy - PM;
 	float s0 = max(max(g.x * id.x - rim * abs(id.x), g.y * id.y - rim * abs(id.y)), 0.0);
 	float2 q = (PM + d * s0 - AZR_ISLE_DISC.xy) * (1.0 / size);
-	q = float2(clamp(q.x, -0.498, 0.498) + 0.5, clamp(q.y, -0.498, 0.498) + 0.5);
+	q = float2(clamp(q.x, hp - 0.5, 0.5 - hp) + 0.5, clamp(q.y, hp - 0.5, 0.5 - hp) + 0.5);
+	if (AZR_SHORE_TILE.z > 0.5)
+	{
+		uint W, H, A; IT.GetDimensions(W, H, A);
+		float3 u = AzrV2_Tile(AZR_SHORE_SLOT, 256.0); q = float2((u.x + q.x * u.z) / W, (u.y + q.y * u.z) / H);
+	}
 	float3 m = IT.SampleLevel(ITS, float3(q.x, q.y, atan2(d.y, d.x) / AZR_TWO_PI), 0.0).xyz;
 	if (m.x < 1e-6) return float3(0.0, 0.0, 0.0);
 	m.y /= m.x; m.z /= m.x;      // 表裡的距離乘過正切
@@ -1227,6 +1271,7 @@ float3 AzrV2_IslandTab(Texture3D IT, SamplerState ITS, float2 PM, float2 d)
 /** 島上 q（m）那一點自己配的亮度：草或岩的顏色 ×（太陽＋天光）。SunN＝垂直陽光的照度、SkyL＝天光的漫射亮度（E／π） */
 float3 AzrV2_IslandShade(Texture2D ST, SamplerState SS, float2 q, float4 Box, float3 L, float3 SunN, float3 SkyL)
 {
+	if (Box.w > 1.5) Box = AZR_ISLE_BOX;      // 材質節點傳的是「幾座」，用剛才倒影找到的那座
 	float e2 = 60.0;
 	float hx = AzrV2_LandTap(ST, SS, q + float2(e2, 0.0), Box).y - AzrV2_LandTap(ST, SS, q - float2(e2, 0.0), Box).y;
 	float hy = AzrV2_LandTap(ST, SS, q + float2(0.0, e2), Box).y - AzrV2_LandTap(ST, SS, q - float2(0.0, e2), Box).y;
@@ -1252,7 +1297,26 @@ float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, Texture3D IT, SamplerS
 	float rl = max(length(float2(R.x, R.y)), 1e-4);
 	float2 d = float2(R.x, R.y) / rl;
 	float k = R.z / rl;                                         // 每走 1 m（水平）升高幾 m
-	if (AZR_OC_SKIP > 0.5)
+	float3 mt = float3(0.0, 0.0, 0.0);
+	if (Box.w > 1.5)
+	{
+		// 這個方向有哪幾座島：先用圓粗篩（通常剩 0 或 1 座），有好幾座時取看起來最高的（查山高表）；沒開山高表就取最近的
+		float best = -1.0, score = 0.0; float3 bm = mt;
+		for (int n = 0; n < int(Box.w); n++)
+		{
+			AzrV2_PickIsle(ST, float(n));
+			float2 e = AZR_ISLE_DISC.xy - PM; float u = dot(e, d), v = e.x * d.y - e.y * d.x, w = AZR_ISLE_DISC.z * AZR_ISLE_DISC.z - v * v;
+			if (w <= 0.0) continue;
+			w = sqrt(w);
+			if (u + w <= 0.0 || (k - Width) * max(u - w, 1.0) >= AZR_ISLE_DISC.w) continue;
+			float3 m = float3(1.0 / max(u - w, 1.0), 0.0, 0.0);
+			[branch] if (AZR_OC_ISLETAB > 0.5) m = AzrV2_IslandTab(IT, ITS, PM, d);
+			if (m.x > score) { score = m.x; best = float(n); bm = m; }
+		}
+		if (best < 0.0) return Miss;
+		AzrV2_PickIsle(ST, best); Box = AZR_ISLE_BOX; mt = bm;
+	}
+	else if (AZR_OC_SKIP > 0.5)
 	{
 		// 這個方向碰不到島，或島最高點從這裡看也低於柔邊的下緣：下面一定找不到，直接回傳（結果一模一樣）
 		float2 c = AZR_ISLE_DISC.xy - PM; float al = dot(c, d), pe = c.x * d.y - c.y * d.x, hh = AZR_ISLE_DISC.z * AZR_ISLE_DISC.z - pe * pe;
@@ -1262,10 +1326,11 @@ float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, Texture3D IT, SamplerS
 	}
 	float eb = -k, tb = 0.0, hb = 0.0, th = 0.0;                // 稜線（仰角差、距離、高度）、真的打中的距離
 	// 山高表一格約 190 m：前面不到 AZR_ISLE_NEAR 就是岸的地方，相鄰兩格的仰角差好幾倍，平均起來稜線太高、打中的位置也錯（ROG 12-27：島腳下的倒影多一條黑帶）。那裡照原本一步步找，路很短
-	bool walk = true; float3 mt = float3(0.0, 0.0, 0.0);
+	bool walk = true;
 	[branch] if (AZR_OC_ISLETAB > 0.5)
 	{
-		mt = AzrV2_IslandTab(IT, ITS, PM, d); if (mt.x <= 0.0) return Miss;
+		if (mt.x <= 0.0) mt = AzrV2_IslandTab(IT, ITS, PM, d);
+		if (mt.x <= 0.0) return Miss;
 		walk = mt.z < AZR_ISLE_NEAR;
 	}
 	[branch] if (!walk)
@@ -1287,7 +1352,7 @@ float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, Texture3D IT, SamplerS
 		float2 id = float2(1.0 / (abs(d.x) > 1e-5 ? d.x : 1e-5), 1.0 / (abs(d.y) > 1e-5 ? d.y : 1e-5));
 		float ax = (lo.x - PM.x) * id.x, bx = (hi.x - PM.x) * id.x, ay = (lo.y - PM.y) * id.y, by = (hi.y - PM.y) * id.y;
 		float t0 = max(max(min(ax, bx), min(ay, by)), 0.0);
-		float t1 = min(min(max(ax, bx), max(ay, by)), 1700.0 / kl);
+		float t1 = min(min(max(ax, bx), max(ay, by)), clamp(AZR_ISLE_DISC.w, 1700.0, 3000.0) / kl);
 		if (t1 <= t0) return Miss;
 		float t = t0, tp = t0, dp = 1.0e4;
 		int after = 0;

@@ -20,9 +20,10 @@ struct IsleHeights {
 
 /** 圖的中心和一邊長：包得住整塊陸地，太陽轉到哪個方位都一樣大 */
 struct IsleShadowArea { double cx = 0, cy = 0, sizeM = 0; bool ok = false; };
-IsleShadowArea FitIsleShadow(const IsleHeights& H);
+/** bSnap：中心和邊長對齊到 2 m（好幾座島拼一張圖時，要存進圖裡的 16 位元整數） */
+IsleShadowArea FitIsleShadow(const IsleHeights& H, bool bSnap = false);
 
-inline constexpr double kIsleShadowBaseM = -128.0, kIsleShadowRangeM = 2560.0;      // 存成 16 位元整數的範圍：一級 0.04 m
+inline constexpr double kIsleShadowBaseM = -128.0, kIsleShadowRangeM = 3072.0;      // 存成 16 位元整數的範圍：一級 0.05 m；第一關的 Fogo 有 2,715 m 高
 inline constexpr double kIsleSunHalfDeg = 0.265;                                    // 太陽、月亮盤的半徑
 inline constexpr double kIsleMinElDeg = 0.1;                                        // 太陽盤下緣低於這個就停在這裡（影子已經無限長）
 
