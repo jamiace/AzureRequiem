@@ -69,6 +69,18 @@
 | 配樂 | 6 號 | 一樣 |
 | 手把、鍵盤 | 十字鍵／左類比／方向鍵選，×／Enter 確定，○／Esc 回上一步，△／Tab 兵裝清單，L1・R1／PageUp・PageDown 換組，打字母跳 | 一樣；Backspace 也是回上一步 |
 
+第二關飛出戰場的補給頁（`resupplyPage()`、`resupplyOpen()`）：
+
+| 項目 | 網頁版 | 現在 |
+|---|---|---|
+| 版面、字、三個按鈕 | 1920×1080 時的位置 | 照量到的位置畫 |
+| 打開時 | 遊戲、配樂、無線電都停 | 一樣（和暫停走同一條） |
+| 操作 | ↑↓ 選、Enter 確定、Esc 直接回戰場；點兵裝開清單 | 一樣；手把 ×／○ 同 |
+| 可以選的兵裝 | 機體能帶的全部，含 26 款新特殊兵裝 | **只有 Unreal 做好的**，和出擊準備同一份清單 |
+| 自動飛行 | 自己挑，1.8 秒後回去 | 一樣 |
+
+測試開關：`-AzrAllMissions` 還沒開放的關卡也能出擊；`-AzrTestSupply=秒` 第二關開打這麼久以後把飛機搬到戰場外面。
+
 接點：`AAzrJetPawn::StartSortie(const FAzrSortie&)` 出擊、`ToTitle(EAzrPage::Sortie)` 回編成（暫停、戰果報告都走這條）。第二關的陰雨天氣還沒接。
 素材在 `UE_介面/Ui/`：`plane_*.png`、`sortie_*.png`。重做：`python3 -I tools/ue/ui/bake_aircraft.py <模型資料夾> <輸出>`（要有 bpy）、`tools/ue/ui/make_sortie.py`。
 版面數字怎麼量的：在雲端把這一頁的 DOM 和 CSS 單獨排版，讀每一塊的座標。沒有跑網頁遊戲，也沒有和網頁版截圖並排。
