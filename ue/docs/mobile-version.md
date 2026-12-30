@@ -30,7 +30,7 @@ P0～P11 的排法同時寫在 `AzrM_Unpack` 和 `BuildSky`，要一起改。
 R2 路徑：`azure-requiem/mobile/`（網址 https://acehighlander.com/azure_requiem/mobile/ ）。素材與 APK 檔名帶雜湊，最後才換 `index.html`、`manifest.json`。
 
 ## 打包
-工具（導演 12-25 同意安裝）：UE 5.9 的 Android 元件（Epic 啟動器）；Android SDK platforms 34／36、build-tools 36.0.0、platform-tools、CMake 3.22.1、NDK 27.2.12479018；JDK 21。後兩組放 `D:\azr_store\android`。
+工具（導演 12-25 同意安裝）：UE 5.9 的 Android 元件（Epic 啟動器）；Android SDK platforms 34／36、build-tools 36.0.0、platform-tools、CMake 3.22.1、NDK 27.2.12479018；JDK 21。後兩組放 `D:\Azure_Unreal\_work\android`。
 
 工作樹 `D:\Azure_Unreal\mobile_wt` → `package.ps1 -Step sync`（複製電腦版 Content，跳過 Local）→ `-Step content` → `-Step preview` 看流程 → `-Step apk`（APK＋chunk 1，並用 `collect_paks.py` 切片）→ `upload.py`。
 

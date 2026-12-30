@@ -17,7 +17,7 @@ GAME = os.environ.get('AZR_GAME', 'D:/GitHub/AzureRequiem')
 ORIG = [os.path.join(GAME, 'source/assets/terrain/photo17'), os.path.join(GAME, 'assets_local/photo17o')]
 DEPLOYED = os.path.join(GAME, 'assets_local/photo_tiers')
 BODY_F = os.path.join(GAME, 'source/assets/terrain/photoF'); BODY_P = os.path.join(GAME, 'source/assets/terrain/photo')
-# 46.88 補圖（遮蔽修正）：AZR_PATCH＝補好的檔的鏡像根目錄（同遊戲資料夾的相對路徑；例如 D:/azr_wt/mosaic/.tmp/patched）。
+# 46.88 補圖（遮蔽修正）：AZR_PATCH＝補好的檔的鏡像根目錄（同遊戲資料夾的相對路徑；例如 D:/Azure_Unreal/_wt/mosaic/.tmp/patched）。
 #   有補好的版本就一律用它（來源、比對部署版都用），輸出的塊也記下是從補好的版本來的
 PATCH = os.environ.get('AZR_PATCH', '')
 PATCHED_USED = set()

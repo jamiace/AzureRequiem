@@ -92,4 +92,4 @@ open(dst,'w',encoding='utf-8',newline='').write(t.replace('\n',nl))
 from PIL import Image,ImageDraw
 im=Image.new('RGB',(900,900),(20,60,110)); D=ImageDraw.Draw(im)
 for e,no,z,w,rot,k,*sq in C: x,y=450+e/230,450-no/230; R=126*w/230; D.ellipse((x-R,y-R,x+R,y+R),outline=(120,220,255) if sq else (255,255,255) if k>2 else (255,180,60))
-x,y=450+3289/230,450+12268/230; D.ellipse((x-4,y-4,x+4,y+4),fill=(255,0,0)); im.save('C:/Users/sugas/AppData/Local/Temp/claude/s/065964218183/scratchpad/pl.png')
+x,y=450+3289/230,450+12268/230; D.ellipse((x-4,y-4,x+4,y+4),fill=(255,0,0)); im.save('D:/Azure_Unreal/_work/tmp/cloud_map.png')
