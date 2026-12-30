@@ -127,7 +127,7 @@ public:
 private:
 	void Events();
 	void Voices(const azr::sim::SimEvent& E) const; void Say(azrsnd::Play What) const; void Say(azrsnd::Play What, const FVector& AtM) const;      // 自己的；從某個地方傳來的
-	TWeakObjectPtr<UAzrFlightSound> Sound; FVector Right = FVector::RightVector; TMap<int32, double> Passed; double Emp = 0, NukeQuake = 0, Flash = 0, Red = 0; 
+	TWeakObjectPtr<UAzrFlightSound> Sound; FVector Right = FVector::RightVector; TMap<int32, double> Passed; double Emp = 0, NukeQuake = 0, Flash = 0, Red = 0, Buzz = 0; 
 	void StepRadio(double Dt); void StepEnd(); void LoadStory();
 	void StepBgm(); azrbgm::Bgm Tune, SavedTune; double TuneFade = 0;      // 打靶場裡不換曲，離開後接回去之前那一場的
 	void Rearm(azr::sim::UnitLoadout& L) const; FString Load[3] = {TEXT("MSL"), TEXT("QAAM"), TEXT("4AAM")};

@@ -30,7 +30,7 @@
 
 | 項目 | 網頁版怎麼做 | Unreal 版 | 差在哪 | 狀態 |
 |---|---|---|---|---|
-| 搖桿死區 12%、曲線 1.35、靈敏度 | `input/Input.ts:267` stick，預設值 `core/settings.ts` | `Input/AzrInputCore.cpp` | 計算相同；但引擎在前面多扣一層 25%（`AzrJetPawn.cpp` 讀 GetInputAnalogKeyState） | 計算已實測一致；實際手感**不同** |
+| 搖桿死區 12%、曲線 1.35、靈敏度 | `input/Input.ts:267` stick，預設值 `core/settings.ts` | `Input/AzrInputCore.cpp` | 無。手把自己讀（HID、XInput、DirectInput），不經過引擎的 25% 死區 | 12-30 在真的遊戲裡（雲端）用同一串 DualSense 訊號逐格比過，一致；真手把沒測 |
 | 放開搖桿衝過中心不會反打 | `Input.ts:250` snap | 同上 | 無 | 已實測一致 |
 | 鍵盤慢慢推到底 | `Input.ts:283` poll | 同上 | 無 | 已實測一致 |
 | 扳機門檻 8%、後燃器門檻 92% | 同上 | 同上 | 無 | 已實測一致 |
@@ -41,7 +41,7 @@
 | 方向鍵看四周、滑鼠拖曳看四周 | `Input.ts:124`、按鍵表 56 行起 | 左右鍵被拿去調時刻 | | 沒有 |
 | R3 換視角，延遲 .16 秒 | `Input.ts:361` | `AzrJetPawn.cpp` 立刻換 | L3＋R3 是熱焰彈，所以網頁版要等一下 | 不同 |
 | Options 暫停，再按繼續 | `main.ts:1225` pause | 換地方重飛 | | 不同 |
-| 震動：後燃器 弱 .1 強 .03；High-G 弱 .2 強 .15 | `main.ts:2252`、`input/Haptics.ts` | | | 沒有 |
+| 震動：後燃器 弱 .1 強 .03；High-G 弱 .2 強 .15；中彈；飛彈來襲每 .36 秒 | `main.ts:2252`、`input/Haptics.ts` | `AzrJetPawn.cpp` Rumble、`AzrCombat.cpp` | 無 | 編得過；真手把沒測 |
 | L2、R2 行程 70% 起阻力 6 | `main.ts:2256`、`Haptics.ts` | | | 沒有 |
 | 拔掉手把、切走視窗自動暫停 | `main.ts:428`、`433` | | | 沒有 |
 
@@ -62,6 +62,8 @@
 | 機後、機鼻鏡頭的跟隨、延遲、加速後退、看四周 | `render/CameraController.ts` | `Flight/AzrCameraCore.cpp` | 無，6 串操作 21,600 格 | 已實測一致 |
 | 視角（62 度起，加速、後燃器、High-G 會變寬） | `CameraController.ts:174` | 照網頁版 | 無。邊緣的雲會被拉長，要從雲那邊改善 | 已改回，待實測 |
 | 鏡頭震動 | `CameraController.ts:158` | 有搬 | 隨機數不同，只有大小可比 | 有但沒測 |
+| 急轉時機身在畫面上多抬（最多 20 度） | `GameView.ts:604` visPitch | `AzrJetBridge.h` ToPlane | 自己那架漏了，12-30 補上 | 真的遊戲裡（雲端）逐格一致；畫面沒看過 |
+| 一格最多走幾秒 | `main.ts:2226` .05 秒，20 張以下變慢動作 | `AzrJetPawn.cpp` Tick .1 秒，拆成 1/60 秒一步 | **刻意不同**【提案】 | 13 張和 60 張轉的角度一樣 |
 | 機鼻視角藏起飛機 | 藏 | 藏 | | 有但沒測 |
 | 長按 △ 追蹤目標 | 有 | | 沒有目標可追 | 沒有 |
 | 截圖模式自由鏡頭 | `render/FreeCamera.ts` | 空拍機模式另外開 | | 有但沒測 |
@@ -80,7 +82,7 @@
 | 噴口後的熱浪 | `render/PostFX.ts` addHeat | `AzrF14Fx.cpp` Heat | 強度一致；做法改成透明面 | 強度已實測一致；畫面有但沒測 |
 | 貼海水花（200 ft（61 m）以下、約 175 kt 以上） | `Effects.ts` spray、`GameView.ts:618` | | | 沒有 |
 | 機身、座艙罩反光與影子 | 見 `f14.md` | 見 `f14.md` | 塗裝、座艙罩數值照網頁版；補光沒搬，見 `f14.md` | 有但沒測；導演說「光線質感看不出來」，未解決 |
-| 速度線、邊緣模糊 | `main.ts:2452`、`PostFX.ts:165` | | | 沒有 |
+| 速度線、邊緣模糊 | `main.ts:2452`、`PostFX.ts:165` | `Game/SAzrJetOverlay.h` | 邊緣模糊沒有 | 速度線有，沒測 |
 | 過載超過九成時四周變暗 | `CombatHUD.ts:395` 附近 gVis | | | 沒有 |
 | 穿雲流動貼圖 | `render/aircraftMist.ts` | 不搬 | 導演要看自然的樣子 | 不搬 |
 
