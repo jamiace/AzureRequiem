@@ -1566,6 +1566,8 @@ void AAzrWeatherDirector::BindSky(UMaterialInstanceDynamic* Mid) const
 // 顯示記憶體只留這次起飛的那份天空。兩份都留著會頂到上限，飛行中一直搬進搬出：約 5 秒頓一下、18 秒大頓一下（12-29 ROG）
 static TAutoConsoleVariable<int32> CVarSkyFree(TEXT("azr.SkyFree"), 1, TEXT("1＝換到別份天空後，把上一份的雲圖從顯示卡拿掉；0＝兩份都留著（比對用）"));
 
+static TAutoConsoleVariable<int32> CVarSkyIdle(TEXT("azr.SkyIdle"), 1, TEXT("1＝換天空時，等顯示卡真的放掉舊的那份才載新的；0＝不等（比對用）"));
+
 // 打包後，雲圖上傳過顯示卡就不留在記憶體，原來那個物件拿掉以後叫不回來：再用到時，用新的名字從檔案重新載一份
 bool AAzrWeatherDirector::LoadSky(int32 N, TArray<TObjectPtr<UTexture>>& Out)
 {
@@ -1638,7 +1640,8 @@ bool AAzrWeatherDirector::ChooseSky(int32 N)
 #endif
 		for (UTexture* T : Was) if (T) T->WaitForPendingInitOrStreaming();
 		TArray<int32> Set; Set.Init(SkySet, Was.Num()); bDropped = DropSky(Was, Set);
-		if (bDropped) { ENQUEUE_RENDER_COMMAND(AzrDropSky)([](FRHICommandListImmediate& R) { R.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources); }); FlushRenderingCommands(); }
+		// 叫顯示卡放掉以後，它要把手上的格子畫完才真的還。不等的話新的那份先載進來，兩份疊一段（ROG 12-29 換的當下多 0.4 GB，推測是這個，還沒量證）
+		if (bDropped) { const bool bIdle = CVarSkyIdle.GetValueOnGameThread() != 0; for (int32 I = 0; I < (bIdle ? 2 : 1); I++) { ENQUEUE_RENDER_COMMAND(AzrDropSky)([bIdle](FRHICommandListImmediate& R) { if (bIdle) R.SubmitAndBlockUntilGPUIdle(true); else R.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources); }); FlushRenderingCommands(); } }
 	}
 	bool bOk = LoadSky(N, Next);
 	if (!bOk)      // 原本那份已經拿掉的話要重新載，材質也要跟著下面全部重接

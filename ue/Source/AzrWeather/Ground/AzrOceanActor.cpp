@@ -160,6 +160,12 @@ void AAzrOceanActor::LoadOldOcean()
 	MaterialV1 = Mat;
 }
 
+void AAzrOceanActor::DropIsle()
+{
+	bShoreBound = bIsleTab = false; ShoreRetry = 0; IsleDisc = FVector4(0, 0, 1e9, 1e9); if (!MaterialV2) return;
+	for (const FName N : {NShoreTex, FName(TEXT("OceanIsleTab"))}) if (UTexture* T = nullptr; MaterialV2->GetTextureParameterDefaultValue(FHashedMaterialParameterInfo(N), T) && T) MaterialV2->SetTextureParameterValue(N, T);
+}
+
 void AAzrOceanActor::MakeV2Material()
 {
 	bStage3Sea = AAzrStage3Actor::Find(GetWorld()) != nullptr;

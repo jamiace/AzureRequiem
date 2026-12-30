@@ -26,6 +26,7 @@ public:
 private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Hull;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Skin;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Front;
 	UPROPERTY() TObjectPtr<UPostProcessComponent> Post;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> HullMat;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> SkinMat;

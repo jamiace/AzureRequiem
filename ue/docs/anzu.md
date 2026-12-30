@@ -17,7 +17,7 @@
 
 測試用的主控台變數：`azr.AnzuStage`（search、reveal、1～4、end：第 6 秒跳段）、`azr.AnzuKill 3+7`（那幾個部件當作已經打掉）、`azr.AnzuEye 前,右,上`（公尺，鏡頭掛在 ANZU 旁邊）。
 
-`azr.AnzuStage` 前面加 `nocine+` 就不看 15 秒的現身演出（演出中機身照全新的畫，不拖煙）；`nocine+4+end`＝第四階段打下來，看墜落。清掉變數要寫 `azr.AnzuEye ""`，不寫引號只會印出現在的值。
+`azr.AnzuStage` 前面加 `nocine+` 就不看 15 秒的現身演出（演出中機身照全新的畫，不拖煙）；`nocine+4+end`＝第四階段打下來，看墜落。`azr.AnzuFace 2200`＝代飛時跟在 ANZU 後下方 2,200 公尺、平行飛（配 `skip 1500 seebeam` 拍得到充能到開火；0＝不管）。清掉變數要寫 `azr.AnzuEye ""`，不寫引號只會印出現在的值。
 雲端連拍（`-AzrTestCmd`）：`run` 前面加一行 `skip 秒 [beam／aim／fire／sink]`，先不畫、直接走到那一刻。一定要加 `-AzrTestStep=0.4`，不然每輪開頭的黑幕要好幾十格才退。一格走超過 0.1 秒時，帶著機身速度的煙會跑到機身前面，那是拍法造成的。
 
 ## 素材（不進 repo）
@@ -40,3 +40,5 @@
 - 墜機演出的聲音照 `src/main.ts` `crashSound()` 和 `Audio.ts` `crashAudio()`／`crashOneShot()`：引擎轟鳴、小爆炸、落海、機翼拍水、滑行水聲都是程式算的（`AzrFlightAudioCore.h` `SynthCrash()`），開機時算好。12-30 把網頁版的三段程式拿來在 node 跑，各頻段的能量比相差 1 dB 以內。
 - 測聲音不用喇叭：`-nullrhi -AzrSoundLog` 加環境變數 `SDL_AUDIODRIVER=dummy`、不要 `-nosound`，記錄會寫每種播了幾次。12-30 看過：震盪束鎖定、開火、自己被打中、近防雷射、匿蹤、落海水花都有放出來。
 - 和網頁版不同：恢復時的紅青錯開墊在字下面（網頁是加上去的光）。
+
+迷彩只算最前面那層：引擎不讓半透明材質寫自訂深度（不報錯，直接略過），所以每個部件另放一份不透明的 `Front`，只寫自訂深度，不畫、也不寫一般深度。
