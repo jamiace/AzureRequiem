@@ -123,7 +123,7 @@ void AAzrIslandActor::BeginPlay()
 {
 	Super::BeginPlay();
 	if (CVarIslandMap.GetValueOnGameThread() > 0 && !Lead.IsValid()) IslandMap = CVarIslandMap.GetValueOnGameThread();
-	if (!Lead.IsValid()) RebuildIsland();      // 讀取時全部建好（含每一層精細度），之後只切換顯示。別人生出來的島由主島建
+	if (!Lead.IsValid() && !azr::ground::Islands(IslandMap).empty()) RebuildIsland();      // 讀取時全部建好（含每一層精細度），之後只切換顯示。別人生出來的島由主島建。-AzrStage3 開場先開了第三關的地圖，這裡就不建島（以前會當掉）
 }
 
 void AAzrIslandActor::EndPlay(const EEndPlayReason::Type Reason)
