@@ -1018,6 +1018,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 				}
 				const float wh = A.T * (AirOpaque > 0.5 ? 1.0 - exp(-h.Ext * len) : 1.0); A.WT += wh * te; A.WSum += wh; GN[5]++;
 				AzrP_AddLit(A, h.Ext * len, h.Ext * min(len, segOld) / AZRP_REFSTEP, alb, s.Sky, e0, e1, ph0, ph1, x0, x1, AwayB.z);
+				if (gNear > 1e8 && A.T < 0.99) gNear = t;      // 上層雲也算「最近的雲」（azr.CloudPass.Rest 用）：一段很薄，所以看累積擋掉 1% 沒有，不看單獨一段
 			}
 			t = te; continue;
 		}
