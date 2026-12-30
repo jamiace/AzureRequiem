@@ -18,6 +18,7 @@
 #include "Game/AzrJetBridge.h"
 #include "Game/AzrTestPilot.h"
 #include "HAL/PlatformTime.h"
+#include "Sim/AzrDestruct.h"
 #include "Sim/AzrAIController.h"
 #include "Sim/AzrDirector.h"
 #include "Sim/AzrHudRange.h"
@@ -204,7 +205,7 @@ bool FAzrCombat::HasturAhead() const
 	if (!Sim || !Sim->m3 || !Sim->m3->hastur || !Sim->m3->hastur->active()) return false;
 	Vector3 To; To.subVectors(Sim->m3->hastur->pos(), Sim->player->pos()); const double D = To.length(); return D > 2000 && D < 3500 && To.dot(Sim->player->state.fwd) / D > .97;
 }
-bool FAzrCombat::HasturDrawn(FVector& AtM, FVector& Fwd) const { if (!HasturBody) return false; AtM = HasturBody->GetLocation(); if (Sim && Sim->m3 && Sim->m3->hastur) { const Vector3& Q = Sim->m3->hastur->pos(); AtM = FVector(-Q.z, Q.x, Q.y); } Fwd = HasturBody->GetRotation().GetForwardVector(); return true; }
+bool FAzrCombat::HasturDrawn(FVector& AtM, FVector& Fwd) const { if (!FallAt.IsZero()) { AtM = FallAt; Fwd = FVector::ForwardVector; return true; } if (!HasturBody) return false; AtM = HasturBody->GetLocation(); if (Sim && Sim->m3 && Sim->m3->hastur) { const Vector3& Q = Sim->m3->hastur->pos(); AtM = FVector(-Q.z, Q.x, Q.y); } Fwd = HasturBody->GetRotation().GetForwardVector(); return true; }
 double FAzrCombat::Interference() const { return FMath::Max(Sim->nukeInterference(*Sim->player), FAzrHasturView::Jam(*Sim)); }
 /** 測試：-AzrHasturFollow。代飛鑽不過隧道，這個開關讓飛機從 Hastur 往隧道飛開始，照它 2 秒前的位置跟著，出隧道後還給代飛。撞牆、撞地照常判，正好驗真的地圖 */
 void FAzrCombat::HasturFollow()
@@ -215,9 +216,9 @@ void FAzrCombat::HasturFollow()
 	const FTrail Q = Trail[0]; Trail.RemoveAt(0); auto& S = Sim->player->state; S.pos.copy(Q.Pos); S.fwd.copy(Q.Fwd); S.up.copy(Q.Up); S.right.copy(Q.Right); S.vel.copy(Q.Vel); S.quat.copy(Q.Quat); S.speed = Q.Speed;
 }
 
-void FAzrCombat::HasturTest()      // 測試：-AzrHasturPhase=ys1／tunnel／city／final：第 1 秒跳段；-AzrHasturFx=hud+radar+gauge+visual+blind+sensor+audio+laser+fire+cloak+pulse（laser 只畫光束，fire 走正常規則）：第 3 秒起輪流強制打開
+void FAzrCombat::HasturTest()      // 測試：-AzrHasturPhase=ys1／tunnel／city／final：第 1 秒跳段；-AzrHasturFx=hud+radar+gauge+visual+blind+sensor+audio+laser+fire+cloak+pulse+fall（fall＝打垮離它最近的一棟 40 m 以上的樓、鏡頭改看那裡；laser 只畫光束，fire 走正常規則）：第 3 秒起輪流強制打開
 {
-	if (!Sim->m3) return; HasturDirector& M = *Sim->m3; static const FString Go = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrHasturPhase="), V); return V; }(); if (!bHasturJump && Sim->time > 1) { bHasturJump = true; if (Go.Len()) M.debugPhase(TCHAR_TO_UTF8(*Go)); }
+	if (!Sim->m3) return; if (Sim->time < 1) FallAt = FVector::ZeroVector; HasturDirector& M = *Sim->m3; static const FString Go = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrHasturPhase="), V); return V; }(); if (!bHasturJump && Sim->time > 1) { bHasturJump = true; if (Go.Len()) M.debugPhase(TCHAR_TO_UTF8(*Go)); }
 	static const double Weak = [] { double V = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrHasturWeak="), V); return V / 100; }();      // -AzrHasturWeak=15：進城市段就把 Hastur 剩的血改成 15%。電腦代飛打得太慢，會議中心先垮；要從起飛走到成功用
 	if (Weak > 0 && M.phase == "city" && M.hastur && M.hastur->hp > M.hastur->maxHp * Weak) { M.hastur->hp = M.hastur->maxHp * Weak; UE_LOG(LogTemp, Display, TEXT("Hastur 測試：%.1f 秒把血改成 %.0f%%"), Sim->time, Weak * 100); }
 	static const FString Arg = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrHasturFx="), V, false); return V; }(); const FString Pick = CVarHasturFx.GetValueOnGameThread(); TArray<FString> Force; (Pick.IsEmpty() ? Arg : Pick).ParseIntoArray(Force, TEXT("+")); const double T = Sim->time, S = T - 3;
@@ -226,6 +227,12 @@ void FAzrCombat::HasturTest()      // 測試：-AzrHasturPhase=ys1／tunnel／ci
 		const FString& F = Force[int32(S / 5) % Force.Num()]; UE_LOG(LogTemp, Display, TEXT("Hastur 測試：%.1f 秒強制 %s"), T, *F);
 		if (F == TEXT("hud")) M.fx.hud = T + 4; else if (F == TEXT("radar")) { M.fx.radar = T + 4; if (M.fakes.empty()) for (int32 I = 0; I < 4; I++) M.fakes.push_back(Vector3(FMath::Cos(I * 1.7) * 900, 0, FMath::Sin(I * 1.7) * 900)); } else if (F == TEXT("gauge")) { M.fx.gauge = T + 4; M.gaugeOff.spd = 300; M.gaugeOff.alt = 2500; }
 		else if (F == TEXT("visual")) M.fx.visual = T + 10; else if (F == TEXT("blind")) { M.fx.blindWarn = T + 2; M.fx.blind = T + 4.6; } else if (F == TEXT("sensor")) M.fx.sensor = T + 4; else if (F == TEXT("cloak") && M.hastur) M.hastur->cloakT = 4;
+		else if (F == TEXT("fall") && M.hastur && FallAt.IsZero())
+		{
+			DestructState& Des = DESTRUCT(); const auto& City = Des.city(); int32 Best = -1; double Near = 1e18; const Vector3& H = M.hastur->pos();
+			for (int32 I = 0; I < int32(City.size()); I++) { const CityBuilding& B = City[I]; if (B.fixed || B.h < 40 || B.pts.size() < 6 || Des.citySlot(I) < 0) continue; const double Q = FMath::Square(B.pts[0] - H.x) + FMath::Square(B.pts[1] - H.z); if (Q < Near) { Near = Q; Best = I; } }
+			if (Best >= 0) { const CityBuilding& B = City[Best]; FallAt = FVector(-B.pts[1], B.pts[0], B.base + B.h * .4); Des.damage(Des.citySlot(Best), 1e5, B.pts[0], B.base + B.h * .5, B.pts[1], 1.5); UE_LOG(LogTemp, Display, TEXT("Hastur 測試：打垮第 %d 棟，高 %.0f m，離它 %.0f m"), Best, B.h, FMath::Sqrt(Near)); }
+		}
 		else if (F == TEXT("laser") && M.hastur) M.laser = HasturDirector::Laser{M.hastur->pos(), Sim->player->pos(), T + 1}; else if (F == TEXT("fire") && M.hastur) M.debugCast("laser"); else if (F == TEXT("pulse") && M.hastur) { M.pulseUntil = T + 1.5; M.hastur->cloakT = 0; SimEvent E = SimEvent::of("m3Pulse"); E.ac = M.hastur; Sim->emit(MoveTemp(E)); }
 	}
 	if (FMath::Fmod(T, 2) < 1 / 60.) UE_LOG(LogTemp, Display, TEXT("Hastur %.1f 秒：%s 剩 %.0f%%、會議中心 %.0f%%、離我 %.0f m、電漿 %.1f 秒"), T, UTF8_TO_TCHAR(M.phase.c_str()), M.hasturFrac() * 100, M.centerFrac() * 100, M.hastur ? M.hastur->pos().distanceTo(Sim->player->pos()) : -1.0, M.hastur ? M.hastur->cloakT : 0.0);

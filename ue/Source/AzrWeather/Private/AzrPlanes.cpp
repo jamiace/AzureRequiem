@@ -92,7 +92,7 @@ AAzrPlanes::FPlane* AAzrPlanes::Take(int32 Id, const FString& Type)
 			C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(true); C->bLightAttachmentsAsGroup = I == 0; C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bAffectDistanceFieldLighting = false; C->bAffectDynamicIndirectLighting = false;
 			C->RegisterComponent(); P.Parts.Add(C); P.Deg.Add(1e9);
 		}
-		P.Fx.bOther = true; P.Fx.NozAt = T->Noz; P.Fx.NozRad = T->NozR * T->Scale; P.Fx.TipAt = T->Tips; P.Fx.PointAt = [this, &P, T](const PlaneState& S, int32 N, const FVector3f& At) { return PointAt(P, *T, S, N, At); }; P.Fx.Build(this, Lead->Env());
+		P.Fx.bOther = true; P.Fx.bCone = T->bCone; P.Fx.NozAt = T->Noz; P.Fx.NozRad = T->NozR * T->Scale; P.Fx.TipAt = T->Tips; P.Fx.PointAt = [this, &P, T](const PlaneState& S, int32 N, const FVector3f& At) { return PointAt(P, *T, S, N, At); }; P.Fx.Build(this, Lead->Env());
 	}
 	Free->Id = Id; Free->Seen = Mark; for (double& X : Free->Tv) X = 0; Free->Root->SetVisibility(true, true); return Free;
 }
@@ -103,10 +103,10 @@ bool AAzrPlanes::Reserve(const FString& Type, int32 N)
 	Begin(); for (int32 I = 0; I < N; I++) Take(2000000 + I, Type); Begin(); End(); return true;
 }
 
-bool AAzrPlanes::Scaled(const FString& Type, const FString& From, double Scale, double NozR)
+bool AAzrPlanes::Scaled(const FString& Type, const FString& From, double Scale, double NozR, bool bCone)
 {
 	const FType* F = Types.Find(From); if (!F || !Planes.IsEmpty()) return false;      // 做好的飛機記著 Types 裡的位置，之後再加會搬家
-	FType T = *F; T.Scale = Scale; T.NozR = NozR; Types.Add(Type, MoveTemp(T)); return true;
+	FType T = *F; T.Scale = Scale; T.NozR = NozR; T.bCone = bCone; Types.Add(Type, MoveTemp(T)); return true;
 }
 
 double AAzrPlanes::Deg(const FJoint& J, const PlaneState& S) { return (S.pitch >= 0 ? S.pitch * J.Pitch : -S.pitch * J.Push) + S.roll * J.Roll + S.yaw * J.Yaw; }
