@@ -62,6 +62,7 @@ static TAutoConsoleVariable<int32> CVarCiJump(TEXT("azr.CloudPass.CiJump"), 1, T
 static TAutoConsoleVariable<int32> CVarHighTab(TEXT("azr.CloudPass.HighTab"), 1, TEXT("預設 1（同 Core）。1＝上層雲擋掉幾成陽光先畫成圖（1024×1024×4，8 MB，16 格更新一輪），低雲每打一次光少讀 3 次大圖；0＝照舊【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarMidTight(TEXT("azr.CloudPass.MidTight"), 1, TEXT("1＝中層雲每個取樣點先看高度，碰不到雲就不讀雜訊（離線：往前走的讀圖少兩到四成，畫面一模一樣，差 0）；0＝照舊。ROG 毫秒還沒量"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarMidPts(TEXT("azr.CloudPass.MidPts"), 5, TEXT("中層雲每一段（96～192 m）取幾點，4～8，預設 5；8＝以前。雲端爬升、3 萬呎、黃昏連續片和 8 比，差跟同一設定重拍一樣大（12-30），毫秒等 ROG【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarMidThin(TEXT("azr.CloudPass.MidThin"), 0.f, TEXT("中層雲的一段佔畫面不到這麼多（建議 .06），往太陽就取 4 段、每段讀 1 點，不是 6 段、遠的 4 點；0＝照舊，預設 0，等連續片和 ROG 毫秒【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarCiLite(TEXT("azr.CloudPass.CiLite"), 0, TEXT("1＝最高那兩層薄雲：已經用薄面算好的那一段，不再讀只影響打光、差不到百分之一的細節（雲形一樣，離線薄雲讀圖少約兩成）；0＝照舊。預設 0，等連續片和 ROG 毫秒【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarMidShare(TEXT("azr.CloudPass.MidShare"), 1, TEXT("1＝中層雲一段的八個取樣點共用頭尾兩次的糊圖（離線：往前走的讀圖再少約一成；被核彈推開的地方每讀一次還要重算，省的應該更多，沒量過，平均透光差 .0002 以內）；0＝照舊每點各讀。等 ROG 毫秒和飛行影片【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarMidMap(TEXT("azr.CloudPass.MidMap"), 1, TEXT("1＝中層雲先記好哪裡有雲（512×512×16，鏡頭 27 公里內），空的直接跨過去。離線：往前走的讀圖少五到七成，透光平均差 .00001；核彈推開的地方照舊。ROG 毫秒還沒量；0＝照舊【提案】"), ECVF_RenderThreadSafe);
@@ -133,6 +134,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAzrCloudCommon, )
 	SHADER_PARAMETER(float, MidTight)
 	SHADER_PARAMETER(float, MidPts)
 	SHADER_PARAMETER(float, CiLite)
+	SHADER_PARAMETER(float, MidThin)
 	SHADER_PARAMETER(float, MidShare)
 	SHADER_PARAMETER(float, RedoneOn)
 	SHADER_PARAMETER(FVector4f, DisA0)
@@ -945,7 +947,7 @@ FVector2D FillCommon(FAzrCloudCommon& C, const FVector& Cam, const TUniformBuffe
 	const FVector2D At(Cam.Y - G.In.WindM.Y, Cam.X - G.In.WindM.X);      // 東、北
 	C.CamM = FVector3f(FVector(At.X, At.Y, Cam.Z));
 	C.SunDir = G.In.SunDir; C.FarNight = G.In.FarNight;
-	C.MidTight = CVarMidTight.GetValueOnRenderThread() != 0 ? 1.f : 0.f; C.MidPts = float(FMath::Clamp(CVarMidPts.GetValueOnRenderThread(), 4, 8)); C.CiLite = CVarCiLite.GetValueOnRenderThread() != 0 ? 1.f : 0.f; C.MidShare = CVarMidShare.GetValueOnRenderThread() != 0 ? 1.f : 0.f; C.RedoneOn = G.In.Redone; C.HighOn = bHi2 ? G.In.High : FMath::Min(G.In.High, 1.f);
+	C.MidTight = CVarMidTight.GetValueOnRenderThread() != 0 ? 1.f : 0.f; C.MidPts = float(FMath::Clamp(CVarMidPts.GetValueOnRenderThread(), 4, 8)); C.CiLite = CVarCiLite.GetValueOnRenderThread() != 0 ? 1.f : 0.f; C.MidThin = FMath::Clamp(CVarMidThin.GetValueOnRenderThread(), 0.f, .2f); C.MidShare = CVarMidShare.GetValueOnRenderThread() != 0 ? 1.f : 0.f; C.RedoneOn = G.In.Redone; C.HighOn = bHi2 ? G.In.High : FMath::Min(G.In.High, 1.f);
 	C.DisA0 = G.In.DisA[0]; C.DisB0 = G.In.DisB[0]; C.DisA1 = G.In.DisA[1]; C.DisB1 = G.In.DisB[1]; C.DisFireAt = G.In.DisFireAt; C.DisFire = G.In.DisFire; C.DisFireW = G.In.DisFireW; C.LampN = G.In.LampN; C.LampSee = FMath::Max(CVarLampSee.GetValueOnRenderThread(), 0.f); if (const int32 Test = CVarNukeTest.GetValueOnRenderThread()) { if (Test & 1) C.DisA0 = C.DisA1 = FVector4f(0, 0, 0, 0); if (Test & 2) C.DisFire = FVector3f::ZeroVector; } for (int32 I = 0; I < 4; I++) { C.LampAt[I] = G.In.LampAt[I]; C.Lamp[I] = G.In.Lamp[I]; }
 	C.View = ViewUB;
 	C.BlueNoise = CreateUniformBufferImmediate(GetBlueNoiseGlobalParameters(), EUniformBufferUsage::UniformBuffer_SingleDraw);
@@ -1449,7 +1451,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		if (FCsvProfiler::Get()->IsCapturing())
 		{
 			static const IConsoleVariable* const Air = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice"));
-			CSV_CUSTOM_STAT(AzrCloudCut, MidPts, C.MidPts, ECsvCustomStatOp::Set); CSV_CUSTOM_STAT(AzrCloudCut, CiLite, C.CiLite, ECsvCustomStatOp::Set); CSV_CUSTOM_STAT(AzrCloudCut, CiJump, CVarCiJump.GetValueOnRenderThread(), ECsvCustomStatOp::Set);
+			CSV_CUSTOM_STAT(AzrCloudCut, MidPts, C.MidPts, ECsvCustomStatOp::Set); CSV_CUSTOM_STAT(AzrCloudCut, CiLite, C.CiLite, ECsvCustomStatOp::Set); CSV_CUSTOM_STAT(AzrCloudCut, MidThin, C.MidThin, ECsvCustomStatOp::Set); CSV_CUSTOM_STAT(AzrCloudCut, CiJump, CVarCiJump.GetValueOnRenderThread(), ECsvCustomStatOp::Set);
 			CSV_CUSTOM_STAT(AzrCloudCut, LampOnly, CVarLampOnly.GetValueOnRenderThread(), ECsvCustomStatOp::Set); CSV_CUSTOM_STAT(AzrCloudCut, LampSee, C.LampSee, ECsvCustomStatOp::Set); CSV_CUSTOM_STAT(AzrCloudCut, Rest, CVarRest.GetValueOnRenderThread(), ECsvCustomStatOp::Set);
 			CSV_CUSTOM_STAT(AzrCloudCut, AirSteps, Air ? Air->GetFloat() : -1.f, ECsvCustomStatOp::Set);
 		}

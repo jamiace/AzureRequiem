@@ -42,6 +42,7 @@ float MidPts;           // 中層雲一段取幾點（azr.CloudPass.MidPts）
 #define AZRH_PTS MidPts
 float CiLite;           // 薄雲打光時不讀用不到的細節（azr.CloudPass.CiLite）
 #define AZRH_CILITE CiLite
+float MidThin;          // 中層雲一段佔畫面不到這麼多，往太陽就少取幾點（azr.CloudPass.MidThin）；0＝照舊
 float MidShare;         // 中層雲一段共用頭尾的糊圖（azr.CloudPass.MidShare）
 #define AZRH_SHARE MidShare
 #if AZRP_CLOUD
@@ -614,9 +615,9 @@ float AzrP_MidTau(float3 m, float2 rel, float3 L)
 	AZRP_DISBACK return e;
 }
 
-float AzrP_MidTauX(float3 m, float2 rel, float3 L, bool bMain)      // bMain＝有立體圖的那個光源（azr.CloudPass.MidCache）
+float AzrP_MidTauX(float3 m, float2 rel, float3 L, bool bMain, bool bThin)      // bMain＝有立體圖的那個光源（azr.CloudPass.MidCache）
 {
-	[branch] if (MidOn > 0.0 && bMain && ExactLight < 0.5) return AzrMid_Tau(m, float3(rel, m.z - CamM.z), AzrVolK, L, MidTau, MidTauB, MidMix, MidSmp, P_HI);
+	[branch] if (MidOn > 0.0 && bMain && ExactLight < 0.5) return AzrMid_Tau(m, float3(rel, m.z - CamM.z), AzrVolK, L, bThin, MidTau, MidTauB, MidMix, MidSmp, P_HI);
 	return AzrP_MidTau(m, rel, L);
 }
 
@@ -1002,7 +1003,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #if AZRP_LAMPON
 				if (LampN > 0) s.Sky += AzrVol_Lamps(q);
 #endif
-				if (band == 1) { [loop] for (int k = 0; k < 2; k++) { const bool b = k == 0; if (!any((b ? e0 : e1) > 1e-6)) continue; const float x = AzrP_MidTauX(qs, rel, b ? L0 : L1, b == bMain0); if (b) x0 = x; else x1 = x; } }
+				if (band == 1) { const bool bLess = A.T * (1.0 - exp(-h.Ext * len)) < MidThin; [loop] for (int k = 0; k < 2; k++) { const bool b = k == 0; if (!any((b ? e0 : e1) > 1e-6)) continue; const float x = AzrP_MidTauX(qs, rel, b ? L0 : L1, b == bMain0, bLess); if (b) x0 = x; else x1 = x; } }
 				// 低太陽時從上面斜著看中層雲：暗面背後是遠處的雲海和天邊那條亮帶，不是海面那麼暗的東西。原本照「正下方」算，又只收得到 10 度以上的藍天，100 km 外一排雲的暗面變深藍，和前面灰紫的雲接不起來（導演 12-27 23:36 圈的那排「陰影顏色很突兀」）。
 				//   換成那個方位貼著地平線的天光（和低雲用同一份），越往正下方看越少；從下面看不動。幾成【提案】
 				[branch] if (band == 1 && AzrBandK > 0.0 && d.z < 0.0)
