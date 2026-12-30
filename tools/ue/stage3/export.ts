@@ -160,7 +160,7 @@ async function main() {
       }
       put(V, m, W, (i) => [u.getX(i), u.getY(i), whole(p.getX(i)), p.getX(i) - whole(p.getX(i)), d ? regionOf(d.getX(i)) : 0, d ? d.getY(i) : 0], () => [1, 1, 1], false, (i) => { const k = whole(p.getX(i)); return [0, 2, 4, 5, 9, 17].includes(k) ? [1, 960] : k === 10 || k === 8 ? [0, 960] : null; }, (i) => d ? regionOf(d.getX(i)) : 0);
     });
-    lap(`洞口、引道、標誌 ${buildPortals((x, z) => U.at(x, z), solid)} 個三角形`);
+    lap(`洞口、引道、標誌 ${buildPortals((x, z) => U.at(x, z), solid, (x, z) => V.at(x, z))} 個三角形`);
     U.save();
     V.save();
   }

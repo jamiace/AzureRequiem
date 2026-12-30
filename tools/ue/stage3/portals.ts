@@ -52,7 +52,8 @@ export function clipTube(bi: number, len: number, lc: number[][], whole: boolean
 /** 顏色編號（材質 M_S3Tunnel 的零件 50）：0 白漆、1 黃漆、2 鍍鋅鋼、3 白色混凝土、4 混凝土、5 牌子背面；零件 51＝牌子的圖（UV0） */
 export const PAINT = 50, SIGN = 51;
 const GIRDER = 2.2;
-export function buildPortals(at: (x: number, z: number) => Mesh | null, solid: Solid) {
+/** deck：洞口外的路面放進高架那一種網格，標線、路燈和外面的高架同一套（零件 0，寬 25 m） */
+export function buildPortals(at: (x: number, z: number) => Mesh | null, solid: Solid, deck: (x: number, z: number) => Mesh | null) {
   let faces = 0;
   for (const l of L) {
     const p = l.p, F = p.F, u = (d: number) => { let k = 0; while (k < l.n - 2 && l.s[k + 1] < d) k++; const t = (d - l.s[k]) / (l.s[k + 1] - l.s[k]), D = (i: number) => { const a = Math.max(0, i - 1), b = Math.min(l.n - 1, i + 1), x = l.x[b] - l.x[a], z = l.z[b] - l.z[a], q = Math.hypot(x, z); return [x / q, z / q]; }, a = D(k), b = D(k + 1), tt = Math.max(0, Math.min(1, t)), dx = a[0] + (b[0] - a[0]) * tt, dz = a[1] + (b[1] - a[1]) * tt, q = Math.hypot(dx, dz); return { x: l.x[k] + (l.x[k + 1] - l.x[k]) * t, z: l.z[k] + (l.z[k + 1] - l.z[k]) * t, y: l.y[k] + (l.y[k + 1] - l.y[k]) * tt, dx: dx / q, dz: dz / q }; };
@@ -60,7 +61,7 @@ export function buildPortals(at: (x: number, z: number) => Mesh | null, solid: S
     /** 四邊形：hint＝大概朝哪邊；uv 給每個角的 UV0；part、col＝零件和顏色編號 */
     const quad = (a: P3, b: P3, c: P3, d: P3, hint: P3, part: number, uv: number[][], col = 0, hard = false) => {
       let n = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])]; const q = Math.hypot(n[0], n[1], n[2]); if (q < 1e-9) { n = hint; } else n = n.map((v) => v / q); if (n[0] * hint[0] + n[1] * hint[1] + n[2] * hint[2] < 0) n = n.map((v) => -v);
-      const M = at((a[0] + c[0]) / 2, (a[2] + c[2]) / 2); if (!M) return; const id = [a, b, c, d].map((v, k) => M.vert(v[0], v[1], v[2], n[0], n[1], n[2], [uv[k][0], uv[k][1], part, col, 0, 0], 0.5, 0.5, 0, 0));
+      const road = part === 0, M = (road ? deck : at)((a[0] + c[0]) / 2, (a[2] + c[2]) / 2); if (!M) return; const id = [a, b, c, d].map((v, k) => road ? M.vert(v[0], v[1], v[2], n[0], n[1], n[2], [uv[k][0], uv[k][1], 0, col, 0, 0], 1, 1, 1, 0) : M.vert(v[0], v[1], v[2], n[0], n[1], n[2], [uv[k][0], uv[k][1], part, col, 0, 0], 0.5, 0.5, 0, 0));
       M.face(id[0], id[1], id[2]); M.face(id[0], id[2], id[3]); faces += 2; if (hard) { solid.tri(a, b, c, 0); solid.tri(a, c, d, 0); }
     };
     const O4 = [[0, 0], [0, 0], [0, 0], [0, 0]];
@@ -83,7 +84,7 @@ export function buildPortals(at: (x: number, z: number) => Mesh | null, solid: S
     for (let i = 0; i + 1 < ds.length; i++) {
       const a = ds[i], b = ds[i + 1], cut = (o: number) => [-10.95, -7, 7, 10.95].map((v) => v).concat([o]);
       const La = left(a), Lb = left(b), Ra = right(a), Rb = right(b), A = [La, -11.4, 0, 11.4, Ra], B = [Lb, -11.4, 0, 11.4, Rb]; void cut;
-      for (let k = 0; k < 4; k++) quad(W(a, A[k], 0), W(b, B[k], 0), W(b, B[k + 1], 0), W(a, A[k + 1], 0), UP, 36, [[A[k] * sgn, sOf(a)], [B[k] * sgn, sOf(b)], [B[k + 1] * sgn, sOf(b)], [A[k + 1] * sgn, sOf(a)]].map(([x, y]) => [Math.abs(x) > 11.5 ? Math.sign(x) * 11.5 : x, y]));
+      for (let k = 0; k < 4; k++) quad(W(a, A[k], 0), W(b, B[k], 0), W(b, B[k + 1], 0), W(a, A[k + 1], 0), UP, 0, [[A[k] * sgn, sOf(a)], [B[k] * sgn, sOf(b)], [B[k + 1] * sgn, sOf(b)], [A[k + 1] * sgn, sOf(a)]].map(([x, y]) => [Math.abs(x) > 12.4 ? Math.sign(x) * 12.4 : x, y]), 0.25);
       const br = fillOf(a);
       for (const sg of [-1, 1]) {
         const ea = sg < 0 ? La : Ra, eb = sg < 0 ? Lb : Rb, q = u(a), S: P3 = [-q.dz * sg, 0, q.dx * sg], IN = S.map((v) => -v);
@@ -139,7 +140,7 @@ export function treeAt(x: number, y: number, z: number): number | null {
   if (!any) return y;
   for (const m of MOVED) { const P = m.p, r = ((m.hw ?? 10) + 7) ** 2; for (let k = 0; k + 3 < P.length; k += 2) { const dx = P[k + 2] - P[k], dz = P[k + 3] - P[k + 1], t = Math.max(0, Math.min(1, ((x - P[k]) * dx + (z - P[k + 1]) * dz) / (dx * dx + dz * dz || 1))); if ((x - P[k] - dx * t) ** 2 + (z - P[k + 1] - dz * t) ** 2 < r) return null; } }
   const g = d03GroundY(x, z) ?? y, r = y + portalGrade(x, z, g) - g;
-  for (const l of L) { const a = portalAt(l, x, z); if (a && a[0] > l.p.F && Math.abs(a[1]) < HW + 8 && r - a[2] < archAt(Math.min(HW, Math.abs(a[1]))) + 7) return null; }      // 土只蓋薄薄一層的地方：樹根會穿進隧道裡
+  for (const l of L) { const a = portalAt(l, x, z); if (a && a[0] > l.p.F && Math.abs(a[1]) < HW + 14 && r - a[2] < archAt(Math.min(HW, Math.max(0, Math.abs(a[1]) - 12))) + 6) return null; }      // 土只蓋薄薄一層的地方：樹根、旁邊的樹冠會穿進隧道裡
   return r;
 }
 /** 旁邊那條路往外讓開（sd＝1 右邊、−1 左邊；clear＝離中心線至少多遠）：右邊讓開加寬的斜紋區，左邊讓開挖低的草坡，不會忽高忽低 */
