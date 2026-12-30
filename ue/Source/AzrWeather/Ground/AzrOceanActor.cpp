@@ -2,6 +2,7 @@
 #include "AzrOceanActor.h"
 #include "AzrGroundCore.h"
 #include "AzrIslandActor.h"
+#include "AzrStage3Actor.h"
 #include "AzrWeatherDirector.h"
 #include "AzrCloudPass.h"
 #include "AzrOceanWave.h"
@@ -347,6 +348,12 @@ void AAzrOceanActor::UpdateV2()
 				UE_LOG(LogAzrOcean, Log, TEXT("新海面：用 %s 的岸邊距離場"), *It->GetName());
 				break;
 			}
+		}
+		if (const AAzrStage3Actor* S3 = AAzrStage3Actor::Find(GetWorld()); !bShoreBound && S3 && S3->GetShoreTexture())      // 第三關：陸地不是一座島，沒有島的倒影表
+		{
+			MaterialV2->SetTextureParameterValue(NShoreTex, S3->GetShoreTexture());
+			ShoreBox = S3->GetShoreBoxCm(); IsleDisc = FVector4(0, 0, 0, 0); bShoreBound = true; bIsleTab = false;
+			UE_LOG(LogAzrOcean, Log, TEXT("新海面：用第三關的岸邊距離場"));
 		}
 	}
 	SetVector(NIsleDisc, FLinearColor(float(IsleDisc.X), float(IsleDisc.Y), float(IsleDisc.Z), float(IsleDisc.W)));
