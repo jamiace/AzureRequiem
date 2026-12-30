@@ -24,4 +24,4 @@
 ## 核對
 - `sh tools/ue/ocean_perf/isle_atlas_check.sh <暫存> <高度檔> 1`（第二關 `2`）：拼圖和每座島各一張逐點比，約 20 秒。
 - 遊戲裡 `azr.IslandCheck`：每座島岩面的每個頂點和 `LandHeightM` 比，寫進記錄；`azr.IslandUse 2`：直接換成第二關的島。
-- 雲端沒有 Nanite：匯入時加 `AZR_ROCK_PLAIN=1`（只給雲端拍圖），開遊戲加 `azr.Isles=2`、`azr.IsleTreePaint=2`。
+- 雲端沒有 Nanite：匯入時加 `AZR_ROCK_FB=0.1`（替代網格留一成，只給雲端拍圖；全留會吃滿 15 GB，一格要一分鐘），開遊戲加 `azr.Isles=2`、`azr.IsleTreePaint=2`。
