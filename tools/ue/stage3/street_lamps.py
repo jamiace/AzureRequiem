@@ -62,14 +62,44 @@ def light_map(L, trig, out):
     e = np.where(ids < 0, 65535, ids); Image.fromarray(np.dstack([e & 255, e >> 8, e * 0]).astype("u1")).save(out + "/S3_LampIdx.png"); print("光圖 %d 塊、%d 層，顯示卡 %.1f MB" % (len(z), len(im), len(im) * 1008 * 1008 / 2e6), "最亮", M.max())
 
 
+def under_decks(L, src, room=1.0, least=5.0):
+    """高架橋底下的燈：桿子比橋底高的話，燈頭會從橋面穿出來。橋底夠高就把桿子縮短（橋底留 room 公尺），剩不到 least 公尺、或站在匝道的路面上，整盞拿掉（V_*.s3m＝高架）"""
+    L = L.copy(); gone = np.zeros(len(L), bool); cut = 0; head = L[:, :2] + np.c_[np.cos(L[:, 3]), np.sin(L[:, 3])] * 1.5
+    for path in sorted(glob.glob(os.path.join(src, "V_*.s3m"))):
+        b = open(path, "rb").read(); n, m = struct.unpack_from("<ii", b, 4); i, j = [int(a.replace("m", "-")) for a in os.path.basename(path)[2:-4].split("_")]; org = np.array([-(j + 0.5) * CELL, (i + 0.5) * CELL])
+        P = np.frombuffer(b, "<f4", n * 3, 12).reshape(-1, 3).astype(np.float64) / 100; T = np.frombuffer(b, "<u4", m * 3, 12 + n * 52).reshape(-1, 3); A = P[T]; N = np.cross(A[:, 1] - A[:, 0], A[:, 2] - A[:, 0]); A = A[np.abs(N[:, 2]) > 0.7 * np.linalg.norm(N, axis=1)]
+        if not len(A): continue
+        lo, hi = A[:, :, :2].min((0, 1)), A[:, :, :2].max((0, 1)); at = np.nonzero(((L[:, :2] - org > lo - 3) & (L[:, :2] - org < hi + 3)).all(1) & (L[:, 4] > 0))[0]
+        if not len(at): continue
+        ti, W, c = samples(A); z = (W * A[ti][:, :, 2]).sum(1); base = c.min(0) - 8; span = c[:, 1].max() - base[1] + 16; key = (c[:, 0] - base[0]) * span + c[:, 1] - base[1]; o = np.argsort(key); key, z = key[o], z[o]
+        for off, q in [((dx, dy), h) for h in (0, 1) for dx in (-1, 0, 1) for dy in (-1, 0, 1)]:
+            g = np.round((head if q else L[:, :2])[at] - org).astype(np.int64) + off - base; ok = (g >= 0).all(1) & (g[:, 1] < span); k = np.where(ok, g[:, 0] * span + g[:, 1], -1); a, e = np.searchsorted(key, k), np.searchsorted(key, k, "right")
+            for r in range(int((e - a).max(initial=0))):
+                on = a + r < e; w = at[on]; up = z[a[on] + r] - L[w, 2]
+                if off == (0, 0) and not q: gone[w[np.abs(up) < 2]] = True
+                low = (up > 2) & (up < L[w, 4] + room); f = w[low]; cut += len(np.unique(f)); np.minimum.at(L[:, 4], f, up[low] - room)
+    gone |= (L[:, 4] > 0) & (L[:, 4] < least); print("高架底下：拿掉 %d 盞、縮短過 %d 次" % (gone.sum(), cut)); return L[~gone]
+
+
+def in_main(L, src, assets, depth=4.0):
+    """站在主要道路裡面（離標線的路緣 depth 公尺以上）的燈整盞拿掉：街道從主要道路底下穿過、兩條主要道路併在一起時，桿子會站在車道上。
+    路緣照著色器 AzrS3_MainRoad 的算法：有標線的照半寬（單向的柏油比標線寬約 5 公尺，照柏油算會把路邊好好的整排燈拿掉），沒標線的照柏油邊"""
+    import main_lamps as M; from PIL import Image; from scipy.ndimage import map_coordinates
+    a = np.asarray(Image.open(assets + "/roadmark.png").convert("RGB")).astype(np.float32); rd = (np.asarray(Image.open(assets + "/roads.png").convert("RGB"))[..., 0].astype(np.float32) - 128) / 8; hw = (a[..., 2] - 128 * (a[..., 2] > 127.5)) / 4; off = a[..., 0] / 4 - 32
+    y, x = (-L[:, 0] - M.Z0) / M.G - .5, (L[:, 1] - M.X0) / M.G - .5; at = lambda q: map_coordinates(q, [y, x], order=1, mode="constant", cval=99); i, j = np.floor(y).astype(int).clip(0, rd.shape[0] - 2), np.floor(x).astype(int).clip(0, rd.shape[1] - 2)
+    C = [(i + u, j + v) for u in (0, 1) for v in (0, 1)]; h, o = np.stack([hw[c] for c in C]), np.stack([off[c] for c in C]); one = (np.ptp(h, axis=0) < 0.6) & (h.min(0) >= 1) & (np.ptp(o, axis=0) < 14)      # 四格是同一條路：內插；不是：取離路緣最近的
+    cd = np.where(one, h.mean(0) - np.abs(at(off)), np.where((h >= 1).any(0), np.where(h >= 1, h - np.abs(o), 99).min(0), -at(rd)))
+    dz = np.abs(L[:, 2] - M.height(src + "/stage3_height.bin")(L[:, 0], L[:, 1])); bad = (cd > depth) & (-at(rd) > depth) & (dz < 4) & (L[:, 4] > 0); print("站在主要道路裡面：拿掉 %d 盞" % bad.sum()); return L[~bad]
+
+
 def main(src, dst, extra=None, assets=None):
     R, tr, al = [], [], 0
     if extra: H = np.array(json.load(open(extra))); R.append(np.c_[-H[:, 2], H[:, 0], H[:, 1], np.zeros((len(H), 2))])      # 別的模型已經有桿子的燈頭（網頁座標 東、高、南）：桿高 0＝只加光
     with Pool(int(os.environ.get("AZR_JOBS", "2"))) as P:
         for r, t, a in P.imap(tile, sorted(glob.glob(os.path.join(src, "R_*.s3m")))): R.append(r); tr.append(t); al += a
     k = 1 if extra else 0; S, cut = dedupe(np.concatenate(R[k:])); R[k:] = [S]; tr.append(cut[:, :2]); light_map(S, np.concatenate(tr), os.path.dirname(os.path.abspath(dst)))
-    if assets: import main_lamps; R.append(main_lamps.lamps(src, assets))
-    save(np.concatenate(R), al, dst)
+    if assets: import main_lamps; R.append(main_lamps.lamps(src, assets)); R = [in_main(np.concatenate(R), src, assets)]
+    save(under_decks(np.concatenate(R), src), al, dst)
 
 
 def save(L, al, dst):

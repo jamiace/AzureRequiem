@@ -10,6 +10,7 @@ import build_weather_content as bw
 E = os.environ.get
 MESH, PHOTO, ASSETS, STEP = E("AZR_S3_MESH", ""), E("AZR_S3_PHOTO", ""), E("AZR_S3_ASSETS", ""), E("AZR_S3_STEP", "TRLMGD")
 PK, PN = [int(x) for x in E("AZR_S3_PART", "0/1").split("/")]
+ONLY = [x for x in E("AZR_S3_ONLYMAT", "").split(",") if x]      # 只重建這幾個材質（逗號分開），貼圖用已經匯入的、航照的材質不動：改 .ush 之後試拍用
 FALL = float(E("AZR_S3_FALLBACK", "0.02"))
 ROOT = bw.ROOT + "/Stage3"
 TEX, MAT, MSH = ROOT + "/Photo", ROOT + "/Materials", ROOT + "/Mesh"
@@ -54,6 +55,7 @@ def step_photos():
 
 def atlas(name, layers, srgb):
     """外牆、屋頂圖集（一張直的長條，每層 128 見方）→ 貼圖陣列"""
+    if ONLY: return EAL.load_asset(ROOT + "/City/TA_" + name)
     from_dir = os.path.join(os.environ.get("TMPDIR", "/tmp"), "s3_atlas"); src = []
     for k in range(layers):
         x = import_tex("%s/%s_%02d.png" % (from_dir, name, k), ROOT + "/City/Src", "T_%s_%02d" % (name, k))
@@ -101,6 +103,7 @@ def step_roads():
 
 
 def material(name, build, broken=False, **props):
+    if ONLY and name not in ONLY: return EAL.load_asset(MAT + "/" + name)
     m = bw.load_or_create(MAT + "/" + name, U.Material, U.MaterialFactoryNew()); MEL.delete_all_material_expressions(m)
     for k, v in dict(dict(used_with_nanite=True, tangent_space_normal=False), **props).items(): bw.setp(m, k, v)
     g = bw.Graph(m, EAL.load_asset("/Game/AzrWeather/MPC_AzrWeather")); g.broken = broken; build(g)
@@ -160,8 +163,8 @@ def step_materials():
         if n in have: continue
         p = U.CollectionVectorParameter(); p.set_editor_property("parameter_name", n); p.set_editor_property("default_value", U.LinearColor(*v)); ps.append(p)
     if len(ps) > len(have): bw.setp(mpc3, "vector_parameters", ps); EAL.save_loaded_asset(mpc3)
-    nos = no_state()
-    white = EAL.load_asset(TEX + "/T_S3_" + photos[0])
+    nos = EAL.load_asset(ROOT + "/City/T_S3NoState") if ONLY else no_state()
+    white = EAL.load_asset(TEX + "/T_S3_" + photos[0]) if photos else None
     fac, facm, roof = atlas("facades", 19, True), atlas("facades_mask", 19, False), atlas("roofs", 8, True)
     wp = lambda g: g.node(U.MaterialExpressionWorldPosition, -1800)
 
@@ -192,8 +195,8 @@ def step_materials():
     # 建築、高架各兩份：完好的那份不讀狀態（和原本一樣快）；打壞的那一塊才換成 …Broken（燒黑、瓦礫色、熄燈、往下倒）
     def city(g):
         L = lights(g, mpc3)
-        c = g.custom("建築", "float3 Gl; float Gs; float3 C = AzrS3_City(A, B.x, B.y, D.x, AzrS3_Lin(VC.rgb), W, S3L.xy, %s, Fac, FacSampler, FacM, FacMSampler, Roof, RoofSampler, Gl, Gs); %s Glow = Gl * (1.0 - St.x) * (1.0 - 0.7 * St.y); Glass = Gs * (1.0 - max(St.x, St.y)); return AzrS3_Broken(C, St, float3(0.3, 0.285, 0.265), W);" % (NIGHT, "float2 St = AzrS3_State(State, Base + D.y - 1.0);" if g.broken else "float2 St = 0.0;"),
-                     [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("W", wp(g)), ("S3L", (L, "")), ("SunD", g.param("SunDirection")), ("Fac", g.texobj(fac)), ("FacM", g.texobj(facm)), ("Roof", g.texobj(roof)), vc(g)[0]] + ([("State", g.texparam(nos, "State")), ("Base", base_param(g))] if g.broken else []), F3, include=S3, outputs=[("Glow", F3), ("Glass", F1)])
+        c = g.custom("建築", "float3 Gl; float Gs; float3 C = AzrS3_City(A, B.x, B.y, D.x, D.y, AzrS3_Lin(VC.rgb), W, Cam, N, S3L.xy, %s, Far, FarSampler, Fac, FacSampler, FacM, FacMSampler, Roof, RoofSampler, Gl, Gs); %s Glow = Gl * (1.0 - St.x) * (1.0 - 0.7 * St.y); Glass = Gs * (1.0 - max(St.x, St.y)); return AzrS3_Broken(C, St, float3(0.3, 0.285, 0.265), W);" % (NIGHT, "float2 St = AzrS3_State(State, Base + D.y - 1.0);" if g.broken else "float2 St = 0.0;"),
+                     [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("W", wp(g)), ("S3L", (L, "")), ("SunD", g.param("SunDirection")), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("N", g.node(U.MaterialExpressionVertexNormalWS, -1800)), ("Far", g.texobj(EAL.load_asset(ROOT + "/City/T_S3_RoadFar"))), ("Fac", g.texobj(fac)), ("FacM", g.texobj(facm)), ("Roof", g.texobj(roof)), vc(g)[0]] + ([("State", g.texparam(nos, "State")), ("Base", base_param(g))] if g.broken else []), F3, include=S3, outputs=[("Glow", F3), ("Glass", F1)])
         gs = pick(g, c, "Glass", F1)
         finish(g, c, g.custom("粗糙：玻璃", "return lerp(0.85, 0.25, G);", [("G", gs)], F1), g.custom("高光：玻璃", "return lerp(0.2, 0.5, G);", [("G", gs)], F1), pick(g, c, "Glow", F3))
         if not g.broken: return
@@ -233,6 +236,7 @@ def step_materials():
     def lamp(g):      # 吊車燈頭：夜裡才亮（網頁版 craneLamps）
         c = g.custom("燈色", "return AzrS3_Lin(VC.rgb);", [vc(g)[0]], F3, include=S3); finish(g, c, 0.6, 0.2, g.custom("燈頭", "return C * 2.6 * S3L.z;", [("C", c), ("S3L", (lights(g, mpc3), ""))], F3))
     material("M_S3Lamp", lamp)
+    if ONLY: return
     for n in photos:
         mi = bw.load_or_create(MAT + "/MI_S3_" + n, U.MaterialInstanceConstant, U.MaterialInstanceConstantFactoryNew()); MEL.set_material_instance_parent(mi, gm)
         x = EAL.load_asset(TEX + "/T_S3_" + n)

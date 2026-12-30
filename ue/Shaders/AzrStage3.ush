@@ -127,9 +127,10 @@ float3 AzrS3_MainRoad(float3 C, float3 WCm, float Lamp, Texture2D Idx, Texture2D
 			int L = int(tl.z + 0.5); int2 o = int2(tl.xy + 0.5); float4 m = Mk.SampleLevel(MkS, float3((tl.xy + loc) / 1008.0, tl.z), 0); rn = m.a; lin0 = smoothstep(0.04, 0.2, m.b);
 			float bN = Mk.Load(int4(o + int2(floor(loc)), L, 0)).b * 255.0, one = step(127.5, bN), hw = (bN - one * 128.0) / 4.0;
 			float2 gi = loc - 0.5, f = frac(gi); int2 i0 = o + int2(floor(gi));
-			float2 a = Mk.Load(int4(i0, L, 0)).gb, b = Mk.Load(int4(i0 + int2(1, 0), L, 0)).gb, c = Mk.Load(int4(i0 + int2(0, 1), L, 0)).gb, d = Mk.Load(int4(i0 + int2(1, 1), L, 0)).gb;
+			const float3 a3 = Mk.Load(int4(i0, L, 0)).rgb, b3 = Mk.Load(int4(i0 + int2(1, 0), L, 0)).rgb, c3 = Mk.Load(int4(i0 + int2(0, 1), L, 0)).rgb, d3 = Mk.Load(int4(i0 + int2(1, 1), L, 0)).rgb; float2 a = a3.yz, b = b3.yz, c = c3.yz, d = d3.yz;
+			const float offs = lerp(lerp(a3.x, b3.x, f.x), lerp(c3.x, d3.x, f.x), f.y);      // 離路中心幾公尺要自己內插：貼圖硬體的內插一格只分 256 階（約 3 公分），近看標線會斷成碎點
 			float ph = frac(lerp(lerp(a.x, AzrS3_Phase(a.x, b.x), f.x), lerp(AzrS3_Phase(a.x, c.x), AzrS3_Phase(a.x, d.x), f.x), f.y));
-			float4 hb = float4(a.y, b.y, c.y, d.y) * 255.0; hb -= step(127.5, hb) * 128.0; hwMax = max(max(hb.x, hb.y), max(hb.z, hb.w)) / 4.0; md = float4(m.r * 255.0 / 4.0 - 32.0, ph, hw, one);
+			float4 hb = float4(a.y, b.y, c.y, d.y) * 255.0; hb -= step(127.5, hb) * 128.0; hwMax = max(max(hb.x, hb.y), max(hb.z, hb.w)) / 4.0; md = float4(offs * 255.0 / 4.0 - 32.0, ph, hw, one);
 		}
 		else { tl = AzrS3_Tile(Idx, g, 0.0, loc); if (tl.z >= 0.0) rn = Rd.SampleLevel(RdS, float3((tl.xy + loc) / 1008.0, tl.z), 0).r; }
 		rd = lerp(rn, rd, kF);
@@ -163,7 +164,7 @@ float3 AzrS3_Road(float2 UV, float3 Info, float3 WCm, float Lamp, Texture2D LIdx
 	float fwU = fwidth(u), fwV = fwidth(v), pxm = (fwidth(W.x) + fwidth(W.z)) * 0.6;
 	float n1 = lerp(0.5, AzrS3_RNoise(W.xz * 0.35) * 0.5 + AzrS3_RNoise(W.xz * 0.06) * 0.5, 1.0 - smoothstep(0.6, 2.4, pxm));
 	float3 c = float3(0.082, 0.083, 0.088) * (0.8 + 0.3 * n1);
-	float lw = 2.0 * hw - 3.6, nl = max(1.0, floor(lw / 6.6));
+	float lw = 2.0 * hw - 3.6, nl = max(1.0, floor(lw / 6.6 + 0.01));      // 加 0.01：全圖 99% 的街道剛好是 4.0 個車道，不加就在 3 和 4 之間跳，虛線變成碎點
 	float L = max(AzrS3_CovF(u, -hw + 1.8, 0.3, fwU), AzrS3_CovF(u, hw - 1.8, 0.3, fwU)) * smoothstep(-7.0, -2.0, jd);
 	float dsh = AzrS3_DashW(v, 12.0, 30.0, fwV) * smoothstep(0.0, 6.0, jd);
 	for (int k = 1; k < 5; k++) L = max(L, float(k) < nl ? AzrS3_CovF(u, -hw + 1.8 + float(k) * lw / nl, 0.3, fwU) * dsh : 0.0);
@@ -182,18 +183,19 @@ float3 AzrS3_Road(float2 UV, float3 Info, float3 WCm, float Lamp, Texture2D LIdx
 	return c;
 }
 
+#include "/Project/AzrWeather/AzrNightCity.ush"
 static const float AzrS3_FacLow[8] = {0, 1, 2, 7, 8, 9, 13, 12};
 static const float AzrS3_FacTall[8] = {3, 4, 5, 10, 11, 12, 0, 8};
 static const float AzrS3_FacShop[19] = {1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0};
-/** 建築。Loc＝牆面（沿牆、離地高度；屋頂時 x＝最長邊的角度）、Seed＝這棟的亂數、KRL＝種類＋4×屋頂＋8×熄燈分類、WallH＝牆高；Bld＝還亮著的窗戶比例（x 郊區、y 城市） */
-float3 AzrS3_City(float2 Loc, float Seed, float KRL, float WallH, float3 Wall, float3 WCm, float2 Bld, float Night,
+/** 建築。Loc＝牆面（沿牆、離地高度；屋頂時 x＝最長邊的角度）、Seed＝這棟的亂數、KRL＝種類＋4×屋頂＋8×熄燈分類、WallH＝牆高、Id＝這一塊地圖裡的第幾棟；Bld＝還亮著的窗戶比例（x 郊區、y 城市） */
+float3 AzrS3_City(float2 Loc, float Seed, float KRL, float WallH, float Id, float3 Wall, float3 WCm, float3 Cam, float3 N, float2 Bld, float Night, Texture2D Far, SamplerState FarS,
 	Texture2DArray Fac, SamplerState FacS, Texture2DArray FacM, SamplerState FacMS, Texture2DArray Roof, SamplerState RoofS, out float3 Glow, out float Glass)
 {
 	float3 W = AzrS3_Web(WCm), c = Wall; KRL = floor(KRL + 0.5);
 	float lt = floor(KRL / 8.0), roof = step(4.0, KRL - 8.0 * lt), kind = KRL - 8.0 * lt - 4.0 * roof;
 	float2 fGx = ddx(Loc), fGy = ddy(Loc), rGx = ddx(W.xz), rGy = ddy(W.xz);
 	float ribW = fwidth(W.x * 7.0 / 6.2832);
-	Glow = 0.0; Glass = 0.0; float lit = 0.0;
+	Glow = 0.0; Glass = 0.0;
 	if (roof > 0.5)
 	{
 		float2 off = float2(frac(Seed * 3.1), frac(Seed * 5.7)); float rl = floor(frac(Seed * 53.1) * 8.0);
@@ -231,20 +233,19 @@ float3 AzrS3_City(float2 Loc, float Seed, float KRL, float WallH, float3 Wall, f
 		if (v > WallH - 0.3 || v < 0.0) { c = tinted; Glass = 0.0; }
 		[branch] if (Night > 0.0)
 		{
-			float flI = floor(v / 13.2), bxI = floor(u / (16.0 * sc)), bId = AzrS3_Mod(floor(Seed * 9973.0 + 0.5), 257.0) + lay * 13.0, occ = 0.28 + 0.4 * AzrS3_BHash(float2(bId, 3.7)), fh = AzrS3_BHash(float2(bId, flI + 0.5));
-			float pFl = fh > 0.9 ? 0.97 : fh < 0.12 ? 0.04 : occ * (0.7 + 0.6 * AzrS3_BHash(float2(flI, bId + 1.3)));
-			float xs = bxI * 0.45 + AzrS3_BHash(float2(flI, bId)) * 17.0, x0 = floor(xs), xf = xs - x0;
-			float run = lerp(AzrS3_BHash(float2(x0, flI + bId)), AzrS3_BHash(float2(x0 + 1.0, flI + bId)), xf * xf * (3.0 - 2.0 * xf)), on = step(1.0 - pFl, run * 0.8 + AzrS3_BHash(float2(bxI, flI) + bId) * 0.2);
-			float bri = 0.55 + 0.3 * AzrS3_BHash(float2(floor(xs * 0.5), flI) + bId * 1.7) + 0.15 * AzrS3_BHash(float2(bxI, flI) + bId * 2.9);
-			float2 cf = frac(float2(u / (16.0 * sc), v / 13.2)); float cell = lerp(0.75, 1.0, 1.0 - pow(abs(cf.x * 2.0 - 1.0), 3.0)) * lerp(0.72, 1.0, smoothstep(0.0, 0.9, cf.y));
+			// 窗、店面、外牆燈的算式在 AzrNightCity.ush；這裡只算窗玻璃蓋住這個像素幾成
 			// 引擎的外牆貼圖（World 群組）在大小兩層之間是一刀切，網頁版是漸層加 aniso 8：不能靠引擎選層，飛近時整棟的窗燈會突然亮、熄。照 aniso 的算法自己沿長軸取最多 8 點，每點用三線性，大小連續變
 			float2 mx = gx * 4.0 + float2(8.0 / 128.0, 0.0), my = gy * 4.0 + float2(0.0, 8.0 / 128.0), mj = dot(mx, mx) > dot(my, my) ? mx : my;
 			float la = max(length(mj), 1e-5), lb = max(abs(mx.x * my.y - mx.y * my.x) / la, la / 8.0), lod = log2(max(lb * 128.0, 1.0)), nT = clamp(ceil(la / lb - 0.01), 1.0, 8.0), fmB = 0.0;
 			[loop] for (float iT = 0.0; iT < nT; iT += 1.0) fmB += FacM.SampleLevel(View.SharedTrilinearWrappedSampler, float3(tuv + mj * ((iT + 0.5) / nT - 0.5), lay), lod).r;
 			fmB /= nT;
-			float left = lt > 1.5 ? 1.0 : lt > 0.5 ? Bld.y : Bld.x;
-			lit = on * smoothstep(0.22, 0.55, fmB) * bri * cell * (left >= 1.0 ? 1.0 : step(AzrS3_BHash(float2(bxI * 1.37 + 5.1, flI * 0.71 + 2.3) + bId * 0.113), left - 1e-4));
-			Glow = lerp(float3(1.0, 0.82, 0.55), float3(0.92, 0.95, 1.0), step(0.7, frac(Seed * 31.7 + flI * 0.37 * step(0.5, frac(Seed * 7.1))))) * lit * Night * 0.55;
+			AzrNC_In I; I.u = u; I.v = v; I.WallH = WallH; I.Id = floor(Id + 0.5); I.lay = shop ? (kind > 0.5 ? AzrS3_FacTall[li] : AzrS3_FacLow[li]) : lay; I.sc = sc; I.shop = shop; I.tall = kind > 0.5; I.Wall = c * AZR_S3_CITY;
+			I.left = lt > 1.5 ? 1.0 : lt > 0.5 ? Bld.y : Bld.x; I.eu = abs(fGx.x) + abs(fGy.x); I.ev = abs(fGx.y) + abs(fGy.y); { float kn = smoothstep(0.08, 0.35, max(I.eu, I.ev)); I.Glass = smoothstep(lerp(0.36, 0.22, kn), lerp(0.48, 0.55, kn), fmB); }      // 貼圖一格 0.25 m，近看窗框會糊，收緊一點
+			// 離大馬路多近：牆外 7 公尺那一點到路邊的距離（只有面向馬路的那一面會亮）
+			float3 Nw = float3(N.y, N.z, -N.x); float2 rq = (W.xz + Nw.xz * 7.0 - AZR_S3_ROAD0) / 8.0 / float2(4536.0, 5288.0); I.Road = any(rq < 0.0) || any(rq > 1.0) ? 0.0 : 1.0 - smoothstep(-1.0, 12.0, (Far.SampleLevel(FarS, rq, 1.0).r * 255.0 - 128.0) / 8.0);
+			// 視線換成（沿牆, 往上, 往裡）；沿牆的正負從 Loc 變大的方向看出來
+			float3 V = normalize(WCm - Cam), T0 = normalize(float3(-N.y, N.x, 0.0) + float3(1e-5, 0.0, 0.0)), dX = ddx(WCm), dY = ddy(WCm); float sg = dot(dX, T0) * fGx.x + dot(dY, T0) * fGy.x < 0.0 ? -1.0 : 1.0; I.D = float3(dot(V, T0) * sg, V.z, -dot(V, N));
+			Glow = AzrNC_Wall(I) * Night; if (v > WallH - 0.3 || v < 0.0) Glow *= 0.5;
 		}
 		c *= lerp(0.85, 1.0, smoothstep(0.0, 2.5, v));
 	}
