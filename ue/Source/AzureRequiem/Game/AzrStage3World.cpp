@@ -38,7 +38,7 @@ bool FAzrStage3World::Open(UWorld* World)
 	}
 	if (!bTook) { bTook = true; Was = [F = TERRAIN().height](double X, double Z) { return F ? F(X, Z) : 0.0; }; }
 	TERRAIN().height = [W = Map](double X, double Z) { return W.IsValid() ? W->LandHeightM(-Z, X) : 0.0; };
-	TERRAIN_EXTRA().fn3 = [W = Map](double X, double Y, double Z) { return FMath::Max(DESTRUCT().cityTop(X, Z), W.IsValid() ? W->StructTopM(-Z, Y, X) : 0.0); };
+	TERRAIN_EXTRA().fn3 = [W = Map](double X, double Y, double Z) { return FMath::Max(DESTRUCT().cityTop(X, Z), W.IsValid() && !DESTRUCT().droppedAt(X, Z) ? W->StructTopM(-Z, Y, X) : 0.0); };
 	TERRAIN_EXTRA().fn = [](double X, double Z) { return TERRAIN_EXTRA().fn3(X, 1e4, Z); };
 	TERRAIN_EXTRA().fnStatic = [W = Map](double X, double Z) { return FMath::Max(DESTRUCT().cityTop(X, Z, true), W.IsValid() ? W->StructTopM(-Z, 1e4, X) : 0.0); };
 	UE_LOG(LogTemp, Display, TEXT("第三關：登記 %d 棟建築、%d 段橋和地標，%.2f 秒"), A->NumBuildings(), Region.Num(), FPlatformTime::Seconds() - T0); return true;
