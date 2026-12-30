@@ -44,20 +44,25 @@ float AzrHi_SegAt(float t, float StepM)
 }
 // 核彈的雲環把這幾層也抬高（最多 850 m）：雲不動，算的人把取樣點往下移多少再來問（AzrCloudPass.usf 的 AzrP_HiSeg）。這段路上移動的量有變時，取樣線的斜率跟視線不同，差多少放在這裡，讀多糊照真的視線算
 AZRV_STATIC float AzrHiTilt = 0.0;
-// 走向：(c, s)＝U 軸在世界的方向（東、北）；L＝一圈多大（m）
-float4 AzrHi_Read(float x, float y, float c, float s, float L, float2 off, float pix, AZRH_ARGS)
+// 走向：(c, s)＝U 軸在世界的方向（東、北）；L＝一圈多大（m）；melt＝核彈曬化時裡面幾成全部曬光（AzrDis_Melt 的 e）
+#ifdef AZRD_THIN_MID
+#define AZRH_MELT_MID AZRD_THIN_MID
+#else
+#define AZRH_MELT_MID 0.45
+#endif
+float4 AzrHi_Read(float x, float y, float c, float s, float L, float2 off, float melt, float pix, AZRH_ARGS)
 {
 	const float l = max(log2(max(pix, 1.0) * 4096.0 / L), 0.0); float k = 1.0;
 #if !defined(AZR_DISTURB) || AZR_DISTURB
-	if (AzrDisThin.x > 0.0) k = AzrDis_Melt(F2(x, y));
+	if (AzrDisThin.x > 0.0) k = AzrDis_Melt(F2(x, y), melt, melt > 0.5 ? F2(AzrDisThin.z, AzrDisThin.w) : F2(AzrDisThin.x, AzrDisThin.y));
 #endif
 	// 核彈：同網頁版，上層雲和低雲用同一個推法（往外推、雲環加濃）。抬高在 AzrCloudPass.usf 的 AzrP_HiSeg。先換好位置再讀，只讀一次
 	if (AzrDisN > 0) { const AzrDisHiPt o = AzrDis_Hi(F2(x, y)); x += o.d.x; y += o.d.y; k *= o.k; }
 	float4 v = AZRH_T(F2((x * c + y * s) / L + off.x, (y * c - x * s) / L + off.y), l); v.x *= k; v.y *= k; v.z *= k; return v;
 }
-float4 AzrHi_Mid(float x, float y, float pix, AZRH_ARGS) { return AzrHi_Read(x, y, 0.9397, -0.3420, 64000.0, F2(0.13, 0.37), pix, AZRH_PASS); }      // 走向方位 110 度
-float4 AzrHi_Ci1(float x, float y, float pix, AZRH_ARGS) { return AzrHi_Read(x, y, 0.5000, 0.8660, 88000.0, F2(0.61, 0.22), pix, AZRH_PASS); }      // 30 度
-float4 AzrHi_Ci2(float x, float y, float pix, AZRH_ARGS) { return AzrHi_Read(x, y, 0.9659, 0.2588, 136000.0, F2(0.32, 0.71), pix, AZRH_PASS); }      // 75 度
+float4 AzrHi_Mid(float x, float y, float pix, AZRH_ARGS) { return AzrHi_Read(x, y, 0.9397, -0.3420, 64000.0, F2(0.13, 0.37), AZRH_MELT_MID, pix, AZRH_PASS); }      // 走向方位 110 度
+float4 AzrHi_Ci1(float x, float y, float pix, AZRH_ARGS) { return AzrHi_Read(x, y, 0.5000, 0.8660, 88000.0, F2(0.61, 0.22), 0.45, pix, AZRH_PASS); }      // 30 度
+float4 AzrHi_Ci2(float x, float y, float pix, AZRH_ARGS) { return AzrHi_Read(x, y, 0.9659, 0.2588, 136000.0, F2(0.32, 0.71), 0.45, pix, AZRH_PASS); }      // 75 度
 
 float AzrHi_MidTop(float b) { return 0.14 + 0.86 * saturate(b * 1.15); }      // 中層雲這裡有多厚（最厚＝1）
 float AzrHi_Lo(float K) { return K > 1.5 ? AZRH_DECK0 : AZRH_MID0; }
@@ -200,7 +205,7 @@ static const float AZRH_LEAF = 60.0;
 // 【導演定案，不要再動】12-27 15:05「不用換回模糊，用新的吧，你稍稍加一點點模糊就好，大約5~10%」→ 0.90；16:56「模糊可以是目前你加了模糊的版本再提高50%模糊　就定案」→ 收掉的份量 1.5 倍＝0.85
 static const float AZRH_SOFT = 0.85;
 float AzrHi_Det(float pix) { return AZRH_SOFT * (1.0 - smoothstep(12.0, 34.0, pix)); }
-float AzrHi_CiOf(float k, float2 p, float pix, AZRH_ARGS) { const bool a = k < 0.5; const float4 v = AzrHi_Read(p.x, p.y, a ? 0.5000 : 0.9659, a ? 0.8660 : 0.2588, a ? 88000.0 : 136000.0, F2(a ? 0.61 : 0.32, a ? 0.22 : 0.71), pix, AZRH_PASS); return a ? v.y : v.x; }      // 數字同 AzrHi_Ci1、AzrHi_Ci2；先選好再讀，讀的程式只放一份
+float AzrHi_CiOf(float k, float2 p, float pix, AZRH_ARGS) { const bool a = k < 0.5; const float4 v = AzrHi_Read(p.x, p.y, a ? 0.5000 : 0.9659, a ? 0.8660 : 0.2588, a ? 88000.0 : 136000.0, F2(a ? 0.61 : 0.32, a ? 0.22 : 0.71), 0.45, pix, AZRH_PASS); return a ? v.y : v.x; }      // 數字同 AzrHi_Ci1、AzrHi_Ci2；先選好再讀，讀的程式只放一份
 // 一片薄面上這一點的濃度。kind：0 下面那層、1 上面那層；c、s＝那一層的走向；o＝換一塊雜訊
 //   細節只用雜訊貼圖的 x 通道（自然起伏）；y、z、w 是一格一格的胞，會浮出細胞紋、圓球。絲不可以疊一層條紋上去：抬頭看像火苗、刷毛、玻璃刮痕（12-27 雲端 Unreal 第八版），要像 AzrHi_Tail 那樣把雲本身拖淡
 //   每種週期都斜切整塊雜訊（第三個座標跟著走），不會一格一格重複
