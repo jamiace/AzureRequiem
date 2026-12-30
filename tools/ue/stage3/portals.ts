@@ -164,7 +164,7 @@ export function onSlope(x: number, y: number, z: number): number | null {
 
 /** 南側有一條小路原本橫過兩條台64（路面上面只有 6～9 m）：改成從兩管隧道上方的山坡繞過去。兩側離得夠遠的地方不動 */
 /** 改過位置的路（樹不可以種在上面） */
-const MOVED: { p: Float32Array; hw?: number }[] = [];
+export const MOVED: { p: Float32Array; hw?: number }[] = [];
 /** 樹：洞口外的路面、洞口上方的草坡、改道的小路上不種（回傳 null）；其他的跟著整理過的山坡走。南側照片洞口四周是草坡，北側是矮的綠坡 */
 export function treeAt(x: number, y: number, z: number): number | null {
   let any = false;

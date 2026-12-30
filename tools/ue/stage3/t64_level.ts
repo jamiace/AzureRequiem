@@ -2,6 +2,7 @@
 //   原本主線和匝道是一條一條各自算高度，並排合流的地方差 0.3～3 m，畫出來就是一層壓一層。這裡讓比較窄的那條在重疊的地方照比較寬的那條的高度，
 //   離開之後 160 m 內慢慢回到自己的高度。往八里、往五股在北側洞口外的高低差也在這裡接上（guanyinPortals.ts 的 northDy）
 import * as fs from 'fs';
+import { MOVED } from './portals';
 import { D03_TUNNELS } from '../../../src/world/d03Tunnels';
 import { setTerrainMap, terrainHeightSigned, visualHeight } from '../../../src/world/terrain';
 /** 還沒為了橋面和路壓過的地形高（這時候畫面上的地面還沒建好，meshY 量不到） */
@@ -207,7 +208,7 @@ function joinT64(lines: L[], main: L[]): string {
 const JOIN: { end: number[]; via: number[][] }[] = [{ end: [4321, 15690], via: [[4320.5, 15678], [4320, 15667]] }, { end: [4586, 15701], via: [[4597, 15695], [4609, 15689], [4622, 15684], [4636, 15680], [4650, 15677]] }];
 const LINK = [[4646, 15674]];
 export function joinStreets(lines: { p: Float32Array; jn?: Float32Array }[]): string {
-  let n = 0; for (const J of JOIN) for (const l of lines) for (const e of [0, 1]) { const P = l.p, k = e ? P.length - 2 : 0; if (Math.hypot(P[k] - J.end[0], P[k + 1] - J.end[1]) > 3) continue; n++; if (l.jn) l.jn[e * 2] = l.jn[e * 2 + 1] = NaN; l.p = Float32Array.from(e ? [...P, ...J.via.flat()] : [...J.via.slice().reverse().flat(), ...P]); }
+  let n = 0; for (const J of JOIN) for (const l of lines) for (const e of [0, 1]) { const P = l.p, k = e ? P.length - 2 : 0; if (Math.hypot(P[k] - J.end[0], P[k + 1] - J.end[1]) > 3) continue; n++; MOVED.push({ p: Float32Array.from([...J.end, ...J.via.flat()]), hw: (l as { hw?: number }).hw }); if (l.jn) l.jn[e * 2] = l.jn[e * 2 + 1] = NaN; l.p = Float32Array.from(e ? [...P, ...J.via.flat()] : [...J.via.slice().reverse().flat(), ...P]); }
   return `斷頭的小路接回去 ${n} 條`;
 }
 /** (x, y, z) 在台64 走廊裡某條高架線的路面上（高差 1.8 m 內）就回那個路面的高，不在就 null：重疊的地面道路不畫，只壓到一部分的把壓到的那幾個角墊到橋面下 */

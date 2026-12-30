@@ -10,6 +10,7 @@ import { ROADS } from '../../../src/render/d03Tex';
 import { CityBuildings, VIADUCT_NEAR } from '../../../src/render/Buildings';
 import { OuterRoads } from '../../../src/render/OuterRoads';
 import { detour, treeAt } from './portals';
+import { joinStreets } from './t64_level';
 import { loadSports } from '../../../src/render/SportsFields03';
 import { TreeField, TREE_SPECIES } from '../../../src/render/TreeField';
 const [ASSETS, OUT, PART] = process.argv.slice(2), CHUNK = 1008, RANGE = [-4, -3, 6, 10], G = 21;
@@ -29,7 +30,7 @@ async function main() {
   for (const g of buildGround()) g.geometry.dispose();
   ROADS.data = new Uint8Array(fs.readFileSync(path.join(ASSETS, 'roads.r8')));
   const R: any = new OuterRoads(() => undefined, 'body'); for (let q = 0; q < 600 && !R.ready; q++) await new Promise((r) => setTimeout(r, 50)); if (!R.ready) throw new Error('街道沒有讀到');
-  detour(R.lines);
+  detour(R.lines); joinStreets(R.lines);
   new CityBuildings(() => undefined);
   // 高架、橋：用 export.ts 算好的碰撞格，8 m 內有東西就不種
   const S = fs.readFileSync(path.join(OUT, 'stage3_solid.bin')), sx = S.readDoubleLE(4), sz = S.readDoubleLE(12), st = S.readDoubleLE(20), sw = S.readInt32LE(28), sh = S.readInt32LE(32), nr = S.readInt32LE(40), T = 44 + nr * 64, P = T + (sh + 1) * 4, near = new Uint8Array(sw * sh);
