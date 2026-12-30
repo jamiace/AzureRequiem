@@ -243,12 +243,24 @@ float3 AzrP_LowUvw(float3 m) { if (AzrDisN > 0) AzrDis_Low(m); AZRP_HERE(true) c
 float3 AzrP_LowUvw(float3 m) { return AzrVol_Uvw(m); }
 #endif
 // 叫之前一定剛用 AzrVol_Dist 問過同一點
-float2 AzrP_FineP(float3 m, float s, float pix) { [branch] if (AzrPDetail < 0.5) return float2(s, 0.0); return AzrVol_FineP(m, s, pix, P_VOL); }
+// 舊陰雨天：當時的雲頂、雲塔本來就是平面圖推出來的高度，立體圖一格 42 m 存不下菜花狀，所以雲頂照原式另存一張細的（kit_look2d.py，一格 10.6 m；VolHi 的 a＝比立體圖高或低幾公尺，±64 m）。不是新加的形狀
+#define AZRP_OLDPX 10.63
+#define AZRP_OLDUP 64.0
+float2 AzrP_FineP(float3 m, float s, float pix)
+{
+	[branch] if (AzrVolRedoneOn < 0.0)
+	{
+		if (s < -20.0 - AZRP_OLDUP - pix || s > 190.0) return float2(s, 0.0);
+		const float3 u = AzrVol_Uvw(m); const float4 h = VolHi.SampleLevel(HiSmp, u.xy, max(log2(pix / AZRP_OLDPX), 0.0)); const float z = u.z * AZRV_H + AZRV_Z0;
+		return float2(s + (h.a - 0.5) * (2.0 * AZRP_OLDUP) * smoothstep(1170.0, 1260.0, z) * (1.0 - smoothstep(150.0, 300.0, abs(u.z - h.b) * AZRV_H)) * (1.0 - smoothstep(110.0, 190.0, s)), 0.0);
+	}
+	[branch] if (AzrPDetail < 0.5) return float2(s, 0.0); return AzrVol_FineP(m, s, pix, P_VOL);
+}
 // 同 AzrVol_LightExt，只是「多濃」改讀 Aux
 float AzrP_LightExt(float3 m, float3 L, float run, float pix)
 {
 	int n = run > 150.0 ? 4 : 1; float e = 0.0;
-	[loop] for (int k = 0; k < n; k++) { AZRP_FORGET float3 q = m + L * (run * ((float(k) + 0.5) / float(n) - 0.5)); float s = AzrVol_Dist(q, pix, P_VOL); if (s < -60.0) continue; AZRP_HERE(true) float2 f = AzrP_FineP(q, s, pix); e += AzrVol_Ext(f.x, pix, q.z, AZRV_DEN(q, pix), f.y); AZRP_HERE(false) }
+	[loop] for (int k = 0; k < n; k++) { AZRP_FORGET float3 q = m + L * (run * ((float(k) + 0.5) / float(n) - 0.5)); float s = AzrVol_Dist(q, pix, P_VOL); if (s < (AzrVolRedoneOn < 0.0 ? -60.0 - AZRP_OLDUP : -60.0)) continue; AZRP_HERE(true) float2 f = AzrP_FineP(q, s, pix); e += AzrVol_Ext(f.x, pix, q.z, AZRV_DEN(q, pix), f.y); AZRP_HERE(false) }
 	return e / float(n);
 }
 #endif
@@ -751,10 +763,10 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 	[branch] if (AzrVolRedoneOn < 0.0)
 	{
 		const float3 u = AzrVol_Uvw(q); const float a = VolV.SampleLevel(Smp, u, max(log2(pl / (2.0 * AZRV_VOX)), 0.0)).a, b = VolG1.SampleLevel(Smp, u, 0.0).b; kit = b * b;
-		// 細紋理：沿著雲底、雲頂各算一張平面圖（kit_look2d.py，存在這份天空用不到的 VolHi）。離雲底、雲頂 150 m 內用它，350 m 外照立體圖，塔的側面才不會拉成直條
-		const float4 h = VolHi.SampleLevel(HiSmp, u.xy, max(log2(pl / 21.3), 0.0)); const float2 g = abs(u.z - h.ab) * AZRV_H, w = saturate((350.0 - g) / 200.0) * saturate(0.5 + (g.yx - g) / 100.0);
+		// 細紋理：沿著雲底、雲頂各算一張平面圖（kit_look2d.py，存在這份天空用不到的 VolHi）。1,170～1,260 m 是當時「從下面看」「從上面看」兩套的交界（kit_volume.py 的 zlo、zhi）：底下用雲底那張，上面離雲頂 150 m 內用雲頂那張、350 m 外照立體圖
+		const float4 h = VolHi.SampleLevel(HiSmp, u.xy, max(log2(pl / AZRP_OLDPX), 0.0)); const float z = u.z * AZRV_H + AZRV_Z0; const float2 w = float2(1.0 - smoothstep(1170.0, 1260.0, z), saturate((350.0 - abs(u.z - h.b) * AZRV_H) / 200.0));
 		// 天光的顏色照當時的算式量的（kit_render 跑 AzrKit_Media，雷雨 14:30）：雲底幾乎是灰的，1,170～1,260 m 以上（換成從高空看的那一套）偏藍
-		o.Sky = dot(KitSky, float3(0.2126, 0.7152, 0.0722)) * lerp(float3(0.958, 1.005, 1.077), float3(0.86, 1.013, 1.28), smoothstep(1170.0, 1260.0, q.z)) * (lerp(lerp(a * a, h.g * h.g, w.y), h.r * h.r, w.x) * AZRP_KITMAX / AZR_SL_ALBEDO); o.Alb = kit;
+		o.Sky = dot(KitSky, float3(0.2126, 0.7152, 0.0722)) * lerp(float3(0.958, 1.005, 1.077), float3(0.86, 1.013, 1.28), smoothstep(1170.0, 1260.0, z)) * (lerp(lerp(a * a, h.g * h.g, w.y), h.r * h.r, w.x) * AZRP_KITMAX / AZR_SL_ALBEDO); o.Alb = kit;
 	}
 	if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0) * kit; o.Sky += kit * AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc)); }
 	return o;
@@ -1090,6 +1102,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		{
 		float pix = t * AzrVolK, soft = AzrVol_Soft(pix);
 		float lim = Fast < 0.5 ? 57.0 + 0.36 * (5.0 + soft) : 36.0 + 12.0 * (1.0 - smoothstep(0.8, 1.6, pix)) + 0.7 * max(pix - 8.0, 0.0);      // 雲面往外多遠還看得到東西：逐點量過（加了小鼓包之後，再往外濃度是 0；近處有薄水氣，多留 12 m）
+		if (AzrVolRedoneOn < 0.0) lim += AZRP_OLDUP;      // 細雲頂最多往外長這麼多
 		const bool bT = bThin && t > 150.0 && (Plane <= 0.0 || t > 600.0);
 		// 這一步的離雲面距離只用來決定跨不跨。上一個取樣點就在幾公尺外、而且夠深，就已經知道不會跨，不用再讀（Regroup 開時；2.0＝距離圖每公尺最多變幾公尺，離線 249 萬步用 1.35 沒有一步判錯）
 #if AZR_DISTURB
