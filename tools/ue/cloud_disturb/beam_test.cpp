@@ -18,8 +18,8 @@ int main()
 	{
 		const double L = sqrt(W.d[0] * W.d[0] + W.d[1] * W.d[1] + W.d[2] * W.d[2]), D[3] = {W.d[0] / L, W.d[1] / L, W.d[2] / L}, A[3] = {3000, -2000, 6096}, held = std::min(t, 6.f), B[3] = {3000 - 150 * held, -2000 + 100 * held, 6096}; azrw::CloudBeam b; if (!azrw::BeamHole(A, B, D, 30480, t, held, 0, b)) continue;
 		AzrBm_Set(1, f4(b.a), f4(b.b), f4(b.c), f4(b.d), z, z, z, z); AzrDis_Set(z, z, z, z); const float3 dir = F3(D[0], D[1], D[2]);
-		// 軸線上每一點都要在洞裡（合完以前），兩端起點的軸線都算
-		float in = 1e9, back0 = -1e9; for (int e = 0; e < 2; e++) for (float a = 200; a < 27000; a += 500) { const double* P = e ? B : A; const float3 m = F3(P[0], P[1], P[2]) + dir * a; const AzrDisPt o = AzrDis_FindAt(m, false); in = std::min(in, o.hole); } { const float3 m = F3(A[0], A[1], A[2]) + dir * (-1500.f); back0 = AzrDis_FindAt(m, false).hole; }
+		// 軸線上每一點都要在洞裡（合完以前），兩端起點的軸線都算（掃過超過 kBeamLag 的那一段已經放手，不算）
+		float in = 1e9, back0 = -1e9; for (int e = 0; e < 2; e++) for (float a = 200; a < 27000; a += 500) { const double n = sqrt((B[0] - A[0]) * (B[0] - A[0]) + (B[1] - A[1]) * (B[1] - A[1])), k = e ? 0.0 : n > azrw::kBeamLag ? azrw::kBeamLag / n : 1.0; const float3 m = F3(B[0] + (A[0] - B[0]) * k, B[1] + (A[1] - B[1]) * k, B[2]) + dir * a; const AzrDisPt o = AzrDis_FindAt(m, false); in = std::min(in, o.hole); } { const float3 m = F3(A[0], A[1], A[2]) + dir * (-1500.f); back0 = AzrDis_FindAt(m, false).hole; }
 		double jump = 0, fold = 1e9, spd = 0, miss = 0; float wide = 0;
 		for (int i = 0; i < 300000; i++)
 		{

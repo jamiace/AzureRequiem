@@ -80,7 +80,7 @@ void AAzrWeatherDirector::CloudBeam(const FVector& FromCm, const FVector& Dir, d
 		FCloudBeam B; B.P0 = B.P1 = P; B.Dir = D; B.Len = LengthM; CloudBeams.Insert(B, 0);
 		UE_LOG(LogAzrDisturb, Log, TEXT("震盪束打穿雲：起點 東 %.0f、北 %.0f、高 %.0f m，方向 %.3f %.3f %.3f"), FromCm.Y / 100.0, FromCm.X / 100.0, FromCm.Z / 100.0, D.X, D.Y, D.Z);
 	}
-	FCloudBeam& B = CloudBeams[0]; B.K = K; B.Miss = 0; if (K > .4) { B.P1 = P; B.Held = B.Age; }      // 收到四成以下的細光束打不動雲，洞不再跟著起點平移【提案】
+	FCloudBeam& B = CloudBeams[0]; B.K = K; B.Miss = 0; if (K > .1) { B.P1 = P; B.Held = B.Age; }      // 光束快看不到了，洞才不再跟著起點平移【提案】
 }
 
 void AAzrWeatherDirector::ClearCloudBeams() { CloudBeams.Reset(); BeamN = 0; }
