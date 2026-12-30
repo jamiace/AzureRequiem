@@ -1,0 +1,23 @@
+// AzrWake.ush：艦艇航跡（ue/Scripts/build_ground_units.py 建 M_AzrWake；帶子由 Game/AzrGroundUnits.cpp 排）
+//   顏色、濃淡照網頁版 src/render/GroundView.ts wakeMat：rgb .93／.97／1，濃度 aA ×（1 − aS²）。網頁直接輸出螢幕顏色，夜裡也一樣白；這裡當成白沫的反照率，只吃太陽、月亮和天空（專案規則：不畫固定顏色）
+#pragma once
+#include "/Project/AzrWeather/AzrAircraftFx.ush"
+#include "/Project/AzrWeather/AzrSeaShadow.ush"
+static const float AZRWK_LIFT = 4.0;      // 帶子平躺在 .35 m，海浪會高過它。整片朝鏡頭放大到離海 4 m 高：在畫面上的位置一點都不變，只有前後關係往前，浪蓋不掉、船身照樣擋得住
+static const float AZRWK_Z = 0.35;
+// 頂點往鏡頭移多少（cm）
+float3 AzrWake_Lift(float3 P, float3 Cam) { return (Cam - P) * clamp((AZRWK_LIFT - AZRWK_Z) * 100.0 / max(Cam.z - P.z, 1.0), 0.0, 0.5); }
+float AzrWake_Alpha(float2 AS) { return AS.x * saturate(1.0 - AS.y * AS.y); }
+// P：移過的世界位置（cm）、Cam：鏡頭（cm）、WindM：東、北
+float3 AzrWake_Color(float3 P, float3 Cam, float2 WindM, float ShK, TextureCube Env, SamplerState SE, AZRSM_ARGS, SamplerState SS)
+{
+	const float3 d = P - Cam; const float2 q = (Cam.xy + d.xy * ((AZRWK_Z * 100.0 - Cam.z) / min(d.z, -1e-3))) * 0.01;      // 視線真正打到海面的那一點（北、東，m）
+	float3 L = ResolvedView.AtmosphereLightDirection[0].xyz; float sh = 1.0;
+	[branch] if (ShW.y > 0.0 && ShK > 0.0 && L.z > 0.02)      // 和海面同一張雲影圖
+	{
+		const float2 m = float2(q.y, q.x) - WindM + float2(L.y, L.x) * (AZRSM_ZA / L.z);
+		sh = lerp(1.0, lerp(AzrSM_Read(ShA, SS, m - ShC.xy, ShW.z), AzrSM_Read(ShB, SS, m - ShC.zw, ShW.w), ShW.x), ShW.y * ShK * smoothstep(0.02, 0.05, L.z));
+	}
+	const float3 e = ResolvedView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * saturate(L.z) * sh + ResolvedView.AtmosphereLightIlluminanceOnGroundPostTransmittance[1].rgb * saturate(ResolvedView.AtmosphereLightDirection[1].z);
+	return AzrFx_Lin(float3(0.93, 0.97, 1.0)) * (e / 3.14159265 + AzrAir_Irr(Env, SE, float3(0, 0, 1)));
+}
