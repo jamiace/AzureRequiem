@@ -24,7 +24,8 @@ const TCHAR* const WarmTrail = TEXT("艦艇的航跡");
 enum { Gun, Sam, Ship, Kinds };
 const TCHAR* const Names[Kinds] = {TEXT("AaGun"), TEXT("Sam"), TEXT("Ship")};
 constexpr int32 MainCap = 640, SideCap = 64, VertCap = (MainCap + 2 * SideCap) * 2;      // 一條航跡：中央 601～602 點、兩側各 54 點左右；頂點數固定，只更新內容
-constexpr double WakeZ = .35, WakeLift = 7;      // 帶子平躺在 .35 m，海浪會高過它。整片以鏡頭為中心縮近，縮到離海 7 m 高【提案】（4 m 時浪頭還會戳出來）：畫面上的位置一點都不變，只有前後關係往前，浪蓋不掉、船身照樣擋得住
+constexpr double WakeWide = 60;      // 帶子兩邊各多鋪幾公尺：白沫畫在浪真正的位置（AzrWake.ush），從低空斜看時浪頭在畫面上會偏到帶子外面
+constexpr double WakeFade = 20;      // 船翻了、毀了以後，航跡幾秒散完【提案】。網頁版是當格整條不見
 constexpr float Rough[Kinds] = {1.f, .5f, 1.f}, Bump[Kinds] = {1.f, 1.f, .5175f}, Glow[Kinds] = {0.f, 0.f, .2694f};      // glb 裡的係數；金屬感網頁版一律壓到 .35 以下
 FVector D(const Vector3& V) { return FVector(-V.z, V.x, V.y); }      // 網頁座標（東、上、南）→ 北、東、上
 azrw::fx::P3 P(double X, double Y, double Z) { return {-Z, X, Y}; }
@@ -75,7 +76,8 @@ UProceduralMeshComponent* AAzrGroundUnits::NewWake()
 	UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(this); C->SetupAttachment(RootComponent); Plain(C); C->SetCastShadow(false); C->TranslucencySortPriority = -10;      // 躺在海面上：煙、水花、爆炸都在它上面
 	TArray<FVector> V, N; TArray<FVector2D> U; TArray<int32> I; V.Init(FVector::ZeroVector, VertCap); N.Init(FVector::UpVector, VertCap); U.Init(FVector2D::ZeroVector, VertCap);
 	int32 At = 0; for (const int32 Cap : {MainCap, SideCap, SideCap}) { for (int32 K = 0; K + 1 < Cap; K++) { const int32 Q = (At + K) * 2; I.Append({Q, Q + 1, Q + 2, Q + 1, Q + 3, Q + 2}); } At += Cap; }
-	C->CreateMeshSection(0, V, I, N, U, TArray<FColor>(), TArray<FProcMeshTangent>(), false); C->SetMaterial(0, WakeMat); C->SetVisibility(false); C->RegisterComponent(); return C;
+	C->CreateMeshSection(0, V, I, N, U, U, TArray<FVector2D>(), TArray<FVector2D>(), TArray<FColor>(), TArray<FProcMeshTangent>(), false); C->SetMaterial(0, UMaterialInstanceDynamic::Create(WakeMat->Parent, this)); Cast<UMaterialInstanceDynamic>(C->GetMaterial(0))->CopyParameterOverrides(WakeMat);      // 一艘一份：每份記自己的船在哪
+	 C->SetVisibility(false); C->RegisterComponent(); return C;
 }
 
 void AAzrGroundUnits::Paint(int32 I, bool bBurnt) { const int32 K = Units[I].Kind; Pool[I]->SetStaticMesh(Meshes[K]); Pool[I]->SetMaterial(0, Mats[K * 2 + bBurnt]); }
@@ -122,11 +124,15 @@ void AAzrGroundUnits::Step(const azr::sim::Sim& Sim, double Dt, AAzrBoom* Boom)
 		if (!Boom) continue;
 		if (U.bDead)      // 黑煙柱：地面 180 秒、艦艇 240 秒，最後 15 秒漸弱
 		{
-			U.DeadAt += Dt; const double Life = U.Kind == Ship ? 240 : 180; if (U.DeadAt < Life) Boom->Sim.SmokeColumn({At.X, At.Y, U.LandZ - G.sink + (U.Kind == Ship ? 14 : 6)}, U.Kind == Ship ? 2.2 : 1, Dt, FMath::Min(1.0, (Life - U.DeadAt) / 15));
+			U.DeadAt += Dt; const double Life = U.Kind == Ship ? 240 : 180;
+			// 沉到只剩 6 公尺露出海面起越冒越少，整艘沒入就停；已經冒出來的照樣飄散【提案，協調者 12-30 定】。網頁版沉了還從海面一直冒
+			const double Out = G.sink > 0 ? FMath::Clamp(Meshes[U.Kind]->GetBoundingBox().TransformBy(FTransform(Pose(U), FVector(0, 0, U.LandZ - G.sink) * 100)).Max.Z / 600, 0., 1.) : 1;
+			if (U.DeadAt < Life && Out > 0) Boom->Sim.SmokeColumn({At.X, At.Y, U.LandZ - G.sink + (U.Kind == Ship ? 14 : 6)}, U.Kind == Ship ? 2.2 : 1, Dt, FMath::Min(Out, (Life - U.DeadAt) / 15));
 		}
-		else if (U.Kind == Ship && !U.bFar && G.state.speed > .5 && !G.flipped && !Swept(G.pos().x, G.pos().z))
+		else if (U.Kind == Ship && !U.bFar && G.state.speed > .5 && FMath::Abs(G.tilt) < .3 && !G.flipped && !Swept(G.pos().x, G.pos().z))
 			azrwake::Spray(G.pos().x, G.pos().z, G.yaw, [] { return double(FMath::FRand()); }, [Boom](double X, double Y, double Z, double Vx, double Vy, double Vz, double L, double S0, double S1, double R, double Gn, double B, double A, double Drag, double Rise) { Boom->Sim.Emit(azrw::fx::Smoke, P(X, Y, Z), P(Vx, Vy, Vz), L, S0, S1, R, Gn, B, A, Drag, Rise); });
 	}
+	for (const FUnit& U : Units) if (U.Wake != INDEX_NONE) { double& K = Wakes[U.Wake]->Keep; K = FMath::Clamp(K + (U.G->active() && !U.G->flipped && FMath::Abs(U.G->tilt) < .3 ? Dt / 3 : -Dt / WakeFade), 0., 1.); }
 	for (const FUnit& U : Units) if (U.Wake != INDEX_NONE) Wakes[U.Wake]->bFresh |= Wakes[U.Wake]->W.Step(Sim.time, Dt, U.G->active(), U.G->pos().x, U.G->pos().z, U.G->yaw);
 }
 
@@ -134,7 +140,7 @@ void AAzrGroundUnits::Upload(int32 I, const FVector& EyeM)
 {
 	const azrwake::Wake& W = Wakes[I]->W; const int32 Main = int32(W.pts.size()) + 1, Side = (int32(W.v.size()) / 2 - Main) / 2; if (Main < 2 || Side < 1) return;
 	const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); const bool bNuke = Dir && Dir->HasNuke();
-	TArray<FVector> V; TArray<FVector2D> U; V.SetNumUninitialized(VertCap); U.SetNumUninitialized(VertCap); int32 From = 0, To = 0;
+	TArray<FVector> V; TArray<FVector2D> U, G; V.SetNumUninitialized(VertCap); U.SetNumUninitialized(VertCap); G.SetNumUninitialized(VertCap); int32 From = 0, To = 0;
 	const int32 Have[] = {Main, Side, Side}, Cap[] = {MainCap, SideCap, SideCap};
 	for (int32 S = 0; S < 3; S++)
 	{
@@ -143,11 +149,13 @@ void AAzrGroundUnits::Upload(int32 I, const FVector& EyeM)
 		{
 			const int32 Q = (From + FMath::Min(K, N - 1)) * 2; float Hide = 1;
 			if (bNuke && K < N) { const azrwake::Vert &A = W.v[Q], &B = W.v[Q + 1]; Hide = Swept((A.x + B.x) / 2, (A.z + B.z) / 2) ? 0.f : float(1 - Dir->NukeCover(EyeM, FVector(-(A.z + B.z) / 2, (A.x + B.x) / 2, A.y))); }      // 在蕈狀雲後面
-			for (const int32 E : {0, 1}) { const azrwake::Vert& A = W.v[Q + E]; V[(To + K) * 2 + E] = FVector(-A.z, A.x, A.y) * 100; U[(To + K) * 2 + E] = FVector2D(A.a * Hide, A.s); }
+			// 帶子往兩邊鋪寬 WakeWide，aS 跟著超過 ±1（濃淡在 ±1 之外是 0，看起來一樣寬）；G＝每往北、往東 1 公尺 aS 變多少
+			const azrwake::Vert &L = W.v[Q], &R = W.v[Q + 1]; const FVector2D Mid(-(L.z + R.z) / 2., (L.x + R.x) / 2.), Half(-(R.z - L.z) / 2., (R.x - L.x) / 2.); const double Hw = FMath::Max(Half.Size(), .01), Grow = 1 + WakeWide / Hw;
+			for (const int32 E : {0, 1}) { const int32 T = (To + K) * 2 + E; const double Side1 = E ? Grow : -Grow; V[T] = FVector(Mid + Half * Side1, L.y) * 100; U[T] = FVector2D(L.a * Hide, Side1); G[T] = Half / (Hw * Hw); }
 		}
 		From += Have[S]; To += Cap[S];
 	}
-	WakePool[I]->UpdateMeshSection(0, V, TArray<FVector>(), U, TArray<FColor>(), TArray<FProcMeshTangent>());
+	WakePool[I]->UpdateMeshSection(0, V, TArray<FVector>(), U, G, TArray<FVector2D>(), TArray<FVector2D>(), TArray<FColor>(), TArray<FProcMeshTangent>());
 }
 
 void AAzrGroundUnits::HideWarm() { for (UStaticMeshComponent* C : WarmUnits) if (C->GetVisibleFlag()) C->SetVisibility(false); if (WarmWake && WarmWake->GetVisibleFlag()) WarmWake->SetVisibility(false); }
@@ -165,17 +173,21 @@ void AAzrGroundUnits::Draw(double Back, const FVector& EyeM)
 		}
 		const bool bSee = !U.bFar; if (bSee != U.bShown) { U.bShown = bSee; Pool[I]->SetVisibility(bSee); }
 		if (U.Wake == INDEX_NONE) continue; UProceduralMeshComponent* C = WakePool[U.Wake];
-		const bool bSail = G.active() && !G.flipped; if (C->GetVisibleFlag() != bSail) C->SetVisibility(bSail); if (bSail && Wakes[U.Wake]->bFresh && !Wakes[U.Wake]->W.v.empty()) { Wakes[U.Wake]->bFresh = false; Upload(U.Wake, EyeM); }
+		const bool bSail = Wakes[U.Wake]->Keep > 0; if (C->GetVisibleFlag() != bSail) C->SetVisibility(bSail); if (bSail && Wakes[U.Wake]->bFresh && !Wakes[U.Wake]->W.v.empty()) { Wakes[U.Wake]->bFresh = false; Upload(U.Wake, EyeM); }
 	}
-	const double K = FMath::Clamp((WakeLift - WakeZ) / FMath::Max(EyeM.Z - WakeZ, .01), 0., .5); for (int32 I = 0; I < Wakes.Num(); I++) if (WakePool[I]->GetVisibleFlag()) WakePool[I]->SetWorldTransform(FTransform(FQuat::Identity, EyeM * (100 * K), FVector(1 - K)));
-	if (const AAzrWeatherDirector* Dir = Wakes.Num() ? AAzrWeatherDirector::Find(GetWorld()) : nullptr) { Dir->ApplyCloudShadowMap(WakeMat); WakeMat->SetScalarParameterValue(TEXT("ShadowK"), Dir->SunCloudShadowK()); }
+	const AAzrWeatherDirector* Dir = Wakes.Num() ? AAzrWeatherDirector::Find(GetWorld()) : nullptr;
+	for (const FUnit& U : Units) if (U.Wake != INDEX_NONE && WakePool[U.Wake]->GetVisibleFlag())
+	{
+		UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(WakePool[U.Wake]->GetMaterial(0)); if (Dir) { Dir->ApplyCloudShadowMap(M); M->SetScalarParameterValue(TEXT("ShadowK"), Dir->SunCloudShadowK()); }
+		const FVector S = U.At.GetLocation() / 100; M->SetVectorParameterValue(TEXT("Hull"), FLinearColor(S.X, S.Y, FMath::Cos(U.G->yaw), FMath::Sin(U.G->yaw))); M->SetScalarParameterValue(TEXT("Fade"), Wakes[U.Wake]->Keep);
+	}
 }
 
 void AAzrGroundUnits::Warm(const FVector& EyeCm, const FVector& Ahead)
 {
 	if (Meshes.Num() < Kinds || !FAzrPrewarm::Get().Drawing()) return;
 	if (WarmUnits.IsEmpty()) { for (int32 I = 0; I < Kinds * 2; I++) { UStaticMeshComponent* C = NewUnit(); C->SetStaticMesh(Meshes[I / 2]); C->SetMaterial(0, Mats[I]); WarmUnits.Add(C); } WarmWake = NewWake(); }
-	const FVector Rt = (FVector::UpVector ^ Ahead).GetSafeNormal(); const double Nudge = GFrameCounter % 2 ? 20 : 0;      // 原來大小、每格挪一點，影子和移動那兩步才會畫到（同 AAzrPlanes::Warm）
+	const FVector Rt = (FVector::UpVector ^ Ahead).GetSafeNormal(); const double Nudge = GFrameCounter % 4 < 2 ? 20 : 0;      // 原來大小；兩格動、兩格不動：會動的和停著的（防空砲、停泊的船）深度那一步用的著色器不同，兩種都要畫到
 	for (int32 I = 0; I < WarmUnits.Num(); I++) { const bool bShip = I / 2 == Ship; WarmUnits[I]->SetWorldTransform(FTransform(EyeCm + Ahead * (bShip ? 60000 : 15000) + Rt * ((I - 2.5) * (bShip ? 12000 : 4000) + Nudge))); WarmUnits[I]->SetVisibility(true); }
 	TArray<FVector> V; TArray<FVector2D> U; V.Init(FVector::ZeroVector, VertCap); U.Init(FVector2D(.01, 0), VertCap); const FVector At = EyeCm + Ahead * 8000 - FVector(0, 0, 3000); for (int32 I = 0; I < VertCap; I++) V[I] = At + Rt * (I % 2 ? 2000 : -2000) + Ahead * (FMath::Min(I / 2, MainCap - 1) * 10. + Nudge);
 	WarmWake->UpdateMeshSection(0, V, TArray<FVector>(), U, TArray<FColor>(), TArray<FProcMeshTangent>()); WarmWake->SetVisibility(true);

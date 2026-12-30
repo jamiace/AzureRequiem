@@ -12,6 +12,7 @@
 #include "Sim/AzrDestruct.h"
 #include "Sim/AzrHastur.h"
 #include "Sim/AzrM3Geo.h"
+#include "Sim/AzrPortals.h"
 #include "Sim/AzrSim.h"
 #include "Sim/AzrTerrain.h"
 
@@ -37,7 +38,7 @@ bool FAzrStage3World::Open(UWorld* World)
 		DesRegion R; R.name = "lovers"; R.bb[0] = 124; R.bb[1] = -1301; R.bb[2] = 199.5; R.bb[3] = -972.4; R.cx = 161.75; R.cz = -1136.75; R.r = 160.4; R.top = 89; Lovers = D.registerRegion(MoveTemp(R), 1);
 	}
 	if (!bTook) { bTook = true; Was = [F = TERRAIN().height](double X, double Z) { return F ? F(X, Z) : 0.0; }; }
-	TERRAIN().height = [W = Map](double X, double Z) { return W.IsValid() ? W->LandHeightM(-Z, X) : 0.0; };
+	TERRAIN().height = [W = Map](double X, double Z) { return W.IsValid() ? portalGrade(X, Z, W->LandHeightM(-Z, X)) : 0.0; };      // 觀音山隧道洞口的山坡和畫面同一條公式
 #if AZR_S3_DETAIL
 	const auto Bridge = [this](double X, double Y, double Z) { const AAzrStage3Detail* L = X > 100 && X < 230 && Z > -1330 && Z < -940 ? Detail() : nullptr; return L ? L->LoversTopM(-Z, Y, X) : 0.0; };      // 情人橋
 #else

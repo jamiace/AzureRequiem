@@ -1,0 +1,259 @@
+// 自動產生，不要手改：tools/ue/stage3/areas_shader.ts 從網頁版 Airports03.ts、SportsFields03.ts、WorldView.ts、Port03.ts 轉出來
+#ifndef AZR_STAGE3_AREAS
+#define AZR_STAGE3_AREAS
+#include "/Project/AzrWeather/AzrStage3.ush"
+float AzrA3_aHash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float AzrA3_aNoise(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2.0 * f); return lerp(lerp(AzrA3_aHash(i), AzrA3_aHash(i + float2(1.0, 0.0)), f.x), lerp(AzrA3_aHash(i + float2(0.0, 1.0)), AzrA3_aHash(i + float2(1.0, 1.0)), f.x), f.y); }
+float AzrA3_aBox(float u, float c, float w, float fw) { fw = max(fw, 1e-4); float d = u - c; return clamp((min(d + fw * 0.5, w * 0.5) - max(d - fw * 0.5, -w * 0.5)) / fw, 0.0, 1.0); }
+float AzrA3_aDash(float v, float on, float per, float fw) { fw = max(fw, 1e-4); return clamp((floor((v + fw * 0.5) / per) * on + min(AzrS3_Mod(v + fw * 0.5, per), on) - floor((v - fw * 0.5) / per) * on - min(AzrS3_Mod(v - fw * 0.5, per), on)) / fw, 0.0, 1.0); }
+float AzrA3_aSpot(float2 d, float r, float fw) { return 1.0 - smoothstep(r, r + fw * 1.5, length(d)); }
+/** 機場。vA＝（橫向, 沿線, 半寬, 種類）、VV＝離跑道近的那一頭幾公尺；LampE＝燈（網頁的發光單位） */
+float3 AzrA3_Airport(float4 vA, float VV, float3 vAW, float uD3Lamp, out float3 aLampE)
+{
+float3 Col = 0.0; aLampE = 0.0;
+{
+            float u = vA.x, v = vA.y, hw = vA.z, kind = AzrS3_Mod(vA.w + 0.5, 10.0) - 0.5;
+            float fwU = fwidth(u), fwV = fwidth(v), px = max(fwU, fwV);
+            float n1 = AzrA3_aNoise(vAW.xz * 0.15) * 0.5 + AzrA3_aNoise(vAW.xz * 0.02) * 0.5;
+            float3 c; float mark = 0.0; float3 mc = float3(0.86, 0.86, 0.84);
+            if (kind < 0.5) {
+              float vv = VV;
+              c = float3(0.30, 0.30, 0.31) * (0.85 + 0.25 * n1);
+              c *= 1.0 - 0.35 * (1.0 - smoothstep(300.0, 1400.0, vv)) * (1.0 - smoothstep(0.2, 0.5, abs(u) / hw)) * AzrA3_aNoise(float2(u * 0.3, VV * 0.02));
+              mark = max(mark, AzrA3_aBox(abs(u), hw - 3.0, 1.8, fwU));
+              mark = max(mark, AzrA3_aBox(u, 0.0, 1.8, fwU) * AzrA3_aDash(v, 60.0, 120.0, fwV) * step(160.0, vv));
+              float bars = 0.0; for (int k = 0; k < 6; k++) { float o = 6.0 + float(k) * 7.0; bars = max(bars, AzrA3_aBox(abs(u), o, 3.6, fwU)); }
+              mark = max(mark, bars * AzrA3_aBox(vv, 42.0, 60.0, fwV));
+              mark = max(mark, AzrA3_aBox(abs(u), hw * 0.42, 18.0, fwU) * AzrA3_aBox(vv, 800.0, 120.0, fwV));
+              float tz = step(vv, 1800.0) * step(300.0, vv) * (1.0 - AzrA3_aBox(vv, 800.0, 160.0, fwV));
+              mark = max(mark, tz * AzrA3_aBox(abs(u), hw * 0.42, 6.0, fwU) * AzrA3_aBox(AzrS3_Mod(vv, 300.0), 150.0, 44.0, fwV));
+              mark *= 0.9;
+              if (uD3Lamp > 0.0) {
+                float far = smoothstep(4.0, 14.0, px);
+                float e1 = AzrA3_aSpot(float2(abs(u) - (hw - 1.0), AzrS3_Mod(v, 120.0) - 60.0), 1.2, px);
+                float e2 = AzrA3_aSpot(float2(u, AzrS3_Mod(v, 60.0) - 30.0), 0.8, px) * 0.8;
+                float g1 = AzrA3_aSpot(float2(AzrS3_Mod(u + 6.0, 12.0) - 6.0, VV - 2.0), 1.0, px) * step(abs(u), hw) * (1.0 - far);
+                float3 E = float3(1.0, 0.92, 0.75) * (e1 + e2) + float3(0.2, 1.0, 0.4) * g1 * 1.4;
+                float3 Ea = float3(1.0, 0.92, 0.75) * 0.1 * (1.0 - smoothstep(0.0, 1.5, abs(abs(u) - (hw - 1.0)) / max(px, 1.0)));
+                aLampE = lerp(E, Ea, far) * 6.0 * uD3Lamp;
+              }
+            } else if (kind < 1.5) {
+              c = float3(0.20, 0.20, 0.21) * (0.85 + 0.25 * n1);
+              mc = float3(0.85, 0.66, 0.12);
+              mark = AzrA3_aBox(u, 0.0, 0.9, fwU) * 0.95;
+              mark = max(mark, AzrA3_aBox(abs(u), hw - 2.0, 0.9, fwU) * 0.7);
+              if (uD3Lamp > 0.0) {
+                float far = smoothstep(4.0, 14.0, px);
+                float gc = AzrA3_aSpot(float2(u, AzrS3_Mod(v, 30.0) - 15.0), 0.7, px);
+                float be = AzrA3_aSpot(float2(abs(u) - (hw - 0.5), AzrS3_Mod(v, 60.0) - 30.0), 0.8, px);
+                float3 E = float3(0.2, 1.0, 0.45) * gc + float3(0.25, 0.4, 1.0) * be;
+                aLampE = lerp(E, float3(0.2, 0.7, 0.6) * 0.03, far) * 6.0 * uD3Lamp;
+              }
+            } else {
+              c = float3(0.42, 0.42, 0.41) * (0.88 + 0.2 * n1);
+              float2 sl = abs(frac(vAW.xz / 15.0) - 0.5) * 15.0;
+              float seam = (1.0 - smoothstep(0.0, max(0.15, px), min(sl.x, sl.y))) * (1.0 - smoothstep(1.0, 3.0, px));
+              c *= 1.0 - 0.25 * seam;
+              if (uD3Lamp > 0.0) aLampE = float3(1.0, 0.75, 0.45) * 0.06 * uD3Lamp;
+            }
+            c = lerp(c, mc, clamp(mark, 0.0, 1.0));
+            Col = c;
+          }
+return Col;
+}
+static float sPx;
+static float sLineK;
+static float4 vS;
+static float4 vK;
+static float3 vSW;
+float2 AzrS3_Mod2(float2 x, float2 y) { return x - y * floor(x / y); }
+float AzrA3_sHash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float AzrA3_sNoise(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2.0 * f); return lerp(lerp(AzrA3_sHash(i), AzrA3_sHash(i + float2(1.0, 0.0)), f.x), lerp(AzrA3_sHash(i + float2(0.0, 1.0)), AzrA3_sHash(i + float2(1.0, 1.0)), f.x), f.y); }
+float AzrA3_sL(float d, float w) { float fw = max(sPx, 1e-4); return clamp((max(w, fw) * 0.5 - abs(d)) / fw + 0.5, 0.0, 1.0) * min(1.0, w / fw); }
+float AzrA3_sBox(float2 p, float2 h) { float2 q = abs(p) - h; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
+float AzrA3_sIn(float d) { return clamp(0.5 - d / max(sPx, 1e-4), 0.0, 1.0); }
+float2 AzrA3_sTile(float2 p, float2 h, float2 c) { float2 n = max(((float2)(1.0)), floor(h * 2.0 / c + 0.3)); float2 t = h * 2.0 / n; return AzrS3_Mod2(p + h, t) - t * 0.5; }
+float3 AzrA3_sportsCol(float px) {
+  float2 p = vS.xy; float2 h = vS.zw; float kind = vK.x;
+  sPx = px;
+  float n1 = AzrA3_sNoise(vSW.xz * 0.3) * 0.5 + AzrA3_sNoise(vSW.xz * 0.05) * 0.5;
+  float3 c = ((float3)(0.4)); float3 W = float3(0.92, 0.92, 0.9); float m = 0.0;
+  if (kind < 0.5) {
+    float R = h.y, Sx = max(0.0, h.x - h.y);
+    float sd = abs(p.x) <= Sx ? abs(p.y) - R : length(float2(abs(p.x) - Sx, p.y)) - R;
+    float B = vK.y > 0.5 ? vK.y : clamp(R * 0.24, 4.2, 9.9);
+    float nl = min(8.0, max(3.0, floor((B - 0.5) / 1.22)));
+    if (sd > -B) {
+      c = float3(0.62, 0.21, 0.15) * (0.88 + 0.22 * n1);
+      float q = -sd - 0.3; float k = q / 1.22;
+      m = max(m, AzrA3_sL((frac(k + 0.5) - 0.5) * 1.22, 0.05) * step(-0.1, q) * step(k, nl + 0.2));
+      m = max(m, AzrA3_sL(p.x - Sx * 0.55, 0.05) * step(p.y, 0.0) * step(abs(p.x), Sx));
+      m = max(m, AzrA3_sL(sd, 0.08));
+    } else {
+      c = float3(0.20, 0.42, 0.16) * (0.85 + 0.2 * n1) * (0.94 + 0.06 * step(0.5, frac(p.x / 6.0)));
+      if (vK.z < 0.5) {
+        float2 fh = float2(Sx + (R - B) * 0.25, R - B - 1.5);
+        if (fh.x > 15.0 && fh.y > 9.0) {
+          float sc = clamp(fh.y / 34.0, 0.35, 1.0);
+          m = max(m, AzrA3_sL(AzrA3_sBox(p, fh), 0.1)); m = max(m, AzrA3_sL(p.x, 0.1) * step(abs(p.y), fh.y));
+          m = max(m, AzrA3_sL(length(p) - 9.15 * sc, 0.1));
+          m = max(m, AzrA3_sL(AzrA3_sBox(float2(abs(p.x) - fh.x + 8.25 * sc, p.y), float2(8.25 * sc, 20.15 * sc)), 0.1));
+          m = max(m, AzrA3_sL(AzrA3_sBox(float2(abs(p.x) - fh.x + 2.75 * sc, p.y), float2(2.75 * sc, 9.15 * sc)), 0.1));
+        }
+      }
+    }
+  } else if (kind < 1.5) {
+    c = float3(0.24, 0.44, 0.17) * (0.85 + 0.2 * n1) * (0.93 + 0.07 * step(0.5, frac(p.x / 5.5)));
+    float2 fh = h - 1.5; float sc = clamp(fh.y / 34.0, 0.3, 1.0);
+    m = max(m, AzrA3_sL(AzrA3_sBox(p, fh), 0.12)); m = max(m, AzrA3_sL(p.x, 0.12) * step(abs(p.y), fh.y));
+    m = max(m, AzrA3_sL(length(p) - 9.15 * sc, 0.12));
+    m = max(m, AzrA3_sL(AzrA3_sBox(float2(abs(p.x) - fh.x + 8.25 * sc, p.y), float2(8.25 * sc, 20.15 * sc)), 0.12));
+    m = max(m, AzrA3_sL(AzrA3_sBox(float2(abs(p.x) - fh.x + 2.75 * sc, p.y), float2(2.75 * sc, 9.15 * sc)), 0.12));
+  } else if (kind < 2.5) {
+    float2 q = AzrA3_sTile(p, h, float2(31.0, 18.0));
+    float2 ch = float2(14.0, 7.5); float2 qa = float2(abs(q.x), q.y);
+    c = float3(0.18, 0.40, 0.30);
+    float key = AzrA3_sBox(float2(qa.x - (14.0 - 2.9), q.y), float2(2.9, 2.45));
+    c = lerp(c, float3(0.55, 0.22, 0.17), AzrA3_sIn(key));
+    c = lerp(c, float3(0.55, 0.22, 0.17), AzrA3_sIn(length(q) - 1.8));
+    c = lerp(float3(0.42, 0.24, 0.20), c, AzrA3_sIn(AzrA3_sBox(q, ch)));
+    c *= 0.9 + 0.15 * n1;
+    m = max(m, AzrA3_sL(AzrA3_sBox(q, ch), 0.05)); m = max(m, AzrA3_sL(q.x, 0.05) * step(abs(q.y), 7.5));
+    m = max(m, AzrA3_sL(length(q) - 1.8, 0.05)); m = max(m, AzrA3_sL(key, 0.05));
+    m = max(m, AzrA3_sL(length(float2(qa.x - (14.0 - 5.8), q.y)) - 1.8, 0.05) * step(qa.x, 14.0 - 5.8));
+    float2 bk = float2(qa.x - (14.0 - 1.575), q.y);
+    float arc = length(bk) - 6.75;
+    m = max(m, AzrA3_sL(arc, 0.05) * step(abs(q.y), 6.6) * step(bk.x, 0.0));
+    m = max(m, AzrA3_sL(abs(q.y) - 6.6, 0.05) * step(14.0 - 2.99, qa.x) * step(qa.x, 14.0));
+  } else if (kind < 3.5) {
+    float2 q = AzrA3_sTile(p, h, float2(34.0, 17.0));
+    c = lerp(float3(0.20, 0.42, 0.30), float3(0.17, 0.30, 0.50), AzrA3_sIn(AzrA3_sBox(q, float2(11.885, 5.485))));
+    c *= 0.9 + 0.15 * n1;
+    m = max(m, AzrA3_sL(AzrA3_sBox(q, float2(11.885, 5.485)), 0.05)); m = max(m, AzrA3_sL(abs(q.y) - 4.115, 0.05) * step(abs(q.x), 11.885));
+    m = max(m, AzrA3_sL(abs(q.x) - 6.40, 0.05) * step(abs(q.y), 4.115)); m = max(m, AzrA3_sL(q.y, 0.05) * step(abs(q.x), 6.40));
+    m = max(m, AzrA3_sL(abs(q.x) - 11.885, 0.1) * step(abs(q.y), 0.15));
+    c = lerp(c, ((float3)(0.08)), AzrA3_sL(q.x, 0.12) * step(abs(q.y), 6.4) * 0.8);
+  } else if (kind < 4.5 || (kind > 9.5 && kind < 10.5)) {
+    bool vb = kind < 4.5;
+    float2 ch = vb ? float2(9.0, 4.5) : float2(6.7, 3.05);
+    float2 q = AzrA3_sTile(p, h, vb ? float2(24.0, 15.0) : float2(17.0, 9.0));
+    c = lerp(float3(0.20, 0.36, 0.40), vb ? float3(0.66, 0.44, 0.24) : float3(0.22, 0.44, 0.32), AzrA3_sIn(AzrA3_sBox(q, ch)));
+    c *= 0.9 + 0.15 * n1;
+    m = max(m, AzrA3_sL(AzrA3_sBox(q, ch), 0.05)); m = max(m, AzrA3_sL(q.x, 0.05) * step(abs(q.y), ch.y));
+    if (vb) m = max(m, AzrA3_sL(abs(q.x) - 3.0, 0.05) * step(abs(q.y), ch.y));
+    else { m = max(m, AzrA3_sL(abs(q.x) - 1.98, 0.04) * step(abs(q.y), ch.y)); m = max(m, AzrA3_sL(q.y, 0.04) * step(1.98, abs(q.x))); m = max(m, AzrA3_sL(abs(q.y) - 2.59, 0.04) * step(abs(q.x), ch.x)); }
+    c = lerp(c, ((float3)(0.1)), AzrA3_sL(q.x, 0.1) * 0.7);
+  } else if (kind < 5.5) {
+    float2 r = p, l = p;
+    float sc = clamp(min(h.x, h.y) / 45.0, 0.45, 1.0);
+    c = float3(0.24, 0.45, 0.17) * (0.85 + 0.2 * n1) * (0.94 + 0.06 * step(0.5, frac(length(r) / 6.0)));
+    float3 dirt = float3(0.58, 0.38, 0.24) * (0.9 + 0.15 * n1);
+    float fan = step(abs(l.y), l.x + 0.5);
+    float inf = AzrA3_sIn(length(l - float2(18.4 * sc, 0.0)) - 29.0 * sc) * fan;
+    c = lerp(c, dirt, inf);
+    float2 dm = float2((l.x + l.y) / 1.41421, (l.x - l.y) / 1.41421);
+    float grassIn = AzrA3_sIn(max(abs(dm.x - 13.7 * sc), abs(dm.y - 13.7 * sc)) - 11.6 * sc);
+    c = lerp(c, float3(0.24, 0.45, 0.17) * (0.88 + 0.2 * n1), grassIn * fan);
+    c = lerp(c, dirt, AzrA3_sIn(length(l - float2(18.4 * sc, 0.0)) - 2.7 * sc));
+    c = lerp(c, dirt, AzrA3_sIn(length(l) - 4.0 * sc));
+    m = max(m, AzrA3_sL(abs(l.y) - l.x, 0.08 * 1.41421) * step(0.0, l.x) * step(abs(l.y), 120.0));
+  } else if (kind < 6.5) {
+    float2 cell = floor(vSW.xz / 2.0 / 3.0);
+    float hsh = AzrA3_sHash(cell);
+    c = hsh < 0.35 ? float3(0.62, 0.24, 0.18) : hsh < 0.6 ? float3(0.22, 0.46, 0.26) : hsh < 0.8 ? float3(0.22, 0.38, 0.62) : float3(0.75, 0.58, 0.22);
+    c *= 0.82 + 0.2 * n1;
+  } else if (kind < 7.5) {
+    c = float3(0.16, 0.50, 0.66) * (0.92 + 0.1 * n1);
+    float lane = AzrA3_sL((frac(p.y / 2.5 + 0.5) - 0.5) * 2.5, 0.25) * step(abs(p.x), h.x - 2.0);
+    c = lerp(c, float3(0.05, 0.16, 0.42), lane * 0.85);
+    c = lerp(float3(0.82, 0.82, 0.78), c, AzrA3_sIn(AzrA3_sBox(p, h - 0.6)));
+  } else if (kind < 8.5) {
+    c = float3(0.26, 0.40, 0.34) * (0.88 + 0.18 * n1);
+    m = max(m, AzrA3_sL(AzrA3_sBox(p, h - 1.0), 0.06));
+  } else if (kind < 9.5) {
+    c = float3(0.56, 0.56, 0.54) * (0.88 + 0.16 * n1);
+    float R = h.y - 1.0, Sx = max(0.0, h.x - h.y);
+    float sd = abs(p.x) <= Sx ? abs(p.y) - R : length(float2(abs(p.x) - Sx, p.y)) - R;
+    m = max(m, AzrA3_sL(sd, 0.08)); m = max(m, AzrA3_sL(sd + 2.5, 0.08));
+  } else if (kind < 11.5) {
+    c = float3(0.54, 0.51, 0.47) * (0.86 + 0.2 * n1);
+    float2 g = abs(frac(vSW.xz / 2.0 / 1.0) - 0.5);
+    c *= 1.0 - 0.12 * (1.0 - smoothstep(0.0, max(0.04, sPx), 0.5 - max(g.x, g.y))) * (1.0 - smoothstep(0.08, 0.3, sPx));
+  } else if (kind < 12.5) {
+    float av = abs(p.y);
+    float3 water = float3(0.13, 0.20, 0.17) * (0.8 + 0.35 * AzrA3_sNoise(vSW.xz * float2(0.08, 0.5) + float2(0.0, n1 * 3.0)));
+    float bw = min(3.0, h.y * 0.28); float bank = smoothstep(h.y - bw - 0.05, h.y - bw + 0.05, av);
+    float3 conc = float3(0.55, 0.55, 0.52) * (0.85 + 0.2 * n1) * (1.0 - 0.15 * AzrA3_sL(frac(vSW.x * 0.05 + vSW.z * 0.05) - 0.5, 0.02));
+    conc = lerp(conc, float3(0.32, 0.32, 0.30), AzrA3_sL(av - (h.y - bw * 0.15), bw * 0.3));
+    conc *= lerp(0.75, 1.0, smoothstep(h.y - bw, h.y - bw * 0.2, av));
+    c = lerp(water, conc, bank);
+  } else if (kind < 13.5) {
+    c = float3(0.27, 0.42, 0.17) * (0.78 + 0.32 * n1) * (0.95 + 0.05 * step(0.5, frac(p.x / 4.0)));
+  } else {
+    float2 q = float2(p.x, p.y);
+    float aisle = step(frac(q.y / 12.6), 2.1 / 12.6 * 0.5);
+    c = float3(0.10, 0.13, 0.22) * (0.85 + 0.25 * AzrA3_sNoise(vSW.xz * 0.02));
+    float frame = max(AzrA3_sL((frac(q.y / 2.1 + 0.5) - 0.5) * 2.1, 0.06), AzrA3_sL((frac(q.x / 1.05 + 0.5) - 0.5) * 1.05, 0.04)) * (1.0 - smoothstep(0.05, 0.25, sPx));
+    c = lerp(c, float3(0.55, 0.57, 0.6), frame * 0.7);
+    c = lerp(c, float3(0.45, 0.45, 0.43) * (0.9 + 0.15 * n1), aisle);
+    c = lerp(float3(0.5, 0.5, 0.48), c, AzrA3_sIn(AzrA3_sBox(p, h - 1.0)));
+  }
+  c = lerp(c, W, clamp(m, 0.0, 1.0) * sLineK);
+  return c;
+}
+/** 運動場（SportsFields03 的 FRAG_BODY）：G＝這一點的地面顏色，花樣只加「比航照更細」的部分，邊緣和遠處剛好等於地面。A＝場地裡的位置、H＝長寬的一半、E＝離邊界（真實公尺）、K＝種類、V＝頂點色、Texel＝航照一格幾公尺（真實） */
+float3 AzrA3_Sports(float3 G, float2 A, float2 H, float E, float K, float3 V, float3 WCm, float Texel)
+{
+	vS = float4(A, H); V = AzrS3_Lin(V); vK = float4(floor(K + 0.5), V.r * 16.0, V.g, 0.0); vSW = AzrS3_Web(WCm);
+	float pxS = max(max(fwidth(A.x), fwidth(A.y)), 1e-4), rE = Texel * 1.5; sLineK = 0.92; float aS = (1.0 - smoothstep(0.5, 1.0, pxS / rE)) * smoothstep(0.0, max(1.5, rE * 1.5), E); if (aS <= 0.0) return G;
+	float3 cF = AzrA3_sportsCol(pxS), cC = AzrA3_sportsCol(max(pxS, rE)); float gr = (AzrA3_sNoise(vSW.xz * 1.37) + AzrA3_sNoise(vSW.xz * 2.71 + 17.3) - 1.0) * 0.07 * (1.0 - smoothstep(0.1, 0.25, pxS));
+	return G * lerp(1.0, lerp(1.0, clamp((cF + 0.02) / (cC + 0.02), 0.6, 1.5), 0.85) * (1.0 + gr), aS);
+}
+float AzrA3_pgSpan(float c, float c0, float c1, float fw) { fw = max(fw, 1e-3); return clamp((min(c + fw * 0.5, c1) - max(c - fw * 0.5, c0)) / fw, 0.0, 1.0); }
+        float3 AzrA3_portGround(float2 xz, float dW, float dWfw) {
+          float n1 = AzrS3_RNoise(xz / 230.0), n2 = AzrS3_RNoise(xz / 41.0 + 5.1);
+          float3 white = float3(1.55, 1.56, 1.52), yellow = float3(1.5, 1.15, 0.28);
+          float3 conc = float3(0.54, 0.553, 0.57) * (0.88 + 0.2 * n1 + 0.08 * (n2 - 0.5));
+          float3 ap = conc * 1.04;
+          float rail = AzrA3_pgSpan(dW, 7.5, 8.5, dWfw) + AzrA3_pgSpan(dW, 37.5, 38.5, dWfw);
+          float chan = AzrA3_pgSpan(dW, 6.6, 9.4, dWfw) + AzrA3_pgSpan(dW, 36.6, 39.4, dWfw);
+          ap *= 1.0 - 0.25 * chan; ap = lerp(ap, float3(0.16, 0.155, 0.15), rail * 0.8);
+          ap = lerp(ap, yellow, AzrA3_pgSpan(dW, 2.4, 3.4, dWfw) * 0.8);
+          ap = lerp(ap, white * 0.85, AzrA3_pgSpan(dW, 41.7, 42.3, dWfw) * 0.7);
+          float kAp = 1.0 - smoothstep(41.0, 44.0, dW);
+          return ap * kAp + conc * (1.0 - kAp);
+        }
+float3 AzrA3_ctPal(float k) { k = floor(k * 10.0); if (k < 1.0) return float3(0.122, 0.373, 0.659); if (k < 2.0) return float3(0.184, 0.490, 0.227); if (k < 3.0) return float3(0.718, 0.196, 0.169); if (k < 4.0) return float3(0.847, 0.475, 0.169); if (k < 5.0) return float3(0.561, 0.561, 0.561); if (k < 6.0) return float3(0.851, 0.839, 0.812); if (k < 7.0) return float3(0.420, 0.290, 0.180); if (k < 8.0) return float3(0.165, 0.541, 0.569); if (k < 9.0) return float3(0.604, 0.184, 0.353); if (k < 10.0) return float3(0.788, 0.635, 0.153); return ((float3)(0.5)); }
+float AzrA3_ctHash(float a, float b, float c) { return frac(sin(a * 91.7 + b * 7.31 + c * 13.1) * 437.5853); }
+float4 AzrA3_ctTile(Texture2D Tex, SamplerState Smp, float4 tl, float2 f, float2 g1, float2 g2) { float2 sz = tl.zw * 256.0; float2 uv = tl.xy + (f * (sz - 1.0) + 0.5) / 256.0; g1 *= tl.zw; g2 *= tl.zw; g1 *= min(1.0, 0.0625 / max(length(g1), 1e-6)); g2 *= min(1.0, 0.0625 / max(length(g2), 1e-6)); return Tex.SampleGrad(Smp, uv, g1, g2); }
+/** 台北港鋪面：Map＝T_S3_Port（r＝（離水邊公尺＋12）× 4 ÷ 255、g 是不是鋪面、b 吊車光圈 ÷ 2、a 其他港口燈 ÷ 2）；Box＝左上角 x、z、寬、高。Glow 加上吊車照在地上的光 */
+float4 AzrA3_PortMap(float2 xz, float4 Box, Texture2D Map, SamplerState Smp) { float2 uv = (xz - Box.xy) / Box.zw; return any(uv < 0.0) || any(uv > 1.0) ? 0.0 : Map.SampleLevel(Smp, uv, 0); }
+float3 AzrA3_PortGround(float3 C, float3 WCm, float4 Box, Texture2D Map, SamplerState Smp, float Lamp, inout float3 Glow)
+{
+	float2 xz = AzrS3_Web(WCm).xz; float4 m = AzrA3_PortMap(xz, Box, Map, Smp); float dW = m.r * 63.75 - 12.0, fw = fwidth(dW); if (m.g + m.b <= 0.0) return C;
+	C = lerp(C, AzrA3_portGround(xz, dW, fw) * AZR_S3_PHOTO / 1.3, m.g); Glow = Glow * (1.0 - m.g) + C * float3(1.0, 0.92, 0.8) * m.b * 2.0 * 0.8 * Lamp * AZR_S3_LAMPK; return C;
+}
+/** 貨櫃。vC＝（面上的座標 a, b, 排號或層數, 面的種類＋亂數） */
+float3 AzrA3_Container(float4 vC, Texture2D Tex, SamplerState Smp)
+{
+float3 Col = 0.0;
+{ float ty = floor(vC.w + 0.001), seed = frac(vC.w) / 0.9;
+        float2 q = vC.xy, qx = ddx(q), qy = ddy(q);
+        float row, lvl, cpx; float4 tx;
+        if (ty < 0.5) {
+          row = floor(q.x); lvl = vC.z - 1.0; cpx = 1.0 / max(abs(qx.x) + abs(qy.x), 1e-5);
+          tx = AzrA3_ctTile(Tex, Smp, float4(0.0, 0.5, 1.0, 0.25), float2(q.y, frac(q.x)), qx.yx, qy.yx);
+        } else if (ty < 1.5) {
+          row = vC.z; lvl = floor(q.y); cpx = 1.0 / max(abs(qx.y) + abs(qy.y), 1e-5);
+          float vb = step(0.55, AzrA3_ctHash(seed, row, lvl + 40.0));
+          tx = AzrA3_ctTile(Tex, Smp, float4(0.0, 0.25 * vb, 1.0, 0.25), float2(q.x, frac(q.y)), qx, qy);
+        } else {
+          row = floor(q.x); lvl = floor(q.y); cpx = 1.0 / max(max(abs(qx.x) + abs(qy.x), abs(qx.y) + abs(qy.y)), 1e-5);
+          float vb = step(0.6, AzrA3_ctHash(seed, row, lvl + 70.0));
+          tx = AzrA3_ctTile(Tex, Smp, float4(0.25 * vb, 0.75, 0.25, 0.25), frac(q), qx, qy);
+        }
+        float3 pc = lerp(float3(0.526, 0.458, 0.385), AzrA3_ctPal(AzrA3_ctHash(seed, row, lvl)), smoothstep(1.5, 4.0, cpx));
+        Col = lerp(((float3)(tx.b)), pc * tx.r, tx.g); }
+return Col;
+}
+#endif

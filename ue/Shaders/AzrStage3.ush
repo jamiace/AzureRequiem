@@ -10,21 +10,26 @@ float AzrS3_River(Texture2D T, SamplerState S, float3 WCm)
 static const float3 AZR_S3_RIVER = float3(0.048, 0.067, 0.038);
 static const float AZR_S3_MURK = 0.02;      // 每公分散射加吸收：濁，看不到半公尺以下【提案】
 
-/** 背光面、影子裡的天光：和第一關的島同一套（AzrIsland_DayFill，導演要的影子亮度是受光面的 .30～.45；倍率 2.6、藍色中和 0.65，那邊是一半）。
- *  城市的影子多半落在平地上，不知道哪裡在影子裡，所以朝太陽的面也補滿（島是 0.21）【提案】。S＝SunDirection（w 仰角度數）、M＝MoonDirection、K＝SkyIslandFill */
-static const float AZR_S3_FILL_LIT = 1.0;
-static const float AZR_S3_FILL_DAY = 0.8;      // 平常的白天 SkyIslandFill 是 0（島不用補）；城市街上有一半在樓的影子裡，不補就是一片黑藍，所以太陽 4 度以上漸入這個量【提案】
 float3 AzrS3_SkySH(float3 N) { float4 d = float4(N, 1.0); return max(float3(dot(View.SkyIrradianceEnvironmentMap[0], d), dot(View.SkyIrradianceEnvironmentMap[1], d), dot(View.SkyIrradianceEnvironmentMap[2], d)), 0.0) * View.SkyLightColor.rgb; }
-float3 AzrS3_DayFill(float3 B, float3 N, float4 S, float3 M, float K)
+/** 白天的影子：補天光補到「影子＝受光面的 R 成」。R 照導演 12-27 的規則（平常 30%，日出、黃昏、正午最黑 20%），AzrStage3Actor 每格算好放在 S3Lights 的 A。
+ *  E＝太陽在地面的照度（引擎算的，已經過大氣）、SunZ＝太陽高度的 sin。顏色照網頁版背光牆（Buildings.ts）：灰階權重 .3／.5／.2、天空的藍只留 22%，影子不會藍藍的。牆比地面少一點天空，乘 0.75【提案】 */
+float3 AzrS3_ShadeFill(float3 B, float3 N, float3 E, float SunZ, float R)
 {
 #if LUMEN_CARD_CAPTURE
 	return 0.0;
 #else
-	float k = clamp(max(K, AZR_S3_FILL_DAY * smoothstep(4.0, 15.0, S.w)), 0.0, 8.0); if (k <= 0.0) return 0.0;
-	N = normalize(N); float3 E = AzrS3_SkySH(N) + AzrS3_SkySH(float3(0.0, 0.0, 1.0)) * float3(0.10, 0.16, 0.16) * (1.0 - N.z); float dayK = smoothstep(11.0, 20.0, S.w);
-	E = lerp(E, dot(E, float3(0.2126, 0.7152, 0.0722)) * float3(1.06, 1.00, 0.86), 0.65 * dayK);
-	float face = lerp(dot(N, normalize(S.xyz)), dot(N, normalize(M)), smoothstep(-6.0, -12.0, S.w));
-	return B * E * (2.6 * k * lerp(1.0, AZR_S3_FILL_LIT, smoothstep(0.0, 0.35, face)));
+	float3 up = AzrS3_SkySH(float3(0.0, 0.0, 1.0)); float g = dot(up, float3(0.3, 0.5, 0.2)); float3 hue = lerp(g.xxx, up, 0.22) / max(g, 1e-6);
+	float3 want = hue * dot(E, float3(0.3, 0.5, 0.2)) * max(SunZ, 0.0) * 0.3183098861837907 * R / max(1.0 - R, 0.1);
+	return B * max(want * (0.75 + 0.25 * N.z) - AzrS3_SkySH(N), 0.0);
+#endif
+}
+/** 夜裡：照月亮高度補（K＝SkyIslandFill，和第一關的島同一條規則） */
+float3 AzrS3_NightFill(float3 B, float3 N, float4 S, float K)
+{
+#if LUMEN_CARD_CAPTURE
+	return 0.0;
+#else
+	float k = clamp(K, 0.0, 8.0) * smoothstep(-6.0, -12.0, S.w); return k <= 0.0 ? 0.0 : B * (AzrS3_SkySH(N) + AzrS3_SkySH(float3(0.0, 0.0, 1.0)) * float3(0.10, 0.16, 0.16) * (1.0 - N.z)) * 2.6 * k;
 #endif
 }
 
@@ -46,12 +51,6 @@ float AzrS3_RNoise(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3.
 float AzrS3_CovF(float u, float c, float w, float fw) { fw = max(fw, 1e-4); float d = u - c; return saturate((min(d + fw * 0.5, w * 0.5) - max(d - fw * 0.5, -w * 0.5)) / fw); }
 float AzrS3_DashW(float v, float on, float per, float fw) { fw = max(fw, 1e-4); return (floor((v + fw * 0.5) / per) * on + min(AzrS3_Mod(v + fw * 0.5, per), on) - floor((v - fw * 0.5) / per) * on - min(AzrS3_Mod(v - fw * 0.5, per), on)) / fw; }
 
-/** 太陽照亮的地面反射到牆上的光（網頁版 uShade 那一項的作用：背光的牆不會只剩天空的藍）。E＝太陽在地面的照度（引擎算的，已經過大氣）；地面反射率 0.17、街道裡看得到曬到太陽的地面約六成【提案】 */
-float3 AzrS3_Bounce(float3 Base, float3 N, float3 E, float SunZ)
-{
-	return Base * E * max(SunZ, 0.0) * float3(0.185, 0.172, 0.150) * 0.6 * (0.5 - 0.5 * N.z) * 0.3183098861837907;
-}
-
 /** 地面：航照；頂點 a＝1 是岸壁（水泥） */
 float3 AzrS3_Ground(float3 Photo, float4 VC, float3 WCm)
 {
@@ -63,50 +62,15 @@ float3 AzrS3_Ground(float3 Photo, float4 VC, float3 WCm)
 	return lerp(min(Photo * AZR_S3_PHOTO, 0.8), float3(0.30, 0.295, 0.28) * (0.75 + 0.4 * n) * lerp(0.55, 1.0, smoothstep(-0.5, 1.5, W.y)), step(0.5, VC.a));
 }
 
-/** 樹和樹之間的地面：畫上樹冠（和第一關的島同一個道理，那邊是 AzrCanopy.ush 的分布圖）。Tc＝T_S3_TreeColor（rgb 樹色、a 這 32 m 格被樹蓋住幾成）；S＝SunDirection。樹冠 7 m 一棵、朝太陽那半邊亮、縫隙暗【提案】 */
-float3 AzrS3_Forest(float3 C, float3 WCm, float VA, Texture2D T, SamplerState Ts, float3 S)
-{
-	float3 W = AzrS3_Web(WCm); float4 tc = T.SampleLevel(Ts, (W.xz - float2(-16128.0, -12096.0)) / float2(44352.0, 56448.0), 0);
-	float cov = tc.a * step(VA, 0.5), px = max(length(ddx(W.xz)), length(ddy(W.xz))), nr = 1.0 - smoothstep(2.0, 6.0, px), lit = 0.48; if (cov < 0.02) return C;
-	[branch] if (nr > 0.0)
-	{
-		float2 p = W.xz / 7.0, b = floor(p - 0.5); float top = 0.0; lit = 0.30; float2 sd = normalize(float2(S.y, -S.x) + 1e-4); float rag = (AzrS3_RNoise(W.xz * 0.55) * 0.6 + AzrS3_RNoise(W.xz * 1.6) * 0.4 - 0.5) * 1.3;      // 樹冠邊緣不是圓的
-		for (int k = 0; k < 4; k++)      // 四個最近的樹冠，高的蓋過低的
-		{
-			float2 c = b + float2(k & 1, k >> 1); float h = AzrS3_RHash(c), h2 = AzrS3_RHash(c + 37.0); float2 d = p - (c + 0.5 + (float2(h, h2) - 0.5) * 0.5); float r = 0.50 + 0.20 * h2, q = 1.0 - dot(d, d) / (r * r) - rag, z = q * (0.6 + 0.4 * h);
-			if (h < cov * 1.15 && z > top) { top = z; lit = (0.46 + 0.26 * saturate(q)) * (1.0 + 0.30 * dot(d, sd) / r) * (0.80 + 0.4 * h2); }
-		}
-		lit *= 0.8 + 0.4 * AzrS3_RNoise(W.xz * 0.9); lit = lerp(0.48, lit, nr);
-	}
-	return lerp(C, tc.rgb * lit * 0.8, smoothstep(0.02, 0.45, cov));
-}
-
-/** 港口的貨櫃（網頁版 Port03.ts 的 containerYard）：C＝(a, b, 排或層, 面＋亂數)；十種顏色和挑色照網頁版，浪板和門框用算的代替貼圖【提案】 */
-float AzrS3_CtHash(float a, float b, float c) { return frac(sin(a * 91.7 + b * 7.31 + c * 13.1) * 437.5853); }
-float3 AzrS3_CtPal(float k)
-{
-	k = floor(k * 10.0);
-	if (k < 1.0) return float3(0.014, 0.114, 0.392); if (k < 2.0) return float3(0.028, 0.205, 0.042); if (k < 3.0) return float3(0.474, 0.032, 0.024); if (k < 4.0) return float3(0.687, 0.191, 0.024); if (k < 5.0) return float3(0.275, 0.275, 0.275); if (k < 6.0) return float3(0.694, 0.672, 0.624); if (k < 7.0) return float3(0.147, 0.068, 0.027); if (k < 8.0) return float3(0.023, 0.254, 0.283); if (k < 9.0) return float3(0.323, 0.028, 0.102); return float3(0.584, 0.361, 0.020);
-}
-float3 AzrS3_Container(float4 C)
-{
-	float ty = floor(C.w + 0.02), seed = floor(max(frac(C.w + 0.02) - 0.02, 0.0) * 200.0 + 0.5) / 180.0; float2 q = C.xy, fw = max(fwidth(q), 1e-5); float row = floor(q.x), lvl = floor(q.y), cpx = 1.0 / max(fw.x, fw.y), rib; float2 e;
-	if (ty < 0.5) { lvl = floor(C.z - 0.5); cpx = 1.0 / fw.x; e = float2(frac(q.x), q.y); rib = q.y * 40.0; }      // 頂面：a＝排、b＝沿長邊
-	else if (ty < 1.5) { row = floor(C.z + 0.5); cpx = 1.0 / fw.y; e = float2(frac(q.y), q.x); rib = q.x * 40.0; }      // 側面：a＝沿長邊、b＝層
-	else { e = float2(frac(q.x), frac(q.y)); rib = q.x * 2.0; }      // 端面：a＝排、b＝層
-	float w = max(fwidth(rib), 1e-4), r = 0.88 + 0.12 * sin(rib * 6.2831853) * (1.0 - smoothstep(0.2, 0.6, w)); float2 d = min(e, 1.0 - e); float gap = lerp(0.45, 1.0, smoothstep(0.0, 0.05, d.x)); gap = lerp(0.92, gap, smoothstep(6.0, 20.0, cpx));
-	return lerp(float3(0.325, 0.220, 0.181), AzrS3_CtPal(AzrS3_CtHash(seed, row, lvl)), smoothstep(1.5, 4.0, cpx)) * r * gap;
-}
-
 // ---- 畫在地面上的主要道路（網頁版 d03Tex.ts 的 d3RoadRG、d3MarkData、d3Mark、d3Lamp；資料：tools/ue/stage3/roads.py）
 static const float2 AZR_S3_ROAD0 = float2(-16120.0, -9352.0);      // 一行一個：引擎整理著色器時，同一行第二個會被丟掉
 static const float2 AZR_S3_ROADN = float2(4534.0, 5288.0);      // 起點（公尺）、格數；一格 8 m
-/** 這一格的 64 格塊放在貼圖陣列哪裡（xy 左上角、z 第幾層，−1＝沒有）；Row＝0 路、1 標線 */
+/** 這一格的 16 格塊放在貼圖陣列哪裡（xy 左上角、z 第幾層，−1＝沒有）；Row＝0 只有路、1 有標線（路也在裡面，A） */
 float3 AzrS3_Tile(Texture2D Idx, float2 G, float Row, out float2 Loc)
 {
-	float2 t = floor(G / 64.0); Loc = G - t * 64.0; float2 b = floor(Idx.Load(int3(int(t.x), int(t.y + Row * 83.0), 0)).rg * 255.0 + 0.5); float id = b.x + b.y * 256.0;
+	float2 t = floor(G / 16.0); Loc = G - t * 16.0; float2 b = floor(Idx.Load(int3(int(t.x), int(t.y + Row * 331.0), 0)).rg * 255.0 + 0.5); float id = b.x + b.y * 256.0;
 	if (id > 65534.5) return float3(0.0, 0.0, -1.0);
-	float L = floor(id / 225.0), q = id - L * 225.0, sy = floor(q / 15.0); return float3(float2(q - sy * 15.0, sy) * 68.0 + 2.0, L);
+	float L = floor(id / 3136.0), q = id - L * 3136.0, sy = floor(q / 56.0); return float3(float2(q - sy * 56.0, sy) * 18.0 + 1.0, L);
 }
 /** 五盞燈的光圈（沿路 32 m 一盞、σ 21 m） */
 float AzrS3_LampSide(float al, float ac) { float s = 0.0; for (int i = -2; i <= 2; i++) { float d = al + float(i) * 32.0; s += exp(-(d * d + ac * ac) / 882.0); } return s; }
@@ -115,21 +79,22 @@ float AzrS3_Phase(float a, float b) { return b - floor(b - a + 0.5); }
 float3 AzrS3_MainRoad(float3 C, float3 WCm, float Lamp, Texture2D Idx, Texture2D Far, SamplerState FarS, Texture2DArray Rd, SamplerState RdS, Texture2DArray Mk, SamplerState MkS, out float3 Glow)
 {
 	float2 xz = AzrS3_Web(WCm).xz, g = (xz - AZR_S3_ROAD0) / 8.0, jx = ddx(xz), jy = ddy(xz); Glow = 0.0;
-	float fp = sqrt(length(jx) * length(jy)), kF = smoothstep(10.0, 16.0, fp), rd = Far.Sample(FarS, g / AZR_S3_ROADN).r, lin0 = 0.0; float4 md = 0.0; float hwMax = 0.0;
+	float fp = sqrt(length(jx) * length(jy)), kF = smoothstep(10.0, 16.0, fp), rd = Far.Sample(FarS, g / float2(4536.0, 5288.0)).r, lin0 = 0.0; float4 md = 0.0; float hwMax = 0.0;
 	bool In = all(g > 0.0) && all(g < AZR_S3_ROADN);
 	if (In && kF < 1.0)
 	{
-		float2 loc; float3 tl = AzrS3_Tile(Idx, g, 0.0, loc); rd = lerp(tl.z < 0.0 ? 1.0 : Rd.SampleLevel(RdS, float3((tl.xy + loc) / 1020.0, tl.z), 0).r, rd, kF);
-		tl = AzrS3_Tile(Idx, g, 1.0, loc);
+		float2 loc; float3 tl = AzrS3_Tile(Idx, g, 1.0, loc); float rn = 1.0;
 		if (tl.z >= 0.0)
 		{
-			int L = int(tl.z + 0.5); int2 o = int2(tl.xy + 0.5); float3 m = Mk.SampleLevel(MkS, float3((tl.xy + loc) / 1020.0, tl.z), 0).rgb; lin0 = smoothstep(0.04, 0.2, m.b);
+			int L = int(tl.z + 0.5); int2 o = int2(tl.xy + 0.5); float4 m = Mk.SampleLevel(MkS, float3((tl.xy + loc) / 1008.0, tl.z), 0); rn = m.a; lin0 = smoothstep(0.04, 0.2, m.b);
 			float bN = Mk.Load(int4(o + int2(floor(loc)), L, 0)).b * 255.0, one = step(127.5, bN), hw = (bN - one * 128.0) / 4.0;
 			float2 gi = loc - 0.5, f = frac(gi); int2 i0 = o + int2(floor(gi));
 			float2 a = Mk.Load(int4(i0, L, 0)).gb, b = Mk.Load(int4(i0 + int2(1, 0), L, 0)).gb, c = Mk.Load(int4(i0 + int2(0, 1), L, 0)).gb, d = Mk.Load(int4(i0 + int2(1, 1), L, 0)).gb;
 			float ph = frac(lerp(lerp(a.x, AzrS3_Phase(a.x, b.x), f.x), lerp(AzrS3_Phase(a.x, c.x), AzrS3_Phase(a.x, d.x), f.x), f.y));
 			float4 hb = float4(a.y, b.y, c.y, d.y) * 255.0; hb -= step(127.5, hb) * 128.0; hwMax = max(max(hb.x, hb.y), max(hb.z, hb.w)) / 4.0; md = float4(m.r * 255.0 / 4.0 - 32.0, ph, hw, one);
 		}
+		else { tl = AzrS3_Tile(Idx, g, 0.0, loc); if (tl.z >= 0.0) rn = Rd.SampleLevel(RdS, float3((tl.xy + loc) / 1008.0, tl.z), 0).r; }
+		rd = lerp(rn, rd, kF);
 	}
 	rd = In ? (rd * 255.0 - 128.0) / 8.0 : 99.0;
 	// 標線
@@ -289,6 +254,20 @@ float3 AzrS3_Broken(float3 c, float2 St, float3 Rubble, float3 WCm)
 	return lerp(c, lerp(soot, float3(0.09, 0.05, 0.03), smoothstep(0.7, 0.8, n) * 0.6), m);
 }
 
+/** 觀音山隧道洞口的白邊、護欄、標線（零件 50，顏色編號在 B.y）和牌子（51，圖在 T_S3_Signs）。編號見 tools/ue/stage3/portals.ts。夜裡牌子有照明【提案】 */
+float3 AzrS3_PortalPaint(float2 A, float2 B, float3 Sign, float Night, float Up, out float3 Screen)
+{
+	Screen = 0.0; if (B.x > 50.5) { Screen = Sign * Night * 0.35; return Sign * 0.8; }
+	float k = floor(B.y + 0.5); float3 c = float3(0.64, 0.64, 0.62);
+	if (k == 1.0) c = float3(0.62, 0.40, 0.04);
+	if (k == 2.0) c = float3(0.36, 0.37, 0.38);
+	if (k == 3.0) c = float3(0.60, 0.59, 0.56);
+	if (k == 4.0) c = float3(0.36, 0.35, 0.32);
+	if (k == 5.0) c = float3(0.22, 0.23, 0.24);
+	Screen = c * float3(1.0, 0.6, 0.28) * Night * smoothstep(0.7, 0.95, Up);      // 朝上的標線、護欄頂：被路燈照到，和旁邊高架路面的光圈平均一樣亮
+	return c;
+}
+
 /** 隧道裡的燈（網頁版 Viaducts.ts 的 VTUNNEL，尺寸用觀音山隧道：半寬 18.75、高 22.5、拱 3.75）：拱頂兩條燈帶、兩側牆上每 12 m 一盞錯開的投光燈、反光、互相反射。
  *  L＝（沿隧道, 橫向, 離路面高）、Dir＝隧道方向（網頁 x、z）、In＝離洞口多遠（m）、Spec＝（強度, 銳利度）。回傳的是螢幕上的亮度（線性，1＝白），Keep＝還剩多少外面的光 */
 float3 AzrS3_TunnelLight(float3 C, float3 NUe, float3 VUe, float3 CamRelM, float3 L, float2 Dir, float In, float2 Spec, float Night, out float Keep)
@@ -298,7 +277,7 @@ float3 AzrS3_TunnelLight(float3 C, float3 NUe, float3 VUe, float3 CamRelM, float
 	float cs = dot(rc, eS), ch = rc.y, g = Spec.y, gn = (g + 8.0) / 25.0;
 	for (int i = 0; i < 2; i++)
 	{
-		float oL = (i == 0 ? -0.45 : 0.45) * THW, hL = TH - TAR * 0.2025 - 0.3; float3 Lv = eO * (oL - L.y) + float3(0, hL - L.z, 0); float d = length(Lv);
+		float oL = (i == 0 ? -0.45 : 0.45) * THW, hL = 20.2; float3 Lv = eO * (oL - L.y) + float3(0, hL - L.z, 0); float d = length(Lv);
 		irr += cStrip * max(dot(n, Lv / max(d, 1e-3)), 0.0) / (d + 2.0);
 		float lh = max(hL - L.z, 0.5); float3 Lr = Lv + eS * (cs * lh / (lh + max(ch, 0.5))); float dr = length(Lr);
 		spc += cStrip * pow(max(dot(n, normalize(Lr / dr + V)), 0.0), g) * gn / (dr + 2.0);

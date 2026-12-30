@@ -36,5 +36,7 @@
 ## 抬頭顯示、聲音、補給（12-30）
 - `Hud/AzrStage2Hud.cpp`：血條與引擎數、到射擊位置的距離、近距離分析圈、SHOCK WARNING、SYSTEM REBOOT 和恢復、雷達的漣漪／假飛彈／射擊軌道／雪花。`HudList::over` 是最後畫、蓋在最上面的一層。
 - 事件在 `Game/AzrCombat.cpp` 的 `Events()`、`Voices()`、`BeamHit()`，對照 `src/main.ts:1991`～`2017`。
-- 飛出戰場：`TakeResupply()` 傳回真就開補給頁，選好叫 `ResupplyDone(SP1, SP2)`。還沒有頁面時，1.8 秒後照原本兵裝補滿【提案，暫時】。
+- 飛出戰場：`TakeResupply()` 傳回真就開補給頁（頁面見 docs/menu.md），選好叫 `ResupplyDone(SP1, SP2)`。沒有選單的自動測試 1.8 秒後照原本兵裝補滿。
+- 墜機演出的聲音照 `src/main.ts` `crashSound()` 和 `Audio.ts` `crashAudio()`／`crashOneShot()`：引擎轟鳴、小爆炸、落海、機翼拍水、滑行水聲都是程式算的（`AzrFlightAudioCore.h` `SynthCrash()`），開機時算好。12-30 把網頁版的三段程式拿來在 node 跑，各頻段的能量比相差 1 dB 以內。
+- 測聲音不用喇叭：`-nullrhi -AzrSoundLog` 加環境變數 `SDL_AUDIODRIVER=dummy`、不要 `-nosound`，記錄會寫每種播了幾次。12-30 看過：震盪束鎖定、開火、自己被打中、近防雷射、匿蹤、落海水花都有放出來。
 - 和網頁版不同：恢復時的紅青錯開墊在字下面（網頁是加上去的光）。

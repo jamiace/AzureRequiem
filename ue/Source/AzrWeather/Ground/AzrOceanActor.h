@@ -95,7 +95,9 @@ private:
 	void SetScalar(FName Name, float Value) const;
 	void SetVector(FName Name, const FLinearColor& Value) const;
 	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> MaterialV1;
+	TObjectPtr<UMaterialInterface> MaterialV1;      // 舊海面；平常是空的，切過去才載
+	TSoftObjectPtr<UMaterialInterface> OldOcean;
+	void LoadOldOcean();
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> MaterialV2;
 	int32 AppliedV2 = -1;          // 目前用的是哪一個（-1＝還沒設）
