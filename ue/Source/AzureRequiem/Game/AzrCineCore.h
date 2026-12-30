@@ -39,12 +39,12 @@ inline const std::vector<Shot>& Shots(const std::string& name)
 {
 	// 開場（10 秒，朝東飛、太陽在右前方）：編隊從頭上衝過去 → 自機座艙近景 → 從最外側僚機的斜後方看全隊一字排開，再穿過僚機旁邊滑進遊戲的追尾視角
 	static const std::vector<Shot> Intro = {
-		{0, 3., {5, -6, 690}, {5, -6, 16}, {0, 0, 0}, {5, 0, -6}, 2.4, 33, 0, -.05, 0, .1, 0, .7},
+		{0, 3., {5, -6, 690}, {5, -6, 16}, {0, 0, 0}, {5, 0, -6}, 4.2, 30, 0, -.05, 0, .1, 0, .7},
 		{3., 5.8, {19, -.6, 15}, {15.5, 3, 9}, {0, .7, 1}, {0, 1.2, 3}, 30, 27, .16, -.04, .1, -.02, 1, .5},
-		{5.8, 10, {143, -3, -120}, {134, -.5, -121}, {30, -3, -30}, {18, -1, -20}, 31, 30, .0, .2, .0, .2, 1, .4}};
+		{5.8, 10, {143, -4, -120}, {135, -2.5, -121}, {30, -3, -30}, {18, -1, -20}, 31, 30, .0, .2, .0, .2, 1, .4}};
 	// 地獄犬（約 19 秒，朝西飛、太陽在背後）：正面壓過來 → 暴君座艙（5 秒開口）→ 四號機背後 → 二號機回話 → 全隊和隊名
 	static const std::vector<Shot> Cerb = {
-		{0, 4.85, {-2, -7, 1205}, {-2, -7, 7}, {0, -4, -30}, {0, 6, 0}, 3.6, 32, 0, 0, 0, .1, 0, .6},
+		{0, 4.85, {-2, -7, 1205}, {-2, -7, 7}, {0, -4, -30}, {0, 2, 0}, 4.5, 45, 0, 0, 0, .1, 0, .6},
 		{4.85, 8.9, {-12.5, .2, 17}, {-8.5, 2, 11}, {0, .9, 3}, {0, 1.1, 4}, 30, 26, -.18, -.06, -.12, -.03, 1, .5},
 		{8.9, 12.95, {-13, -7, -111}, {-17, -5.5, -115}, {-3.5, -6, -63}, {-5, -6, -65}, 31, 29, .1, .09, .1, .1, 1, .5},
 		{12.95, 14.95, {-61, -2.5, -25}, {-61, -2.2, -25.8}, {-45, -4, -39}, {-45, -4, -39}, 34, 33, -.1, 0, -.09, 0, 1, .6},
@@ -59,7 +59,7 @@ inline const std::vector<Shot>& Shots(const std::string& name)
 
 /** 左下角的隊徽和隊名什麼時候出來（演出第幾秒，再過 .1 秒才看得到，要在切鏡之後）、什麼時候收：放在看得到全隊的那個鏡頭，前面的近景不擋。0＝不收，留到演出結束【提案】 */
 struct CardTime { double in = .5, out = 0; double bars = 0; };      // bars：第幾秒起把上下黑邊收掉（0＝不收，跟著演出一起消失）
-inline CardTime Card(const std::string& name) { return name == "intro" ? CardTime{5.85, 8.9, 9.25} : name == "cerbCut" ? CardTime{14.85, 0, 0} : name == "anzu" ? CardTime{9.7, 0, 0} : CardTime(); }
+inline CardTime Card(const std::string& name) { return name == "intro" ? CardTime{5.85, 8.35, 9.25} : name == "cerbCut" ? CardTime{14.85, 0, 0} : name == "anzu" ? CardTime{9.7, 0, 0} : CardTime(); }
 
 /** 演出第幾秒以後才放無線電的頭像框（字幕、語音照常）：ANZU 的六角片全部關好以前，畫面上只有牠【提案】 */
 inline double FaceFrom(const std::string& name) { return name == "anzu" ? 4 : 0; }
@@ -96,7 +96,7 @@ public:
 		if (s.ease > 0) u = x < 1 ? x + (x * x * (3 - 2 * x) - x) * s.ease * .85 : 1 + (x - 1) * (1 - s.ease * .85);      // 兩頭留一點速度，超過 t1 也照同樣的速度接下去
 		const Vector3 lead(p.x + v.x * back, p.y + v.y * back, p.z + v.z * back); const auto put = [&](const Vector3& a, const Vector3& b) { const double r = L(a.x, b.x, u), h = L(a.y, b.y, u), g = L(a.z, b.z, u); return Vector3(lead.x + Rt.x * r + Fw.x * g, lead.y + h, lead.z + Rt.z * r + Fw.z * g); };
 		Vector3 at = put(s.at0, s.at1), to = put(s.to0, s.to1); at.y = std::max(at.y, azr::sim::terrainHeight(at.x, at.z) + 30);
-		const azr::CameraOut home = out; const double w = s.ease > 0 ? std::min(1., std::max(0., u)) : Zoom(s, lead, at); out.fovDeg = L(s.fov0, s.fov1, w);
+		const azr::CameraOut home = out; const double w = s.ease > 0 ? std::min(1., std::max(0., u)) : 0; out.fovDeg = s.ease > 0 ? L(s.fov0, s.fov1, w) : Zoom(s, lead, at);
 		const auto sway = [&](double a) { return s.hand * .001 * (std::sin(t * 2.1 + a) + .6 * std::sin(t * 3.7 + a * 2.3) + .35 * std::sin(t * 6.1 + a * 4.1)) * 2; };      // 只看第幾秒，每次都一樣
 		Look(out, at, to, aspect, L(s.sx0, s.sx1, w) + sway(0), L(s.sy0, s.sy1, w) + sway(1.7));
 		// 開場最後 1.6 秒滑進遊戲的追尾視角：交還操控那一格，鏡頭已經在原位
@@ -113,12 +113,12 @@ private:
 		const double el = L(24, 16, Smooth(e, 0, 60)) * 3.14159265358979323846 / 180, f = std::cos(ang) * D * std::cos(el), s = std::sin(ang) * D * std::cos(el); const Vector3 c(b.pos.x + b.vel.x * back, b.pos.y + b.vel.y * back, b.pos.z + b.vel.z * back);
 		out.fovDeg = 50; const Vector3 at(c.x + Fw.x * f + Rt.x * s, c.y + D * std::sin(el), c.z + Fw.z * f + Rt.z * s); Look(out, at, Vector3(c.x, c.y + 30, c.z), aspect, 0, .04);
 	}
-	/** 衝過鏡頭的那種：遠的時候用長鏡頭，越近越廣，飛機在畫面上慢慢變大，不會一下子爆出去。照距離算，不照秒數 */
+	/** 衝過鏡頭的那種：遠的時候用長鏡頭，越近越廣。算的是「飛機那個距離的畫面有幾公尺高」，從頭到尾只會變小，所以飛機在畫面上只會越來越大，不會先縮小；60 公尺以內鏡頭不再變，讓它衝過去。照距離算，不照秒數 */
 	static double Zoom(const Shot& s, const Vector3& lead, const Vector3& at)
 	{
 		const auto len = [](const Vector3& a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); }; const double far = len(s.at0), near = std::max(60., len(s.at1)), d = std::sqrt((at.x - lead.x) * (at.x - lead.x) + (at.y - lead.y) * (at.y - lead.y) + (at.z - lead.z) * (at.z - lead.z));
-		if (far <= near * 1.5) return std::min(1., std::max(0., 1 - (d - near) / std::max(1., far)));
-		const double q = std::min(1., std::max(0., std::log(far / std::max(d, near)) / std::log(far / near))); return q * q * (3 - 2 * q);
+		const auto tall = [](double m, double fov) { return 2 * m * std::tan(fov * 3.14159265358979323846 / 360); }; const double h0 = tall(far, s.fov0), h1 = tall(near, s.fov1), D = std::min(far, std::max(d, near)), q = far > near * 1.01 ? (far - D) / (far - near) : 1;
+		return 2 * std::atan(h0 * std::pow(h1 / h0, q) / (2 * D)) * 180 / 3.14159265358979323846;
 	}
 	static void Blend(azr::CameraOut& o, const azr::CameraOut& to, double k)
 	{
