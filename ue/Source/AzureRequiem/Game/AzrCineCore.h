@@ -27,25 +27,81 @@ inline void Look(azr::CameraOut& o, const Vector3& at, const Vector3& target, do
 	else { const double s = 2 * std::sqrt(1 + b.z - r.x - u.y); q.w = (r.y - u.x) / s; q.x = (b.x + r.z) / s; q.y = (b.y + u.z) / s; q.z = .25 * s; }
 }
 
+/**
+ * 一個鏡頭：都是「跟著帶頭那架平移」的座標（右、上、前，公尺），所以帶頭那架畫在哪裡，鏡頭就跟到哪裡，不會抖。
+ *   at0→at1：鏡頭的位置；to0→to1：看哪裡；fov：直向視角；sx、sy：看的那一點落在畫面哪裡（−1～1，右和上是正，黑邊在 ±.6 以外）
+ *   ease：0＝等速（飛機從停在空中的鏡頭旁邊衝過去，要等速才像），1＝起步和停下都慢。hand：手持的晃動（畫面高度的千分之幾）
+ */
+struct Shot { double t0, t1; Vector3 at0, at1, to0, to1; double fov0, fov1, sx0, sy0, sx1, sy1, ease, hand; };
+
+/** 登場三段的分鏡【提案】。長度、台詞、配樂的時間都是 Sim 定的（網頁版原樣），這裡只決定怎麼拍。最後一個鏡頭撐到演出結束，t1 之後慢慢滑，不會停死 */
+inline const std::vector<Shot>& Shots(const std::string& name)
+{
+	// 開場（10 秒，朝東飛、太陽在右前方）：編隊從頭上衝過去 → 自機座艙近景 → 從最外側僚機的斜後方看全隊一字排開，再穿過僚機旁邊滑進遊戲的追尾視角
+	static const std::vector<Shot> Intro = {
+		{0, 3., {5, -6, 690}, {5, -6, 16}, {0, 0, 0}, {5, 0, -6}, 4.2, 30, 0, -.05, 0, .1, 0, .7},
+		{3., 5.8, {19, -.6, 15}, {15.5, 3, 9}, {0, .7, 1}, {0, 1.2, 3}, 30, 27, .16, -.04, .1, -.02, 1, .5},
+		{5.8, 10, {143, -4, -120}, {135, -2.5, -121}, {30, -3, -30}, {18, -1, -20}, 31, 30, .0, .2, .0, .2, 1, .4}};
+	// 地獄犬（約 19 秒，朝西飛、太陽在背後）：正面壓過來 → 暴君座艙（5 秒開口）→ 四號機背後 → 二號機回話 → 全隊和隊名
+	static const std::vector<Shot> Cerb = {
+		{0, 4.85, {-2, -7, 1205}, {-2, -7, 7}, {0, -4, -30}, {0, 2, 0}, 4.5, 45, 0, 0, 0, .1, 0, .6},
+		{4.85, 8.9, {-12.5, .2, 17}, {-8.5, 2, 11}, {0, .9, 3}, {0, 1.1, 4}, 30, 26, -.18, -.06, -.12, -.03, 1, .5},
+		{8.9, 12.95, {-13, -7, -111}, {-17, -5.5, -115}, {-3.5, -6, -63}, {-5, -6, -65}, 31, 29, .1, .09, .1, .1, 1, .5},
+		{12.95, 14.95, {-61, -2.5, -25}, {-61, -2.2, -25.8}, {-45, -4, -39}, {-45, -4, -39}, 34, 33, -.1, 0, -.09, 0, 1, .6},
+		{14.95, 19.2, {-96, -20, 92}, {-74, -6, 104}, {0, -5, -30}, {0, -5, -30}, 28, 28, .03, .25, .05, .27, 1, .4}};
+	// ANZU（15 秒）：右前上方貼近看現形，機身佔滿大半個畫面，邊拍邊退（0.4～3.4 秒從機首掃到機尾）→ 從頭頂壓過去、看不到盡頭的機腹 → 繞到正後方，跟玩家回來時看的是同一個方向
+	static const std::vector<Shot> Anzu = {
+		{0, 5.8, {190, 270, 560}, {380, 260, 600}, {0, 0, 40}, {0, 0, 0}, 40, 42, .13, .02, -.03, -.04, 1, .3},
+		{5.8, 9.8, {90, -120, 660}, {60, -90, 215}, {0, 0, 60}, {-20, 0, 60}, 36, 58, -.08, .05, -.02, .1, 0, .7},
+		{9.8, 15, {-560, 175, -760}, {-20, 115, -1090}, {0, 0, 0}, {0, 0, 0}, 42, 40, .08, .3, .06, .28, 1, .3}};
+	static const std::vector<Shot> None; return name == "intro" ? Intro : name == "cerbCut" ? Cerb : name == "anzu" ? Anzu : None;
+}
+
+/** 左下角的隊徽和隊名什麼時候出來（演出第幾秒，再過 .1 秒才看得到，要在切鏡之後）、什麼時候收：放在看得到全隊的那個鏡頭，前面的近景不擋。0＝不收，留到演出結束【提案】 */
+struct CardTime { double in = .5, out = 0; double bars = 0; };      // bars：第幾秒起把上下黑邊收掉（0＝不收，跟著演出一起消失）
+inline CardTime Card(const std::string& name) { return name == "intro" ? CardTime{5.85, 8.35, 9.25} : name == "cerbCut" ? CardTime{14.85, 0, 0} : name == "anzu" ? CardTime{9.7, 0, 0} : CardTime(); }
+
+/** 演出第幾秒以後才放無線電的頭像框（字幕、語音照常）：ANZU 的六角片全部關好以前，畫面上只有牠【提案】 */
+inline double FaceFrom(const std::string& name) { return name == "anzu" ? 4 : 0; }
+
+/** 開場時僚機在編隊裡輕輕浮動（公尺：右、上），看起來是人在飛，不是釘在一起。只改畫出來的位置，頭尾是 0，交還操控時就在規則算的位置上。地獄犬刻意不動：台詞說他們的間隔一直沒變【提案】 */
+struct Bob { double right, up; };
+inline Bob Float(double t, int who) { const double k = Smooth(t, 0, 1) * (1 - Smooth(t, 7.5, 9.5)), a = who * 2.4; return {k * (.55 * std::sin(t * .9 + a) + .25 * std::sin(t * 1.7 + a * 2)), k * (.8 * std::sin(t * 1.1 + a * 1.6) + .3 * std::sin(t * 2.3 + a))}; }
+
 class Camera
 {
 public:
-	void Reset() { bOn = false; }
-	/** back：畫的這一格比模擬慢幾秒（負的）。沒有演出、或對象都不在了回傳 false，用原本的鏡頭 */
+	void Reset() { bOn = false; bCut = false; bHome = false; }
+	/** 上一格的鏡頭已經滑到遊戲原本的位置：演出結束不是換鏡頭，不用清掉前幾格 */
+	bool Home() const { return bHome; }
+	/** 剛剛換了一個鏡頭：前幾格留下來的光（TSR、雲、反射）不能用。問一次就清掉 */
+	bool TookCut() { const bool b = bCut; bCut = false; return b; }
+	/** back：畫的這一格比模擬慢幾秒（負的）。out 進來時是遊戲原本的鏡頭（開場最後要滑回它）。沒有演出、或對象都不在了回傳 false，用原本的鏡頭 */
 	bool Frame(const azr::sim::Sim& sim, double back, double aspect, azr::CameraOut& out)
 	{
-		if (!sim.cine()) { bOn = false; return false; } const auto& c = *sim.cine(); if (sim.s2 && (c.name == "anzu" || c.name == "repair")) { Boss(*sim.s2, c.name, c.t0, sim.time + back, back, aspect, out); return true; }
-		std::vector<const azr::sim::Aircraft*> units; for (const auto* a : c.target) if (a->active()) units.push_back(a); if (units.empty()) return false;
-		const azr::sim::Aircraft* lead = units[0]; for (const auto* a : units) if (a->isPlayer || a->pilot == "TYRANT") { lead = a; break; }
-		if (!bOn || Name != c.name || T0 != c.t0)
+		if (!sim.cine()) { bOn = false; return false; }
+		bHome = false; const auto& c = *sim.cine(); if (sim.s2 && c.name == "repair") { Boss(*sim.s2, c.name, c.t0, sim.time + back, back, aspect, out); return true; }
+		Vector3 p, v, f;
+		if (sim.s2 && c.name == "anzu") { p = sim.s2->pos; v = sim.s2->vel; f = sim.s2->fwd; }
+		else
 		{
-			bOn = true; Name = c.name; T0 = c.t0; Vector3 m(0, 0, 0); for (const auto* a : units) m.add(a->pos()); m.multiplyScalar(1. / double(units.size())); R = 0; for (const auto* a : units) R = std::max(R, a->pos().distanceTo(m)); if (R > 400) { m.copy(lead->pos()); R = 40; }
-			Fw = Vector3(lead->state.fwd.x, 0, lead->state.fwd.z); if (Fw.lengthSq() < 1e-6) Fw.set(1, 0, 0); Fw.normalize(); Rt = Vector3(-Fw.z, 0, Fw.x); Off = Vector3(m.x - lead->pos().x, m.y - lead->pos().y, m.z - lead->pos().z); R = std::max(25., R);
+			const azr::sim::Aircraft* lead = nullptr; for (const auto* a : c.target) if (a->active() && (!lead || a->isPlayer || a->pilot == "TYRANT")) lead = a;
+			if (!lead) return false;
+			p = lead->pos(); v = lead->vel(); f = lead->state.fwd;
 		}
-		const Vector3 p = lead->pos(), v = lead->vel(), ctr(p.x + v.x * back + Off.x, p.y + v.y * back + Off.y, p.z + v.z * back + Off.z); const bool intro = c.name == "intro";
-		const double u = Smooth(sim.time + back - c.t0, 0, intro ? 10 : 17), ang = intro ? L(2.5, 1.45, u) : L(.75, .3, u), side = intro ? -1 : 1, D = intro ? R * 2.4 + 70 : R * 2.9 + 90, el = (intro ? L(20, 11, u) : L(14, 8, u)) * 3.14159265358979323846 / 180;
-		const double f = std::cos(ang) * D * std::cos(el), s = std::sin(ang) * D * std::cos(el) * side; Vector3 at(ctr.x + Fw.x * f + Rt.x * s, ctr.y + D * std::sin(el), ctr.z + Fw.z * f + Rt.z * s); at.y = std::max(at.y, azr::sim::terrainHeight(at.x, at.z) + 30);
-		out.fovDeg = 45; const Vector3 to(ctr.x + Fw.x * R * .3, ctr.y, ctr.z + Fw.z * R * .3); if (intro) Look(out, at, to, aspect, L(.3, .16, u), L(.2, .12, u)); else Look(out, at, to, aspect, L(-.26, -.08, u), L(.18, .12, u)); return true;
+		if (!bOn || Name != c.name || T0 != c.t0) { bOn = true; Name = c.name; T0 = c.t0; Fw = Vector3(f.x, 0, f.z); if (Fw.lengthSq() < 1e-6) Fw.set(1, 0, 0); Fw.normalize(); Rt = Vector3(-Fw.z, 0, Fw.x); Now = -1; }
+		const std::vector<Shot>& list = Shots(c.name); if (list.empty()) return false; const double t = std::max(0., sim.time + back - c.t0);
+		int k = 0; while (k + 1 < int(list.size()) && t >= list[k].t1) k++; if (k != Now) { bCut = Now >= 0; Now = k; }
+		const Shot& s = list[k]; const double len = s.t1 - s.t0, x = (t - s.t0) / len; double u = x;
+		if (s.ease > 0) u = x < 1 ? x + (x * x * (3 - 2 * x) - x) * s.ease * .85 : 1 + (x - 1) * (1 - s.ease * .85);      // 兩頭留一點速度，超過 t1 也照同樣的速度接下去
+		const Vector3 lead(p.x + v.x * back, p.y + v.y * back, p.z + v.z * back); const auto put = [&](const Vector3& a, const Vector3& b) { const double r = L(a.x, b.x, u), h = L(a.y, b.y, u), g = L(a.z, b.z, u); return Vector3(lead.x + Rt.x * r + Fw.x * g, lead.y + h, lead.z + Rt.z * r + Fw.z * g); };
+		Vector3 at = put(s.at0, s.at1), to = put(s.to0, s.to1); at.y = std::max(at.y, azr::sim::terrainHeight(at.x, at.z) + 30);
+		const azr::CameraOut home = out; const double w = s.ease > 0 ? std::min(1., std::max(0., u)) : 0; out.fovDeg = s.ease > 0 ? L(s.fov0, s.fov1, w) : Zoom(s, lead, at);
+		const auto sway = [&](double a) { return s.hand * .001 * (std::sin(t * 2.1 + a) + .6 * std::sin(t * 3.7 + a * 2.3) + .35 * std::sin(t * 6.1 + a * 4.1)) * 2; };      // 只看第幾秒，每次都一樣
+		Look(out, at, to, aspect, L(s.sx0, s.sx1, w) + sway(0), L(s.sy0, s.sy1, w) + sway(1.7));
+		// 開場最後 1.6 秒滑進遊戲的追尾視角：交還操控那一格，鏡頭已經在原位
+		if (Name == "intro") if (const double b = Smooth(t, list.back().t1 - 1.8, list.back().t1 - .05); b > 0) { Blend(out, home, b); bHome = b > .97; }
+		return true;
 	}
 
 private:
@@ -53,11 +109,22 @@ private:
 	void Boss(const azr::sim::StingrayDirector& b, const std::string& name, double t0, double now, double back, double aspect, azr::CameraOut& out)
 	{
 		if (!bOn || Name != name || T0 != t0) { bOn = true; Name = name; T0 = t0; Fw = Vector3(b.fwd.x, 0, b.fwd.z); if (Fw.lengthSq() < 1e-6) Fw.set(1, 0, 0); Fw.normalize(); Rt = Vector3(-Fw.z, 0, Fw.x); }
-		const bool anzu = name == "anzu"; const double e = now - t0, u = Smooth(e, 0, anzu ? azr::sim::ANZU_CINE_SEC : 30), ang = anzu ? L(.55, 2.35, u) : .7 + .12 * std::max(0., e - 1.5 * (1 - std::exp(-e / 1.5))), D = anzu ? L(1125, 940, u) : L(850, 650, u);
-		const double el = (anzu ? L(14, 22, u) : L(24, 16, Smooth(e, 0, 60))) * 3.14159265358979323846 / 180, f = std::cos(ang) * D * std::cos(el), s = std::sin(ang) * D * std::cos(el); const Vector3 c(b.pos.x + b.vel.x * back, b.pos.y + b.vel.y * back, b.pos.z + b.vel.z * back);
-		out.fovDeg = 50; const Vector3 at(c.x + Fw.x * f + Rt.x * s, c.y + D * std::sin(el), c.z + Fw.z * f + Rt.z * s);
-		if (anzu) Look(out, at, Vector3(c.x + Fw.x * 120, c.y + 20, c.z + Fw.z * 120), aspect, L(.3, .22, u), L(.24, .3, u)); else Look(out, at, Vector3(c.x, c.y + 30, c.z), aspect, 0, .04);
+		const double e = now - t0, u = Smooth(e, 0, 30), ang = .7 + .12 * std::max(0., e - 1.5 * (1 - std::exp(-e / 1.5))), D = L(850, 650, u);
+		const double el = L(24, 16, Smooth(e, 0, 60)) * 3.14159265358979323846 / 180, f = std::cos(ang) * D * std::cos(el), s = std::sin(ang) * D * std::cos(el); const Vector3 c(b.pos.x + b.vel.x * back, b.pos.y + b.vel.y * back, b.pos.z + b.vel.z * back);
+		out.fovDeg = 50; const Vector3 at(c.x + Fw.x * f + Rt.x * s, c.y + D * std::sin(el), c.z + Fw.z * f + Rt.z * s); Look(out, at, Vector3(c.x, c.y + 30, c.z), aspect, 0, .04);
 	}
-	bool bOn = false; std::string Name; double T0 = 0, R = 0; Vector3 Fw, Rt, Off;
+	/** 衝過鏡頭的那種：遠的時候用長鏡頭，越近越廣。算的是「飛機那個距離的畫面有幾公尺高」，從頭到尾只會變小，所以飛機在畫面上只會越來越大，不會先縮小；60 公尺以內鏡頭不再變，讓它衝過去。照距離算，不照秒數 */
+	static double Zoom(const Shot& s, const Vector3& lead, const Vector3& at)
+	{
+		const auto len = [](const Vector3& a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); }; const double far = len(s.at0), near = std::max(60., len(s.at1)), d = std::sqrt((at.x - lead.x) * (at.x - lead.x) + (at.y - lead.y) * (at.y - lead.y) + (at.z - lead.z) * (at.z - lead.z));
+		const auto tall = [](double m, double fov) { return 2 * m * std::tan(fov * 3.14159265358979323846 / 360); }; const double h0 = tall(far, s.fov0), h1 = tall(near, s.fov1), D = std::min(far, std::max(d, near)), q = far > near * 1.01 ? (far - D) / (far - near) : 1;
+		return 2 * std::atan(h0 * std::pow(h1 / h0, q) / (2 * D)) * 180 / 3.14159265358979323846;
+	}
+	static void Blend(azr::CameraOut& o, const azr::CameraOut& to, double k)
+	{
+		o.pos.x += (to.pos.x - o.pos.x) * k; o.pos.y += (to.pos.y - o.pos.y) * k; o.pos.z += (to.pos.z - o.pos.z) * k; o.fovDeg += (to.fovDeg - o.fovDeg) * k; azr::Q4& a = o.quat; const azr::Q4& b = to.quat;
+		const double g = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0 ? -k : k; a.x = a.x * (1 - k) + b.x * g; a.y = a.y * (1 - k) + b.y * g; a.z = a.z * (1 - k) + b.z * g; a.w = a.w * (1 - k) + b.w * g; const double n = std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z + a.w * a.w); a.x /= n; a.y /= n; a.z /= n; a.w /= n;
+	}
+	bool bOn = false, bCut = false, bHome = false; int Now = -1; std::string Name; double T0 = 0; Vector3 Fw, Rt;
 };
 }  // namespace azrcine

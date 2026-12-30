@@ -139,7 +139,19 @@ void AAzrOceanActor::RebuildOcean()
 		C->CreateMeshSection(0, V, Idx, N, UV, Col, Tg, false); Tiles.Add(C);
 		NV += V.Num() - 2; NT += Idx.Num() / 3;
 	}
+	MakeV2Material();
+	// 舊海面平常不畫，卻一直抓著離岸圖等貼圖 21 MB 顯存：遊戲裡先放掉，真的切回舊海面（OceanV2 0）才載
+	const UWorld* const World = GetWorld();
+	if (MaterialV2 && World && World->IsGameWorld() && GetScalar(NV2, 1.f) > 0.5f) { if (OceanMaterial) OldOcean = OceanMaterial.Get(); OceanMaterial = nullptr; MaterialV1 = nullptr; }
+	else LoadOldOcean();
+	for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, MaterialV1 ? MaterialV1.Get() : static_cast<UMaterialInterface*>(MaterialV2));
+	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：%s、%d 頂點、%d 三角形，分 %d 塊"), M.nx > 0 ? TEXT("格線拉直") : TEXT("外圈一圈圈減半"), NV, NT, Tiles.Num());
+}
+
+void AAzrOceanActor::LoadOldOcean()
+{
 	UMaterialInterface* Mat = OceanMaterial;
+	if (!Mat && !OldOcean.IsNull()) Mat = OldOcean.LoadSynchronous();
 	if (!Mat) Mat = LoadObject<UMaterialInterface>(nullptr, DefaultOceanMaterial);
 	if (!Mat)
 	{
@@ -147,9 +159,6 @@ void AAzrOceanActor::RebuildOcean()
 		Mat = UMaterial::GetDefaultMaterial(MD_Surface);
 	}
 	MaterialV1 = Mat;
-	MakeV2Material();
-	for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Mat);
-	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：%s、%d 頂點、%d 三角形，分 %d 塊"), M.nx > 0 ? TEXT("格線拉直") : TEXT("外圈一圈圈減半"), NV, NT, Tiles.Num());
 }
 
 void AAzrOceanActor::DropIsle()
@@ -298,10 +307,11 @@ void AAzrOceanActor::UpdateV2()
 {
 	if (!WeatherMPC) return;
 	if ((AAzrStage3Actor::Find(GetWorld()) != nullptr) != bStage3Sea) MakeV2Material();      // 進出第三關：換一份材質，貼圖、開關全部重接（在讀取畫面後面）
-	// 1. 換材質（兩個材質讀取時都載入了；換的那一格只換指標）
+	// 1. 換材質（新海面讀取時就在；舊海面是比對用的，切過去那一次才載）
 	const int32 Want = (GetScalar(NV2, 1.f) > 0.5f && MaterialV2) ? 1 : 0;
 	if (Want != AppliedV2)
 	{
+		if (!Want && !MaterialV1) LoadOldOcean();
 		for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Want ? static_cast<UMaterialInterface*>(MaterialV2) : static_cast<UMaterialInterface*>(MaterialV1));
 		AppliedV2 = Want;
 	}
@@ -380,7 +390,7 @@ void AAzrOceanActor::UpdateV2()
 	// 雲影：固定立體雲開著時，海面自己沿太陽方向穿過那片雲算影子（AzrSeaShadow.ush）；舊的雲讀引擎的雲影圖。上層雲只在 azr.TrueSun 開著時才有
 	const auto CVarOn = [](const TCHAR* Name) { const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name); return V && V->GetInt() > 0; };
 	static const IConsoleVariable* HighVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudHigh"));
-	MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadow"), !CVarOn(TEXT("azr.CloudVol")) || !CVarOn(TEXT("azr.SeaVolShadow")) ? 0.f : CVarOn(TEXT("azr.TrueSun")) && HighVar ? 1.f + AzrHighKind() : 1.f);      // 2～4＝上層雲用第 1～3 種中層雲分布
+	MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadow"), !CVarOn(TEXT("azr.CloudVol")) || !CVarOn(TEXT("azr.SeaVolShadow")) ? 0.f : CVarOn(TEXT("azr.TrueSun")) && HighVar ? 1.f + FMath::Clamp(HighVar->GetInt(), 0, 3) : 1.f);      // 2～4＝上層雲用第 1～3 種中層雲分布
 	if (const AAzrWeatherDirector* D = AAzrWeatherDirector::Find(GetWorld()))
 	{
 		// 太陽下山後換月亮：引擎不會把月光上的雲影套到水面，海面自己查同一張雲影圖，把影子裡的月光倒影收掉

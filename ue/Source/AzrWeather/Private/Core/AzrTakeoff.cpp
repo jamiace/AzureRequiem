@@ -116,7 +116,7 @@ std::string TakeoffTemplate()
     "改完存檔，回遊戲按 START 或「重新開始」就會用新的。",
     "時間：24 小時制，例如 15:48。",
     "時間流速：0＝固定不動，1＝跟真實一樣，8＝快 8 倍。最多 720（5 秒一小時）。",
-    "天氣：自動、晴天、超級好天氣、雲海、陰雨，選一個。自動＝白天晴天，清晨、傍晚、夜裡雲海。超級好天氣只有白天看得出來。",
+    "天氣：自動、晴天、超級好天氣、雲海，選一個。自動＝白天晴天，清晨、傍晚、夜裡雲海。超級好天氣只有白天看得出來。",
     "朝向：東、南、西、北、東北…，或 0～360（0＝北、90＝東）。",
     "位置從島中心算起，單位公里。往南寫負的往北，往西寫負的往東。都寫 0 就在島的正上方。",
     "想回到預設：把這個檔刪掉，遊戲會重新做一份。"
@@ -151,8 +151,8 @@ Takeoff ReadTakeoff(const std::string& text, std::vector<std::string>& notes)
 		else if (k == "天氣")
 		{
 			sky = true; const std::string s = Plain(v);
-			if (s == "自動") t.sky = TakeoffSky::Auto; else if (s == "晴天" || s == "晴") t.sky = TakeoffSky::Fair; else if (s == "超級好天氣") t.sky = TakeoffSky::Super; else if (s == "雲海") t.sky = TakeoffSky::Sea; else if (s == "陰雨") t.sky = TakeoffSky::Storm;
-			else Bad(k, v, "自動（可以選：自動、晴天、超級好天氣、雲海、陰雨）");
+			if (s == "自動") t.sky = TakeoffSky::Auto; else if (s == "晴天" || s == "晴") t.sky = TakeoffSky::Fair; else if (s == "超級好天氣") t.sky = TakeoffSky::Super; else if (s == "雲海") t.sky = TakeoffSky::Sea;
+			else Bad(k, v, "自動（可以選：自動、晴天、超級好天氣、雲海）");
 		}
 		else if (k == "高度")
 		{

@@ -3,6 +3,7 @@
 #include "../../ue/Source/AzureRequiem/Sim/AzrAIController.h"
 #include "../../ue/Source/AzureRequiem/Sim/AzrDestruct.h"
 #include "../../ue/Source/AzureRequiem/Sim/AzrM3Geo.h"
+#include "../../ue/Source/AzureRequiem/Sim/AzrPortals.h"
 #include "../../ue/Source/AzureRequiem/Sim/AzrSim.h"
 #include "../../ue/Source/AzureRequiem/Sim/AzrTerrain.h"
 #include <algorithm>
@@ -68,6 +69,14 @@ int main(int argc, char** argv) {
         near(q[8], groundDanger({ x, y, z }, { q[3].asNumber(), q[4].asNumber(), q[5].asNumber() }) ? 1 : 0, 0, W + "拉起警告"); near(q[9], std::max(-1e9, m3CenterTop(x, z, 37)), 1e-6, W + "會議中心高");
       }
       std::printf("隧道、會議中心、地面警告：%zu 點，不符 %d\n", L.size(), g_fail); g_bad += g_fail; g_fail = 0; continue;
+    }
+    if (g["grade"].size()) {      // 觀音山隧道洞口的山坡
+      const Value& L = g["grade"];
+      for (size_t k = 0; k < L.size(); k++) {
+        const Value& q = L[k]; const std::string W = "洞口第 " + std::to_string(k) + " 點 ";
+        near(q[3], portalGrade(q[0].asNumber(), q[1].asNumber(), q[2].asNumber()), 1e-6, W + "山坡高"); near(q[5], portalArch(q[4].asNumber()), 1e-9, W + "拱高"); near(q[9], abovePortal(int(q[6].asNumber()), q[7].asNumber(), 5000, q[8].asNumber()), 1e-6, W + "坡面");
+      }
+      std::printf("洞口的山坡、圓拱：%zu 點，不符 %d\n", L.size(), g_fail); g_bad += g_fail; g_fail = 0; continue;
     }
     if (g["case"].size()) {
       c = g["case"]; i = 0; cases++; skip = false; pend.clear();

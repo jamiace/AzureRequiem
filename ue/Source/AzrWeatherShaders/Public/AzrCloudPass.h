@@ -22,8 +22,6 @@ struct FAzrCloudPassInput
 	FVector2D WindM = FVector2D::ZeroVector;      // X＝北、Y＝東（m），同 MPC 的 CloudWindOffsetXM、YM
 	float FarNight = 0.f;      // 夜裡幾成：太陽 −4 度 0、−9 度 1
 	float SunEl = 45.f;      // 太陽多高（度；夜裡是負的）：圈雲什麼時候用（azr.CloudRing）
-	float StormAir = 0.f;      // 陰雨：上層雲底下的空氣少掉幾成光（0＝不是陰雨）
-	FVector3f StormFog = FVector3f::ZeroVector;      // 陰雨：遠處化進去的那片灰（nits）
 	FVector3f SunDir = FVector3f(0, 0, 1);      // 往主要光源的方向（東、北、高），同 MPC_AzrTrueSun 的 LimbDir
 	float High = 1.f;      // 上層雲：0＝沒有、1～3＝中層雲哪一種分布
 	FVector4f Sky[6];      // 上、下、＋U、−U、−V、＋V

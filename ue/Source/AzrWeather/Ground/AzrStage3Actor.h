@@ -23,7 +23,7 @@ struct FAzrStage3Item
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TObjectPtr<UStaticMesh> Mesh;
 	/** 塊的中心（UE 世界座標，公分） */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") FVector LocationCm = FVector::ZeroVector;
-	/** G 地面、B 建築、V 高架和橋、U 隧道、F 港口、L 吊車燈、R 街道、K 街道的橋、W 內陸水面 */
+	/** G 地面、B 建築、V 高架和橋、U 隧道、F 港口、L 吊車燈、R 街道、K 街道的橋、W 內陸水面、A 機場、S 運動場 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") FName Kind;
 	/** 多遠以外不畫（公分）；0＝一直畫 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") float CullCm = 0.f;
@@ -102,8 +102,19 @@ public:
 	FVector4 GetShoreBoxCm() const { return ShoreBoxCm; }
 
 	virtual void Tick(float DeltaSeconds) override;
+	/** 在隧道裡離近的洞口幾公尺（不在隧道裡是負的）；隧道的資料在遊戲那一邊，由它給 */
+	static double (*TunnelDepth)(const FVector& Cm);
+	/** 這一點附近的隧道：O＝中心線上最近的點（路面，cm）、A＝（方向北、東, 沿隧道幾公尺, 全長）、B＝（兩端露天段, 夜裡幾成, 1）；不在隧道附近回傳 false */
+	static bool (*TunnelAxis)(const FVector& Cm, FVector& O, FVector4f& A, FVector4f& B);
+	/** 眼睛在隧道深處適應暗處，曝光乘幾倍（網頁版 tunnelAdapt.ts：最多 3.2，1.2 秒升、0.8 秒降；夜裡幾乎不變）。天氣導演乘進曝光；隧道燈在畫面上不變，洞口外會過曝 */
+	static float EyeGain;
+	/** 隧道的燈看起來剩幾成（眼睛還沒適應暗處時是暗的）：牆面和機身共用 */
+	static float EyeLit;
 protected:
+	/** 眼睛進到隧道裡幾成（0 外面、1 裡面） */
+	float EyeSeen = 0.f;
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Why) override;
 private:
 	/** 高度格：索引 j*NN+i，i 沿北、j 沿東；高度 0.1 m、到岸線的距離 m（水上為正） */
 	struct FGrid
@@ -140,6 +151,8 @@ private:
 	/** 走遠的塊拆下來的元件，下一塊再用 */
 	UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> TreePool;
 	bool bTreesFirst = true;
+	int32 PoolWas = -1; float PoolWait = 0.f;      // 貼圖池原本多大；幾秒後再算一次
+	void FitPhotoPool();
 	void LoadTrees();
 	/** 每格最多建一塊；bAll＝讀取時一次建完 */
 	void UpdateTrees(const FVector& EyeCm, bool bAll);

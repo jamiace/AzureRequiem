@@ -7,9 +7,7 @@
 
 namespace azrw {
 
-inline constexpr int kStormSky = 2;      // 第二關的陰雨是第幾份天空（ue/docs/storm-sky.md）
-
-enum class TakeoffSky { Auto, Fair, Super, Sea, Storm };      // 自動、晴天、超級好天氣、雲海、陰雨
+enum class TakeoffSky { Auto, Fair, Super, Sea };      // 自動、晴天、超級好天氣、雲海
 
 /** 預設值＝沒有這個檔以前的起飛點、時刻、流速 */
 struct Takeoff

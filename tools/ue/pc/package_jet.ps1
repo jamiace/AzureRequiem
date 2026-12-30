@@ -32,7 +32,7 @@ $Loose = @(@($Islands, "Content\AzrWeather\Ground\islands.bin"), @("$C\Ground\ro
 $Loose += ,@((Join-Path (Split-Path $Islands) "islands_soft_d02.bin"), "Content\AzrWeather\Ground\islands_soft_d02.bin")
 foreach ($I in @(1..6 | ForEach-Object { "D01_$_" }) + @(0..5 | ForEach-Object { "D02_$_" })) { if (!(Test-Path "$C\Ground\Rock\SM_AzrRock_${I}_00.uasset")) { throw "少了島 $I 的岩面" }; $Loose += ,@("$C\Ground\rock_height_$I.bin", "Content\AzrWeather\Ground\rock_height_$I.bin") }
 # 第三關的高度、屋頂、結構物、樹、路燈（AzrStage3Actor、AzrStage3Detail 用路徑讀）：DefaultGame.ini 整個 Stage3Data 資料夾一起帶，這裡逐個確認有
-foreach ($B in "height", "height_far", "roofs", "solid", "trees", "lamps") { $F = "$C\Stage3Data\stage3_$B.bin"; if (!(Test-Path $F) -or (Get-Item $F).Length -lt 1000) { throw "少了第三關的 stage3_$B.bin" } }
+foreach ($B in "height", "height_far", "roofs", "solid", "trees", "lamps", "street_lamps") { $F = "$C\Stage3Data\stage3_$B.bin"; if (!(Test-Path $F) -or (Get-Item $F).Length -lt 1000) { throw "少了第三關的 stage3_$B.bin" } }
 foreach ($F in @($Proj, "$C\Maps\WeatherLab.umap") + @($Loose | ForEach-Object { $_[0] })) { if (!(Test-Path $F)) { throw "少了 $F" } }
 # DefaultGame.ini 說一定要帶的資料夾，少了打包工具只提醒、不會停（0.60.2 以前因此沒有聲音和配樂），所以先查
 foreach ($L in Select-String -Path "$Wt\ue\Config\DefaultGame.ini" -Pattern '^\+DirectoriesToAlways(Cook|StageAsUFS)=\(Path="(/Game/)?AzrWeather/([^"]+)"\)') { $N = $L.Matches[0].Groups[3].Value; if (!(Get-ChildItem "$C\$N" -File -Recurse -ErrorAction SilentlyContinue)) { throw "少了 $N 資料夾或裡面是空的，不打包" } }
