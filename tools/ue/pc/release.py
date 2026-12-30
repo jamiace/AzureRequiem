@@ -141,7 +141,12 @@ def gate(kind):
     wr = A[3]; idle(); dst = os.path.join(OUT, VER); root, man, tmp = os.path.join(dst, "Windows"), os.path.join(dst, "download", "manifest.json"), os.path.join(TEST, kind); os.makedirs(tmp, exist_ok=True)
     p = os.path.join(dst, kind + ".json"); pack = fr.man_sha(man); was = fr.failed(p, kind, pack)
     with open(p, "w", encoding="utf-8") as f: json.dump({"kind": kind, "manifest_sha256": pack, "error": "跑到一半，檢查程式自己被停掉", "failed_before": was}, f, ensure_ascii=False)      # 先寫，中途被停掉也留得下
-    if kind == "first": rec = fr.first(lambda exe, *a: Game(root, *a, exe=exe, full=True), man, root, tmp, say, others=busy); rec["pc_free"] = O.get("pc-free", ""); say("貼在下載連結旁：" + fr.line(rec)); fr.near(rec) and say(fr.near(rec)); say("上限還沒定，要拿給協調者看：" + "；".join(fr.undecided(rec)))
+    if kind != "nuke":      # 先花一兩分鐘確認都量得到，不要跑完半小時才發現。過了才開始
+        u = ctypes.windll.user32; q0, t0 = quiet_sec(u), time.time(); time.sleep(3); q1 = quiet_sec(u); no = [] if abs(q1 - q0 - (time.time() - t0)) < 1 else ["滑鼠鍵盤多久沒動算不出來（%.1f 秒變 %.1f 秒），或他剛好回來" % (q0, q1)]
+        no = no or fr.probe(lambda exe, *a: Game(root, *a, exe=exe, full=True), root, tmp, Smi, say)
+        if no: json.dump({"kind": kind, "manifest_sha256": pack, "error": "試量沒過，沒有開始：" + "；".join(no), "failed_before": was}, open(p, "w", encoding="utf-8"), ensure_ascii=False); say("試量沒過，沒有開始正式量：\n  " + "\n  ".join(no)); sys.exit(2)
+        say("試量過了：畫面大小、比例、溫度、煞車、顯示記憶體都讀得到")
+    if kind == "first": rec = fr.first(lambda exe, *a: Game(root, *a, exe=exe, full=True), man, root, tmp, say, others=busy, watch=Smi); rec["pc_free"] = O.get("pc-free", ""); say(fr.warm_line(rec)); say("貼在下載連結旁：" + fr.line(rec)); fr.near(rec) and say(fr.near(rec)); say("上限還沒定，要拿給協調者看：" + "；".join(fr.undecided(rec)))
     elif kind == "heat":
         rec = fr.heat(lambda exe, *a: Game(root, *a, exe=exe, full=True), man, root, tmp, Smi, say, others=busy); rec["pc_free"] = O.get("pc-free", ""); say(fr.heat_line(rec, pack))
     else:
