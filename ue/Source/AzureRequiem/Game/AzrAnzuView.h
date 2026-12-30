@@ -19,6 +19,8 @@ public:
 	bool Stock(bool bWant);
 	void Reset();
 	void Event(const azr::sim::SimEvent& E, azr::sim::Sim& Sim);
+	/** ANZU 解體的那顆大火球由這裡自己畫（Sinking 的 Blast），AzrCombat 不要再畫廣域爆炸彈的火球 */
+	bool OwnsBlast(const azr::sim::SimEvent& E, const azr::sim::Sim& Sim) const;
 	/** Back：畫的時刻比最後一步早幾秒（0 或負的）；Dt：這一格幾秒，暫停是 0 */
 	void Draw(azr::sim::Sim& Sim, double Back, double Dt, const FVector& EyeM, double White);
 	void Warm(const FVector& EyeCm, const FVector& Ahead, double White) { if (Body.IsValid()) Body->Warm(EyeCm, Ahead, White); }
@@ -42,7 +44,8 @@ private:
 	TWeakObjectPtr<UWorld> Home; TWeakObjectPtr<UTextureRenderTargetCube> Sky; TArray<TStrongObjectPtr<UMaterialInterface>> Keep;
 	TMap<int32, double> Lit;      // 每具引擎點著幾成：修好的那一刻慢慢點燃，不是一格就全亮
 	TArray<int32> Variant; TArray<double> Burnt; TMap<int32, FVector> Last; TArray<FBit> Bits;
-	double Open = -1, Sweep = 1, Rush = 0; TArray<FAnzuLook::FLaser> Shots; TMap<const void*, double> Hits;      // 現形；雷射收掉的那一下
+	double Open = -1, Sweep = 1, Rush = 0; TArray<FAnzuLook::FLaser> Shots; TMap<const void*, double> Hits; struct FBeamOn { FAnzuLook::FLaser Beam; double Born; }; TMap<const void*, FBeamOn> Live;      // 現形；雷射收掉的那一下、正在照的那幾道
+	struct FLater { double At; FVector O; double Size; }; TArray<FLater> Later; bool bBoomed = false;      // 墜海大爆炸：排在後面的幾團
 	double Char = 0, Charge = 0, Glow = 0, FlameK = 0, SmokeFade = 1, RepAcc = 0, ChgAcc = 0, SinkAcc = 0, TrailAcc = 0, BitAcc = 0, BurnAcc = 0, BurnSmoke = 0, BurnMp = 0, LocalAcc = 0; bool bSmokeHid = false;
 	struct { bool bOn = false; FVector From, Dir; double FireAt = 0, EndAt = -1; } Shot; double LastTime = 0;
 };

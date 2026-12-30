@@ -441,7 +441,7 @@ void FAzrCombat::Events()
 		else if (T == "rail") { if (Boom.IsValid() && E.dir) Boom->Sim.RailShot(P(*E.pos), P(*E.dir)); if (E.owner == Me) { Shake->Pulse(.055, .075, .16, false, Now); Cam->AddShake(.045); } }
 		else if (T == "laserStart") { if (E.owner == Me) Shake->Pulse(.08, .12, .2, false, Now); }
 		else if (T == "nuke") { if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->AddCloudNuke(D(*E.pos) * 100); }
-		else if (T == "explosion" && E.mpbm) { if (Boom.IsValid()) Boom->Sim.Mpbm(P(*E.pos), *E.mpbm); if (const double Far = FVector::Dist(D(*E.pos), Eye); Far < 2500) { Cam->AddShake(1.2 * (1 - Far / 2500)); const double Q = 1 - Far / 2500; Shake->Pulse(.6 * Q, .8 * Q, .42, false, Now); } }
+		else if (T == "explosion" && E.mpbm) { if (Boom.IsValid() && !Anzu.OwnsBlast(E, *Sim)) Boom->Sim.Mpbm(P(*E.pos), *E.mpbm); if (const double Far = FVector::Dist(D(*E.pos), Eye); Far < 2500) { Cam->AddShake(1.2 * (1 - Far / 2500)); const double Q = 1 - Far / 2500; Shake->Pulse(.6 * Q, .8 * Q, .42, false, Now); } }
 		else if (T == "explosion" && E.blue) { if (Boom.IsValid()) Boom->Sim.ExplosionBlue(P(*E.pos), E.size.value_or(1)); if (const double Far = FVector::Dist(D(*E.pos), Eye); Far < 4000) Cam->AddShake(1.4 * (1 - Far / 4000)); }
 		else if (T == "s2beam") { if (E.phase == "fire") if (const double Far = FVector::Dist(D(*E.origin), Eye); Far < 20000) { Cam->AddShake(.5 * (1 - Far / 20000)); Shake->Pulse(.4, .6, .5, false, Now); } }
 		else if (T == "s2beamHit") BeamHit(E);
