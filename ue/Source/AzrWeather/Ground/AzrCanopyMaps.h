@@ -12,9 +12,9 @@ inline void AzrCanopyCell(uint8_t* C, double Fx, double Fy, double Turn, int Kin
   C[3] = uint8_t(1 + Kind * 50 + int(std::min(49.0, std::max(0.0, (Scale - 0.50) / 0.85 * 49.0 + 0.5))));
 }
 /** 「這一帶蓋住幾成」：R＝樹冠蓋住的比例、G＝附近最高的樹／18 m（0＝附近沒有樹，著色器整段跳過）、B＝林冠一叢叢的深淺（遠處用，再遠 mip 自己平均掉）。回傳每邊幾格 */
-inline int AzrCanopyMaps(const std::vector<uint8_t>& Cells, int N, std::vector<uint8_t>& Out) {
+inline int AzrCanopyMaps(const std::vector<uint8_t>& Cells, int N, std::vector<uint8_t>& Out, int M = 2048) {
   static const double Cover[5] = {0.189, 0.270, 0.116, 0.090, 0.191}, High[5] = {11.2, 13.0, 14.0, 3.1, 15.2};      // canopy_bake.py 印出來的（40 m 見方的比例、最高）
-  const int M = 2048; const double S = double(M) / N; std::vector<float> A(size_t(M) * M, 0.f), H(size_t(M) * M, 0.f);
+  const double S = double(M) / N; std::vector<float> A(size_t(M) * M, 0.f), H(size_t(M) * M, 0.f);
   for (int J = 0; J < N; J++) for (int I = 0; I < N; I++) {
     const uint8_t* C = &Cells[(size_t(J) * N + I) * 4]; if (!C[3]) continue;
     const int K = (C[3] - 1) / 50; const double Sc = 0.50 + 0.85 * ((C[3] - 1) % 50) / 49.0, X = (I + C[0] / 255.0) * S, Y = (J + C[1] / 255.0) * S;

@@ -8,6 +8,7 @@
 #include "../../../ue/Source/AzureRequiem/Sim/AzrRadio.h"
 #include "../../../ue/Source/AzureRequiem/Sim/AzrSim.h"
 #include "../../../ue/Source/AzureRequiem/Sim/AzrTerrain.h"
+#include <deque>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -52,11 +53,11 @@ struct Play {
 
   void Start(const std::string& map, const std::string& diff, uint32_t seed) {
     MissionRoster r = defaultRoster(); r.settings.story = true; r.settings.mission = map; r.settings.difficulty = diff; r.allies[0].aircraft = "F-14";
-    if (map == "D02") { r.settings.altitude = jsRound(15000 * 0.3048); r.waves = mission2Waves(); }
+    if (map == "D02") { r.settings.altitude = jsRound(20000 * 0.3048); r.waves = mission2Waves(); }
     if (map == "D03") { r.settings.d03Mission = true; r.settings.groundDefenses = true; }
     if (radio) radio->reset(); radio.reset(); voice.now.reset();      // 照遊戲的順序：先清無線電，再換 Sim
     if (map == "D03") { sim.reset(); setTerrainMap("D03"); ResetCity(); }
-    azr3::Random::seed(seed); sim = std::make_unique<Sim>(r); sim->empLate = true; azr3::Random::seed(seed + 1000);
+    azr3::Random::seed(seed); sim = std::make_unique<Sim>(r); sim->empLate = true; if (sim->m3) sim->m3->keepAbove = !std::getenv("AZR_WEB");      /* 遊戲裡 Hastur 不鑽地；AZR_WEB=1＝照網頁版 */ azr3::Random::seed(seed + 1000);
     radio = std::make_unique<Radio>(RadioSettings()); voice.R = this; radio->audio = &voice; last = 0; digest = 1469598103934665603ull;
   }
   std::string subtitle; double subAt = 0; int subs = 0; std::string fileWas; std::string cineWas; double cineAt = 0; int wrongFrames = 0;
@@ -90,8 +91,29 @@ struct Play {
     if (nm != cineWas) { if (!cineWas.empty()) Log("演出結束", cineWas + " 共 " + f1(T - cineAt) + " 秒"); if (!nm.empty()) { Log("演出開始", nm); cineAt = T; bool any = false; for (auto* a : cn->target) any |= a->active(); if (!any && !sim->s2) Bad("演出沒有對象", nm); } cineWas = nm; last = T; }
     if (!nm.empty() && T - cineAt > 60) Bad("演出超過 60 秒還沒結束", nm);
   }
+  /** AZR_EXT=1：照 Unreal 的做法，玩家先在外面飛一步再走 Sim（AAzrJetPawn::SimOnce），看順序不同會不會改變勝負 */
+  azr::AircraftState ext;
+  void Outside(double dt) {
+    static const bool on = std::getenv("AZR_EXT") != nullptr; if (!on) return; Aircraft& p = *sim->player; if (!p.active()) { sim->flyPlayer = nullptr; return; }
+    p.state.toCore(ext); azr::StepFlight(ext, toFlightDef(*p.def), flightCommon(), HARD_CEILING_FT, p.input, dt); sim->flyPlayer = [this](Aircraft& a, double) { a.state.fromCore(ext); };
+  }
+  /** 匿蹤機的框什麼時候消失：網頁版寫在抬頭顯示裡（CombatHUD.ts:918，Unreal 在 AzrCombatHudCore.cpp Targets），代飛看不見就會換目標。這裡沒有鏡頭，用機頭方向當畫面中央、視角 60 度估 */
+  void HudHides() {
+    const Aircraft& pl = *sim->player; const Vector3 &f = pl.state.fwd, &u = pl.state.up; Vector3 r; r.crossVectors(f, u); const double K = std::tan(3.141592653589793 / 6) / 540;
+    for (Aircraft* a : sim->aircraft) {
+      if (!a->active() || !sim->isStealth(*a)) { a->hidden = false; continue; }
+      Vector3 d; d.copy(a->pos()).sub(pl.pos()); const double z = d.dot(f), x = d.dot(r), y = d.dot(u); const bool in = z > 0 && std::fabs(x) < 226 * K * z && y < 196 * K * z && y > -186 * K * z;
+      a->hidden = a->cloakT > 0 && (!in || a->plasma);
+    }
+  }
+  /** follow：第三關追擊到出隧道，把玩家放在 Hastur 2 秒前的位置和方向（代飛鑽不過隧道），出來後交還代飛 */
+  bool follow = false; std::deque<FlightState> trail;
+  void Follow() {
+    auto* m = follow ? sim->m3.get() : nullptr; if (!m || !m->hastur || (m->phase != "chase" && m->phase != "tunnel")) return;
+    trail.push_back(m->hastur->state); if (trail.size() < 120) return; FlightState& p = sim->player->state; p.pos.copy(trail.front().pos); p.quat = trail.front().quat; p.fwd = trail.front().fwd; p.up = trail.front().up; p.right = trail.front().right; p.vel = trail.front().vel; p.speed = trail.front().speed; trail.pop_front();
+  }
   bool Step(double dt) {      // false＝這場結束
-    radio->emp = sim->nukeInterference(*sim->player); radio->update(dt, *sim); sim->step(dt);
+    radio->emp = sim->nukeInterference(*sim->player); radio->update(dt, *sim); Follow(); Outside(dt); HudHides(); sim->step(dt);
     if (voice.now && sim->time >= voice.now->at) { const auto fn = std::move(voice.now->f); voice.now.reset(); if (fn) fn(); }
     for (size_t i = 0; i < sim->events.size(); i++) {
       const SimEvent e = sim->events[i]; radio->onEvent(e, *sim); const std::string& t = e.type;
@@ -125,7 +147,7 @@ int main(int n, char** v) {
     Play R; const uint32_t seed = s0 + uint32_t(k);
     try {
       if (mode == "restart") { R.Start(map, diff, seed + 5000); R.sim->player->ai = std::make_unique<AIController>(R.sim->player, R.sim.get(), 0, true); while (R.sim->time < 90) R.Step(1. / 60); R.bad.clear(); R.log.clear(); R.seen.clear(); R.subtitle.clear(); R.cineWas.clear(); R.endIdle = R.banner = -1; }
-      R.Start(map, diff, seed); if (mode == "god" || mode == "city" || mode == "final" || mode == "strong") R.sim->cheats.noDamage = true; if (mode == "strong" || mode == "final") { auto& C = R.sim->cheats; C.infMissiles = C.noMslCooldown = true; C.lockMul = 3; } if (mode == "win" || mode == "restart" || mode == "god" || mode == "city" || mode == "final" || mode == "strong") { R.sim->player->ai = std::make_unique<AIController>(R.sim->player, R.sim.get(), 0, true); }
+      R.Start(map, diff, seed); R.follow = mode == "follow"; R.trail.clear(); if (mode == "god" || mode == "city" || mode == "final" || mode == "strong" || mode == "follow") R.sim->cheats.noDamage = true; if (mode == "strong" || mode == "final") { auto& C = R.sim->cheats; C.infMissiles = C.noMslCooldown = true; C.lockMul = 3; } if (mode == "win" || mode == "restart" || mode == "god" || mode == "city" || mode == "final" || mode == "strong" || mode == "follow") { R.sim->player->ai = std::make_unique<AIController>(R.sim->player, R.sim.get(), 0, true); }
       bool jumped = false;
       while (R.sim->time < maxMin * 60) {
         if ((mode == "city" || mode == "final") && R.sim->m3 && R.sim->time > 150 && !jumped) { jumped = true; R.sim->m3->debugPhase(mode); }      // 代飛鑽不過隧道，跳到城市段看後面
