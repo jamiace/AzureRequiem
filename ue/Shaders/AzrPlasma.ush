@@ -133,7 +133,7 @@ float3 AzrPl_Halo(float3 Ro, float3 Rd, float Tmax, float R, float K)
 //   顏色的規矩：淡的地方是很飽和的藍、而且擋掉背景（白雲前面才看得到），濃的地方才變成白（藍天前面才看得到）
 float4 AzrPl_Big(float D, float Gain)
 {
-	const float a = 1.0 - exp(-D * 1.9), m = smoothstep(0.35, 1.6, D), h = smoothstep(1.6, 4.0, D); const float3 k = lerp(lerp(float3(0.0, 0.055, 0.62), float3(0.03, 0.40, 1.5), m), float3(1.6, 1.9, 2.2), h);
+	const float a = 1.0 - exp(-D * 1.9), m = smoothstep(0.7, 2.2, D), h = smoothstep(2.3, 4.4, D); const float3 k = lerp(lerp(float3(0.0, 0.020, 0.34), float3(0.0, 0.13, 1.10), m), float3(0.62, 1.45, 2.5), h);      // 抬頭顯示底下蓋著兩成黑，白的光最多跟白雲一樣亮，所以大片要靠飽和的藍，白只留芯
 	return float4(k * (a * Gain * 0.5), a * 0.95);
 }
 float4 AzrPl_Over(float4 A, float4 B) { const float k = 1.0 - A.w; return float4(A.x + B.x * k, A.y + B.y * k, A.z + B.z * k, A.w + B.w * k); }
@@ -144,7 +144,7 @@ float2 AzrPl_Seg(float3 Ro, float3 Rd, float Tmax, float3 A, float3 B)
 	const float3 q = w + u * k - Rd * t; return float2(sqrt(dot(q, q)), k);
 }
 // 一條發光的線：芯至少一個多像素寬，外面一圈藍
-float AzrPl_Line(float D, float W, float Px) { const float c = W + Px * 1.15, g = c * 3.6 + 0.25; return 4.2 * exp(-D * D / (c * c)) + 0.55 * exp(-D * D / (g * g)); }
+float AzrPl_Line(float D, float W, float Px) { const float c = W + Px * 1.5, g = c * 3.8 + 0.3; return 4.6 * exp(-D * D / (c * c)) + 0.95 * exp(-D * D / (g * g)); }
 // 貼身一層：整架飛機外面包一圈跟著外形走的光，遠看至少好幾個像素。用機身幾個部位的長條湊出外形（機身、主翼、尾翼），不是一顆球
 float AzrPl_Aura(float3 Ro, float3 Rd, float Tmax, float R)
 {
@@ -156,7 +156,7 @@ float AzrPl_Aura(float3 Ro, float3 Rd, float Tmax, float R)
 // 外面一大圈藍光：遠看至少三、四十個像素，白雲前面靠它把雲壓藍，藍天前面靠它發亮
 float4 AzrPl_Glow(float3 Ro, float3 Rd, float Tmax, float Px, float K)
 {
-	const float d = AzrPl_Seg(Ro, Rd, Tmax, float3(7.0, 0.0, 0.2), float3(-9.0, 0.0, 0.2)).x, R = 13.0 + Px * 36.0, u = saturate(1.0 - d / R), g = u * u * (0.35 + 0.65 * u * u) * K; return float4(float3(0.01, 0.20, 1.0) * g, saturate(0.62 * g));
+	const float d = AzrPl_Seg(Ro, Rd, Tmax, float3(7.0, 0.0, 0.2), float3(-9.0, 0.0, 0.2)).x, R = 13.0 + Px * 36.0, u = saturate(1.0 - d / R), g = u * u * (3.0 - 2.0 * u) * (0.55 + 0.35 * u) * K; return float4(float3(0.0, 0.085, 1.35) * g, saturate(0.92 * g));
 }
 // 1 電漿彗尾：兩道離子尾跡從機尾拖出去四百公尺，往後變寬、變淡、起毛邊，跟著航跡彎
 static const float AZRPL_LEN = 420.0;
@@ -235,7 +235,7 @@ float4 AzrPl_Lit(float3 P, float3 Rd, float Px, AzrPlasma S AZRPL_ARGS)
 	const float h = 0.22; const float3 q = float3(AzrPl_At(P + float3(h, 0.0, 0.0) AZRPL_PASS).x - AzrPl_At(P - float3(h, 0.0, 0.0) AZRPL_PASS).x, AzrPl_At(P + float3(0.0, h, 0.0) AZRPL_PASS).x - AzrPl_At(P - float3(0.0, h, 0.0) AZRPL_PASS).x, AzrPl_At(P + float3(0.0, 0.0, h) AZRPL_PASS).x - AzrPl_At(P - float3(0.0, 0.0, h) AZRPL_PASS).x);
 	const float fr = 1.0 - saturate(abs(dot(q, Rd)) / max(sqrt(dot(q, q)), 1e-3)), hot = saturate(max(g.x, g.y)), far_ = saturate(Px * 3.0);      // 邊緣最白；遠看整架接近白，和外面那圈藍分得開
 	const float e = (0.42 + 0.9 * smoothstep(0.40, 0.66, n.x) * (0.5 + v.y) + 1.1 * fr * fr + 1.2 * hot + 0.9 * far_) * pw.x + 1.8 * pw.y + 2.2 * AzrPl_Arc(P, S, Px AZRPL_PASS);
-	const float3 k = lerp(lerp(float3(0.02, 0.20, 0.80), float3(0.22, 0.62, 1.15), smoothstep(0.3, 1.0, e)), float3(1.15, 1.30, 1.45), smoothstep(1.0, 2.2, e)); return float4(k * (S.Gain * 0.55 * pw.x), 0.95 * pw.x);
+	const float3 k = lerp(lerp(float3(0.02, 0.20, 0.80), float3(0.22, 0.62, 1.15), smoothstep(0.3, 1.0, e)), float3(0.75, 1.30, 1.90), smoothstep(1.0, 2.2, e)); return float4(k * (S.Gain * 0.55 * pw.x), 0.95 * pw.x);
 }
 // 對照用：網頁版的樣子（GameView.ts ensurePlasma、stepPlasma）：機身整片金，外面一層往外推的殼，加上去不擋背景
 float4 AzrPl_Web(float3 Ro, float3 Rd, float T0, float T1, bool Hit, AzrPlasma S AZRPL_ARGS)
@@ -254,11 +254,11 @@ float4 AzrPl_Box(float3 Ro, float3 Rd, float Tscene, float Px, float Keep, float
 	const float3 inv = float3(1.0 / (abs(Rd.x) < 1e-5 ? 1e-5 : Rd.x), 1.0 / (abs(Rd.y) < 1e-5 ? 1e-5 : Rd.y), 1.0 / (abs(Rd.z) < 1e-5 ? 1e-5 : Rd.z));
 	const float ax = (-14.0 - Ro.x) * inv.x, bx = (12.5 - Ro.x) * inv.x, ay = (-10.6 - Ro.y) * inv.y, by = (10.6 - Ro.y) * inv.y, az = (-5.0 - Ro.z) * inv.z, bz = (5.9 - Ro.z) * inv.z;
 	const float t0 = max(max(min(ax, bx), min(ay, by)), max(min(az, bz), 0.0)), t1 = min(min(max(ax, bx), max(ay, by)), max(az, bz)), foot = AZRPL_FOOT(Ro + Rd * min(Tscene, 1e5), Px); const bool in_ = t0 < min(t1, Tscene), hit = in_ && Tscene <= t1; float4 c = float4(0.0, 0.0, 0.0, 0.0);
-	if (S.Mode > 8.5) { if (in_) c = AzrPl_Web(Ro, Rd, t0, min(t1, Tscene), hit, S AZRPL_PASS); return float4(float3(c.x, c.y, c.z) * (S.Gain * 0.4), c.w) * Keep; }
+	if (S.Mode > 8.5) { if (in_) c = AzrPl_Web(Ro, Rd, t0, min(t1, Tscene), hit, S AZRPL_PASS); return float4(float3(c.x, c.y, c.z) * (S.Gain * 0.09), c.w) * Keep; }
 	// 視線碰到的是機身：先畫發亮的機身，再把前面的光疊上去
 	float4 skin = float4(0.0, 0.0, 0.0, 0.0); if (hit) { const float3 p = Ro + Rd * Tscene; const float on = saturate(1.6 - AzrPl_At(p AZRPL_PASS).x * 5.0); if (on > 0.0) skin = AzrPl_Lit(p, Rd, foot, S AZRPL_PASS) * on; }
 	const float body = smoothstep(9.0, -9.0, S.Front) * S.On, live = body * (1.0 - S.Gone), burst = 1.0 + 1.6 * S.Burn * body;      // 剛點燃時整架閃一下
 	const float shake = 0.88 + 0.12 * sin(S.T * 41.0) * sin(S.T * 23.0); float big = AzrPl_Aura(Ro, Rd, Tscene + 1.0, 2.4 + Px * 5.0) * (S.Mode < 1.5 ? 1.25 : 1.05) * (skin.w > 0.0 ? 0.25 : 1.0);
 	if (S.Mode < 1.5) big += AzrPl_Wake(Ro, Rd, Tscene, Px, Jit, S AZRPL_PASS); else if (S.Mode < 2.5) big += AzrPl_Bolts(Ro, Rd, Tscene, Px, S); else big += AzrPl_Rings(Ro, Rd, Tscene, Px, S AZRPL_PASS);
-	c = AzrPl_Over(AzrPl_Big(big * live * burst * shake, S.Gain), skin); const float4 g = AzrPl_Glow(Ro, Rd, Tscene + 4.0, Px, live * burst * shake * (skin.w > 0.0 ? 0.3 : 1.0)); return AzrPl_Over(c, float4(float3(g.x, g.y, g.z) * (S.Gain * 0.30), g.w)) * Keep;
+	c = AzrPl_Over(AzrPl_Big(big * live * burst * shake, S.Gain), skin); const float4 g = AzrPl_Glow(Ro, Rd, Tscene + 4.0, Px, live * burst * shake * (skin.w > 0.0 ? 0.3 : 1.0)); return AzrPl_Over(c, float4(float3(g.x, g.y, g.z) * (S.Gain * 0.11), g.w)) * Keep;
 }
