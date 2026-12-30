@@ -60,10 +60,10 @@ def atlas(name, layers, srgb):
     return a
 
 
-def material(name, build, **props):
+def material(name, build, broken=False, **props):
     m = bw.load_or_create(MAT + "/" + name, U.Material, U.MaterialFactoryNew()); MEL.delete_all_material_expressions(m)
     for k, v in dict(dict(used_with_nanite=True, tangent_space_normal=False), **props).items(): bw.setp(m, k, v)
-    g = bw.Graph(m, EAL.load_asset("/Game/AzrWeather/MPC_AzrWeather")); build(g)
+    g = bw.Graph(m, EAL.load_asset("/Game/AzrWeather/MPC_AzrWeather")); g.broken = broken; build(g)
     for e in (MEL.recompile_material(m) or []): bw.fail("材質編譯錯誤 %s：%s" % (name, e))
     EAL.save_loaded_asset(m)
     return m
@@ -104,6 +104,7 @@ def base_param(g):
     e = g.node(U.MaterialExpressionScalarParameter, -1900); bw.setp(e, "parameter_name", "StateBase"); bw.setp(e, "default_value", 0.0); return e
 
 
+FALL_PROPS = dict(max_world_position_offset_displacement=30000.0)      # 最多往下壓 300 m（Nanite 挑要畫哪幾塊時要知道）
 NIGHT = "smoothstep(0.02, -0.08, SunD.z)"      # 太陽下山後窗戶才亮
 
 
@@ -124,18 +125,23 @@ def step_materials():
         t = g.node(U.MaterialExpressionTextureSampleParameter2D, -1500); bw.setp(t, "parameter_name", "Photo"); bw.setp(t, "texture", white); bw.setp(t, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_COLOR); g.connect(uv(g, 0), "", t, ["UVs", "Coordinates", ""])
         finish(g, g.custom("地面", "return AzrS3_Ground(P, float4(1, 1, 1, VA), W);", [("P", (t, "RGB")), ("W", wp(g)), vc(g)[1]], F3, include=S3))
 
+    # 建築、高架各兩份：完好的那份不讀狀態（和原本一樣快）；打壞的那一塊才換成 …Broken（燒黑、瓦礫色、熄燈、往下倒）
     def city(g):
         L = lights(g, mpc3)
-        c = g.custom("建築", "float3 Gl; float Gs; float3 C = AzrS3_City(A, B.x, B.y, D.x, AzrS3_Lin(VC.rgb), W, S3L.xy, %s, Fac, FacSampler, FacM, FacMSampler, Roof, RoofSampler, Gl, Gs); float2 St = AzrS3_State(State, Base + D.y - 1.0); Glow = Gl * (1.0 - St.x) * (1.0 - 0.7 * St.y); Glass = Gs * (1.0 - max(St.x, St.y)); return AzrS3_Broken(C, St, float3(0.3, 0.285, 0.265), W);" % NIGHT,
-                     [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("W", wp(g)), ("S3L", (L, "")), ("SunD", g.param("SunDirection")), ("Fac", g.texobj(fac)), ("FacM", g.texobj(facm)), ("Roof", g.texobj(roof)), ("State", g.texparam(nos, "State")), ("Base", base_param(g)), vc(g)[0]], F3, include=S3, outputs=[("Glow", F3), ("Glass", F1)])
+        c = g.custom("建築", "float3 Gl; float Gs; float3 C = AzrS3_City(A, B.x, B.y, D.x, AzrS3_Lin(VC.rgb), W, S3L.xy, %s, Fac, FacSampler, FacM, FacMSampler, Roof, RoofSampler, Gl, Gs); %s Glow = Gl * (1.0 - St.x) * (1.0 - 0.7 * St.y); Glass = Gs * (1.0 - max(St.x, St.y)); return AzrS3_Broken(C, St, float3(0.3, 0.285, 0.265), W);" % (NIGHT, "float2 St = AzrS3_State(State, Base + D.y - 1.0);" if g.broken else "float2 St = 0.0;"),
+                     [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("W", wp(g)), ("S3L", (L, "")), ("SunD", g.param("SunDirection")), ("Fac", g.texobj(fac)), ("FacM", g.texobj(facm)), ("Roof", g.texobj(roof)), vc(g)[0]] + ([("State", g.texparam(nos, "State")), ("Base", base_param(g))] if g.broken else []), F3, include=S3, outputs=[("Glow", F3), ("Glass", F1)])
         gs = pick(g, c, "Glass", F1)
         finish(g, c, g.custom("粗糙：玻璃", "return lerp(0.85, 0.25, G);", [("G", gs)], F1), g.custom("高光：玻璃", "return lerp(0.2, 0.5, G);", [("G", gs)], F1), pick(g, c, "Glow", F3))
+        if not g.broken: return
+        g.prop(g.custom("倒塌", "float I = Base + D.y - 1.0; return AzrS3_Fall(AzrS3_State(State, I).x, A.y, I, W);", [("A", uv(g, 0)), ("D", uv(g, 2)), ("W", wp(g)), ("State", g.texparam(nos, "State")), ("Base", base_param(g))], F3, include=S3), MP.MP_WORLD_POSITION_OFFSET)
 
     def viaduct(g):
         L = lights(g, mpc3)
-        c = g.custom("高架", "float4 Le; float We; float3 C = AzrV3_Color(A, floor(B.x + 0.5) + B.y, AzrS3_Web(W), S3L.z, Le, We); float2 St = AzrS3_RegionState(State, D.x); C = AzrS3_Broken(C, St, float3(0.22, 0.21, 0.2), W); Le *= 1.0 - St.x; We *= (1.0 - St.x) * (1.0 - 0.7 * St.y); Glow = C * Le.xyz * 2.4 + float3(1.0, 0.86, 0.66) * Le.w * 3.0 + float3(1.0, 0.8, 0.52) * We * 1.35 * S3L.z; return C;",
-                     [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("State", g.texparam(nos, "State")), ("W", wp(g)), ("S3L", (L, ""))], F3, include=[S3, V3], outputs=[("Glow", F3)])
+        c = g.custom("高架", "float4 Le; float We; float3 C = AzrV3_Color(A, floor(B.x + 0.5) + B.y, AzrS3_Web(W), S3L.z, Le, We); %s C = AzrS3_Broken(C, St, float3(0.22, 0.21, 0.2), W); Le *= 1.0 - St.x; We *= (1.0 - St.x) * (1.0 - 0.7 * St.y); Glow = C * Le.xyz * 2.4 + float3(1.0, 0.86, 0.66) * Le.w * 3.0 + float3(1.0, 0.8, 0.52) * We * 1.35 * S3L.z; return C;" % ("float2 St = AzrS3_RegionState(State, D.x);" if g.broken else "float2 St = 0.0;"),
+                     [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("W", wp(g)), ("S3L", (L, ""))] + ([("State", g.texparam(nos, "State"))] if g.broken else []), F3, include=[S3, V3], outputs=[("Glow", F3)])
         finish(g, c, 0.85, 0.2, pick(g, c, "Glow", F3))
+        if not g.broken: return
+        g.prop(g.custom("倒塌", "float K = AzrS3_RegionState(State, D.x).x; return D.x < -0.5 ? AzrS3_CableFall(K, D.y, W) : AzrS3_Fall(K, D.y, D.x, W);", [("D", uv(g, 2)), ("W", wp(g)), ("State", g.texparam(nos, "State"))], F3, include=S3), MP.MP_WORLD_POSITION_OFFSET)
 
     def tunnel(g):
         v = g.node(U.MaterialExpressionVertexColor, -1900); n = g.node(U.MaterialExpressionVertexNormalWS, -1800)
@@ -155,7 +161,7 @@ def step_materials():
         finish(g, g.custom("濁水", "return float3(0.030, 0.042, 0.026);", [], F3), 0.12, 0.35)
 
     gm = material("M_S3Ground", ground, two_sided=False)
-    material("M_S3City", city); material("M_S3Viaduct", viaduct, two_sided=True); material("M_S3Tunnel", tunnel, two_sided=True); material("M_S3Flat", flat, two_sided=True); material("M_S3Road", road, two_sided=True); material("M_S3Water", water, two_sided=True)
+    material("M_S3City", city); material("M_S3Viaduct", viaduct, two_sided=True); material("M_S3CityBroken", city, True, **FALL_PROPS); material("M_S3ViaductBroken", viaduct, True, two_sided=True, **FALL_PROPS); material("M_S3Tunnel", tunnel, two_sided=True); material("M_S3Flat", flat, two_sided=True); material("M_S3Road", road, two_sided=True); material("M_S3Water", water, two_sided=True)
     def lamp(g):      # 吊車燈頭：夜裡才亮（網頁版 craneLamps）
         c = g.custom("燈色", "return AzrS3_Lin(VC.rgb);", [vc(g)[0]], F3, include=S3); finish(g, c, 0.6, 0.2, g.custom("燈頭", "return C * 2.6 * S3L.z;", [("C", c), ("S3L", (lights(g, mpc3), ""))], F3))
     material("M_S3Lamp", lamp)
@@ -189,7 +195,7 @@ def step_data():
         s = EAL.load_asset("%s/SM_%s" % (MSH, i["name"]))
         if s is None: bw.fail("少一塊網格：" + i["name"]); continue
         e = U.AzrStage3Item(); e.set_editor_property("mesh", s); e.set_editor_property("location_cm", U.Vector(-i["cz"] * 100.0, i["cx"] * 100.0, 0.0)); e.set_editor_property("kind", i["kind"]); e.set_editor_property("cull_cm", CULL_KM.get(i["kind"], 0.0) * 1e5); out.append(e)
-    d.set_editor_property("items", out); d.set_editor_property("params", EAL.load_asset(ROOT + "/MPC_AzrStage3")); EAL.save_loaded_asset(d, False)
+    d.set_editor_property("items", out); d.set_editor_property("city_broken", EAL.load_asset(MAT + "/M_S3CityBroken")); d.set_editor_property("viaduct_broken", EAL.load_asset(MAT + "/M_S3ViaductBroken")); d.set_editor_property("params", EAL.load_asset(ROOT + "/MPC_AzrStage3")); EAL.save_loaded_asset(d, False)
     dst = U.Paths.convert_relative_path_to_full(U.Paths.project_content_dir()) + "AzrWeather/Stage3"; os.makedirs(dst, exist_ok=True); [shutil.copy(MESH + "/" + f, dst) for f in ("stage3_height.bin", "stage3_height_far.bin", "stage3_roofs.bin", "stage3_solid.bin")]
     bw.log("第三關資料表：%d 塊" % len(out))
 

@@ -35,6 +35,9 @@ class AZRWEATHER_API UAzrStage3Data : public UDataAsset
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TArray<FAzrStage3Item> Items;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TObjectPtr<UMaterialParameterCollection> Params;
+	/** 打壞的那一塊才換上的材質（讀狀態貼圖）；完好的塊不讀 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TObjectPtr<UMaterialInterface> CityBroken;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TObjectPtr<UMaterialInterface> ViaductBroken;
 	/** 編輯器用：讀一個 .s3m，存成靜態網格資產。FallbackPct＝沒有 Nanite 的平台看到的那份留幾成三角形（0～1） */
 	UFUNCTION(BlueprintCallable, Category = "Azr") static UStaticMesh* ImportMesh(const FString& File, const FString& AssetPath, UMaterialInterface* Material, float FallbackPct);
 };
@@ -127,6 +130,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> StateTexture;
 	UPROPERTY(Transient) TMap<TObjectPtr<UStaticMeshComponent>, TObjectPtr<UMaterialInstanceDynamic>> Broken;
 	TArray<uint8> State; int32 DirtyLo = MAX_int32, DirtyHi = -1;
+	/** 讀取時先把 …Broken 的管線編好，第一次打壞才不會頓 */
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Warm;
 	/** 塊號 → 建築那塊網格、這一塊第一棟的棟號 */
 	TMap<FIntPoint, TPair<UStaticMeshComponent*, int32>> CityTile;
 };

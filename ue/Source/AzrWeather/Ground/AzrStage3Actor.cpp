@@ -8,6 +8,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -25,6 +26,8 @@
 DEFINE_LOG_CATEGORY_STATIC(LogAzrStage3, Log, All);
 
 static TAutoConsoleVariable<FString> CVarS3Hide(TEXT("azr.S3Hide"), TEXT(""), TEXT("第三關：量時間用，不畫哪幾種（G 地面、B 建築、V 高架、U 隧道、F 港口、L 吊車燈、R 街道、K 街道的橋、W 內陸水面），例如 BV"));
+
+static TAutoConsoleVariable<float> CVarS3Near(TEXT("azr.S3Near"), 0.f, TEXT("第三關：只在雲端拍圖用，鏡頭多少公里以外的塊不畫（軟體算圖太慢）；0＝全部都畫"));
 
 namespace
 {
@@ -134,9 +137,15 @@ bool AAzrStage3Actor::Build()
 		C->RegisterComponent();
 		Parts.Add(C);
 		if (I.Kind == TEXT("B")) CityTile.Add(FIntPoint(FMath::FloorToInt32(I.LocationCm.Y / (TileM * 100.0)), FMath::FloorToInt32(-I.LocationCm.X / (TileM * 100.0))), {C, 0});
-		C->SetEvaluateWorldPositionOffset(false);      // 打壞才需要往下壓；沒有打壞的塊走最便宜的畫法
 	}
 	for (int32 B = Roofs.Num() - 1; B >= 0; B--) if (TPair<UStaticMeshComponent*, int32>* T = CityTile.Find(FIntPoint(RoofTile[B * 2], RoofTile[B * 2 + 1]))) T->Value = B - (int32(Roofs[B].Id) - 1);
+	if (!Data->CityBroken || !Data->ViaductBroken) UE_LOG(LogAzrStage3, Error, TEXT("沒有打壞用的材質：重跑 build_stage3.py 的 M、D"));
+	for (const TCHAR* K : {TEXT("B"), TEXT("V")})
+	{
+		const TObjectPtr<UStaticMeshComponent>* P = Parts.FindByPredicate([K](const UStaticMeshComponent* C) { return C->ComponentHasTag(K); });
+		UMaterialInterface* M = *K == TEXT('B') ? Data->CityBroken : Data->ViaductBroken; if (!P || !M) continue;
+		UStaticMeshComponent* W = NewObject<UStaticMeshComponent>(this); W->SetMobility(EComponentMobility::Movable); W->SetStaticMesh((*P)->GetStaticMesh()); W->SetMaterial(0, M); W->PrecachePSOs(); Warm.Add(W);      // 不註冊，不會畫
+	}
 	if (Missing) UE_LOG(LogAzrStage3, Error, TEXT("有 %d 塊網格不見了"), Missing);
 	UE_LOG(LogAzrStage3, Log, TEXT("第三關地圖：%d 塊、%d 棟建築，%.2f 秒"), Parts.Num(), Roofs.Num(), FPlatformTime::Seconds() - T0);
 	return true;
@@ -308,9 +317,10 @@ void AAzrStage3Actor::SetState(int32 Slot, float Fallen, float Scorch, UStaticMe
 	if (State[Slot * 2] != A || State[Slot * 2 + 1] != B) { State[Slot * 2] = A; State[Slot * 2 + 1] = B; DirtyLo = FMath::Min(DirtyLo, Slot / StateW); DirtyHi = FMath::Max(DirtyHi, Slot / StateW); }
 	if (Part && !Broken.Contains(Part))
 	{
-		UMaterialInstanceDynamic* M = Part->CreateDynamicMaterialInstance(0); if (!M) return;
+		UMaterialInterface* Src = Part->ComponentHasTag(TEXT("B")) ? Data->CityBroken : Data->ViaductBroken;
+		UMaterialInstanceDynamic* M = Src ? UMaterialInstanceDynamic::Create(Src, this) : nullptr; if (!M) return;
 		M->SetTextureParameterValue(TEXT("State"), StateTexture); M->SetScalarParameterValue(TEXT("StateBase"), float(Base));
-		Broken.Add(Part, M); Part->SetEvaluateWorldPositionOffset(true);
+		Broken.Add(Part, M); Part->SetMaterial(0, M);
 	}
 }
 
@@ -337,8 +347,7 @@ void AAzrStage3Actor::ResetDamage()
 {
 	if (State.Num() == 0) return;
 	FMemory::Memzero(State.GetData(), State.Num()); DirtyLo = 0; DirtyHi = StateH - 1; FlushState();
-	for (auto& P : Broken) if (P.Key) P.Key->SetEvaluateWorldPositionOffset(false);
-	for (auto& P : Broken) if (P.Key && P.Value) P.Key->SetMaterial(0, P.Value->Parent);
+	for (auto& P : Broken) if (P.Key) P.Key->SetMaterial(0, nullptr);      // 拿掉蓋上去的，回到網格自己的材質
 	Broken.Reset();
 }
 
@@ -391,8 +400,9 @@ void AAzrStage3Actor::Tick(float DeltaSeconds)
 		const double Lamp = FMath::Max(FMath::Clamp((H - 17.75) / 0.5, 0.0, 1.0), FMath::Clamp((6.25 - H) / 0.5, 0.0, 1.0));
 		if (UMaterialParameterCollectionInstance* I = GetWorld()->GetParameterCollectionInstance(Data->Params)) I->SetVectorParameterValue(TEXT("S3Lights"), FLinearColor(float(Sub), float(City), float(Lamp), 1.f));
 	}
-	const FString Hide = CVarS3Hide.GetValueOnGameThread();
-	for (UStaticMeshComponent* C : Parts) if (C && C->ComponentTags.Num()) C->SetVisibility(!Hide.Contains(C->ComponentTags[0].ToString(), ESearchCase::CaseSensitive));
+	const FString Hide = CVarS3Hide.GetValueOnGameThread(); const double NearCm = CVarS3Near.GetValueOnGameThread() * 1e5;
+	const APlayerController* PC = NearCm > 0 ? GetWorld()->GetFirstPlayerController() : nullptr; FVector Eye = FVector::ZeroVector; FRotator Rot; if (PC) PC->GetPlayerViewPoint(Eye, Rot);
+	for (UStaticMeshComponent* C : Parts) if (C && C->ComponentTags.Num()) C->SetVisibility(!Hide.Contains(C->ComponentTags[0].ToString(), ESearchCase::CaseSensitive) && (!PC || C->Bounds.GetBox().ComputeSquaredDistanceToPoint(Eye) < NearCm * NearCm));
 }
 
 void UAzrStage3Subsystem::OnWorldBeginPlay(UWorld& World)
