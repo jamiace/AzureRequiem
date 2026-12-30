@@ -1,0 +1,7 @@
+# 空戰省時間第三張（12-30）：最高那兩層薄雲，高度碰不到的地方一次跨過去（azr.CloudPass.CiJump）。畫面應該逐點相同，只看整格時間
+# 朝天、3 萬呎平飛省最多（離線每點少約 40～75 次讀圖）；往下看海的時候沒差。請用空戰最貴的機位
+skip 4
+rounds 3
+csv 1
+set 原來: azr.CloudPass.CiJump 0
+set 改後: azr.CloudPass.CiJump 1

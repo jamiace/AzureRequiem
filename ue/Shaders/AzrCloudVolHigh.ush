@@ -254,6 +254,9 @@ float AzrHi_Leaf(float kind, float2 p, float c, float s, float o, float pix, AZR
 	y = max(y * (1.0 + ed * (1.8 * x1 + 1.6 * x2)), 0.0);
 	return y * smoothstep(0.018, 0.168, y);
 }
+#ifndef AZRH_CILITE
+#define AZRH_CILITE 0.0
+#endif
 // 冰晶往下掉、被風拖著走：同一條雲絲低處偏向一邊，飛穿過去才是立體的，不是一張紙
 // d、s＝視線方向、這一點的實際斜率（離地面高度每公尺變多少）
 float3 AzrHi_CiExt(float3 m, float3 d, float s, float dz, float pix, AZRH_ARGS)
@@ -279,7 +282,8 @@ float3 AzrHi_CiExt(float3 m, float3 d, float s, float dz, float pix, AZRH_ARGS)
 	float g = AzrHi_Ci1(m.x + 0.5 * (m.z - z1), m.y + 0.8 * (m.z - z1), pix, AZRH_PASS).y, f = AzrHi_Ci2(m.x + 0.8 * (m.z - z2), m.y + 0.2 * (m.z - z2), pix, AZRH_PASS).x;
 	// 貼圖一格約 33 m，飛近時會糊：近處加上貼圖沒有的細節，遠到一個像素約 60 m 就全部收掉。只乘在原本有雲的地方，不改雲的位置
 	float w = 1.0 - smoothstep(15.0, 60.0, pix);
-	if (w > 0.0 && f + g > 0.01)
+	// AZRH_CILITE：這一段碰到的那一層已經用薄面算好了，這裡的 f、g 只剩「上面、整層還有多厚」要用（打光）。大形留著、細節不讀：雲形一樣，但不是逐點相同：打光用的「上面多厚」平均差 .001、最大 .035（12-30 離線）
+	if (w > 0.0 && f + g > 0.01 && !(AZRH_CILITE > 0.5 && leaf >= 1.0 && (b1 || !c1) && (b2 || !c2)))
 	{
 		// 細節一定要是立體的（跟高度也有關）：只看東西南北的話，這 400 m 厚的一層裡每個細節都是一根直立的柱子，抬頭看全部朝頭頂集中，成了放射狀直紋（12-27 找到的原因）
 		//   也不能有固定走向。小的跟著大的推歪；每一處濃淡不同，有的地方平順、有的地方碎
