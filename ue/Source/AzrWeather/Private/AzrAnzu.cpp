@@ -21,7 +21,7 @@ struct FAnzuSlot { const char* Name; float Metal; };
 struct FAnzuPart { const char* Kind; int32 Mesh; float Pos[3], Rest[4]; };
 #include "AzrAnzuRig.inc"
 const TCHAR* const WarmAnzu = TEXT("ANZU（機身、迷彩、震盪束、尾流、碎片）");
-constexpr int32 kSpotMax = 40, kLaser = 0, kFlame = 8, kShiny = 24;
+constexpr int32 kSpotMax = 40, kLaser = 0, kFlame = 16, kShiny = 32;
 constexpr double kEngineR = .7;      // 噴口在部件中心往後幾個半徑
 FVector4 Dir4(const FVector& V, double W = 0) { return FVector4(V.X, V.Y, V.Z, W); }
 }
@@ -78,7 +78,7 @@ bool AAzrAnzu::Build(UTextureRenderTargetCube* Env)
 	// 模型的產生器沒有搬位置（網頁也只搬防空武器），網格自己就在機體座標裡
 	Add(0, FVector::ZeroVector, FQuat::Identity); int32 N = 0; for (const FPartInfo& P : Parts()) { const int32 M = GAnzuParts[N++].Mesh; PartMesh.Add(M < 0 ? -1 : Solid.Num()); if (P.Kind == TEXT("engine") || P.Kind == TEXT("mainEngine")) Engines.Add(N - 1); if (M >= 0) Add(M, P.Kind == TEXT("core") ? FVector::ZeroVector : P.Pos, P.Rest); }
 	const auto Lit = [&](int32 Mesh, int32 Kind) { UStaticMeshComponent* C = Piece(Mesh, RootComponent, true); C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true); C->SetMaterial(0, Glow(Kind)); C->TranslucencySortPriority = Kind; Shiny.Add(C); };
-	for (int32 I = 0; I < 8; I++) Lit(kAnzuBeam, 7); for (int32 I = 0; I < 8; I++) { Lit(kAnzuFlame, 5); Lit(kAnzuFlame, 6); }
+	for (int32 I = kLaser; I < kFlame; I++) Lit(kAnzuBeam, 7); for (int32 I = 0; I < 8; I++) { Lit(kAnzuFlame, 5); Lit(kAnzuFlame, 6); }
 	for (int32 I = 0; I < 3; I++)      // 光束、充能的光球、射出時的震波
 	{
 		UStaticMeshComponent* C = Piece(kAnzuBeam, RootComponent, true); C->SetStaticMesh(Box); C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true); UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(ShockBase, this); M->SetScalarParameterValue(TEXT("Kind"), float(I)); C->SetMaterial(0, M); C->SetBoundsScale(1); Shock.Add(C); ShockMat.Add(M);
@@ -177,7 +177,7 @@ void AAzrAnzu::Draw(const FAnzuLook& L, double White)
 	DrawBeam(L);
 	for (int32 I = 0; I < FMath::Min(kFlame - kLaser, L.Lasers.Num()); I++)
 	{
-		const auto& Z = L.Lasers[I]; const FVector D = Z.To - Z.From; const double Len = FMath::Max(1.0, D.Size()); UMaterialInstanceDynamic* M = ShinyMat[kLaser + I]; Shine(Shiny[kLaser + I], M, Z.From, FRotationMatrix::MakeFromX(D).ToQuat(), FVector(Len, Z.R, Z.R), FVector4(Z.K, T + Z.Seed, 0, Len));
+		const auto& Z = L.Lasers[I]; const FVector D = Z.To - Z.From; const double Len = FMath::Max(1.0, D.Size()); UMaterialInstanceDynamic* M = ShinyMat[kLaser + I]; Shine(Shiny[kLaser + I], M, Z.From, FRotationMatrix::MakeFromX(D).ToQuat(), FVector(Len, Z.R, Z.R), FVector4(Z.K, T + Z.Seed, Z.bFlare ? 1 : 0, Len));
 	}
 	for (int32 I = 0; I < Lamps.Num(); I++)
 	{

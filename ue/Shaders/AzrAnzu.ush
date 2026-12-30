@@ -79,8 +79,15 @@ float4 AzrAnzu_Fx(float Kind, float3 P, float T01, float3 N, float3 V, float4 A,
 	// CIWS 雷射：很細很亮的白芯、藍的光鞘、外面淡淡的散射；能量一段段往目標跑。圓筒比芯粗很多，亮度照離中線多遠算，近看遠看都不會斷成虛線
 	// 離中線多遠要照「垂直光束的視線」算：雷射多半朝自己射來，直接拿視線算會整條變成 0，看不到（12-30 用玩家鏡頭才發現）
 	const float3 across = V - Bx * dot(V, Bx); const float side = abs(dot(N, across)) / max(length(across), 0.004);
-	const float s2 = saturate(1.0 - side * side), m = saturate(-P.z) * A.w, core = exp(-s2 * 70.0), sheath = exp(-s2 * 13.0), haze = exp(-s2 * 3.2) * (1.0 - s2), run = 0.70 + 0.30 * AzrAnzu_N1(m * 0.035 - A.y * 55.0) + 0.45 * pow(AzrAnzu_N1(m * 0.011 - A.y * 21.0), 5.0), ends = smoothstep(0.0, 6.0, m) * (1.0 - smoothstep(0.985, 1.0, saturate(-P.z)));
-	return float4((float3(1.0, 1.0, 1.0) * core * 3.4 + float3(0.12, 0.46, 1.0) * sheath * 2.1 * run + float3(0.06, 0.20, 0.75) * haze * 0.30 * run) * A.x * ends, saturate(sheath * 0.85 + core * 0.3 + haze * 0.12) * saturate(A.x) * ends);      // 擋掉一點背景：後面是白雲、亮天空時才不會淡成一片
+	// 抬頭顯示會把整個畫面壓暗兩成（照網頁版），畫面上最白只到 204 左右，再加亮沒有用。要看起來在發光，靠的是白芯很細、往外一路漸藍、藍光散得寬
+	const float d2 = saturate(1.0 - side * side), u = saturate((-P.z - 0.25) / 0.75), m = u * A.w;      // 光束的網格原始座標從 0.25 開始（前面四分之一是另一塊圓頭），要換成真的沿長度幾成
+	if (A.z > 0.5)      // 砲口亮點：一小段橫在畫面上的圓筒，照離中心多遠算，看起來是一團圓的光
+	{
+		const float q = u * 2.0 - 1.0, r2 = q * q + d2, fade = saturate(1.0 - r2); return float4((float3(1.0, 1.0, 1.0) * exp(-r2 * 70.0) * 16.0 + float3(0.22, 0.60, 1.0) * exp(-r2 * 18.0) * 3.0 + float3(0.05, 0.26, 0.95) * exp(-r2 * 4.5) * fade * 1.1) * A.x * fade, saturate(exp(-r2 * 10.0) * 0.8 + exp(-r2 * 4.0) * 0.25) * fade * saturate(A.x));
+	}
+	const float mouth = exp(-m / 16.0), core = exp(-d2 * lerp(420.0, 110.0, mouth)), mid = exp(-d2 * 60.0), sheath = exp(-d2 * 12.0), haze = exp(-d2 * 3.2) * (1.0 - d2) * (1.0 - d2);
+	const float run = 0.70 + 0.30 * AzrAnzu_N1(m * 0.035 - A.y * 55.0) + 0.45 * pow(AzrAnzu_N1(m * 0.011 - A.y * 21.0), 5.0), ends = smoothstep(0.0, 2.5, m) * (1.0 - smoothstep(0.985, 1.0, u));
+	return float4((float3(1.0, 1.0, 1.0) * core * 16.0 * (0.8 + 0.4 * run) + float3(0.20, 0.58, 1.0) * mid * 1.5 * run + float3(0.05, 0.32, 1.0) * sheath * 1.5 * run + float3(0.03, 0.18, 0.85) * haze * 0.85) * A.x * ends, saturate(sheath * 0.75 + core * 0.3 + haze * 0.28) * saturate(A.x) * ends);      // 擋掉一點背景：後面是白雲、亮天空時才不會淡成一片
 }
 
 // 雲頂的 V 字尾流（CloudWake）：兩條翻起的雲脊和旁邊的影子。XZ 世界的東、南（公尺），W＝(離中線幾公尺, 這裡的半寬, 離翼尖幾公尺, 強度)。傳回 rgb 反照率、a 濃度
