@@ -56,7 +56,7 @@ struct Play {
     if (map == "D03") { r.settings.d03Mission = true; r.settings.groundDefenses = true; }
     if (radio) radio->reset(); radio.reset(); voice.now.reset();      // 照遊戲的順序：先清無線電，再換 Sim
     if (map == "D03") { sim.reset(); setTerrainMap("D03"); ResetCity(); }
-    azr3::Random::seed(seed); sim = std::make_unique<Sim>(r); sim->empLate = true; azr3::Random::seed(seed + 1000);
+    azr3::Random::seed(seed); sim = std::make_unique<Sim>(r); sim->empLate = true; if (sim->m3) sim->m3->keepAbove = !std::getenv("AZR_WEB");      /* 遊戲裡 Hastur 不鑽地；AZR_WEB=1＝照網頁版 */ azr3::Random::seed(seed + 1000);
     radio = std::make_unique<Radio>(RadioSettings()); voice.R = this; radio->audio = &voice; last = 0; digest = 1469598103934665603ull;
   }
   std::string subtitle; double subAt = 0; int subs = 0; std::string fileWas; std::string cineWas; double cineAt = 0; int wrongFrames = 0;
