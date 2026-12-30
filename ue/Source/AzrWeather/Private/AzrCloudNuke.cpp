@@ -228,6 +228,7 @@ void AAzrWeatherDirector::UpdateBlastLight(double Lit)
 		}
 		else UE_LOG(LogAzrDisturb, Warning, TEXT("缺 M_AzrBlastShade（AZR_GROUND_ONLY=ocean_v2 跑 build_ground_content.py）：核爆的光沒有山影"));
 	}
+	if (BlastShadeMid && IcHeight) { BlastShadeMid->SetTextureParameterValue(TEXT("AzrIcH"), IcHeight); BlastShadeMid->SetVectorParameterValue(TEXT("AzrIcBox"), FLinearColor(float(IcBox.X), float(IcBox.Y), float(IcBox.Z), 1.f)); }      // 圖會換成離爆心最近的那座島
 	if (!bOn) { BlastPoint->SetIntensity(1e-3f); return; }      // 讀取時也亮一下（看不出來），第一次引爆才不用臨時編。山影材質要先掛上：掛了走的是另一條畫法，漏掉的話引爆那幾格共卡約 0.2 秒（ROG 12-29）
 	const double Flash = BlastEn.X / 14.0, Glow = BlastEn.Y / 1.1;
 	const FLinearColor Col = FMath::Lerp(FLinearColor(1.f, .56f, .24f), FLinearColor(1.f, .93f, .82f), float(FMath::Min(1.0, Flash * 3.0)));

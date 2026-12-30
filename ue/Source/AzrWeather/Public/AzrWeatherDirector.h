@@ -229,6 +229,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<class UTexture2D>> IsleShTex;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> IsleMoonMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> IsleMoonMid;
+	int32 IsleShSerial = 0, IcSerial = 0;      // 影子圖、雲影圖是照第幾次建的島算的（AAzrIslandActor::GetSerial）
 	bool bIsleShTried = false, bIsleMoonTried = false, bIsleMoonOn = false;
 	/** 引擎的影子圖只管鏡頭附近（azr.SunShadowNear）；原本的圈數記著，關掉時還原 */
 	void UpdateSunShadowNear(bool bOn);
@@ -240,6 +241,10 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> BlastShadeMid;      // 核爆點光的山影
 	bool bBlastShadeTried = false;
 	UPROPERTY(Transient) TObjectPtr<class UTexture2D> IcHeight;
+	struct FIcIsle { FVector Box = FVector::ZeroVector; TArray<float> H; };      // 每座高過雲底的島：範圍和 1024² 的高度；圖只有一份，放離鏡頭最近（有核爆時離爆心最近）的那座
+	TArray<FIcIsle> IcIsles;
+	int32 IcAt = -1;
+	void PickIsleCloud();
 	FVector IcBox = FVector::ZeroVector;                                              // 中心北、中心東、一邊長（m）
 	bool bIcTried = false;
 	int32 IcPrev = 0, IcCur = 0, IcBuild = 0, IcHave = 0, IcTile = 0;

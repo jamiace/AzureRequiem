@@ -78,6 +78,23 @@ float3 AzrS3_Forest(float3 C, float3 WCm, float VA, Texture2D T, SamplerState Ts
 	return lerp(C, tc.rgb * lit * 0.8, smoothstep(0.02, 0.45, cov) * lerp(0.6, 1.0, nr));
 }
 
+/** 港口的貨櫃（網頁版 Port03.ts 的 containerYard）：C＝(a, b, 排或層, 面＋亂數)；十種顏色和挑色照網頁版，浪板和門框用算的代替貼圖【提案】 */
+float AzrS3_CtHash(float a, float b, float c) { return frac(sin(a * 91.7 + b * 7.31 + c * 13.1) * 437.5853); }
+float3 AzrS3_CtPal(float k)
+{
+	k = floor(k * 10.0);
+	if (k < 1.0) return float3(0.014, 0.114, 0.392); if (k < 2.0) return float3(0.028, 0.205, 0.042); if (k < 3.0) return float3(0.474, 0.032, 0.024); if (k < 4.0) return float3(0.687, 0.191, 0.024); if (k < 5.0) return float3(0.275, 0.275, 0.275); if (k < 6.0) return float3(0.694, 0.672, 0.624); if (k < 7.0) return float3(0.147, 0.068, 0.027); if (k < 8.0) return float3(0.023, 0.254, 0.283); if (k < 9.0) return float3(0.323, 0.028, 0.102); return float3(0.584, 0.361, 0.020);
+}
+float3 AzrS3_Container(float4 C)
+{
+	float ty = floor(C.w + 0.02), seed = floor(max(frac(C.w + 0.02) - 0.02, 0.0) * 200.0 + 0.5) / 180.0; float2 q = C.xy, fw = max(fwidth(q), 1e-5); float row = floor(q.x), lvl = floor(q.y), cpx = 1.0 / max(fw.x, fw.y), rib; float2 e;
+	if (ty < 0.5) { lvl = floor(C.z - 0.5); cpx = 1.0 / fw.x; e = float2(frac(q.x), q.y); rib = q.y * 40.0; }      // 頂面：a＝排、b＝沿長邊
+	else if (ty < 1.5) { row = floor(C.z + 0.5); cpx = 1.0 / fw.y; e = float2(frac(q.y), q.x); rib = q.x * 40.0; }      // 側面：a＝沿長邊、b＝層
+	else { e = float2(frac(q.x), frac(q.y)); rib = q.x * 2.0; }      // 端面：a＝排、b＝層
+	float w = max(fwidth(rib), 1e-4), r = 0.88 + 0.12 * sin(rib * 6.2831853) * (1.0 - smoothstep(0.2, 0.6, w)); float2 d = min(e, 1.0 - e); float gap = lerp(0.45, 1.0, smoothstep(0.0, 0.05, d.x)); gap = lerp(0.92, gap, smoothstep(6.0, 20.0, cpx));
+	return lerp(float3(0.325, 0.220, 0.181), AzrS3_CtPal(AzrS3_CtHash(seed, row, lvl)), smoothstep(1.5, 4.0, cpx)) * r * gap;
+}
+
 // ---- 畫在地面上的主要道路（網頁版 d03Tex.ts 的 d3RoadRG、d3MarkData、d3Mark、d3Lamp；資料：tools/ue/stage3/roads.py）
 static const float2 AZR_S3_ROAD0 = float2(-16120.0, -9352.0);      // 一行一個：引擎整理著色器時，同一行第二個會被丟掉
 static const float2 AZR_S3_ROADN = float2(4534.0, 5288.0);      // 起點（公尺）、格數；一格 8 m

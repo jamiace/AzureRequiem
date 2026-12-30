@@ -1,156 +1,5 @@
 #include "Ui/SAzrMenu.h"
-#include "Brushes/SlateDynamicImageBrush.h"
-#include "Brushes/SlateRoundedBoxBrush.h"
-#include "Fonts/CompositeFont.h"
-#include "Fonts/FontMeasure.h"
-#include "Framework/Application/SlateApplication.h"
-#include "HAL/PlatformApplicationMisc.h"
-#include "HAL/PlatformProcess.h"
-#include "HAL/PlatformTime.h"
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
-#include "Rendering/DrawElements.h"
-#include "Styling/CoreStyle.h"
-#include <cmath>
-
-using azrui::FSettings;
-namespace
-{
-// 顏色照抄 src/styles.css 最上面的變數；暫停畫面（.acpause）自己換了一套，記在 Ac
-constexpr FColor Line(0x2f, 0x47, 0x64), Ink(0xe9, 0xef, 0xf3), Muted(0x94, 0xa7, 0xba), Signal(0xf4, 0xc4, 0x30), Friend(0x5f, 0xbc, 0xff), Hostile(0xff, 0x6a, 0x55), Ok(0x8d, 0xff, 0xa0), Panel(0x17, 0x26, 0x3a), Panel2(0x1e, 0x31, 0x49), Well(0x0f, 0x1b, 0x29), SegBack(0x0d, 0x18, 0x25), OnSignal(0x1a, 0x14, 0x00);
-namespace Ac { constexpr FColor Cyan(0x9f, 0xdc, 0xff), Silver(0xee, 0xf4, 0xfa), Dim(185, 210, 235), Edge(120, 185, 255); }
-constexpr FColor White(255, 255, 255), Black(0, 0, 0), Native(59, 59, 59), NativeEdge(133, 133, 133);      // Native：瀏覽器自己畫的下拉選單、輸入框（深色）
-const TCHAR* WeatherName[] = {TEXT("晴"), TEXT("多雲"), TEXT("陰"), TEXT("雨"), TEXT("雷雨"), TEXT("霧"), TEXT("超級好天氣")};      // 前六個順序同 azrw::EWeather；最後一個＝晴＋azr.VividDay 1，隨機換天氣不會抽到
-enum EWeight { Regular, Semi, Bold, Serif };
-FLinearColor Tint(const FColor& C, float A) { FLinearColor L = FLinearColor::FromSRGBColor(C); L.A = A; return L; }
-FColor WithA(FColor C, float A) { C.A = uint8(FMath::Clamp(A, 0.f, 1.f) * 255 + .5f); return C; }
-struct FStop { float T; FColor C; float A; };
-FColor At(TConstArrayView<FStop> S, float T)
-{
-	for (int32 I = 0; I + 1 < S.Num(); I++) if (T <= S[I + 1].T) { const float K = FMath::Clamp((T - S[I].T) / FMath::Max(1e-6f, S[I + 1].T - S[I].T), 0.f, 1.f), A = FMath::Lerp(S[I].A, S[I + 1].A, K); return WithA(FColor(uint8(FMath::Lerp(float(S[I].C.R), float(S[I + 1].C.R), K)), uint8(FMath::Lerp(float(S[I].C.G), float(S[I + 1].C.G), K)), uint8(FMath::Lerp(float(S[I].C.B), float(S[I + 1].C.B), K))), A); }
-	return WithA(S.Last().C, S.Last().A);
-}
-float Mask(TConstArrayView<FVector2f> S, float T) { for (int32 I = 0; I + 1 < S.Num(); I++) if (T <= S[I + 1].X) return FMath::Lerp(S[I].Y, S[I + 1].Y, (T - S[I].X) / (S[I + 1].X - S[I].X)); return S.Last().Y; }
-float Ease(double T) { T = FMath::Clamp(T, 0.0, 1.0); return float(1 - (1 - T) * (1 - T)); }      // ease-out
-FString Pct(double V) { return FString::Printf(TEXT("%d%%"), FMath::RoundToInt32(V * 100)); }
-FString Two(double V) { return FString::Printf(TEXT("%.2f"), V); }
-float InOut(double T) { T = FMath::Clamp(T, 0.0, 1.0); return float(T * T * (3 - 2 * T)); }      // ease-in-out
-enum ELook { LookNormal, LookPrimary, LookGhost, LookDanger, LookAcPrimary, LookAc };
-
-struct FPic { const TCHAR* Name; float W, H, Pad; };      // Pad：發亮版四周多留幾點（make_ui.py 印出來的）
-enum EPic { PicBack, PicBlur, PicPanel, PicPress, PicArrow, PicBar, PicStart, PicOption, PicCredits, PicExit, PicCount };
-const FPic Pics[PicCount] = {{TEXT("background"), 1672, 941, 0}, {TEXT("background_blur"), 1672, 941, 0}, {TEXT("menu_panel"), 520, 250, 0}, {TEXT("press_any_key"), 616, 207, 14}, {TEXT("select_arrow"), 63, 64, 0}, {TEXT("select_bar"), 479, 185, 0}, {TEXT("choice_start"), 455, 160, 43}, {TEXT("choice_option"), 627, 160, 43}, {TEXT("choice_credits"), 612, 160, 43}, {TEXT("choice_exit"), 111, 74, 23}};
-}
-
-/** 字型和圖 */
-struct SAzrMenu::FFace
-{
-	TSharedPtr<const FCompositeFont> Font; TSharedPtr<FSlateDynamicImageBrush> Pic[PicCount], Glow[PicCount], Pic4K[PicCount], Glow4K[PicCount];
-	FFace()
-	{
-		const TSharedRef<FStandaloneCompositeFont> F = MakeShared<FStandaloneCompositeFont>(); const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectContentDir(), TEXT("AzrWeather/Fonts/SairaSemiCondensed-")));
-		const TCHAR* Name[] = {TEXT("Regular"), TEXT("SemiBold"), TEXT("Bold")}; for (const TCHAR* N : Name) if (FPaths::FileExists(Dir + N + TEXT(".ttf"))) F->DefaultTypeface.AppendFont(N, Dir + N + TEXT(".ttf"), EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
-		const auto First = [](std::initializer_list<const TCHAR*> L) { for (const TCHAR* P : L) if (FPaths::FileExists(P)) return FString(P); return FString(); };
-		// 中文：網頁在 Windows 用的是系統的微軟正黑體；粗的那兩級都是 Bold
-		const FString Zh = First({TEXT("C:/Windows/Fonts/msjh.ttc"), TEXT("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc")}), ZhBold = First({TEXT("C:/Windows/Fonts/msjhbd.ttc"), TEXT("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc")});
-		const FString Fall = FPaths::ConvertRelativePathToFull(FPaths::EngineContentDir() / TEXT("Slate/Fonts/DroidSansFallback.ttf"));
-		F->FallbackTypeface.Typeface.AppendFont(Name[0], Zh.IsEmpty() ? Fall : Zh, EFontHinting::Default, EFontLoadingPolicy::LazyLoad); for (int32 I = 1; I < 3; I++) F->FallbackTypeface.Typeface.AppendFont(Name[I], ZhBold.IsEmpty() ? Fall : ZhBold, EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
-		// 襯線大字：網頁的字型清單在 Windows 上第一個有的是 Palatino Linotype
-		const FString Se = First({TEXT("C:/Windows/Fonts/palab.ttf"), TEXT("C:/Windows/Fonts/timesbd.ttf"), TEXT("/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf")}); F->DefaultTypeface.AppendFont(TEXT("Serif"), Se.IsEmpty() ? Dir + TEXT("Bold.ttf") : Se, EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
-		Font = F;
-		const FString Art = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectContentDir(), TEXT("AzrWeather/Ui/"))); const auto Load = [](const FString& P, float W, float H) { return FPaths::FileExists(P) ? MakeShared<FSlateDynamicImageBrush>(FName(*P), FVector2D(W, H)).ToSharedPtr() : TSharedPtr<FSlateDynamicImageBrush>(); };
-		for (int32 I = 0; I < PicCount; I++) { const FPic& Q = Pics[I]; Pic[I] = Load(Art + Q.Name + TEXT(".png"), Q.W, Q.H); if (Q.Pad > 0) Glow[I] = Load(Art + Q.Name + TEXT("_glow.png"), Q.W + 2 * Q.Pad, Q.H + 2 * Q.Pad); if (I >= PicStart) { Pic4K[I] = Load(Art + Q.Name + TEXT("_4k.png"), Q.W, Q.H); Glow4K[I] = Load(Art + Q.Name + TEXT("_glow_4k.png"), Q.W + 2 * Q.Pad, Q.H + 2 * Q.Pad); } }
-		if (!Pic[PicBack]) UE_LOG(LogTemp, Warning, TEXT("選單：找不到標題的圖 %s，改用文字"), *Art);
-	}
-	FSlateFontInfo Info(float Px, EWeight W) const { static const FName N[] = {TEXT("Regular"), TEXT("SemiBold"), TEXT("Bold"), TEXT("Serif")}; return FSlateFontInfo(Font, Px * .75f, N[W]); }      // 字級是點，網頁是像素
-};
-
-/** 畫圖。Out 是空的時候只量字、不畫（拿項目清單用） */
-struct SAzrMenu::FPainter
-{
-	const FFace& Face; const FGeometry* G = nullptr; FSlateWindowElementList* Out = nullptr; int32 L = 0; float K = 1, A = 1;
-	explicit FPainter(const FFace& F) : Face(F) {}
-	FPaintGeometry Geo(float X, float Y, float W, float H) const { return G->ToPaintGeometry(FVector2f(W * K, H * K), FSlateLayoutTransform(FVector2f(X * K, Y * K))); }
-	void Box(float X, float Y, float W, float H, const FColor& C, float Al = 1) { if (Out && Al * A > 0) FSlateDrawElement::MakeBox(*Out, L++, Geo(X, Y, W, H), FCoreStyle::Get().GetBrush("GenericWhiteBox"), ESlateDrawEffect::None, Tint(C, Al * A)); }
-	void Frame(float X, float Y, float W, float H, float T, const FColor& C, float Al = 1) { Box(X, Y, W, T, C, Al); Box(X, Y + H - T, W, T, C, Al); Box(X, Y + T, T, H - 2 * T, C, Al); Box(X + W - T, Y + T, T, H - 2 * T, C, Al); }
-	void Round(float X, float Y, float W, float H, float R, const FColor& Fill, float Fa, const FColor& Edge, float Ea = 1, float T = 1)
-	{
-		if (!Out) return; const FSlateRoundedBoxBrush B(Tint(Fill, 1), R * K, Tint(Edge, Ea * A), T * K); FSlateDrawElement::MakeBox(*Out, L++, Geo(X, Y, W, H), &B, ESlateDrawEffect::None, Tint(Fill, Fa * A));
-	}
-	void Image(const TSharedPtr<FSlateDynamicImageBrush>& B, float X, float Y, float W, float H, float Al = 1, float Bright = 1) { if (Out && B && Al * A > 0) { const float V = FMath::Pow(Bright, 2.2f); FSlateDrawElement::MakeBox(*Out, L++, Geo(X, Y, W, H), B.Get(), ESlateDrawEffect::None, FLinearColor(V, V, V, Al * A)); } }
-	/** 直條網格：X 由左到右幾個切點，每個切點的上緣、下緣、顏色（顏色只看 X）。bTurn＝整個轉成橫條（顏色只看 Y） */
-	void Strip(TConstArrayView<float> Xs, TFunctionRef<FVector2f(float)> Span, TFunctionRef<FColor(float)> Col, bool bTurn = false)
-	{
-		if (!Out) return; TArray<FSlateVertex> V; TArray<SlateIndex> Ix; const FSlateRenderTransform Tr = G->GetAccumulatedRenderTransform();
-		for (const float X : Xs)
-		{
-			const FVector2f S = Span(X); FColor C = Col(X); C.A = uint8(C.A * A + .5f); const SlateIndex N = SlateIndex(V.Num()); for (const float Y : {S.X, S.Y}) V.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Tr, bTurn ? FVector2f(Y * K, X * K) : FVector2f(X * K, Y * K), FVector2f(.5f, .5f), FVector2f(1, 1), C));
-			if (N > 0) Ix.Append({SlateIndex(N - 2), SlateIndex(N - 1), N, N, SlateIndex(N - 1), SlateIndex(N + 1)});
-		}
-		FSlateDrawElement::MakeCustomVerts(*Out, L++, FSlateApplication::Get().GetRenderer()->GetResourceHandle(*FCoreStyle::Get().GetBrush("GenericWhiteBox")), V, Ix, nullptr, 0, 0);
-	}
-	void Gradient(float X, float Y, float W, float H, TConstArrayView<FStop> S, bool bDown = false) { TArray<float, TInlineAllocator<8>> Xs; const float O = bDown ? Y : X, Len = bDown ? H : W; for (const FStop& Q : S) Xs.Add(O + Q.T * Len); Strip(Xs, [&](float) { return bDown ? FVector2f(X, X + W) : FVector2f(Y, Y + H); }, [&](float V) { return At(S, (V - O) / Len); }, bDown); }
-	/** 貼圖的格子，每個角各自的透明度（四邊柔和淡出用） */
-	void Soft(const TSharedPtr<FSlateDynamicImageBrush>& B, const FBox2f& R, const FBox2f& Uv, TConstArrayView<FVector2f> Mx, TConstArrayView<FVector2f> My)
-	{
-		if (!Out || !B) return; const FSlateResourceHandle H = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*B); if (!H.IsValid()) return; constexpr int32 N = 50; TArray<FSlateVertex> V; TArray<SlateIndex> Ix; const FSlateRenderTransform Tr = G->GetAccumulatedRenderTransform();
-		for (int32 J = 0; J <= N; J++) for (int32 I = 0; I <= N; I++)
-		{
-			const FVector2f T(float(I) / N, float(J) / N); V.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Tr, (R.Min + T * R.GetSize()) * K, Uv.Min + T * Uv.GetSize(), FVector2f(1, 1), WithA(White, A * Mask(Mx, T.X) * Mask(My, T.Y))));
-			if (I < N && J < N) { const int32 Q = J * (N + 1) + I; Ix.Append({SlateIndex(Q), SlateIndex(Q + 1), SlateIndex(Q + N + 1), SlateIndex(Q + 1), SlateIndex(Q + N + 2), SlateIndex(Q + N + 1)}); }
-		}
-		FSlateDrawElement::MakeCustomVerts(*Out, L++, H, V, Ix, nullptr, 0, 0);
-	}
-	void Lines(TConstArrayView<FVector2f> P, const FColor& C, float Al, float T) { if (!Out) return; TArray<FVector2f> Q; for (const FVector2f& V : P) Q.Add(V * K); FSlateDrawElement::MakeLines(*Out, L++, G->ToPaintGeometry(), Q, ESlateDrawEffect::None, Tint(C, Al * A), true, T * K); }
-	/** 後面的畫面模糊；Std＝CSS blur() 的像素 */
-	void Blur(float W, float H, float Std)
-	{
-		if (!Out) return; const FSlateRect R = G->GetRenderBoundingRect(); const float S = Std * K * G->GetAccumulatedLayoutTransform().GetScale(); int32 Kernel = FMath::RoundToInt(S * 3), Down = 0; if (Kernel > 9) { Down = 2; Kernel /= 2; } Kernel |= 1;
-		int32 Tw = FMath::RoundToInt(R.GetSize().X), Th = FMath::RoundToInt(R.GetSize().Y); float Strength = FMath::Max(.5f, S); if (Down) { Tw = FMath::DivideAndRoundUp(Tw, Down); Th = FMath::DivideAndRoundUp(Th, Down); Strength /= Down; }
-		if (Tw > 0 && Th > 0) FSlateDrawElement::MakePostProcessBlur(*Out, L++, FPaintGeometry(R.GetTopLeft(), R.GetSize(), G->GetAccumulatedLayoutTransform().GetScale()), FVector4f(float(FMath::Clamp(Kernel, 3, 255)), Strength, float(Tw), float(Th)), Down);
-	}
-	void Clip(float X, float Y, float W, float H) { if (Out) Out->PushClip(FSlateClippingZone(Geo(X, Y, W, H))); }
-	void Unclip() { if (Out) Out->PopClip(); }
-
-	float Width(const FString& S, float Px, EWeight W = Regular, float Sp = 0) const { return S.IsEmpty() ? 0 : float(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(S, Face.Info(Px * K, W)).X) / K + S.Len() * Sp; }
-	/** Yc＝網頁那一行的正中央。字的基線照網頁排：正中央往下 .348 個字高（Saira 的上下伸）。Al＝對齊：-1 左、0 中、1 右。傳回寬度 */
-	float Text(const FString& S, float X, float Yc, float Px, EWeight W, const FColor& C, float Alpha = 1, float Sp = 0, int32 Align = -1) { const float Wd = Width(S, Px, W, Sp); if (Out) Draw(S, X - Wd * (Align + 1) / 2, Yc, Face.Info(Px * K, W), Sp, Tint(C, Alpha * A)); return Wd; }
-	void Draw(const FString& S, float X, float Yc, const FSlateFontInfo& F, float Sp, const FLinearColor& C, float Shift = 0)
-	{
-		const TSharedRef<FSlateFontMeasure> M = FSlateApplication::Get().GetRenderer()->GetFontMeasureService(); const float Hi = float(M->GetMaxCharacterHeight(F)), Up = Hi + float(M->GetBaseline(F)), Px = F.Size / .75f;
-		const auto Put = [&](const FString& T, float Dx) { const FVector2f At(X * K + Dx - Shift, Yc * K + .348f * Px - Up - Shift); FSlateDrawElement::MakeText(*Out, L, G->ToPaintGeometry(FVector2f(float(M->Measure(T, F).X) + 2 * Shift + 4, Hi + 2 * Shift), FSlateLayoutTransform(At)), T, F, ESlateDrawEffect::None, C); };
-		if (Sp == 0) Put(S, 0); else { FSlateFontInfo Plain = F; Plain.OutlineSettings = FFontOutlineSettings(); for (int32 I = 0; I < S.Len(); I++) if (S[I] != ' ') Put(S.Mid(I, 1), float(M->Measure(S.Left(I + 1), Plain).X - M->Measure(S.Mid(I, 1), Plain).X) + I * Sp * K); }      // 有字距：一個字一個字放。引擎的字距只有另一種文字排版才吃，而且只能整數像素
-		L++;
-	}
-	/** 字的模糊光暈（text-shadow、drop-shadow）：字型外框由大到小疊，每圈補到那個距離該有的濃度，同抬頭顯示的做法 */
-	void Halo(const FString& S, float X, float Yc, float Px, EWeight W, float Sp, const FColor& C, float Alpha, float Std)
-	{
-		if (!Out) return; FSlateFontInfo F = Face.Info(Px * K, W); const float Half = Px * K * .06f, Q = Std * K * UE_SQRT_2, Dpi = FMath::Max(.1f, G->GetAccumulatedLayoutTransform().GetScale()); float Have = 0; int32 Last = MAX_int32;
-		for (const float R : {2.f, 1.5f, 1.1f, .75f, .45f, .2f})
-		{
-			const int32 Ring = FMath::RoundToInt(R * Std * K); if (Ring < 1 || Ring >= Last) continue; Last = Ring; const float D = Half + Ring, Want = Alpha * A * (std::erf((D + Half) / Q) - std::erf((D - Half) / Q)) / 2;
-			F.OutlineSettings = FFontOutlineSettings(Ring, Tint(C, 1 - (1 - Want) / (1 - Have))); Have = Want; Draw(S, X, Yc, F, Sp, FLinearColor(0, 0, 0, .0005f), FMath::RoundToFloat(Ring * Dpi) / Dpi);
-		}
-	}
-	/** 銀色襯線字：上到下的漸層（切成薄薄的橫條，每條一個顏色）＋兩層陰影 */
-	void Silver(const FString& S, float X, float Top, float H, float Px, float Sp)
-	{
-		if (!Out) return; const float Yc = Top + H / 2, Wd = Width(S, Px, Serif, Sp); Halo(S, X, Yc + 2, Px, Serif, Sp, Black, .6f, 3); Halo(S, X, Yc, Px, Serif, Sp, FColor(90, 160, 255), .25f, 5);
-		const FStop G4[] = {{0, White, 1}, {.42f, FColor(0xdf, 0xe8, 0xf2), 1}, {.58f, FColor(0x9f, 0xb0, 0xc4), 1}, {1, FColor(0xe9, 0xf0, 0xf7), 1}}; const int32 N = FMath::Clamp(FMath::RoundToInt(H / 2), 10, 52); const FSlateFontInfo F = Face.Info(Px * K, Serif);
-		for (int32 I = 0; I < N; I++) { const float Y0 = FMath::RoundToFloat(H * K * I / N) / K, Y1 = FMath::RoundToFloat(H * K * (I + 1) / N) / K; Clip(X - 4, Top + Y0 - (I ? 0 : 20), Wd + 20, Y1 - Y0 + (I == N - 1 ? 20 : I ? 0 : 20)); Draw(S, X, Yc, F, Sp, Tint(At(G4, (I + .5f) / N), A)); Unclip(); }
-	}
-	TArray<FString> Wrap(const FString& S, float Max, float Px) const
-	{
-		TArray<FString> R; FString Cur; int32 Cut = 0; const auto Cjk = [](TCHAR C) { return C >= 0x2e80; }; const auto NoStart = [](TCHAR C) { return FString(TEXT("，。、）」；：／・")).Contains(FString::Chr(C)); };
-		for (int32 I = 0; I < S.Len(); I++)
-		{
-			if (Cur.Len() && !NoStart(S[I]) && S[I] != ' ' && (Cjk(S[I]) || Cjk(S[I - 1]) || S[I - 1] == ' ') && S[I - 1] != TEXT('（') && S[I - 1] != TEXT('「')) Cut = Cur.Len();
-			Cur += S[I]; if (Cut && Width(Cur, Px) > Max) { R.Add(Cur.Left(Cut)); Cur.RightChopInline(Cut); Cut = 0; }
-		}
-		if (Cur.Len()) R.Add(Cur); return R;
-	}
-	int32 Para(const FString& S, float X, float Y, float Max, float Px, float LineH, const FColor& C, float Alpha = 1) { const TArray<FString> R = Wrap(S, Max, Px); if (Out) for (int32 I = 0; I < R.Num(); I++) Text(R[I], X, Y + (I + .5f) * LineH, Px, Regular, C, Alpha); return R.Num(); }
-};
+#include "Ui/AzrMenuPaint.h"
 
 #define M const_cast<SAzrMenu*>(this)
 void SAzrMenu::Construct(const FArguments&, FSettings* InSettings, FAzrMenuHost InHost) { Opt = InSettings; Host = MoveTemp(InHost); Face = MakeShared<FFace>(); SetCanTick(false); ForceVolatile(true); SetVisibility(EVisibility::Collapsed); }
@@ -159,6 +8,7 @@ void SAzrMenu::Show(EAzrPage P)
 {
 	if (P == EAzrPage::Settings && Now != EAzrPage::PadTest && Now != EAzrPage::Credits && Now != EAzrPage::None && Now != EAzrPage::Settings) SettingsBack = Now;
 	if (P == EAzrPage::Credits) CreditsBack = Now == EAzrPage::Settings ? EAzrPage::Settings : EAzrPage::Title;
+	if (P == EAzrPage::Sortie || P == EAzrPage::Supply) SortieReset(); else if (Now == EAzrPage::Sortie && Face) Face->Art.Reset();      // 每次進來從第一步開始（同網頁版）；離開就放掉大圖
 	Now = P; Focus.Reset(); Scroll = 0; PadCapture = KeyCapture = -1; Dragging.Reset(); bAtmosphere = false; Armed = -1; Say(FString()); Held = TEXT("x"); bOkWas = bBackWas = bAnyWas = true; Opened = FPlatformTime::Seconds(); Revealed = bTitleMenu ? Opened - 9 : -1;
 	SetVisibility(P == EAzrPage::None ? EVisibility::Collapsed : EVisibility::Visible);
 }
@@ -215,7 +65,7 @@ void SAzrMenu::Title(FPainter& P, TArray<FItem>& Items) const
 		{
 			const EPic Id = EPic(PicStart + I); const FPic& Q = Pics[Id]; const float H = I == 3 ? 26 : 30, Sc = H / Q.H, Wd = Q.W * Sc, Pd = Q.Pad * Sc; const bool bSel = TitleSel == I; static const TCHAR* Name[] = {TEXT("START"), TEXT("OPTION"), TEXT("CREDITS"), TEXT("EXIT")};
 			const bool b4K = P.K > 1.4f && Face->Pic4K[Id]; if (bSel) Pic(b4K ? Face->Glow4K[Id] : Face->Glow[Id], R(1362 - Pd, Cy[I] - H / 2 - Pd, Wd + 2 * Pd, H + 2 * Pd), 1); Pic(b4K ? Face->Pic4K[Id] : Face->Pic[Id], R(1362, Cy[I] - H / 2, Wd, H), 1, bSel ? 1 : .82f); if (!Face->Pic[Id]) P.Text(Name[I], R(1362, 0, 0, 0).Min.X, Oy + Cy[I] * K, 30, Semi, bSel ? Ac::Cyan : Ac::Silver);
-			Items.Add({Name[I], R(1245, 782 + Row[I] - 28, 427, 56), [this, I]() { Host.Click(); if (I == 0) Host.Start(); else if (I == 1) M->Show(EAzrPage::Settings); else if (I == 2) M->Show(EAzrPage::Credits); else Host.Quit(); }, nullptr, nullptr, bSel});
+			Items.Add({Name[I], R(1245, 782 + Row[I] - 28, 427, 56), [this, I]() { Host.Click(); if (I == 0) M->Show(EAzrPage::Sortie); else if (I == 1) M->Show(EAzrPage::Settings); else if (I == 2) M->Show(EAzrPage::Credits); else Host.Quit(); }, nullptr, nullptr, bSel});
 		}
 		const double N = FMath::Fmod(Age, 1.1) / 1.1; Pic(Face->Pic[PicArrow], R(1287 - 5.85f * InOut(N < .5 ? N * 2 : 2 - N * 2), 751 + TitleRow, 63, 64), 1); P.A = Was;
 	}
@@ -231,11 +81,11 @@ void SAzrMenu::Pause(FPainter& P, TArray<FItem>& Items) const
 	const float W = Wide, X0 = FMath::Max(0.f, (W - 1664.8f) / 2), X = X0 + 115.2f; const FColor Night(3, 8, 18);
 	P.Blur(W, 1080, 4); const FStop Bg[] = {{0, Night, .94f}, {.34f, Night, .82f}, {.62f, Night, .45f}, {1, Night, .2f}}; P.Gradient(0, 0, W, 1080, Bg);
 	for (int32 Y = 0; Y < 1080 && P.Out; Y += 3) P.Box(0, Y, W, 1, FColor(120, 180, 255), .025f);      // 掃描線
-	P.Text(TEXT("MISSION PAUSED"), X, 105.9f, 12, Regular, Ac::Cyan, .85f, 5.4f); P.Silver(TEXT("PAUSE"), X, 120.6f, 104, 104, 14.56f); P.Silver(Info.bBattle ? TEXT("FREE MISSION") : TEXT("FREE FLIGHT"), X, 228.6f, 29, 20, 4.4f);
+	P.Text(TEXT("MISSION PAUSED"), X, 105.9f, 12, Regular, Ac::Cyan, .85f, 5.4f); P.Silver(TEXT("PAUSE"), X, 120.6f, 104, 104, 14.56f); P.Silver(Info.Op.IsEmpty() ? FString(TEXT("FREE FLIGHT")) : Info.Op, X, 228.6f, 29, 20, 4.4f);
 	const int32 Sec = int32(Info.Seconds); P.Text(TEXT("TIME"), X, 289.2f, 10.5f, Regular, Ac::Dim, .6f, 3.675f); P.Text(FString::Printf(TEXT("%02d:%02d"), Sec / 60, Sec % 60), X, 312.8f, 20, Regular, Ac::Silver, 1, 1.6f); P.Text(TEXT("SCORE"), X + 79.3f, 289.2f, 10.5f, Regular, Ac::Dim, .6f, 3.675f); P.Text(FString::Printf(TEXT("%.0f"), Info.Score), X + 79.3f, 312.8f, 20, Regular, Ac::Silver, 1, 1.6f);
 	const FStop Ln[] = {{0, FColor(120, 190, 255), .7f}, {1, FColor(120, 190, 255), 0}}; P.Gradient(X, 344.8f, 554.9f, 1, Ln);
 
-	const FString Lab[] = {TEXT("繼續戰鬥"), TEXT("重新開始"), TEXT("返回編成"), TEXT("設定"), TEXT("結束任務")}; const TFunction<void()> Go[] = {Host.Resume, Host.Restart, nullptr, [this]() { M->Show(EAzrPage::Settings); }, Host.ToTitle};
+	const FString Lab[] = {TEXT("繼續戰鬥"), TEXT("重新開始"), TEXT("返回編成"), TEXT("設定"), TEXT("結束任務")}; const TFunction<void()> Go[] = {Host.Resume, Host.Restart, Host.Sortie, [this]() { M->Show(EAzrPage::Settings); }, Host.ToTitle};
 	bool bOther = FBox2f(FVector2f(X, 371.8f), FVector2f(X + 652.8f, 705.8f)).IsInside(Mouse); for (const FString& S1 : Lab) bOther |= Focus == S1;      // 游標不在這一欄時，第一項亮著
 	for (int32 I = 0; I < 5; I++)
 	{
@@ -254,7 +104,7 @@ void SAzrMenu::Pause(FPainter& P, TArray<FItem>& Items) const
 
 	// 右下：測試與除錯
 	struct FTool { FString T; TFunction<void()> F; TFunction<void(int32)> Side; }; TArray<FTool> Tools;
-	const TCHAR* const Slot[] = {TEXT("標準："), TEXT("特殊一："), TEXT("特殊二：")}; for (int32 I = 0; I < 3; I++) Tools.Add({Slot[I] + (Info.Arms[I].IsEmpty() ? FString(TEXT("不帶")) : Info.Arms[I]), [this, I]() { Host.Arm(I, 1); }, [this, I](int32 D) { Host.Click(); Host.Arm(I, D); }});      // 選帶哪些飛彈。網頁版在出擊前的編成畫面選，這裡還沒有那一頁【提案】
+	const TCHAR* const Slot[] = {TEXT("標準："), TEXT("特殊一："), TEXT("特殊二：")}; for (int32 I = 0; I < 3; I++) Tools.Add({Slot[I] + (Info.Arms[I].IsEmpty() ? FString(TEXT("不帶")) : Info.Arms[I]), [this, I]() { Host.Arm(I, 1); }, [this, I](int32 D) { Host.Click(); Host.Arm(I, D); }});      // 選帶哪些飛彈。網頁版只在出擊準備選；這裡留著，飛到一半也能換【提案】
 	Tools.Append({{Info.bAutoFly ? TEXT("自動飛行：開啟中") : TEXT("自動飛行（AI 代飛）"), Info.bBattle ? Host.AutoFly : TFunction<void()>()}, {TEXT("空拍機模式"), nullptr}, {Info.bRange ? TEXT("離開打靶場") : TEXT("打靶場"), Host.Range}, {Info.bBattle ? TEXT("離開空戰") : TEXT("空戰"), Host.Battle}, {Info.bFrozen ? TEXT("解除定住飛機") : TEXT("定住飛機"), Host.Freeze}, {TEXT("作弊功能"), nullptr}, {TEXT("除錯面板"), Host.DebugPanel},
 		{TEXT("核爆演出測試"), nullptr}, {FString(), nullptr}, {TEXT("日夜與天氣測試"), [this]() { M->bAtmosphere = !bAtmosphere; if (bAtmosphere) { M->Focus = TEXT("at:hour"); Clock.End(); AtHour = Info.Hour; AtSpeed = Info.SecPerHour; AtWeather = Info.Weather; bAtAuto = Info.bAutoHour; bAtRandom = Info.bAutoWeather; } }}, {TEXT("體積雲診斷（開／關）"), nullptr}, {TEXT("雲的光線（F8）"), nullptr}, {TEXT("雲的效能（F9）"), nullptr},
 		{TEXT("開始效能錄製"), nullptr}, {TEXT("匯出效能錄製 JSON"), nullptr}, {Info.bFullscreen ? TEXT("離開全螢幕") : TEXT("全螢幕"), Host.Fullscreen}, {TEXT("換個地方重飛"), Host.Elsewhere}, {TEXT("設定飛行搖桿"), Host.StickWizard}, {TEXT("截圖"), Host.Shot}, {TEXT("起飛設定檔"), [this]() { Host.TakeoffFile(); Say(TEXT("已打開「文件」AzureRequiem 裡的 起飛設定.json。存檔後按「重新開始」")); }}});
@@ -374,7 +224,7 @@ void SAzrMenu::Settings(FPainter& P, TArray<FItem>& Items) const
 		Open(TEXT("音量")); Slide(TEXT("總音量"), Row(TEXT("總音量"), TEXT("所有聲音（警示音與介面音只受這一項影響）")), &FSettings::volume, 0, 1, .05, Pct(Opt->volume)); Slide(TEXT("配樂"), Row(TEXT("配樂"), FString()), &FSettings::musicVolume, 0, 1, .05, Pct(Opt->musicVolume));
 		Slide(TEXT("飛行"), Row(TEXT("飛行"), TEXT("引擎、氣流、後燃器、音爆、掠過、其他飛機的飛行聲")), &FSettings::flightVolume, 0, 1, .05, Pct(Opt->flightVolume)); Slide(TEXT("戰鬥音效"), Row(TEXT("戰鬥音效"), TEXT("武器、爆炸、撞擊")), &FSettings::sfxVolume, 0, 1.5, .05, Pct(Opt->sfxVolume));
 		Slide(TEXT("自己的機砲"), Row(TEXT("自己的機砲"), TEXT("在戰鬥音效之上再乘的倍率")), &FSettings::gunVolume, 0, 3, .1, FString::Printf(TEXT("×%.1f"), Opt->gunVolume)); Close();
-		Open(TEXT("無線電語音")); Switch(TEXT("無線電語音"), Row(TEXT("無線電語音"), TEXT("這一版還沒有無線電，設定會先存著"), FColor(0xe8, 0xb0, 0x4a)), &FSettings::voice); Slide(TEXT("語音音量"), Row(TEXT("語音音量"), FString()), &FSettings::voiceVolume, 0, 1, .05, Pct(Opt->voiceVolume), !Opt->voice); Close(); break;
+		Open(TEXT("無線電語音")); Switch(TEXT("無線電語音"), Row(TEXT("無線電語音"), FString()), &FSettings::voice); Slide(TEXT("語音音量"), Row(TEXT("語音音量"), FString()), &FSettings::voiceVolume, 0, 1, .05, Pct(Opt->voiceVolume), !Opt->voice); Close(); break;
 	case ETab::Ctl:
 		Open(TEXT("搖桿手感"), TEXT("手把")); Switch(TEXT("反轉俯仰"), Row(TEXT("反轉俯仰"), Opt->invertPitch ? TEXT("搖桿往上推 = 抬頭") : TEXT("搖桿往下拉 = 抬頭（飛行模擬的慣例）")), &FSettings::invertPitch); Slide(TEXT("靈敏度"), Row(TEXT("靈敏度"), TEXT("搖桿推到底時的轉向量")), &FSettings::sensitivity, .5, 1.5, .05, Two(Opt->sensitivity));
 		Slide(TEXT("死區"), Row(TEXT("死區"), TEXT("搖桿回中時的漂移忽略範圍；太小會自己慢慢轉")), &FSettings::deadzone, 0, .4, .01, Two(Opt->deadzone)); Slide(TEXT("扳機啟動門檻"), Row(TEXT("扳機啟動門檻"), TEXT("L2／R2 壓到多深才算有壓")), &FSettings::triggerThreshold, 0, .4, .01, Two(Opt->triggerThreshold)); Slide(TEXT("後燃器門檻"), Row(TEXT("後燃器門檻"), TEXT("R2 壓到多深開啟後燃器")), &FSettings::abThreshold, .6, 1, .01, Two(Opt->abThreshold)); Close();
@@ -396,7 +246,7 @@ void SAzrMenu::Settings(FPainter& P, TArray<FItem>& Items) const
 		}
 		P.Box(In, Y, Re - In, 1, Line, .55f); const FString Rt = bPad ? TEXT("手把按鍵還原預設") : TEXT("鍵盤按鍵還原預設"); Button(P, Items, TEXT("按鍵還原"), In, Y + 11, P.Width(Rt, 14, Semi) + 22, 34, Rt, 14, LookGhost, [this, bPad]() { if (bPad) Opt->gamepadBindings.Reset(); else Opt->keyBindings.Reset(); Host.Changed(); Say(bPad ? TEXT("手把按鍵已還原預設") : TEXT("鍵盤按鍵已還原預設")); }); Y += 55; Close(); break;
 	}
-	case ETab::Game: Open(TEXT("機體")); P.Text(TEXT("這一版只有 F-14，還不能換機體、改遊戲參數。"), In, Y + 14, 13.5f, Regular, Muted); Y += 30; Close(); break;
+	case ETab::Game: Open(TEXT("機體")); P.Text(TEXT("換機體在「出擊準備」第一步，現在能飛的只有 F-14。這一版還不能改遊戲參數。"), In, Y + 14, 13.5f, Regular, Muted); Y += 30; Close(); break;
 	case ETab::Data:
 	{
 		const FString File = FPaths::Combine(FPlatformProcess::UserDir(), TEXT("AzureRequiem"), TEXT("azure-requiem-settings.json"));
@@ -454,7 +304,124 @@ void SAzrMenu::Credits(FPainter& P, TArray<FItem>& Items) const
 }
 
 // ================================================================= 共用
-void SAzrMenu::Layout(FPainter& P, TArray<FItem>& Items) const { switch (Now) { case EAzrPage::Loading: Loading(P); break; case EAzrPage::Title: Title(P, Items); break; case EAzrPage::Pause: Pause(P, Items); break; case EAzrPage::Settings: Settings(P, Items); break; case EAzrPage::PadTest: PadTest(P, Items); break; case EAzrPage::Credits: Credits(P, Items); break; default: break; } }
+// ================================================================= 戰果報告（網頁版 src/ui/Debrief.ts；左邊的重播在 AzrReplayView）
+void SAzrMenu::ShowDebrief(FAzrDebrief R, TSharedPtr<const azr::sim::Recorder> Rec) { Report = MoveTemp(R); Replay.Begin(Rec); bReportOpen = false; Show(EAzrPage::Debrief); }
+void SAzrMenu::Animate(double Dt) { if (Now == EAzrPage::Debrief) { Replay.bSliding = Dragging == TEXT("db:time"); const FBox2f R = MapRect(); Replay.Tick(FMath::Min(Dt, .1), R.GetSize().X, R.GetSize().Y); } }
+FBox2f SAzrMenu::MapRect() const { return FBox2f(FVector2f(0, 89), FVector2f(Wide - (bReportOpen ? 430 : 300) - 1, 1080 - 57)); }
+
+/** 評價字母：自己設計的字形，傾斜 10 度、金屬漸層、深色外框、中間一道刻縫（Debrief.ts RANK_PATHS） */
+void SAzrMenu::Rank(FPainter& P, const FString& Id, float X, float Y, float W, float H, float Alpha) const
+{
+	if (!P.Out || Alpha <= 0) return; using FLoop = TArray<FVector2f>; TArray<FLoop> Lp; FColor C[4]; const TCHAR Ch = Id[0];
+	const auto Set = [&](std::initializer_list<std::initializer_list<FVector2f>> L, FColor A, FColor B, FColor D, FColor E) { for (const auto& Q : L) Lp.Add(FLoop(Q)); C[0] = A; C[1] = B; C[2] = D; C[3] = E; }; using V = FVector2f;
+	if (Ch == 'S') Set({{V(14, 0), V(60, 0), V(60, 14), V(20, 14), V(16, 18), V(16, 28), V(20, 32), V(46, 32), V(60, 46), V(60, 66), V(46, 80), V(0, 80), V(0, 66), V(40, 66), V(44, 62), V(44, 50), V(40, 46), V(14, 46), V(0, 32), V(0, 14)}}, FColor(0xff, 0xfb, 0xe0), FColor(0xff, 0xd7, 0x5a), FColor(0x9a, 0x6a, 0x08), FColor(0xff, 0xe5, 0x8a));
+	else if (Ch == 'A') Set({{V(21, 0), V(39, 0), V(60, 80), V(44, 80), V(40.5f, 64), V(19.5f, 64), V(16, 80), V(0, 80)}, {V(23, 50), V(37, 50), V(30, 22)}}, White, FColor(0xe4, 0xed, 0xf5), FColor(0x7f, 0x90, 0xa2), FColor(0xf4, 0xf8, 0xfb));
+	else if (Ch == 'B') Set({{V(0, 0), V(46, 0), V(58, 12), V(58, 30), V(52, 39), V(60, 47), V(60, 68), V(48, 80), V(0, 80)}, {V(16, 14), V(16, 32), V(38, 32), V(42, 28), V(42, 18), V(38, 14)}, {V(16, 46), V(16, 66), V(40, 66), V(44, 62), V(44, 50), V(40, 46)}}, FColor(0xee, 0xf9, 0xff), FColor(0x94, 0xd4, 0xff), FColor(0x2f, 0x6f, 0x9f), FColor(0xc4, 0xe9, 0xff));
+	else if (Ch == 'C') Set({{V(14, 0), V(60, 0), V(60, 14), V(20, 14), V(16, 18), V(16, 62), V(20, 66), V(60, 66), V(60, 80), V(14, 80), V(0, 66), V(0, 14)}}, FColor(0xe6, 0xec, 0xf1), FColor(0xa9, 0xb6, 0xc2), FColor(0x55, 0x61, 0x6d), FColor(0xc7, 0xd0, 0xd8));
+	else if (Ch == 'D') Set({{V(0, 0), V(44, 0), V(60, 16), V(60, 64), V(44, 80), V(0, 80)}, {V(16, 14), V(16, 66), V(38, 66), V(44, 60), V(44, 20), V(38, 14)}}, FColor(0xd9, 0xe0, 0xe6), FColor(0x97, 0xa3, 0xae), FColor(0x4c, 0x56, 0x60), FColor(0xb4, 0xbe, 0xc7));
+	else Set({{V(6, 33), V(54, 33), V(54, 47), V(6, 47)}}, FColor(0x7f, 0x93, 0xa6), FColor(0x5d, 0x71, 0x86), FColor(0x3b, 0x4b, 0x5a), FColor(0x6a, 0x7f, 0x92));
+	const float Sc = FMath::Min(W / 84, H / 92), Ox = X + W / 2 - 25 * Sc, Oy = Y + H / 2 - 40 * Sc; const auto At1 = [&](const V& Q) { return V(Ox + (Q.X - Q.Y * .176f) * Sc, Oy + Q.Y * Sc); }; const float Was = P.A; P.A *= Alpha;
+	for (const FLoop& L : Lp) { TArray<FVector2f> Q; for (const V& Z : L) Q.Add(At1(Z)); Q.Add(Q[0]); Q.Add(Q[1]); P.Lines(Q, FColor(0x07, 0x11, 0x1b), 1, 7 * Sc); }
+	const FStop Metal[] = {{0, C[0], 1}, {.44f, C[1], 1}, {.5f, C[2], 1}, {.6f, C[1], 1}, {1, C[3], 1}}; TArray<FSlateVertex> Vx; TArray<SlateIndex> Ix; const FSlateRenderTransform Tr = P.G->GetAccumulatedRenderTransform();
+	TArray<float> Ys; for (int32 I = 0; I <= 80; I += 2) Ys.Add(float(I)); for (const FLoop& L : Lp) for (const V& Z : L) Ys.Add(Z.Y); Ys.Add(38.6f); Ys.Add(40.8f); Ys.Sort();
+	for (int32 I = 0; I + 1 < Ys.Num(); I++)      // 一條一條梯形填滿（奇偶規則）
+	{
+		const float A = Ys[I], B = Ys[I + 1], M1 = (A + B) / 2; if (B - A < .01f || (Id != TEXT("—") && M1 > 38.6f && M1 < 40.8f)) continue; struct FCut { float At0, A, B; }; TArray<FCut> Cut;
+		for (const FLoop& L : Lp) for (int32 J = 0; J < L.Num(); J++) { const V &P0 = L[J], &P1 = L[(J + 1) % L.Num()]; if ((P0.Y < M1) == (P1.Y < M1)) continue; const auto Ax = [&](float Y1) { return P0.X + (P1.X - P0.X) * (Y1 - P0.Y) / (P1.Y - P0.Y); }; Cut.Add({Ax(M1), Ax(A), Ax(B)}); } Cut.Sort([](const FCut& Q, const FCut& Z) { return Q.At0 < Z.At0; });
+		for (int32 J = 0; J + 1 < Cut.Num(); J += 2) { const int32 N = Vx.Num(); const V Qs[] = {V(Cut[J].A, A), V(Cut[J + 1].A, A), V(Cut[J + 1].B, B), V(Cut[J].B, B)}; for (int32 Z = 0; Z < 4; Z++) { FColor Q = At(Metal, (Z < 2 ? A : B) / 80); Q.A = uint8(255 * P.A); Vx.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Tr, At1(Qs[Z]) * P.K, FVector2f(.5f, .5f), FVector2f(1, 1), Q)); } for (const int32 Z : {0, 1, 2, 0, 2, 3}) Ix.Add(SlateIndex(N + Z)); }
+	}
+	FSlateDrawElement::MakeCustomVerts(*P.Out, P.L++, FSlateApplication::Get().GetRenderer()->GetResourceHandle(*FCoreStyle::Get().GetBrush("GenericWhiteBox")), Vx, Ix, nullptr, 0, 0); P.A = Was;
+}
+
+void SAzrMenu::Debrief(FPainter& P, TArray<FItem>& Items) const
+{
+	const float W = Wide, Side = bReportOpen ? 430.f : 300.f, Sx = W - Side, Pad = bReportOpen ? 22.f : 16.f; const FColor Blue(0x5f, 0xbc, 0xff), Text1(0xf2, 0xfb, 0xff), Dim(0x6f, 0x8e, 0xa8), Soft(0x8f, 0xa9, 0xc2), Good(0x4f, 0xe0, 0x8a), Warn(0xff, 0xc9, 0x4a), Bad(0xff, 0x5a, 0x6a), Wing(0x55, 0xc8, 0xff);
+	const double Age = Replay.Age, T = Replay.T, Len = Replay.Length(); const auto Clock1 = [](double S) { return FString::Printf(TEXT("%02d:%02d"), int32(S) / 60, int32(S) % 60); }; const auto Roll = [&](double To, double Delay) { const double Q = FMath::Clamp((Age - Delay) / .9, 0.0, 1.0); return To * (1 - FMath::Pow(1 - Q, 3)); };
+	// ---- 底：深藍、細格線
+	const FStop Bg[] = {{0, FColor(0x0b, 0x18, 0x26), 1}, {.5f, FColor(0x07, 0x10, 0x1a), 1}, {1, FColor(0x03, 0x07, 0x0c), 1}}; P.Gradient(0, 0, W, 1080, Bg, true); if (P.Out) { for (float V = 0; V < 1080; V += 48) P.Box(0, V, W, 1, Blue, .028f); for (float V = 0; V < W; V += 48) P.Box(V, 0, 1, 1080, Blue, .028f); }
+	// ---- 標題列
+	const FStop Hd[] = {{0, FColor(10, 24, 38), .9f}, {1, FColor(6, 14, 22), .4f}}; P.Gradient(0, 0, W, 88, Hd, true); P.Box(0, 88, W, 1, Blue, .28f); if (P.Out) for (float V = 0; V < W; V += 12) P.Box(V, 84, 1, 5, Blue, .18f);
+	P.Box(28, 24, 22, 2, Blue); const float Tw = P.Text(TEXT("DEBRIEFING ／ 戰果報告"), 60, 25, 12, Mono, Dim, 1, 4.2f); P.Frame(70 + Tw, 17, P.Width(TEXT("RESTRICTED ・ 作戰記錄"), 10, Mono, 2.2f) + 13, 17, 1, FColor(0xc9, 0xa1, 0x4a), .55f); P.Text(TEXT("RESTRICTED ・ 作戰記錄"), 77 + Tw, 25.5f, 10, Mono, FColor(0xc9, 0xa1, 0x4a), 1, 2.2f);
+	P.Text(Report.Mission, 28, 58, 30, Mono, Text1, 1, 3.6f);
+	{
+		const FColor C = Report.bWin ? FColor(125, 255, 176) : FColor(255, 90, 106); const TCHAR* S = Report.bWin ? TEXT("MISSION ACCOMPLISHED") : TEXT("MISSION FAILED"); const float Sw = P.Width(S, 24, Mono, 6.24f) + 36, X = W - 28 - Sw, Was = P.A; P.A *= float(FMath::Clamp((Age - .25) / .33, 0.0, 1.0));
+		P.Box(X, 20, Sw, 54, C, .06f); P.Frame(X, 20, Sw, 54, 2, C, .9f); P.Frame(X - 5, 15, Sw + 10, 64, 1, C, .35f); P.Text(TEXT("STATUS"), X + Sw / 2, 33, 10, Mono, C, .75f, 5, 0); P.Halo(S, X + 18, 55, 24, Mono, 6.24f, C, .6f, 5); P.Text(S, X + 18, 55, 24, Mono, C, 1, 6.24f); P.A = Was;
+	}
+	// ---- 重播
+	const FBox2f R = MapRect(); if (P.Out) { Replay.Paint(*P.G, *P.Out, P.L, R, P.K, Face->Info(12, Mono)); P.L++; }
+	const auto Corner = [&](float X, float Y, float Dx, float Dy) { P.Box(FMath::Min(X, X + Dx * 18), Y - (Dy < 0 ? 2 : 0), 18, 2, Blue, .55f); P.Box(X - (Dx < 0 ? 2 : 0), FMath::Min(Y, Y + Dy * 18), 2, 18, Blue, .55f); };
+	Corner(R.Min.X + 10, R.Min.Y + 10, 1, 1); Corner(R.Max.X - 10, R.Min.Y + 10, -1, 1); Corner(R.Min.X + 10, R.Max.Y - 10, 1, -1); Corner(R.Max.X - 10, R.Max.Y - 10, -1, -1);
+	{ const FVector2f C(53, R.Min.Y + 99); TArray<FVector2f> O; for (int32 I = 0; I <= 32; I++) O.Add(C + FVector2f(FMath::Cos(I * UE_TWO_PI / 32), FMath::Sin(I * UE_TWO_PI / 32)) * 23); P.Lines(O, Blue, .35f, 1); const FVector2f D(-UE_HALF_SQRT_2, -UE_HALF_SQRT_2); P.Lines({C, C + D * 18}, FColor(0xff, 0x7a, 0x88), 1, 2); P.Text(TEXT("N"), C.X + D.X * 26, C.Y + D.Y * 26, 10, Mono, FColor(0xff, 0x9a, 0xa6), 1, 0, 0); }      // 鏡頭從西南往東北看：北在左上
+	const struct { const TCHAR* S; FColor C; } Key[] = {{TEXT("▲ YOU"), FColor(0xf4, 0xff, 0xf8)}, {TEXT("▲ FRIENDLY"), Wing}, {TEXT("▲ HOSTILE"), FColor(0xff, 0x5a, 0x6e)}, {TEXT("▲ ACE"), FColor(0xcc, 0x66, 0xff)}, {TEXT("▲ BOSS"), FColor(0xff, 0xd8, 0x66)}, {TEXT("│ 離地高度"), Dim}}; for (int32 I = 0; I < 6; I++) P.Text(Key[I].S, R.Max.X - 30, R.Min.Y + 32 + I * 17, 12, Mono, Key[I].C, 1, 0, 1);
+	P.Box(Sx - 1, 89, 1, 991, Blue, .22f);
+	// ---- 按鈕
+	const auto Btn = [&](const TCHAR* Id, float X, float Y, float Bw, float H, const FString& S, bool bOn, TFunction<void()> Act, bool bPrimary = false) {
+		const FBox2f B(FVector2f(X, Y), FVector2f(X + Bw, Y + H)); const bool bOver = Act && (B.IsInside(Mouse) || Focus == Id); const float Was = P.A; if (!Act) P.A *= .4f; const FStop Up[] = {{0, bOn ? FColor(0x1f, 0x4c, 0x72) : FColor(0x0f, 0x21, 0x31), 1}, {1, bOn ? FColor(0x16, 0x3a, 0x58) : FColor(0x0a, 0x17, 0x24), 1}};
+		P.Gradient(X, Y, Bw, H, Up, true); P.Frame(X, Y, Bw, H, 1, bOn ? FColor(0x7c, 0xcb, 0xff) : bOver ? Blue : FColor(0x2a, 0x45, 0x60)); P.Text(S, X + Bw / 2, Y + H / 2, 14, Mono, bOn || bOver ? White : FColor(0xbf, 0xe8, 0xff), 1, .84f, 0); if (Focus == Id) P.Frame(X - 4, Y - 4, Bw + 8, H + 8, 2, FColor(0x9f, 0xdc, 0xff)); P.A = Was;
+		if (Act) Items.Add({Id, B, [this, Act]() { Host.Click(); Act(); }, nullptr, nullptr, bPrimary}); };
+	// ---- 播放控制
+	{
+		const FStop Br[] = {{0, FColor(8, 18, 28), .6f}, {1, FColor(6, 14, 22), .92f}}; P.Gradient(0, 1023, Sx - 1, 57, Br, true); P.Box(0, 1023, Sx - 1, 1, Blue, .22f); float X = 18; const float Y = 1034;
+		Btn(TEXT("db:play"), X, Y, 44, 34, Replay.bPlaying ? TEXT("II") : TEXT("▶"), false, [this]() { M->Replay.bPlaying = !Replay.bPlaying; }); X += 50;
+		static const TCHAR* Sn[] = {TEXT("db:3"), TEXT("db:6"), TEXT("db:9"), TEXT("db:12")}; for (int32 I = 0; I < 4; I++) { const int32 V = 3 * (I + 1); Btn(Sn[I], X, Y, 46, 34, FString::Printf(TEXT("×%d"), V), Replay.Speed == V, [this, V]() { M->Replay.Speed = V; }); X += 52; }
+		Btn(TEXT("db:view"), X, Y, 108, 34, Replay.bAuto ? TEXT("VIEW AUTO") : Replay.bFull ? TEXT("VIEW FULL") : TEXT("VIEW FREE"), Replay.bAuto || Replay.bFull, [this]() { if (Replay.bAuto) { M->Replay.bAuto = false; M->Replay.bFull = true; } else { M->Replay.bAuto = true; M->Replay.bFull = false; } }); X += 126;
+		const float X1 = Sx - 160, Tl = X1 - X, F = float(T / Len), Cy = Y + 17; if (const azr::sim::Recorder* D = Replay.Data(); D && P.Out) for (const azr::sim::RecKill& K : D->kills) P.Box(X + Tl * float(K.t / Len) - 1, Y + 1, 2, 8, K.byPlayer ? FColor(0xf4, 0xff, 0xf8) : K.victimSide == "enemy" ? FColor(0xff, 0x6a, 0x7a) : Wing, .85f);
+		P.Round(X, Cy - 3, Tl, 6, 3, FColor(0x1b, 0x2b, 0x3b), 1, FColor(0x3a, 0x52, 0x6a)); P.Round(X, Cy - 3, FMath::Max(6.f, Tl * F), 6, 3, Blue, 1, Blue); P.Round(X + Tl * F - 8, Cy - 8, 16, 16, 8, Blue, 1, Focus == TEXT("db:time") ? White : Blue, 1, 2);
+		Items.Add({TEXT("db:time"), FBox2f(FVector2f(X - 8, Y), FVector2f(X1 + 8, Y + 34)), nullptr, [this, Len](int32 D) { M->Replay.T = FMath::Clamp(Replay.T + D * 10, 0.0, Len); }, [this, X, Tl, Len](float Mx) { M->Replay.T = Len * FMath::Clamp((Mx - X) / Tl, 0.f, 1.f); }, false, false, true});
+		P.Text(FString::Printf(TEXT("T+%s / %s"), *Clock1(T), *Clock1(Len)), Sx - 18, Cy, 15, Mono, FColor(0xdf, 0xf2, 0xff), 1, 0, 1);
+	}
+	// ---- 右邊：成績
+	const FStop Sd[] = {{0, FColor(4, 10, 16), .55f}, {1, FColor(6, 14, 22), .2f}}; P.Gradient(Sx, 89, Side, 991, Sd); const float X = Sx + Pad, Cw = Side - 2 * Pad; float Y = 103;
+	Btn(TEXT("db:more"), X, Y, 84, 34, bReportOpen ? TEXT("◂ 收起") : TEXT("詳細 ▸"), false, [this]() { M->bReportOpen = !bReportOpen; }); Y += 44;
+	const auto Card = [&](float H) {
+		const float Xs[] = {X, X + 12, X + Cw - 12, X + Cw}; P.Strip(Xs, [&](float V) { return FVector2f(Y + FMath::Max(0.f, V - (X + Cw - 12)), Y + H - FMath::Max(0.f, X + 12 - V)); }, [&](float) { return WithA(FColor(11, 24, 37), .72f); });
+		P.Lines({FVector2f(X, Y), FVector2f(X + Cw - 12, Y), FVector2f(X + Cw, Y + 12), FVector2f(X + Cw, Y + H), FVector2f(X + 12, Y + H), FVector2f(X, Y + H - 12), FVector2f(X, Y)}, Blue, .18f, 1); P.Box(X, Y, 3, 22, Blue, .85f); };
+	const auto Sec = [&](const TCHAR* No, const TCHAR* S) { const float A = P.Text(No, X + 12, Y + 18, 11, Mono, Blue, 1, 1.1f); P.Text(S, X + 20 + A, Y + 18, 11, Mono, Dim, 1, 3.1f); }; const auto Num = [](int32 N) { return N ? FString::Printf(TEXT("×%d"), N) : FString(TEXT("—")); };
+	const auto Comma = [](double V) { return FText::AsNumber(FMath::RoundToInt64(V), &FNumberFormattingOptions::DefaultWithGrouping()).ToString(); };
+	// 評價、分數、時間
+	{
+		Card(108); const FString& Rk = Report.Rank; const FColor Rc = Rk == TEXT("S") ? FColor(0xff, 0xd8, 0x66) : Rk == TEXT("A") ? Text1 : Rk == TEXT("B") ? FColor(0x9f, 0xd8, 0xff) : Rk == TEXT("—") ? FColor(0x5d, 0x71, 0x86) : FColor(0xa9, 0xb8, 0xc6); const float At1 = float(FMath::Clamp((Age - 1.9) / .4, 0.0, 1.0)), Cx = X + 48, Cy = Y + 46, Rr = 35.4f * (1.7f - .7f * Ease(At1));
+		P.Lines({FVector2f(Cx, Cy - Rr), FVector2f(Cx + Rr, Cy), FVector2f(Cx, Cy + Rr), FVector2f(Cx - Rr, Cy), FVector2f(Cx, Cy - Rr)}, Rc, At1, 2); const float Z = 1.6f - .6f * Ease(At1); Rank(P, Rk, Cx - 23 * Z, Cy - 27 * Z, 46 * Z, 54 * Z, At1); P.Text(TEXT("RANK 評價"), Cx, Y + 95, 10, Mono, Dim, 1, 2, 0);
+		const float X1 = X + 100, X2 = X + Cw - 12; P.Text(TEXT("SCORE  分數"), X1, Y + 18, 11, Mono, Dim, 1, 2.6f); P.Text(Comma(Roll(Report.Score, .2)), X1, Y + 43, 32, Mono, Text1, 1, 1.3f); P.Box(X1, Y + 66, X2 - X1, 1, Blue, .14f); P.Text(TEXT("TIME  時間"), X1, Y + 84, 11, Mono, Dim, 1, 1.6f); P.Text(Clock1(Roll(Report.Time, .3)), X2, Y + 84, 20, Mono, Text1, 1, 0, 1); Y += 118;
+	}
+	// 擊墜照重播的時間累加：機型（王牌、頭目另列）；地面、海上合成一列
+	struct FRow { FString Type; bool bAce, bBoss, bGround; int32 You = 0, Wing = 0; double Score = 0, All = 0; int32 AllWing = 0; }; TArray<FRow> Rows; int32 Ky = 0, Kw = 0; double Ks = 0;
+	if (const azr::sim::Recorder* D = Replay.Data()) for (const azr::sim::RecKill& K : D->kills)
+	{
+		if (K.victimSide != "enemy" || (K.killerSide != "player" && K.killerSide != "ally")) continue; const FString Ty = K.ground ? FString(TEXT("GROUND TARGETS")) : FString(UTF8_TO_TCHAR(K.victimType.c_str())).ToUpper(); const bool bA = !K.ground && K.ace, bB = !K.ground && K.boss, bMe = K.killerSide == "player";
+		FRow* Q = Rows.FindByPredicate([&](const FRow& Z) { return Z.Type == Ty && Z.bAce == bA && Z.bBoss == bB; }); if (!Q) Q = &Rows.Add_GetRef({Ty, bA, bB, K.ground}); if (bMe) Q->All += K.value; else Q->AllWing++; if (K.t > T) continue; if (bMe) { Q->You++; Q->Score += K.value; Ky++; Ks += K.value; } else { Q->Wing++; Kw++; }
+	}
+	Rows.StableSort([](const FRow& A, const FRow& B) { if (A.bGround != B.bGround) return B.bGround; if (A.bBoss != B.bBoss) return A.bBoss; if (A.bAce != B.bAce) return A.bAce; return A.All != B.All ? A.All > B.All : A.AllWing > B.AllWing; });
+	const auto HitCol = [&](double V) { return V >= 30 ? Good : V >= 15 ? Warn : Bad; }; const auto DmgCol = [&](double V) { return V >= 60 ? Bad : V >= 30 ? Warn : Good; }; const double Mp = Report.MslFired > 0 ? 100 * Report.MslHits / Report.MslFired : 0, Gp = Report.GunFired > 0 ? 100 * Report.GunHits / Report.GunFired : 0; int32 Back1 = 0; for (const FAzrDebrief::FWing& G : Report.Wing) Back1 += G.bAlive;
+	if (!bReportOpen)
+	{
+		const float H = Report.Wing.Num() ? 164 : 112; Card(H); Sec(TEXT("//"), TEXT("SUMMARY　戰況摘要")); const float Tw1 = (Cw - 24 - 12) / 3;
+		const auto Tile = [&](int32 I, const TCHAR* A, const TCHAR* B, const FString& V, const FColor& C, const FString& S) { const float Tx = X + 12 + I * (Tw1 + 6), Ty = Y + 30; P.Box(Tx, Ty, Tw1, 72, Blue, .05f); P.Box(Tx, Ty, Tw1, 2, C); P.Text(A, Tx + 6, Ty + 12, 10, Mono, Dim, 1, .8f); P.Text(B, Tx + 6, Ty + 25, 9, Mono, FColor(0x4f, 0x6a, 0x82), 1, 1.8f); P.Text(V, Tx + 6, Ty + 45, 20, Mono, C); P.Text(S, Tx + 6, Ty + 63, 10, Mono, Dim); };
+		Tile(0, TEXT("KILLS"), TEXT("擊墜"), FString::Printf(TEXT("×%d"), Ky), Text1, FString::Printf(TEXT("WING ×%d"), Kw)); Tile(1, TEXT("MSL HIT"), TEXT("飛彈命中"), FString::Printf(TEXT("%d%%"), FMath::RoundToInt32(Mp)), HitCol(Mp), FString::Printf(TEXT("%d/%d"), int32(Report.MslHits), int32(Report.MslFired))); Tile(2, TEXT("DAMAGE"), TEXT("受損"), FString::Printf(TEXT("%d%%"), FMath::RoundToInt32(Report.Damage)), DmgCol(Report.Damage), FString());
+		if (Report.Wing.Num())
+		{
+			const int32 Lost = Report.Wing.Num() - Back1; P.Text(TEXT("WINGMEN　僚機"), X + 12, Y + 119, 10, Mono, Dim, 1, 2); P.Text(FString::Printf(TEXT("%d RTB"), Back1) + (Lost ? FString::Printf(TEXT(" ／ %d LOST"), Lost) : FString()), X + Cw - 12, Y + 119, 12, Mono, Soft, 1, .5f, 1);
+			float Cx = X + 12; for (const FAzrDebrief::FWing& G : Report.Wing) { const FString S = G.Call.ToUpper(); const float Gw = P.Width(S, 10, Mono, 1) + 11; const FColor C = G.bAlive ? Good : Bad; P.Box(Cx, Y + 133, Gw, 17, C, .07f); P.Frame(Cx, Y + 133, Gw, 17, 1, C); P.Text(S, Cx + 6, Y + 141.5f, 10, Mono, C, 1, 1); Cx += Gw + 5; }
+		}
+	}
+	else
+	{
+		TArray<const FRow*> On; for (const FRow& Q : Rows) if (Q.You + Q.Wing) On.Add(&Q); const float X2 = X + Cw - 12, Cs = X2, Cg = X2 - 80, Cy1 = Cg - 50; Card(30 + 24 + FMath::Max(1, On.Num()) * 27 + 34); Sec(TEXT("01"), TEXT("DESTROYED　擊墜記錄"));
+		float Ry = Y + 42; P.Text(TEXT("TYPE 機型"), X + 12, Ry, 11, Mono, Dim, 1, 1.1f); P.Text(TEXT("YOU"), Cy1, Ry, 11, Mono, Dim, 1, 1.1f, 1); P.Text(TEXT("WING"), Cg, Ry, 11, Mono, Dim, 1, 1.1f, 1); P.Text(TEXT("SCORE"), Cs, Ry, 11, Mono, Dim, 1, 1.1f, 1); Ry += 12;
+		if (On.IsEmpty()) P.Text(Rows.Num() ? TEXT("— 尚未擊墜 —") : TEXT("— 沒有擊墜 —"), X + 12, Ry + 13, 14, Mono, FColor(0x6d, 0x7f, 0x90));
+		for (int32 I = 0; I < On.Num(); I++) { const FRow& Q = *On[I]; const float C = Ry + I * 27 + 13; const FColor Nc = Q.bBoss ? FColor(0xff, 0xd8, 0x66) : Q.bAce ? FColor(0xcc, 0x66, 0xff) : Q.bGround ? FColor(0xc6, 0xd3, 0xdf) : Text1; const float Nw = P.Text(Q.Type, X + 12, C, 15, Mono, Nc); if (Q.bAce || Q.bBoss) { P.Frame(X + 20 + Nw, C - 8, Q.bBoss ? 34 : 28, 15, 1, Nc); P.Text(Q.bBoss ? TEXT("BOSS") : TEXT("ACE"), X + 25 + Nw, C, 10, Mono, Nc, 1, .6f); } P.Text(Num(Q.You), Cy1, C, 15, Mono, Text1, 1, 0, 1); P.Text(Num(Q.Wing), Cg, C, 15, Mono, Wing, 1, 0, 1); P.Text(Comma(Q.Score), Cs, C, 15, Mono, Text1, 1, 0, 1); P.Box(X + 12, C + 13, Cw - 24, 1, Blue, .08f); }
+		Ry += FMath::Max(1, On.Num()) * 27 + 3; P.Box(X + 12, Ry, Cw - 24, 1, Blue, .45f); P.Text(TEXT("TOTAL DESTROYED"), X + 12, Ry + 16, 13, Mono, Soft, 1, 1.5f); P.Text(Num(Ky), Cy1, Ry + 16, 15, Mono, Text1, 1, 0, 1); P.Text(Num(Kw), Cg, Ry + 16, 15, Mono, Wing, 1, 0, 1); P.Text(Comma(Ks), Cs, Ry + 16, 17, Mono, FColor(0xff, 0xd8, 0x66), 1, 0, 1); Y = Ry + 41;
+		Card(30 + 3 * 40 + 4); Sec(TEXT("02"), TEXT("PERFORMANCE　戰技")); Ry = Y + 30; const auto Bar = [&](const TCHAR* S, double V, const FString& Tail, double De, const FColor& C) { P.Text(S, X + 12, Ry + 13, 13, Mono, Soft, 1, 1); P.Text(FString::Printf(TEXT("%d%%"), FMath::RoundToInt32(Roll(V, De))) + Tail, X2, Ry + 13, 19, Mono, Text1, 1, 0, 1); P.Box(X + 12, Ry + 28, Cw - 24, 4, Blue, .1f); P.Box(X + 12, Ry + 28, (Cw - 24) * float(FMath::Clamp(Roll(V, De) / 100, 0.0, 1.0)), 4, C); Ry += 40; };
+		Bar(TEXT("MSL HIT  飛彈命中"), Mp, FString::Printf(TEXT("  (%d/%d)"), int32(Report.MslHits), int32(Report.MslFired)), .8, HitCol(Mp)); Bar(TEXT("GUN HIT  機砲命中"), Gp, FString(), .9, HitCol(Gp)); Bar(TEXT("DAMAGE  受損"), Report.Damage, FString(), 1, DmgCol(Report.Damage)); Y += 164;
+		Card(34 + FMath::Max(1, Report.Wing.Num()) * 25); Sec(TEXT("03"), TEXT("WINGMEN　僚機")); Ry = Y + 42; if (Report.Wing.IsEmpty()) P.Text(TEXT("— 單機出擊 —"), X + 12, Ry, 13, Mono, FColor(0x6d, 0x7f, 0x90));
+		for (const FAzrDebrief::FWing& G : Report.Wing) { const FColor C = G.bAlive ? Good : Bad; const TCHAR* S = G.bAlive ? TEXT("RTB") : TEXT("LOST"); const float Gw = P.Width(S, 10, Mono, 1.6f) + 13; P.Box(X + 12, Ry - 8, Gw, 16, C, .08f); P.Frame(X + 12, Ry - 8, Gw, 16, 1, C); P.Text(S, X + 19, Ry, 10, Mono, C, 1, 1.6f); P.Text(G.Call + (G.Pilot.IsEmpty() ? FString() : TEXT(" ") + G.Pilot), X + 20 + Gw, Ry, 14, Mono, G.bAlive ? FColor(0xbf, 0xe8, 0xff) : FColor(0x6d, 0x7f, 0x90)); P.Text(FString::Printf(TEXT("%d KILLS"), G.Kills), X2, Ry, 14, Mono, FColor(0xdf, 0xf2, 0xff), 1, 0, 1); Ry += 25; }
+	}
+	// ---- 右下：再戰、返回編成、主選單
+	const float By = 1066; if (bReportOpen) { Btn(TEXT("db:again"), X, By - 92, Cw, 42, TEXT("以相同編隊再戰"), true, Host.Again, true); Btn(TEXT("db:prep"), X, By - 42, (Cw - 6) / 2, 42, TEXT("返回編成"), false, Host.Sortie); Btn(TEXT("db:menu"), X + (Cw + 6) / 2, By - 42, (Cw - 6) / 2, 42, TEXT("主選單"), false, Host.Menu); }
+	else { Btn(TEXT("db:again"), X, By - 138, Cw, 42, TEXT("以相同編隊再戰"), true, Host.Again, true); Btn(TEXT("db:prep"), X, By - 90, Cw, 42, TEXT("返回編成"), false, Host.Sortie); Btn(TEXT("db:menu"), X, By - 42, Cw, 42, TEXT("主選單"), false, Host.Menu); }
+}
+
+void SAzrMenu::Layout(FPainter& P, TArray<FItem>& Items) const { switch (Now) { case EAzrPage::Loading: Loading(P); break; case EAzrPage::Title: Title(P, Items); break; case EAzrPage::Pause: Pause(P, Items); break; case EAzrPage::Settings: Settings(P, Items); break; case EAzrPage::PadTest: PadTest(P, Items); break; case EAzrPage::Credits: Credits(P, Items); break; case EAzrPage::Debrief: Debrief(P, Items); break; case EAzrPage::Sortie: Sortie(P, Items); break; case EAzrPage::Supply: Supply(P, Items); break; default: break; } }
 TArray<SAzrMenu::FItem> SAzrMenu::Current() const { FPainter P(*Face); TArray<FItem> R; Layout(P, R); return R; }
 int32 SAzrMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const
 {
@@ -468,6 +435,7 @@ void SAzrMenu::Move(const TCHAR* Dir, bool bRepeat)
 {
 	const TArray<FItem> All = Current(); if (All.IsEmpty()) return; const FString D(Dir); const int32 Sx = D == TEXT("right") ? 1 : D == TEXT("left") ? -1 : 0, Sy = D == TEXT("down") ? 1 : D == TEXT("up") ? -1 : 0;
 	if (Now == EAzrPage::Title) { if (Revealed < 0 || !Sy) return; TitleSel = (TitleSel + Sy + 4) % 4; Host.Click(); return; }
+	if (Now == EAzrPage::Sortie || bPick) { SortieMove(Sx, Sy); return; }
 	const FItem* Cur = All.FindByPredicate([this](const FItem& I) { return I.Id == Focus; });
 	if (!Cur) { const FItem* Pr = All.FindByPredicate([](const FItem& I) { return I.bPrimary; }); Focus = Pr ? Pr->Id : All[0].Id; Host.Click(); return; }
 	if (Sx < 0 && Now == EAzrPage::Settings && Cur->R.Min.X > 284)      // 右邊內容裡，左邊沒有東西了：回到左邊的分類。網頁版在這裡按左沒有反應或跳去別列，手把回不去；分段按鈕、滑桿要先到最左邊，按著不放不會跳走。最上面的「完成」也一樣，不然會斜著跳到滑桿上
@@ -485,13 +453,14 @@ void SAzrMenu::Move(const TCHAR* Dir, bool bRepeat)
 void SAzrMenu::Press(const FItem& I) { if (I.Act) { const TFunction<void()> F = I.Act; F(); } }
 void SAzrMenu::Confirm()
 {
+	if (Now == EAzrPage::Sortie || bPick) { SortieOk(); return; }
 	const TArray<FItem> All = Current(); const FItem* Cur = Now == EAzrPage::Title ? nullptr : All.FindByPredicate([this](const FItem& I) { return I.Id == Focus; });
 	if (Cur && Cur->Id == TEXT("at:hour") && Clock.on) Cur = All.FindByPredicate([](const FItem& I) { return I.Id == TEXT("at:go"); });      // 打完時刻按 Enter：直接套用
 	if (Cur) { if (!Cur->bValue) Press(*Cur); return; } if (const FItem* Pr = All.FindByPredicate([](const FItem& I) { return I.bPrimary; })) Press(*Pr);
 }
 void SAzrMenu::Back()
 {
-	switch (Now) { case EAzrPage::Pause: Host.Resume(); break; case EAzrPage::Settings: Host.Click(); Show(SettingsBack); break; case EAzrPage::PadTest: Host.Click(); Show(EAzrPage::Settings); break; case EAzrPage::Credits: Host.Click(); Show(CreditsBack); break; default: break; }
+	switch (Now) { case EAzrPage::Pause: Host.Resume(); break; case EAzrPage::Debrief: Host.Click(); Host.Menu(); break; case EAzrPage::Settings: Host.Click(); Show(SettingsBack); break; case EAzrPage::PadTest: Host.Click(); Show(EAzrPage::Settings); break; case EAzrPage::Credits: Host.Click(); Show(CreditsBack); break; case EAzrPage::Sortie: SortieBack(); break; case EAzrPage::Supply: if (bPick) SortieBack(); else { Host.Click(); Host.SupplyDone(); } break; default: break; }
 }
 
 /** 選單用的方向。每根軸、每個方向鍵都要先看過它回到中間才算數；軸往同一邊超過 12 秒當成卡住（同 Input.ts menuDir） */
@@ -535,9 +504,10 @@ void SAzrMenu::Input(double Dt, const FAzrMenuKeys& K)
 	}
 	if (PadCapture >= 0) { CapturePad(Dt); return; } if (KeyCapture >= 0) return;
 	const TCHAR* Pd = PadDir(Dt); const FString Dir = *Pd ? Pd : K.bUp ? TEXT("up") : K.bDown ? TEXT("down") : K.bLeft ? TEXT("left") : K.bRight ? TEXT("right") : TEXT("");
-	const bool bOk = PadButton(0) || K.bOk, bBack = PadButton(1) || K.bBack, bAny = PadAny() || K.bAny;
+	const bool bOk = PadButton(0) || K.bOk, bBack = PadButton(1) || K.bBack || (Now == EAzrPage::Sortie && K.bErase), bAny = PadAny() || K.bAny;
 	if (Now == EAzrPage::Title && Revealed < 0) { if (bAny && !bAnyWas) Reveal(); bAnyWas = bAny; return; } bAnyWas = bAny;
-	if (Dir.IsEmpty()) Held.Reset(); else if (Dir != Held) { if (Held != TEXT("x")) { Held = Dir; Hold = .38; Move(*Dir); } } else if ((Hold -= Dt) <= 0) { Hold = Now == EAzrPage::Title ? .16 : .13; Move(*Dir, true); }
+	const bool bSo = Now == EAzrPage::Sortie || bPick; if (bSo) SortieKeys(K); const double First = !bSo ? .38 : bPick ? .35 : .4, Next = bSo ? (bPick ? .09 : .16) : Now == EAzrPage::Title ? .16 : .13;      // 出擊準備和兵裝清單的連發同網頁版
+	if (Dir.IsEmpty()) Held.Reset(); else if (Dir != Held) { if (Held != TEXT("x")) { Held = Dir; Hold = First; Move(*Dir); } } else if ((Hold -= Dt) <= 0) { Hold = Next; Move(*Dir, true); }
 	const EAzrPage Was = Now; if (bOk && !bOkWas && T - LastOk > .3) { LastOk = T; bOkWas = true; Confirm(); } if (Now != Was) return; bOkWas = bOk;      // 換頁後要放開再按才算
 	if (bBack && !bBackWas && T - LastBack > .3) { LastBack = T; bBackWas = true; Back(); } if (Now != Was) return; bBackWas = bBack;
 }
@@ -546,17 +516,19 @@ void SAzrMenu::Input(double Dt, const FAzrMenuKeys& K)
 FVector2f SAzrMenu::Local(const FGeometry& G, const FPointerEvent& E) const { return FVector2f(G.AbsoluteToLocal(E.GetScreenSpacePosition())) * (1080 / FMath::Max(1.f, float(G.GetLocalSize().Y))); }
 FReply SAzrMenu::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
 {
-	Mouse = Local(G, E); const TArray<FItem> All = Current();
+	const FVector2f Before = Mouse; Mouse = Local(G, E); if (Dragging == TEXT("db:map")) { Replay.Pan(Mouse.X - Before.X, Mouse.Y - Before.Y); return FReply::Handled(); } const TArray<FItem> All = Current();
 	if (!Dragging.IsEmpty()) { if (const FItem* I = All.FindByPredicate([this](const FItem& Q) { return Q.Id == Dragging; }); I && I->Drag) I->Drag(Mouse.X); }
+	else if (Now == EAzrPage::Sortie || bPick) { if (!E.GetCursorDelta().IsNearlyZero()) SortieHover(); }
 	else if (Now == EAzrPage::Title && Revealed >= 0 && !E.GetCursorDelta().IsNearlyZero()) for (int32 I = 0; I < All.Num(); I++) if (All[I].R.IsInside(Mouse) && TitleSel != I) { TitleSel = I; Host.Click(); }
 	return FReply::Handled();
 }
 FReply SAzrMenu::OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E)
 {
 	Mouse = Local(G, E); if (E.GetEffectingButton() != EKeys::LeftMouseButton || PadCapture >= 0) return FReply::Handled(); Focus.Reset();
-	for (const FItem& I : Current()) if (I.R.IsInside(Mouse) && !(I.bBody && (Mouse.Y < 74 || Mouse.Y > 1068))) { if (I.Drag) { Dragging = I.Id; I.Drag(Mouse.X); return FReply::Handled().CaptureMouse(AsShared()); } Press(I); break; }
+	for (const FItem& I : Current()) if (I.R.IsInside(Mouse) && !(I.bBody && (Mouse.Y < 74 || Mouse.Y > 1068))) { if (I.Drag) { Dragging = I.Id; I.Drag(Mouse.X); return FReply::Handled().CaptureMouse(AsShared()); } Press(I); return FReply::Handled(); }
+	if (Now == EAzrPage::Debrief && MapRect().IsInside(Mouse)) { Dragging = TEXT("db:map"); return FReply::Handled().CaptureMouse(AsShared()); }      // 拖曳重播畫面＝平移
 	return FReply::Handled();
 }
 FReply SAzrMenu::OnMouseButtonUp(const FGeometry&, const FPointerEvent&) { const bool b = !Dragging.IsEmpty(); Dragging.Reset(); return b ? FReply::Handled().ReleaseMouseCapture() : FReply::Handled(); }
-FReply SAzrMenu::OnMouseWheel(const FGeometry&, const FPointerEvent& E) { if (Now == EAzrPage::Settings) Scroll = FMath::Clamp(Scroll - E.GetWheelDelta() * 100, 0.f, FMath::Max(0.f, BodyH - (1068 - 74.7f))); return FReply::Handled(); }
+FReply SAzrMenu::OnMouseWheel(const FGeometry&, const FPointerEvent& E) { if (Now == EAzrPage::Debrief) Replay.Zoom(E.GetWheelDelta()); if (Now == EAzrPage::Settings) Scroll = FMath::Clamp(Scroll - E.GetWheelDelta() * 100, 0.f, FMath::Max(0.f, BodyH - (1068 - 74.7f))); return FReply::Handled(); }
 #undef M

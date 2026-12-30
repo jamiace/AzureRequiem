@@ -113,7 +113,7 @@ AAzrStage3Actor* AAzrStage3Actor::Open(UWorld* World)
 	if (AAzrStage3Actor* A = Find(World)) return A;
 	AAzrStage3Actor* A = World->SpawnActor<AAzrStage3Actor>();
 	if (!A || !A->Build()) { if (A) A->Destroy(); return nullptr; }
-	for (TActorIterator<AAzrIslandActor> It(World); It; ++It) It->Destroy();
+	for (TActorIterator<AAzrIslandActor> It(World); It; ++It) It->UseMap(3);      // 島清空但演員留著，回第一、二關時再蓋
 	return A;
 }
 
@@ -149,6 +149,10 @@ bool AAzrStage3Actor::Build()
 		const TObjectPtr<UStaticMeshComponent>* P = Parts.FindByPredicate([K](const UStaticMeshComponent* C) { return C->ComponentHasTag(K); });
 		UMaterialInterface* M = *K == TEXT('B') ? Data->CityBroken : Data->ViaductBroken; if (!P || !M) continue;
 		UStaticMeshComponent* W = NewObject<UStaticMeshComponent>(this); W->SetMobility(EComponentMobility::Movable); W->SetStaticMesh((*P)->GetStaticMesh()); W->SetMaterial(0, M); W->PrecachePSOs(); Warm.Add(W);      // 不註冊，不會畫
+	}
+	for (UMaterialInterface* M : TreeMats)      // 開場附近可能沒有樹（在海上起飛），先把樹的管線編好，第一次飛近才不會卡
+	{
+		UInstancedStaticMeshComponent* W = NewObject<UInstancedStaticMeshComponent>(this); W->SetMobility(EComponentMobility::Movable); W->SetStaticMesh(TreeMesh); W->SetMaterial(0, M); W->SetCastShadow(false); W->PrecachePSOs(); Warm.Add(W);
 	}
 	if (Missing) UE_LOG(LogAzrStage3, Error, TEXT("有 %d 塊網格不見了"), Missing);
 	UE_LOG(LogAzrStage3, Log, TEXT("第三關地圖：%d 塊、%d 棟建築，%.2f 秒"), Parts.Num(), Roofs.Num(), FPlatformTime::Seconds() - T0);

@@ -101,7 +101,7 @@ def lights(g, mpc3):
 
 
 def finish(g, base, rough=0.9, spec=0.2, glow=None, n=None, keep=None, screen=None):
-    """底色、法線、粗糙；glow 是網頁版的單位（1＝畫面剛好白），所以除掉曝光（「補第三關地標」查到的：不除的話夜裡整片死白）；夜裡的環境光和第一關的島同一條式子（build_island_real.py 的 night）。keep：外面的光留幾成；screen：直接指定螢幕上的亮度（隧道裡）"""
+    """底色、法線、粗糙；夜裡的環境光和第一關的島同一條式子（build_island_real.py 的 night）。keep：外面的光留幾成；glow：燈光，1＝畫面剛好白（網頁的單位；不換算的話夜裡整個畫面會死白）；screen：直接指定螢幕上的亮度（隧道裡）"""
     n = n or g.node(U.MaterialExpressionVertexNormalWS, -1800)
     nl = g.custom("夜間環境光", "float K = 1.0 - exp(-length(W - Cam) * 0.01 * NA.w); float Tw = smoothstep(-0.26, -0.12, SunD.z); float3 Bn = lerp(Base, dot(Base, float3(0.2126, 0.7152, 0.0722)), 0.55 * Tw) * lerp(1.0, 0.42, Tw); return lerp(AzrHaze_WebGroundAmbient(Bn, N, Sky, Ground), NA.rgb * lerp(float3(3.4, 3.4, 3.4), float3(1.75, 0.80, 0.85), Tw), K) + AzrS3_Bounce(Base, N, MaterialExpressionSkyAtmosphereLightIlluminanceOnGround(Parameters, 0), SunD.z)%s;" % (" + Glow * View.OneOverPreExposure" if glow else ""),
                   [("W", g.node(U.MaterialExpressionWorldPosition, -1800)), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("NA", g.param("CloudNightAmbient")), ("SunD", g.param("SunDirection")), ("Base", base), ("N", n), ("Sky", g.param("GroundWebAmbientSky")), ("Ground", g.param("GroundWebAmbientGround"))] + ([("Glow", glow)] if glow else []), F3, include=[HAZE, S3])
@@ -177,7 +177,7 @@ def step_materials():
         finish(g, c, 0.7, 0.2, keep=pick(g, c, "Keep", F1), screen=pick(g, c, "Screen", F3))
 
     def flat(g):
-        finish(g, g.custom("頂點色", "return AzrS3_Lin(VC.rgb);", [vc(g)[0]], F3, include=S3), 0.8, 0.25)
+        finish(g, g.custom("頂點色、貨櫃", "return (D.x > 0.5 ? AzrS3_Container(float4(A, B)) : AzrS3_Lin(VC.rgb)) * AZR_S3_CITY;", [vc(g)[0], ("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2))], F3, include=S3), 0.8, 0.25)
 
     def road(g):
         L = lights(g, mpc3)
@@ -185,7 +185,7 @@ def step_materials():
         finish(g, c, 0.85, 0.2, pick(g, c, "Glow", F3))
 
     def water(g):      # 河的上游段、埤塘：深濁綠（導演：河水深濁綠）
-        finish(g, g.custom("濁水", "return AZR_S3_RIVER * 0.75;", [], F3, include=S3), 0.2, 0.2)      # 天空的倒影壓低：網頁版河面的反射有上限，不會白白一片
+        finish(g, g.custom("濁水", "return AZR_S3_RIVER * 0.75;", [], F3, include=S3), 0.2, 0.2, n=g.custom("水面朝上", "return float3(0.0, 0.0, 1.0);", [], F3))      # 天空的倒影壓低：網頁版河面的反射有上限，不會白白一片；法線固定朝上：格子邊緣的法線歪掉會反出白色細線
 
     gm = material("M_S3Ground", ground, two_sided=False)
     material("M_S3City", city); material("M_S3Viaduct", viaduct, two_sided=True); material("M_S3CityBroken", city, True, **FALL_PROPS); material("M_S3ViaductBroken", viaduct, True, two_sided=True, **FALL_PROPS); material("M_S3Tunnel", tunnel, two_sided=True); material("M_S3Flat", flat, two_sided=True); material("M_S3Road", road, two_sided=True); material("M_S3Water", water, two_sided=True)

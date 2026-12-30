@@ -7,11 +7,12 @@ param(
   [string]$Wt = "D:\Azure_Unreal\sky_run",      # Unreal 專案（有素材）
   [string]$Repo = "D:\Azure_Unreal\sky_wt",      # git 工作樹（有 tools、desktop）
   [string]$Ue = "$env:USERPROFILE\Epic Games\UE_5.9",
-  [string]$Out = "D:\azr_store\pc_jet_out",
+  [string]$Out = "D:\Azure_Unreal\_work\pc_jet_out",
   [string]$Game = "",
-  [string]$Islands = "D:\azr_store\assets_source\terrain\islands_soft.bin"
+  [string]$Islands = "D:\Azure_Unreal\ue_import\terrain\islands_soft.bin"
 )
 $ErrorActionPreference = "Stop"
+$env:TEMP = $env:TMP = "D:\Azure_Unreal\_work\tmp"; New-Item -ItemType Directory -Force $env:TEMP | Out-Null      # 暫存也只准放指定的資料夾（gate.py R33）
 function Run($exe, $a) { & $exe @a; if ($LASTEXITCODE -ne 0) { throw "失敗（$LASTEXITCODE）：$exe" } }
 if (!$Ver) { throw "要給 -Ver（版本）" }
 $Dst = "$Out\$Ver"; if (Test-Path $Dst) { throw "已經有 $Dst：換一個版本，不覆蓋" }; New-Item -ItemType Directory -Force $Dst | Out-Null
@@ -26,6 +27,9 @@ Run "python" @("-X", "utf8", "-I", "$Repo\tools\ue\gate.py", "source")      # �
 $Proj = "$Wt\ue\AzureRequiem.uproject"; $C = "$Wt\ue\Content\AzrWeather"
 # 程式直接從硬碟讀、打包工具不會自己帶的檔：來源、安裝版裡的位置
 $Loose = @(@($Islands, "Content\AzrWeather\Ground\islands.bin"), @("$C\Ground\rock_height.bin", "Content\AzrWeather\Ground\rock_height.bin"), @("$C\F14\f14.bin", "Content\AzrWeather\F14\f14.bin"), @("$Wt\ue\Config\AzrDuskKeys.json", "Config\AzrDuskKeys.json"))
+# 第一關另外六座島、第二關六座島：岩面（SM_AzrRock_D0x_y_00，跟著 Ground 資料夾包）和它的高度檔要成對；第二關的高度檔放在 islands.bin 旁邊
+$Loose += ,@((Join-Path (Split-Path $Islands) "islands_soft_d02.bin"), "Content\AzrWeather\Ground\islands_soft_d02.bin")
+foreach ($I in @(1..6 | ForEach-Object { "D01_$_" }) + @(0..5 | ForEach-Object { "D02_$_" })) { if (!(Test-Path "$C\Ground\Rock\SM_AzrRock_${I}_00.uasset")) { throw "少了島 $I 的岩面" }; $Loose += ,@("$C\Ground\rock_height_$I.bin", "Content\AzrWeather\Ground\rock_height_$I.bin") }
 foreach ($F in @($Proj, "$C\Maps\WeatherLab.umap") + @($Loose | ForEach-Object { $_[0] })) { if (!(Test-Path $F)) { throw "少了 $F" } }
 # DefaultGame.ini 說一定要帶的資料夾，少了打包工具只提醒、不會停（0.60.2 以前因此沒有聲音和配樂），所以先查
 foreach ($L in Select-String -Path "$Wt\ue\Config\DefaultGame.ini" -Pattern '^\+DirectoriesToAlways(Cook|StageAsUFS)=\(Path="(/Game/)?AzrWeather/([^"]+)"\)') { $N = $L.Matches[0].Groups[3].Value; if (!(Get-ChildItem "$C\$N" -File -Recurse -ErrorAction SilentlyContinue)) { throw "少了 $N 資料夾或裡面是空的，不打包" } }

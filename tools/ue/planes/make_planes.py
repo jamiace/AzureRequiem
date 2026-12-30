@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """敵機、僚機的模型 → Unreal 用的 <機種>.bin（AZF1）、一張合併的塗裝圖 T_Plane_<機種>.png，和關節表 AzrPlaneRig.inc。
-用法：python3 -I make_planes.py <export-planes.ts 的輸出> <放 glb 的資料夾> <輸出資料夾> <repo>/ue/Source/AzrWeather/Private/AzrPlaneRig.inc      （要 numpy、pillow）
+用法：python3 -I make_planes.py <export-planes.ts 的輸出> <放 glb 的資料夾> <輸出資料夾> <repo>/ue/Source/AzrWeather/Private/AzrPlaneRig.inc      （要 numpy、pillow；最後加 --add＝保留表裡其他機種的列）
 再跑 ue/Scripts/build_planes.py。網頁版一架十幾到三十種材質，這裡把貼圖併成一張：每個零件最多畫兩次（機身、玻璃）。純色的材質佔一小格。金屬感、粗糙度照網頁版 applySkin"""
 import io, json, struct, sys
 import numpy as np
@@ -102,4 +102,5 @@ for name, d in J.items():
         N.append('{"%s", %d, {%s}, {%s}, %.2ff, %.2ff, %.2ff, %.2ff, %s, %d}' % (n["name"], n["parent"], f(n["pos"]), f(ax), g("pitch"), g("push"), g("roll"), g("yaw"), "true" if tvc else "false", len(n["meshes"]) > 0))
     inc.append('{"%s", "%s", {%s}, {%s}, {%s}, %s, %s, {%s}},' % (name, tag, ", ".join(N), ", ".join("{%d, {%s}}" % (t["node"], f(t["pos"])) for t in d["tips"]), ", ".join("{{%s}, %s}" % (f(z["pos"]), num("%.4g" % z["r"])) for z in d["noz"]), num("%.4g" % metal), num("%.4g" % rough), ", ".join(num("%.4g" % (m[3] if m[1] else 0)) for m in mats)))
     print(name, "圖", W, "×", H, "三角形", tri, "節點", len(body), "材質", mats, "金屬 %.3f 粗糙 %.3f" % (metal, rough))
+if "--add" in sys.argv: inc = [s for s in open(INC, encoding="utf8").read().splitlines()[1:] if s.split(",")[0] not in {x.split(",")[0] for x in inc}] + inc
 open(INC, "w", encoding="utf8").write("// 由 tools/ue/planes/make_planes.py 產生，不要手改。名稱、檔名、節點（名稱、上一層、位置、轉軸、拉桿／推桿／右滾／右偏航各轉幾度、是不是噴嘴、有沒有網格）、翼尖、噴口（位置、半徑）、金屬感、粗糙度、各材質（0＝機身，其他＝玻璃的不透明度）\n" + "\n".join(inc) + "\n")

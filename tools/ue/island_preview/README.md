@@ -2,13 +2,13 @@
 數值全部【提案】。導演 12-25：地面和峭壁看得出貼圖重複、峭壁修緩一些並加綠化帶、只有最近崩落的地方露石頭。
 
 ROG 重跑（依序）：
-1. `python tools/ue/soften_islands.py D:/azr_store/assets_source/terrain/islands.bin D:/azr_store/assets_source/terrain/islands_soft.bin`（原檔不動；約 2 秒）
-2. `python tools/ue/island_rock.py`（預設就讀 islands_soft.bin；要保留舊的立體島先把 `D:/azr_store/island_rock` 和 `Content/AzrWeather/Ground` 複製一份）
+1. `python tools/ue/soften_islands.py D:/Azure_Unreal/ue_import/terrain/islands.bin D:/Azure_Unreal/ue_import/terrain/islands_soft.bin`（原檔不動；約 2 秒）
+2. `python tools/ue/island_rock.py`（預設就讀 islands_soft.bin；要保留舊的立體島先把 `D:/Azure_Unreal/ue_import/island_rock` 和 `Content/AzrWeather/Ground` 複製一份）
 3. 編譯 C++（AzrIslandActor 改了種樹規則、多一個 `SoftIslandsBinPath`）
 4. `save_shadow_tiles.py`、`save_rock_tiles.py`、`build_island_real.py`
 5. 山谷雲霧要開時：`fog_ground.py` 的輸入改給 islands_soft.bin 重產 T_AzrFogGround
 
-切回舊樣：`SoftIslandsBinPath` 清空、`island_rock.py D:/azr_store/island_rock <islands.bin>` 重跑第 4 步；地表材質退回改之前的 AzrIslandReal.ush。
+切回舊樣：`SoftIslandsBinPath` 清空、`island_rock.py D:/Azure_Unreal/ue_import/island_rock <islands.bin>` 重跑第 4 步；地表材質退回改之前的 AzrIslandReal.ush。
 
 - 海岸線（高度 0 的格子）和原檔完全相同，岸邊距離場不用重烘。只削低、不墊高，最高點不變。第一關主島：超過 45 度的陸地 6.4% → 4.1%，超過 55 度 2.2% → 0%（55 m 格）。
 - 疤（露石頭的地方）三處同一條式子：AzrIsland_Scar、ScarAmount、island_rock.py 的 scar。林地：AzrIsland_Forest、ForestAmount。改一處要一起改。

@@ -6,8 +6,11 @@
 
 #include "CoreMinimal.h"
 #include "AzrHudCore.h"
+#include "Engine/Texture2D.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Rendering/RenderingCommon.h"
+#include "Styling/SlateBrush.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/SLeafWidget.h"
 
 class SAzrFlightHud : public SLeafWidget
@@ -21,12 +24,15 @@ public:
 
 	azr::HudList List;
 	double Bleach = 0;      // 核爆閃光還剩幾成（全白時字後面不壓暗）
-	double Danger = 0, Flash = 0;      // 墊在字下面的一層：邊上發紅發暗、爆炸的白光（PostFX.ts uCgV）
+	double Danger = 0, Flash = 0, Hit = 0;      // 墊在字下面的一層：邊上發紅發暗、爆炸的白光（PostFX.ts uCgV）
 	bool bWarm = false;      // 等開場時先把會用到的字全部做好，飛行中第一次出現才不會卡一下
 
 private:
 	int32 PaintList(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const azr::HudList& Src, float K) const;
+	void PaintImages(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const azr::HudList& Src, float K) const;
 	void PaintFeel(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintText(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const azr::HudText& T, float K) const;
-	TSharedPtr<const FCompositeFont> Face;
+	TSharedPtr<const FCompositeFont> Face, Serif;
+	/** 頭像、隊徽、隊名、雜訊：建立時就讀好，第一次說話才不會卡 */
+	struct FPic { TStrongObjectPtr<UTexture2D> Tex; FSlateBrush Brush; }; TMap<FString, TSharedPtr<FPic>> Pics; void LoadPics();
 };

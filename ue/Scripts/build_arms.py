@@ -6,7 +6,7 @@ import unreal as U
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_weather_content as bw
 
-SRC = os.environ.get("AZR_ARMS_DIR", "D:/azr_store/arms_ue"); DIR = bw.ROOT + "/Arms"; F1, F3, P = U.CustomMaterialOutputType.CMOT_FLOAT1, U.CustomMaterialOutputType.CMOT_FLOAT3, U.MaterialProperty
+SRC = os.environ.get("AZR_ARMS_DIR", "D:/Azure_Unreal/ue_import/arms_ue"); DIR = bw.ROOT + "/Arms"; F1, F3, P = U.CustomMaterialOutputType.CMOT_FLOAT1, U.CustomMaterialOutputType.CMOT_FLOAT3, U.MaterialProperty
 
 
 def begin(name):

@@ -1,9 +1,7 @@
 // src/game/Sim.ts：整場戰鬥的模擬（實體、步進、傷害、擊毀、波次、目標選擇、核爆、作弊、演出凍結）
 //   實作在 AzrSim.cpp：目前接好「玩家一架、空場或打靶場」需要的部分，其餘只有宣告（清單見 AzrSim.cpp 開頭；第三關的部分不寫）。
-//   省略（第三關 D03）：m3（HasturDirector）、destructOn／centerGround／centerSlot／centerTop／registerCenter 的建築部分、
-//     tunnelBounce、hasturDodges（第一、二關永遠 false，保留函式回傳 false）、d03Ground、ysTrueAlly。
+//   第三關（D03）的分支在 AzrSimS3.cpp，關卡導演在 AzrHastur。
 //   省略（畫面）：PERF、perfRun、traceSection、STALL、TREE_BURN（第一、二關只有 reset）、viewDir 以外的鏡頭欄位。
-//   Recorder（重播紀錄）：只宣告 Sim 會呼叫的介面（AzrRecorder 為空殼，重播 UI 之後再移植）。
 //   物件擁有權：pools（見 AzrSimTypes.h 開頭）；make<T>(…) 建立並放進 pool，回傳裸指標。
 #pragma once
 #include "AzrAircraft.h"
@@ -11,8 +9,10 @@
 #include "AzrGround.h"
 #include "AzrDirector.h"
 #include "AzrStingray.h"
+#include "AzrHastur.h"
 #include "AzrSpecialWeapons.h"
 #include "AzrNukeShape.h"
+#include "AzrRecorder.h"
 #include <unordered_set>
 
 namespace azr {
@@ -31,16 +31,6 @@ const std::map<std::string, std::string>& WING_ORDER_LABEL();
 /** 第二關部件的目標排序（aagun 0、sam 1、ciws 2、engine 3、mainEngine 4、core 5、emitter 5） */
 const std::map<std::string, int>& S2_TARGET_RANK();
 
-/** Recorder（game/Recorder.ts）：重播紀錄。只放 Sim 呼叫的介面；內容待移植（約 250 行） */
-class Recorder {
-public:
-  void update(Sim& sim);
-  void missileEnd(Sim& sim, Missile& m);
-  void gone(Sim& sim, Aircraft& a);
-  void kill(Sim& sim, Aircraft& victim, Aircraft* killer, const std::string& cause);
-  void finish(Sim& sim, const std::string& r);
-};
-
 /**
  * 劇情導演的介面（網頁版 story: Director，第二關時是 StingrayDirector 硬轉型）。
  *   網頁版用 `(sim.story as any).xxx?.()` 呼叫的（pilotGoal、cerberusAlive、ravenOffLimits）：該導演沒有這個方法時回傳預設值
@@ -48,6 +38,7 @@ public:
 struct StoryRef {
   Director* d1 = nullptr;
   StingrayDirector* s2 = nullptr;
+  HasturDirector* m3 = nullptr;
   bool story() const;
   double firstWaveAt() const;
   double startAltitude() const;
@@ -55,7 +46,7 @@ struct StoryRef {
   double assistChance() const;
   std::set<int>& muteKill();
   int music() const;
-  double damageMul(Aircraft& target);
+  double damageMul(const Aircraft& target);
   Aircraft* preferTarget(Aircraft& ac);
   bool assist(Aircraft& member);
   void onDestroyed(Aircraft& victim, Aircraft* killer);
@@ -65,13 +56,6 @@ struct StoryRef {
   void afterFlight(double dt);
   void update(double dt);
   std::optional<PilotGoal> pilotGoal();
-  // ---- 沒有導演時（一般模式：settings.story = false）Tyrant 那一波的規則，對照 Director.ts 的 restrainTyrant、releaseTyrant、damageMul、onDestroyed。
-  //      Director 接好以後由它負責，這幾個欄位拿掉
-  Sim* sim = nullptr;
-  int cerbWave = -1;
-  bool released = false, nsCerb = false;
-  Aircraft* tyrant() const;
-  void releaseTyrant(Aircraft& ty);
   int cerberusAlive();                       // 第二關：0
   bool ravenOffLimits(const Aircraft& h);    // 第一關：false
 };
@@ -120,7 +104,7 @@ public:
   StoryRef story;
   std::unique_ptr<Director> d1Owned;
   std::unique_ptr<StingrayDirector> s2;    // 網頁版 s2（null = 第一關）
-  // m3（第三關）省略
+  std::unique_ptr<HasturDirector> m3;      // 第三關任務（null = 其他關卡、地圖預覽）
   std::vector<Aircraft*> hitProxies;
   bool resupply = false;
   bool wave2Spawned() const { return wave >= 2; }
@@ -146,6 +130,9 @@ public:
   double missileCapOnPlayer = 2;
   double score = 0;
 
+  /** 只有 UE 版有：劇情把玩家搬到別的地方了（地獄犬登場演出最後一格），外面飛的飛機要跟著搬；搬完自己清掉 */
+  bool playerMoved = false;
+
   explicit Sim(const MissionRoster& roster);
   ~Sim();
   void formUpWingmen();
@@ -166,14 +153,26 @@ public:
   std::vector<Aircraft*> friendsOf(const Aircraft& ac) const;
   bool isCerbEscort(const Aircraft& ac);
   bool wingFeints(const Aircraft& victim);
-  bool hasturDodges(const Aircraft&, const Aircraft*) const { return false; }      // 第三關專用
+  /** 第三關友軍（地面防空、艦艇、僚機）打 Hastur 一律打不中 */
+  bool hasturDodges(const Aircraft& victim, const Aircraft* attacker) const { return m3 && &victim == m3->hastur && attacker && attacker->faction == "ally" && !attacker->isPlayer; }
   bool aceImmuneTo(const Aircraft& victim, const Aircraft* attacker);
   int enemiesRemaining() const;
   int enemiesOnField() const;
   void emit(SimEvent e);
-  /** 第一、二關：terrainHeightAt（第三關的會議中心建築省略） */
+  /** 地形＋橋＋建築＋國際會議中心的頂高（飛彈、子彈落點用） */
   double solidTop(double x, double y, double z) const;
   double sweepSolid(const Vector3& a, const Vector3& b, Vector3& out);
+  // ---- 第三關（AzrSimS3.cpp）
+  int centerSlot = -1;
+  double centerTop(double x, double z) const;
+  /** 玩家的隧道規則：外面飛的玩家（flyPlayer）由外面在撞地判定前呼叫 */
+  void tunnelNote(Aircraft& ac);
+  bool tunnelBounce(Aircraft& ac);
+private:
+  bool destructOn = false; double centerGround = 0;
+  void s3Structs(); void s3Release(); void d03Ground(); void s3Update(double dt);
+  void s3Blast(const Vector3& p, bool explosion, double size, double mpbm, bool missile, const Aircraft* hitUnit);
+public:
   void nuke(const Vector3& pos, Aircraft* owner = nullptr, double waveR = 4572, const WeaponDefinition* def = nullptr);
   struct Mushroom { Vector3 p; double t, next; Faction faction; Aircraft* owner; };
   std::vector<Mushroom> mushrooms;
@@ -214,7 +213,7 @@ private:
   void updateContact();
 public:
   void place(Aircraft& ac, double x, double y, double z, double headingDeg);
-  void spawnWave(int index, const Vector3& center, double headingDeg);
+  std::vector<Aircraft*> spawnWave(int index, const Vector3& center, double headingDeg);
   struct WaveEntry { Vector3 c; double heading; std::string dir; };
   WaveEntry waveEntry(int index, double alt);
 private:
@@ -250,11 +249,19 @@ public:
   void destroy(Aircraft& victim, Aircraft* killer, const std::string& cause);
 private:
   Vector3 _pbDir; Vector3 _pbEnd;
+  // ---- 第二關（AzrSimS2.cpp）
+  bool s2Frozen(const Aircraft& ac) const;
+  bool s2PartOff(const Aircraft& ac, const Aircraft& g) const;
+  bool s2PartHit(Aircraft& target, double& amount, const std::string& cause, const std::string& part);
+  void s2Share(Aircraft& target, double amount, Aircraft* source, const std::string& cause, const std::string& part);
+  void s2Collide();
+  void s2Rules();
   Aircraft* partBehindProxy(const Vector3& p0, const Vector3& p1, Aircraft& proxy, const std::function<double(const Aircraft&)>& rOf);
 public:
   void stepProjectiles(double dt);
   void step(double dt);
 private:
+  void rules(double dt);      // 作戰區邊界、勝敗
   struct Boom { double t; Vector3 p; };
   std::vector<Boom> lastBooms;
   void updateBooms(double dt);

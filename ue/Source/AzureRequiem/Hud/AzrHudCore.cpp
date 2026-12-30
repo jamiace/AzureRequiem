@@ -32,7 +32,7 @@ void FlightHud::Build(HudList& out, const AircraftState& s, const HudView& view,
     const Proj steady = p.Project(MulAdd(s.pos, st, r)), path = p.Project(MulAdd(s.pos, s.vel, r)); if (steady.front && path.front) { p.ox = 0.4 * (path.x - steady.x); p.oy = 0.4 * (path.y - steady.y); }
   }
   const HudColor spCol = s.stalled || s.stallWarn ? HudColor::Alert : HudColor::Hud;
-  const long kt = Rounded(s.speed * 1.94384), ft = Rounded(s.pos.y * 3.28084);
+  const long kt = Rounded(std::max(0.0, s.speed + pl.speedOff) * 1.94384), ft = Rounded((s.pos.y + pl.altOff) * 3.28084);      // …Off：第三關儀表被改掉
 
   if (aligned && bore.front) {
     // 俯仰刻度：畫在通過機鼻與天頂的垂直面上；機鼻接近垂直時改用機翼方向

@@ -1,8 +1,8 @@
 # 部署檢查：對建置輸出（dist）與素材資料夾裡的每個檔，到正式網址打 HEAD，比對狀態碼、Content-Type、大小；不是 200 的再查 r2.dev（也 404＝沒傳上 R2）。
 # HTML 的大小用 Range: bytes=0-0 的 Content-Range 總長比對（Cloudflare 會在 HTML 插入 Web Analytics 指令碼、拿掉 Content-Length）。
 # 圖片（png/jpg/webp）大小不同只列為「可能是 Cloudflare 加的 C2PA」，不算失敗。
-# 用法：python -I tools\deploy-check.py <建置輸出資料夾，例如 D:\azr_wt\<版本>\dist> [線上前綴=本機資料夾 ...]
-#   例：python -I tools\deploy-check.py D:\azr_wt\v4689\dist music=D:\Azure_Requiem\music voice=D:\Azure_Requiem\voice
+# 用法：python -I tools\deploy-check.py <建置輸出資料夾，例如 D:\Azure_Unreal\_wt\<版本>\dist> [線上前綴=本機資料夾 ...]
+#   例：python -I tools\deploy-check.py D:\Azure_Unreal\_wt\v4689\dist music=D:\Azure_Requiem\music voice=D:\Azure_Requiem\voice
 #   （47.07 起：原本寫死 D:/GitHub/AzureRequiem，但那裡只放原始碼、沒有 index.html → 改成檢查建置輸出）
 import os, sys, json, urllib.request, urllib.parse, urllib.error
 from concurrent.futures import ThreadPoolExecutor

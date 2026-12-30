@@ -125,10 +125,11 @@ private:
 	/** 每格把「太陽從鏡頭看得到幾成」畫進 4×4 小圖，約 0.6 秒平滑（OceanSea22Occ） */
 	void UpdateSunVis(float DeltaSeconds);
 	bool bIsleTab = false;      // 島倒影的山高表交給材質了沒
-	bool bBlastShade = false;      // 島的高度圖交給材質了沒（核爆的山影）
 	bool bStage3Sea = false;      // 現在接的是第三關那份（有河）
 	/** 建新海面的動態材質，所有貼圖和開關從頭接 */
 	void MakeV2Material();
+	FLinearColor BlastBox = FLinearColor(0, 0, 0, 0);      // 交給材質的是哪一塊的高度圖（核爆的山影；飛到別的島附近會換）
+	int32 ShoreSerial = 0;
 	bool bShoreBound = false;      // 岸邊距離場交給材質了沒
 	int32 ShoreRetry = 0;
 	FVector4 ShoreBox = FVector4(0, 0, 0, 0), IsleDisc = FVector4(0, 0, 1e9, 1e9);
