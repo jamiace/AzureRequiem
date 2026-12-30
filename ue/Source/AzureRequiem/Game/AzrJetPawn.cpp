@@ -800,7 +800,8 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	{
 		TArray<FString> W; CVarTyrantEye.GetValueOnGameThread().ParseIntoArray(W, TEXT(",")); auto At = [&](int32 I) { return FVector(FCString::Atod(*W[I]), FCString::Atod(*W[I + 1]), FCString::Atod(*W[I + 2])); }; if (W.Num() < 3) return FVector(0); if (W.Num() < 8) return At(0);
 		int32 K = 0; const int32 Keys = W.Num() / 4; while (K < Keys - 2 && TestAt >= FCString::Atod(*W[K * 4 + 4])) K++;      // 秒,前,右,上 一組一組：鏡頭照時間走過去
-		const double T0 = FCString::Atod(*W[K * 4]), T1 = FCString::Atod(*W[K * 4 + 4]), X = FMath::SmoothStep(0.0, 1.0, FMath::Clamp((TestAt - T0) / FMath::Max(T1 - T0, .01), 0.0, 1.0)); return FMath::Lerp(At(K * 4 + 1), At(K * 4 + 5), X);
+		auto Tm = [&](int32 I) { return FCString::Atod(*W[FMath::Clamp(I, 0, Keys - 1) * 4]); }; auto Pt = [&](int32 I) { return At(FMath::Clamp(I, 0, Keys - 1) * 4 + 1); }; auto Go = [&](int32 I) { return (Pt(I + 1) - Pt(I - 1)) / FMath::Max(Tm(I + 1) - Tm(I - 1), .01); };
+		const double Dur = FMath::Max(Tm(K + 1) - Tm(K), .01), X = FMath::Clamp((TestAt - Tm(K)) / Dur, 0.0, 1.0); return FMath::CubicInterp(Pt(K), Go(K) * Dur, Pt(K + 1), Go(K + 1) * Dur, X);
 	}();
 	FVector TyrantAt, TyrantFwd; const bool bTyrantEye = bReady && !TyrantEye.IsZero() && Combat.TyrantDrawn(TyrantAt, TyrantFwd);
 	if (bTyrantEye) { static FVector Last(0); FVector Go = TyrantAt - Last; Last = TyrantAt; if (Go.Size() < 200) TyrantAt += Go; const FVector Eye = TyrantAt + FRotator(0, TyrantFwd.Rotation().Yaw, 0).RotateVector(TyrantEye); P = {Eye.X, Eye.Y, Eye.Z}; R = (TyrantAt - Eye).Rotation(); const FVector Fe = R.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1}; }

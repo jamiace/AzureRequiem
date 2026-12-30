@@ -10,8 +10,8 @@ namespace
 {
 const TCHAR* const WarmPlasma = TEXT("暴君的電漿匿蹤");
 TAutoConsoleVariable<int32> CVarPlasma(TEXT("azr.Plasma"), 1, TEXT("暴君電漿匿蹤的光：1 畫、0 不畫（改前改後對照、量毫秒用；規則不受影響）"));
-TAutoConsoleVariable<float> CVarGain(TEXT("azr.Plasma.Gain"), 3.f, TEXT("電漿匿蹤多亮【我們訂的】"));
-TAutoConsoleVariable<float> CVarCover(TEXT("azr.Plasma.Cover"), .8f, TEXT("電漿匿蹤最濃的地方擋掉背景幾成【我們訂的】"));
+TAutoConsoleVariable<float> CVarGain(TEXT("azr.Plasma.Gain"), 2.4f, TEXT("電漿匿蹤多亮【我們訂的】"));
+TAutoConsoleVariable<float> CVarCover(TEXT("azr.Plasma.Cover"), .95f, TEXT("電漿匿蹤最濃的地方擋掉背景幾成【我們訂的】"));
 // 三段的秒數【我們訂的】。網頁版是半秒開、.7 秒關的指數漸變（看起來約 1.2～1.6 秒走完），總長差不多
 constexpr double SweepSec = .7, FadeSec = 1.6, Nose = 9.6, Tail = -27;
 double Ease(double A, double B, double X) { X = FMath::Clamp((X - A) / (B - A), 0.0, 1.0); return X * X * (3 - 2 * X); }
@@ -47,8 +47,8 @@ void AAzrPlasmaFx::Draw(const FTransform* Body, bool bOn, double Dt, const FVect
 	if (!Body) { Age = Off = -1; } else if (bOn) { if (Age < 0) { Age = 0; Off = -1; } else Age += Dt; } else if (Age >= 0) { Age = -1; Off = 0; } else if (Off >= 0 && (Off += Dt) > FadeSec) Off = -1;
 	if ((Age < 0 && Off < 0) || CVarPlasma.GetValueOnGameThread() == 0) { if (Box->IsVisible()) Box->SetVisibility(false); return; }
 	const double A = Age / SweepSec, Flick = 1 + .12 * FMath::Sin(T * 37) * FMath::Sin(T * 23);
-	if (Age >= 0) Show(*Body, FMath::Lerp(Nose, Tail, A < 1 ? A * (.55 + .45 * A) : 1), 1 - Ease(.55, 1.05, A), 0, (.05 + .30 * Ease(0, .15, A) * (1 - Ease(.6, 1.7, A))) * Flick, EyeM, MPerPx);
-	else { const double G = Off / FadeSec; Show(*Body, -60, 0, FMath::Pow(G, .8), (.05 + .16 * FMath::Exp(-Off / .12)) * (1 - Ease(.2, 1, G)), EyeM, MPerPx); }
+	if (Age >= 0) Show(*Body, FMath::Lerp(Nose, Tail, A < 1 ? A * (.55 + .45 * A) : 1), 1 - Ease(.55, 1.05, A), 0, (.09 + .30 * Ease(0, .15, A) * (1 - Ease(.6, 1.7, A))) * Flick, EyeM, MPerPx);
+	else { const double G = Off / FadeSec; Show(*Body, -60, 0, FMath::Pow(G, .8), (.09 + .16 * FMath::Exp(-Off / .12)) * (1 - Ease(.2, 1, G)), EyeM, MPerPx); }
 }
 
 void AAzrPlasmaFx::Warm(const FVector& EyeCm, const FVector& Ahead)
