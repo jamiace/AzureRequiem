@@ -20,12 +20,14 @@ public:
 	bool Any() const { return !cols.empty() || !chunks.empty() || !tails.empty(); }
 	void Clear() { cols.clear(); chunks.clear(); tails.clear(); }
 
-	/** 開始倒：Pos＝爆點，Size＝網頁 bldCollapse 的 size（一般建築 min(3, .6 + r/18)、地標 min(3, r/25)） */
-	void Start(Sim& Fx, const Foot& F, P3 Pos, double Size)
+	/** Blast＝false：爆炸、18 顆塵土、14 秒灰煙尾由別人放（任務那邊的 bldCollapse 已經放了），這裡只放碎片和粉塵。
+	    開始倒：Pos＝爆點，Size＝網頁 bldCollapse 的 size（一般建築 min(3, .6 + r/18)、地標 min(3, r/25)） */
+	void Start(Sim& Fx, const Foot& F, P3 Pos, double Size, bool Blast = true)
 	{
+		if (Blast) {
 		Fx.bld = Fx.soft = true; Fx.Explosion({Pos.x, Pos.y, Pos.z + 6 * Size}, 1.1 * Size); Fx.bld = Fx.soft = false;
 		for (int i = 0; i < 18; i++) { const double a = i / 18.0 * 6.283, v = R(10, 22) * std::sqrt(Size), vz = R(1, 4), L = R(3.5, 5.5); P3 c = BldSmoke(R01(), R01()); Fx.Emit(Smoke, {Pos.x + std::cos(a) * 6 * Size, Pos.y + std::sin(a) * 6 * Size, Pos.z + 2}, {std::cos(a) * v, std::sin(a) * v, vz}, L, 6 * Size, 26 * Size, c.x, c.y, c.z, .6, 1.2, 1.5); }
-		tails.push_back({Pos, Size, 0});
+		tails.push_back({Pos, Size, 0}); }
 		Col c; c.f = F; c.cx = (F.n0 + F.n1) / 2; c.cy = (F.e0 + F.e1) / 2; c.cs = Clamp(F.r / 14, .6, 3.5);
 		const double Hd = .5 * std::hypot(F.n1 - F.n0, F.e1 - F.e0), Rh = std::sqrt(std::max(1.0, F.r) * std::max(F.r, Hd)), sH = Clamp(Rh / 14, .3, 6), sV = Clamp(F.h / 30, .2, 8), Vol = sH * sH * sV;
 		c.sz = Clamp(std::cbrt(Vol), .35, 6); c.nk = Clamp(std::pow(Vol, .4), .3, 8); c.lk = Clamp(std::pow(c.sz, .25), .8, 1.6); c.sea = F.floor <= .5;

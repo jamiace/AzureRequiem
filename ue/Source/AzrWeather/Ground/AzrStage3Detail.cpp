@@ -115,27 +115,66 @@ void AAzrStage3Detail::SetLovers(double K, double Scorch, bool bGone)
 	if (LoversMat) LoversMat->SetVectorParameterValue(TEXT("Dmg"), FLinearColor(float(FMath::Max(Scorch, K)), 1, float(1 - FMath::Min(1.0, K * 3)), 0));
 }
 
-void AAzrStage3Detail::StartCollapse(const azrw::fx::Foot& Foot, const FVector& PosM, double Size)
+void AAzrStage3Detail::StartCollapse(const azrw::fx::Foot& Foot, const FVector& PosM, double Size, bool bBlast)
 {
 	TActorIterator<AAzrBoom> Boom(GetWorld()); if (!Boom) return;
-	Fall.Start(Boom->Sim, Foot, {PosM.X, PosM.Y, PosM.Z}, Size);
+	Fall.Start(Boom->Sim, Foot, {PosM.X, PosM.Y, PosM.Z}, Size, bBlast);
 }
 
+void AAzrStage3Detail::SetBuilding(int32 Building, double K, double Scorch) { if (AAzrStage3Actor* S = AAzrStage3Actor::Find(GetWorld())) S->SetBuildingState(Building, float(K), float(Scorch)); }
+
+static int32 RegionOf(const AAzrStage3Actor* S, const FString& Name) { return S ? S->GetRegions().IndexOfByPredicate([&](const FAzrS3Region& R) { return R.Name == Name; }) : -1; }
+
+void AAzrStage3Detail::SetNamed(const FString& Name, double K, double Scorch, bool bGone)
+{
+	if (Name == TEXT("center")) { SetConference(K, Scorch, 0, bGone); return; }
+	if (Name == TEXT("lovers")) { SetLovers(K, Scorch, bGone); return; }
+	AAzrStage3Actor* S = AAzrStage3Actor::Find(GetWorld()); if (const int32 R = RegionOf(S, Name); R >= 0) S->SetRegionState(R, float(K), float(Scorch));
+}
+
+void AAzrStage3Detail::FallBuilding(int32 Building, const FVector& AtM, bool bBlast)
+{
+	FAzrS3Building B; const AAzrStage3Actor* S = AAzrStage3Actor::Find(GetWorld()); if (!S || !S->GetBuilding(Building, B) || B.Outline.Num() < 3) return;
+	azrw::fx::Foot F; const FBox2D X(B.Outline); double A = 0; for (int32 I = 0, N = B.Outline.Num(); I < N; I++) A += FVector2D::CrossProduct(B.Outline[I], B.Outline[(I + 1) % N]);
+	F.n0 = X.Min.X; F.n1 = X.Max.X; F.e0 = X.Min.Y; F.e1 = X.Max.Y; F.h = B.TopM - B.BaseM; F.r = FMath::Sqrt(FMath::Abs(A) * .5 / PI); F.floor = B.BaseM;
+	F.inside = [P = B.Outline](double N, double E) { bool In = false; for (int32 I = 0, J = P.Num() - 1; I < P.Num(); J = I++) if ((P[I].Y > E) != (P[J].Y > E) && N < (P[J].X - P[I].X) * (E - P[I].Y) / (P[J].Y - P[I].Y) + P[I].X) In = !In; return In; };
+	StartCollapse(F, AtM, FMath::Min(3.0, .6 + F.r / 18), bBlast);
+}
+
+void AAzrStage3Detail::FallNamed(const FString& Name, const FVector& AtM, bool bBlast)
+{
+	if (!Data) return; azrw::fx::Foot F;
+	if (Name == TEXT("center")) { const FVector C = Data->ConferenceCm * .01; F.n0 = C.X - 80; F.n1 = C.X + 80; F.e0 = C.Y - 118; F.e1 = C.Y + 124; F.h = 148; F.r = 100; F.floor = C.Z; }
+	else if (Name == TEXT("lovers")) { const FVector C = Data->LoversCm * .01; F.n0 = C.X - 152; F.n1 = C.X + 152; F.e0 = C.Y - 26; F.e1 = C.Y + 26; F.h = C.Z + 60; F.r = 160; F.floor = 0; }
+	else
+	{
+		const AAzrStage3Actor* S = AAzrStage3Actor::Find(GetWorld()); const int32 I = RegionOf(S, Name); if (I < 0) return; const FAzrS3Region& R = S->GetRegions()[I];
+		F.n0 = R.BoxNE.Min.X; F.n1 = R.BoxNE.Max.X; F.e0 = R.BoxNE.Min.Y; F.e1 = R.BoxNE.Max.Y; F.h = R.TopM - R.FloorM; F.r = R.RadiusM; F.floor = R.FloorM; F.inside = [S, I, U = R.TopM](double N, double E) { return S->RegionAt(N, U, E) == I; };
+	}
+	StartCollapse(F, AtM, FMath::Min(3.0, F.r / 25), bBlast);
+}
+
+// 測試：conf＝會議中心、b:北:東＝那一點上的建築、其他＝有名字的（danjiang＝第一段）
 void AAzrStage3Detail::StepTests(double Dt)
 {
+	const AAzrStage3Actor* S = AAzrStage3Actor::Find(GetWorld());
 	for (FTest& T : Tests)
 	{
-		const bool bNew = T.T <= 0 && T.T + Dt > 0; T.T += Dt; if (T.T <= 0) continue; const double K = azrw::fx::Collapse::Ease(T.T); if (!Data) continue;
-		if (T.What == TEXT("conf"))
+		const bool bNew = T.T <= 0 && T.T + Dt > 0; T.T += Dt; if (T.T <= 0 || !S) continue; const double K = azrw::fx::Collapse::Ease(T.T), Sc = FMath::Min(1.0, T.T);
+		if (bNew)
 		{
-			const FVector C = Data->ConferenceCm * .01; if (bNew) { azrw::fx::Foot F; F.n0 = C.X - 80; F.n1 = C.X + 80; F.e0 = C.Y - 118; F.e1 = C.Y + 124; F.h = 148; F.r = 100; F.floor = C.Z; StartCollapse(F, C + FVector(0, 0, 60), 3); }
-			SetConference(K, FMath::Min(1.0, T.T));
+			TArray<FString> P; T.What.ParseIntoArray(P, TEXT(":")); FVector At = FVector::ZeroVector;
+			if (T.What == TEXT("conf")) T.What = TEXT("center");
+			if (P.Num() == 3 && P[0] == TEXT("b")) { const double N = FCString::Atod(*P[1]), E = FCString::Atod(*P[2]); const double H = S->RoofHeightM(N, E, &T.Building); FallBuilding(T.Building, FVector(N, E, H * .5), true); }
+			else
+			{
+				if (T.What == TEXT("center")) At = Data->ConferenceCm * .01 + FVector(0, 0, 60); else if (T.What == TEXT("lovers")) At = Data->LoversCm * .01;
+				else if (const FAzrS3Region* R = S->GetRegions().FindByPredicate([&](const FAzrS3Region& Q) { return Q.Name.StartsWith(T.What); })) { T.What = R->Name; At = FVector(R->CenterNE, (R->FloorM + R->TopM) / 2); }
+				FallNamed(T.What, At, true);
+			}
+			UE_LOG(LogAzrStage3Detail, Log, TEXT("測試倒塌：%s（棟 %d）"), *T.What, T.Building);
 		}
-		else if (T.What == TEXT("lovers"))
-		{
-			const FVector C = Data->LoversCm * .01; if (bNew) { azrw::fx::Foot F; F.n0 = C.X - 152; F.n1 = C.X + 152; F.e0 = C.Y - 26; F.e1 = C.Y + 26; F.h = C.Z + 60; F.r = 160; F.floor = 0; StartCollapse(F, C, 3); }
-			SetLovers(K, FMath::Min(1.0, T.T));
-		}
+		if (T.Building >= 0) SetBuilding(T.Building, K, Sc); else SetNamed(T.What, K, Sc);
 	}
 	Tests.RemoveAll([](const FTest& T) { return T.T > 3; });
 }

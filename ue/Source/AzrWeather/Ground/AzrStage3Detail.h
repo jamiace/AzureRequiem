@@ -48,7 +48,13 @@ public:
 	void SetConference(double K, double Scorch, double Lost = 0, bool bGone = false);
 	void SetLovers(double K, double Scorch, bool bGone = false);
 	/** 一棟建築、一段橋開始倒：外形、爆點（公尺，北、東、高）、大小。核爆不要叫這個（導演 12-20：核爆不放倒塌煙塵） */
-	void StartCollapse(const azrw::fx::Foot& Foot, const FVector& PosM, double Size);
+	void StartCollapse(const azrw::fx::Foot& Foot, const FVector& PosM, double Size, bool bBlast = false);
+	/** 一般建築（AAzrStage3Actor 的棟號）、或有名字的（網頁版的名字：center、lovers、hotel、lungteng、danjiang:起點、guandu:起點）：倒幾成、燒黑幾成。每一格呼叫都可以 */
+	void SetBuilding(int32 Building, double K, double Scorch);
+	void SetNamed(const FString& Name, double K, double Scorch, bool bGone = false);
+	/** 那一棟、那一段開始倒的那一下：碎片和煙塵。AtM＝爆點；大小照網頁版自己算。bBlast＝連爆炸和 14 秒灰煙一起放（任務那邊沒有放的時候才要）。核爆不要叫 */
+	void FallBuilding(int32 Building, const FVector& AtM, bool bBlast = false);
+	void FallNamed(const FString& Name, const FVector& AtM, bool bBlast = false);
 	virtual void Tick(float DeltaSeconds) override;
 private:
 	void DrawChunks();
@@ -65,7 +71,7 @@ private:
 	double ConfK = 0, ConfDmg = 0; bool bConfGone = false;
 	friend struct FAzrS3BreakTest;
 	/** 測試用（azr.S3Fall）：假裝被打垮，自己跑 2.5 秒的倒塌進度 */
-	struct FTest { FString What; double T = 0; }; TArray<FTest> Tests;
+	struct FTest { FString What; double T = 0; int32 Building = -1; }; TArray<FTest> Tests;
 	void StepTests(double Dt);
 };
 
