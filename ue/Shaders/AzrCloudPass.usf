@@ -828,12 +828,12 @@ float AzrP_RainMap(float2 u, uint o)
 	const float2 p = frac(u) * 64.0 + 63.5, f = frac(p); const uint2 i = uint2(p) & 63, j = (i + 1) & 63;
 	return lerp(lerp(OldRain[o + i.y * 64 + i.x], OldRain[o + i.y * 64 + j.x], f.x), lerp(OldRain[o + j.y * 64 + i.x], OldRain[o + j.y * 64 + j.x], f.x), f.y);
 }
-// 舊陰雨天的雨幕：雲底到海面之間一塊一塊的灰，式子、數字照 AzrSkyKit.ush 的 AzrKit_RainAt、AzrKit_RainMedia（當時是引擎一步步走的雲材質，這裡一條視線走 24 步）。近處 1.5～7 公里慢慢出現，再近交給鏡頭前的雨絲
+// 舊陰雨天的雨幕：雲底到海面之間一塊一塊的灰，式子、數字照 AzrSkyKit.ush 的 AzrKit_RainAt、AzrKit_RainMedia（當時是引擎一步步走的雲材質，這裡一條視線走 40 步；24 步時遠處雨幕會有細顆粒）。近處 1.5～7 公里慢慢出現，再近交給鏡頭前的雨絲
 void AzrP_Rain(inout AzrPAcc A, float3 d, float tEnd, float xi)
 {
 	const float2 s = AzrP_Below(d, KitRain.y); const float t0 = max(s.x, 1500.0), t1 = min(min(s.y, tEnd), 60000.0); if (t1 <= t0) return;
-	const float th = lerp(0.70, 0.44, saturate(KitRain.x)), g = log(t1 / t0) / 24.0, lum = dot(KitSky, float3(0.2126, 0.7152, 0.0722)); float3 L = 0.0; float T = 1.0, w = 0.0, ws = 0.0; float a = t0;      // w、ws：當時引擎算「中間隔多少空氣」是照走過的長度平均（VolumetricCloud.usf 的 tAPWeight），遠處的雨才會罩上一層亮的霧
-	[loop] for (int i = 0; i < 24; i++)
+	const float th = lerp(0.70, 0.44, saturate(KitRain.x)), g = log(t1 / t0) / 40.0, lum = dot(KitSky, float3(0.2126, 0.7152, 0.0722)); float3 L = 0.0; float T = 1.0, w = 0.0, ws = 0.0; float a = t0;      // w、ws：當時引擎算「中間隔多少空氣」是照走過的長度平均（VolumetricCloud.usf 的 tAPWeight），遠處的雨才會罩上一層亮的霧
+	[loop] for (int i = 0; i < 40; i++)
 	{
 		const float b = t0 * exp(g * float(i + 1)), t = lerp(a, b, xi); const float3 m = AzrP_At(d, t); const float h = saturate(m.z / KitRain.y); const float2 p = m.xy + float2(0.8, 0.6) * (0.35 * (KitRain.y - m.z));
 		const float k = 0.10 + 0.90 * smoothstep(th - 0.06, th + 0.14, 0.6 * AzrP_RainMap(p / 71000.0 + 0.23, 0) + 0.4 * AzrP_RainMap(p.yx / 29000.0 + 0.61, 4096));
