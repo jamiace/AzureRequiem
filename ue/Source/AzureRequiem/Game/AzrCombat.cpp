@@ -179,6 +179,7 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 }
 
 double FAzrCombat::White() const { AAzrWeatherDirector* W = AAzrWeatherDirector::Find(World); return W ? W->DisplayWhite() : 1.0; }
+static TAutoConsoleVariable<FString> CVarHasturFx(TEXT("azr.HasturFx"), TEXT(""), TEXT("測試用：和 -AzrHasturFx= 一樣，遊戲開著也能換（none＝都不開）"));
 static TAutoConsoleVariable<FString> CVarAnzuStage(TEXT("azr.AnzuStage"), TEXT(""), TEXT("測試用：第二關開始 6 秒後跳到哪一段：search、reveal、1～4、end；nocine+3＝不看現身演出，nocine+4+end＝第四階段打下來"));
 static TAutoConsoleVariable<FString> CVarAnzuKill(TEXT("azr.AnzuKill"), TEXT(""), TEXT("測試用：這幾個部件當作已經打掉，例：3+7"));
 void FAzrCombat::AnzuTest()
@@ -204,7 +205,7 @@ void FAzrCombat::HasturTest()      // 測試：-AzrHasturPhase=ys1／tunnel／ci
 	if (!Sim->m3) return; HasturDirector& M = *Sim->m3; static const FString Go = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrHasturPhase="), V); return V; }(); if (!bHasturJump && Sim->time > 1) { bHasturJump = true; if (Go.Len()) M.debugPhase(TCHAR_TO_UTF8(*Go)); }
 	static const double Weak = [] { double V = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrHasturWeak="), V); return V / 100; }();      // -AzrHasturWeak=15：進城市段就把 Hastur 剩的血改成 15%。電腦代飛打得太慢，會議中心先垮；要從起飛走到成功用
 	if (Weak > 0 && M.phase == "city" && M.hastur && M.hastur->hp > M.hastur->maxHp * Weak) { M.hastur->hp = M.hastur->maxHp * Weak; UE_LOG(LogTemp, Display, TEXT("Hastur 測試：%.1f 秒把血改成 %.0f%%"), Sim->time, Weak * 100); }
-	static const TArray<FString> Force = [] { FString V; TArray<FString> A; if (FParse::Value(FCommandLine::Get(), TEXT("AzrHasturFx="), V, false)) V.ParseIntoArray(A, TEXT("+")); return A; }(); const double T = Sim->time, S = T - 3;
+	static const FString Arg = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrHasturFx="), V, false); return V; }(); const FString Pick = CVarHasturFx.GetValueOnGameThread(); TArray<FString> Force; (Pick.IsEmpty() ? Arg : Pick).ParseIntoArray(Force, TEXT("+")); const double T = Sim->time, S = T - 3;
 	if (Force.Num() && S >= 0) if (const double In = FMath::Fmod(S, 5); In < 1 / 60.)
 	{
 		const FString& F = Force[int32(S / 5) % Force.Num()]; UE_LOG(LogTemp, Display, TEXT("Hastur 測試：%.1f 秒強制 %s"), T, *F);

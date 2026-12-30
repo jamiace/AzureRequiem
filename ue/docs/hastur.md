@@ -24,7 +24,7 @@
 - `-AzrMission=D03M`：空戰直接打第三關的任務（D03 是沒有任務的自由空戰）。
 - `-AzrHasturPhase=ys1|tunnel|city|final`：第 1 秒跳到那一段。
 - `-AzrHasturFx=hud+radar+gauge+visual+blind+sensor+cloak+laser+pulse`：第 3 秒起每 5 秒換一種強制打開。
-- `-AzrHasturEye=前,右,上`（公尺）：鏡頭掛在 Hastur 旁邊。
+- `-AzrHasturEye=前,右,上`（公尺）：鏡頭掛在 Hastur 旁邊。遊戲開著要換：主控台 `azr.HasturEye`、`azr.HasturFx`。
 - `-AzrHasturFollow`：電腦代飛鑽不了隧道，這個開關讓玩家在追擊和隧道兩段沿著 Hastur 2 秒前的位置飛（只給測試用）。
 - `-AzrHasturWeak=15`：一進城市段就把 Hastur 的血改成 15%，從起飛走到成功用（電腦代飛打太慢，會議中心會先垮）。
 - `-AzrStage3Test`：第一秒自己試撞樓、進隧道、打垮大樓、橋段和情人橋，結果寫在記錄裡。
