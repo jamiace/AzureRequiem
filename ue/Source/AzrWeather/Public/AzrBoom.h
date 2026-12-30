@@ -31,6 +31,5 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Motor;      // 飛彈尾焰照到地面、海、機身的光
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Mat;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WaveMat;
-	TArray<FVector4> Ember;      // 每一處火剛才多亮（位置 m、份量），暗下去慢半秒
-	double Time = 0, FireTop = 0; bool bDrawn = false;      // FireTop：這次爆炸到現在火球最亮有多亮（azr.FireSea）
+	double Time = 0, FireTop = 0; bool bDrawn = false;      // FireTop：這次爆炸到現在火最多的那一刻有多少（azr.FireSea）
 };
