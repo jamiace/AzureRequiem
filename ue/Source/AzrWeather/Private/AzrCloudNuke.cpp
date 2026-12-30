@@ -134,7 +134,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 		if (N.Age < kPaceFastS) DisturbSec = 1.f;
 		bDisturbFast |= N.Age < 45.0;      // 網頁版 main.ts：洞還在擴大的 45 秒內 fastChange＝1
 		azrw::CloudDisturb D;
-		if (Slot < 2 && azrw::NukeHole(N.East - WindOffsetYM, N.North - WindOffsetXM, N.Alt, N.Age, D))
+		if (Slot < 2 && azrw::NukeHole(N.East - WindOffsetYM, N.North - WindOffsetXM, N.Alt, N.Age, D, LowCloudUpM))
 		{
 			DisA[Slot] = FVector4f(D.a[0], D.a[1], D.a[2], D.a[3]);
 			DisB[Slot++] = FVector4f(D.b[0], D.b[1], D.b[2], D.b[3]);
