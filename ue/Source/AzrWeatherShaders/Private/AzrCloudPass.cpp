@@ -30,6 +30,7 @@ DECLARE_GPU_STAT_NAMED(AzrCloud, TEXT("AzrCloud"));
 DECLARE_GPU_STAT_NAMED(AzrCloudSky, TEXT("AzrCloudSky"));
 DECLARE_GPU_STAT_NAMED(AzrCloudRing, TEXT("AzrCloudRing"));
 CSV_DEFINE_CATEGORY(AzrCloudLamp, true);
+CSV_DEFINE_CATEGORY(AzrCloudCut, true);
 DECLARE_GPU_STAT_NAMED(AzrCloudLight, TEXT("AzrCloudLight"));
 DECLARE_GPU_STAT_NAMED(AzrCloudHide, TEXT("AzrCloudHide"));
 
@@ -60,7 +61,7 @@ static TAutoConsoleVariable<int32> CVarRegroup(TEXT("azr.CloudPass.Regroup"), 1,
 static TAutoConsoleVariable<int32> CVarCiJump(TEXT("azr.CloudPass.CiJump"), 1, TEXT("預設 1。最高那兩層薄雲：高度碰不到的幾段一次走完，不再每段讀一次圖（停的位置和逐段走一樣，畫面逐點相同）；0＝逐段走【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarHighTab(TEXT("azr.CloudPass.HighTab"), 1, TEXT("預設 1（同 Core）。1＝上層雲擋掉幾成陽光先畫成圖（1024×1024×4，8 MB，16 格更新一輪），低雲每打一次光少讀 3 次大圖；0＝照舊【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarMidTight(TEXT("azr.CloudPass.MidTight"), 1, TEXT("1＝中層雲每個取樣點先看高度，碰不到雲就不讀雜訊（離線：往前走的讀圖少兩到四成，畫面一模一樣，差 0）；0＝照舊。ROG 毫秒還沒量"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<int32> CVarMidPts(TEXT("azr.CloudPass.MidPts"), 8, TEXT("中層雲每一段（96～192 m）取幾點，4～8。6：讀圖再少約四分之一，離線的差跟每格本來的抖動一樣大；預設 8＝照舊，等 ROG 毫秒和飛行影片【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarMidPts(TEXT("azr.CloudPass.MidPts"), 5, TEXT("中層雲每一段（96～192 m）取幾點，4～8，預設 5；8＝以前。雲端爬升、3 萬呎、黃昏連續片和 8 比，差跟同一設定重拍一樣大（12-30），毫秒等 ROG【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarCiLite(TEXT("azr.CloudPass.CiLite"), 0, TEXT("1＝最高那兩層薄雲：已經用薄面算好的那一段，不再讀只影響打光、差不到百分之一的細節（雲形一樣，離線薄雲讀圖少約兩成）；0＝照舊。預設 0，等連續片和 ROG 毫秒【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarMidShare(TEXT("azr.CloudPass.MidShare"), 1, TEXT("1＝中層雲一段的八個取樣點共用頭尾兩次的糊圖（離線：往前走的讀圖再少約一成；被核彈推開的地方每讀一次還要重算，省的應該更多，沒量過，平均透光差 .0002 以內）；0＝照舊每點各讀。等 ROG 毫秒和飛行影片【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarMidMap(TEXT("azr.CloudPass.MidMap"), 1, TEXT("1＝中層雲先記好哪裡有雲（512×512×16，鏡頭 27 公里內），空的直接跨過去。離線：往前走的讀圖少五到七成，透光平均差 .00001；核彈推開的地方照舊。ROG 毫秒還沒量；0＝照舊【提案】"), ECVF_RenderThreadSafe);
@@ -1437,6 +1438,16 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		// 量空戰用（開 CSV 時才寫）：幾盞燈、鏡頭在不在燈的範圍裡、用哪一份著色器（0 平常、1 兩顆、2 一顆、3 只有燈）
 		int32 In = 0; for (int32 I = 0; I < C.LampN; I++) In |= (FVector3f(C.LampAt[I].X, C.LampAt[I].Y, C.LampAt[I].Z) - C.CamM).Size() < C.LampAt[I].W;
 		CSV_CUSTOM_STAT(AzrCloudLamp, Lamps, C.LampN, ECsvCustomStatOp::Set); CSV_CUSTOM_STAT(AzrCloudLamp, Inside, In, ECsvCustomStatOp::Set); CSV_CUSTOM_STAT(AzrCloudLamp, Kind, Perm.Get<FAzrCloudCS::FLamps>() ? 3 : Perm.Get<FAzrCloudDisturbDim>(), ECsvCustomStatOp::Set);
+		// 省時間的開關這一格真正用的值，量測時從 CSV 就看得出有沒有切到
+#if CSV_PROFILER
+		if (FCsvProfiler::Get()->IsCapturing())
+		{
+			static const IConsoleVariable* const Air = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice"));
+			CSV_CUSTOM_STAT(AzrCloudCut, MidPts, C.MidPts, ECsvCustomStatOp::Set); CSV_CUSTOM_STAT(AzrCloudCut, CiLite, C.CiLite, ECsvCustomStatOp::Set); CSV_CUSTOM_STAT(AzrCloudCut, CiJump, CVarCiJump.GetValueOnRenderThread(), ECsvCustomStatOp::Set);
+			CSV_CUSTOM_STAT(AzrCloudCut, LampOnly, CVarLampOnly.GetValueOnRenderThread(), ECsvCustomStatOp::Set); CSV_CUSTOM_STAT(AzrCloudCut, LampSee, C.LampSee, ECsvCustomStatOp::Set); CSV_CUSTOM_STAT(AzrCloudCut, Rest, CVarRest.GetValueOnRenderThread(), ECsvCustomStatOp::Set);
+			CSV_CUSTOM_STAT(AzrCloudCut, AirSteps, Air ? Air->GetFloat() : -1.f, ECsvCustomStatOp::Set);
+		}
+#endif
 	}
 	const TShaderMapRef<FAzrCloudCS> CS(Map, Perm);
 	FRDGBufferRef Stats = nullptr; FRDGBufferUAVRef StatsUav = nullptr;

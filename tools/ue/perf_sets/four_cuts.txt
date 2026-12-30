@@ -1,0 +1,13 @@
+# 飛行掉幀：四組一次量（Carmack 12-30）。同一架、同一條平飛路線，每組 60 秒，正著一輪、倒著一輪；空戰另外只量 A 和 D
+# 路線 60 秒以上；2560×1600 視窗，不鎖張數。看連續 5 秒平均的整格時間（目標 13.5 以下），不看分項加總；剔掉硬體煞車那幾秒並寫出剔了幾秒
+# 每一組都把九個開關寫明，不靠預設。azr.SunShadowNear 要 azr.IsleShadowMap 是 1（預設就是）
+# 從遊戲外確認有沒有切到，看 CSV（這一格真正用的值）：
+#   AzrCloudCut/MidPts、CiJump、CiLite、LampOnly、LampSee、AirSteps、Rest；AzrPlaneCut/EnvShot 平均（A、B、C 約 .5，D 平飛約 .25，進出雲會回到 .5）；AzrShadowCut/SunLastLevel（A、B、C 是引擎原本的 22，D 是 17）
+# Rest 真的少算幾成，要另外開 azr.CloudPass.Stats 1，記錄會寫「遠的雲先歇：這一格真的算 x% 的點」；這個會變慢，不可在計時的時候開
+skip 4
+rounds 2
+csv 1
+set A 現在: azr.CloudPass.MidPts 8; azr.CloudPass.CiJump 0; azr.CloudPass.CiLite 0; azr.CloudPass.LampOnly 0; azr.CloudPass.LampSee 0; r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice 2; azr.CloudPass.Rest 0; azr.F14EnvPace 0; azr.SunShadowNear 0
+set B 雲和薄霧: azr.CloudPass.MidPts 5; azr.CloudPass.CiJump 1; azr.CloudPass.CiLite 1; azr.CloudPass.LampOnly 1; azr.CloudPass.LampSee .2; r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice .5; azr.CloudPass.Rest 0; azr.F14EnvPace 0; azr.SunShadowNear 0
+set C B＋遠的雲先歇: azr.CloudPass.MidPts 5; azr.CloudPass.CiJump 1; azr.CloudPass.CiLite 1; azr.CloudPass.LampOnly 1; azr.CloudPass.LampSee .2; r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice .5; azr.CloudPass.Rest 2; azr.F14EnvPace 0; azr.SunShadowNear 0
+set D C＋機身四周少拍＋影子少兩圈: azr.CloudPass.MidPts 5; azr.CloudPass.CiJump 1; azr.CloudPass.CiLite 1; azr.CloudPass.LampOnly 1; azr.CloudPass.LampSee .2; r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice .5; azr.CloudPass.Rest 2; azr.F14EnvPace 4; azr.SunShadowNear 17
