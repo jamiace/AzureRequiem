@@ -79,9 +79,17 @@ float3 AzrBm_Light(float3 m)
 	return F3(0.36, 0.61, 1.0) * e;      // 色調同出口的燈（#5c9cff），換成線性以後再混一點白
 }
 #ifndef AZR_CPP
-// 上層雲這一點：先換回推開以前的位置，再乘這個倍數
-float AzrBm_Hi(inout float3 m)
+// 上層雲這一點：先換回推開以前的位置，再乘這個倍數。rag＝洞邊多凹幾公尺（撕裂的碎邊，下面算）
+float AzrBm_Hi(inout float3 m, float rag)
 {
-	if (AzrBmN == 0) return 1.0; const AzrDisPt o = AzrBm_Add(AzrDis_None(), m, true); m.x += o.d.x; m.y += o.d.y; return o.rest > 0.0 ? smoothstep(-90.0, 60.0, -o.hole) * o.gain : 1.0;
+	if (AzrBmN == 0) return 1.0; const AzrDisPt o = AzrBm_Add(AzrDis_None(), m, true); m.x += o.d.x; m.y += o.d.y; return o.rest > 0.0 ? smoothstep(-90.0, 60.0, -o.hole - rag) * o.gain : 1.0;
+}
+// 洞邊撕裂要凹凸多少（正負幾公尺）：不補的話，上層雲的切口是一整片光滑的面，像枕頭。洞快合完時一起收掉
+static const float AZRB_RAG = 330.0;      // 【提案】最高到最低差幾公尺（多半落在正負 80 內）；小塊的是它的 .45
+float AzrBm_RagAmp() { return AZRB_RAG * min(3.0 * max(AzrBmN > 0 ? AzrBmA[0].w : 0.0, AzrBmN > 1 ? AzrBmA[1].w : 0.0), 1.0); }
+bool AzrBm_RagNear(float3 m)
+{
+	AZRB_LOOP for (int k = 0; k < AZRB_MAX; k++) { if (k >= AzrBmN) break; const AzrBmPt p = AzrBm_Where(k, m); if (abs(p.r - p.R) < 420.0) return true; }
+	return false;
 }
 #endif

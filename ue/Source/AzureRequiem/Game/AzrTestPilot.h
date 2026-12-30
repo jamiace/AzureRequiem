@@ -25,10 +25,10 @@ public:
     if (s.m3) Stage3(*s.m3); else if (s.s2) Stage2(*s.s2);
   }
 
-  /** 拍第二關用（azr.AnzuFace）：跟在 ANZU 後面 Keep 公尺、低 Keep×.17 公尺，跟它平行飛：它就在畫面上半，不被自己的尾流擋住 */
-  void Face(Sim& s, Aircraft& a, double Keep) {
+  /** 拍第二關用（azr.AnzuFace）：跟在 ANZU 後面 Keep 公尺、低 Keep×Low 公尺（azr.AnzuFaceLow，平常 .17），跟它平行飛：它就在畫面上半，不被自己的尾流擋住 */
+  void Face(Sim& s, Aircraft& a, double Keep, double Low = .17) {
     dt = clamp(s.time - was, 1e-3, 0.1); was = s.time; sim = &s; ac = &a; if (!s.s2 || !s.s2->hull || s.cine() || s.s2->sinking) return;
-    const StingrayDirector& z = *s.s2; Vector3 to; to.subVectors(z.pos, a.pos()).addScaledVector(z.fwd, -Keep); to.y -= .17 * Keep; const double ahead = to.dot(z.fwd);
+    const StingrayDirector& z = *s.s2; Vector3 to; to.subVectors(z.pos, a.pos()).addScaledVector(z.fwd, -Keep); to.y -= Low * Keep; const double ahead = to.dot(z.fwd);
     Vector3 aim(to); aim.addScaledVector(z.vel, clamp(to.length() / 150, 5, 12)); Steer(aim.normalize(), true); Speed(z.vel.length() + clamp(ahead / 8, -60, 200));
   }
 

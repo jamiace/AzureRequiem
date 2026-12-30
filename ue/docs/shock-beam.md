@@ -17,6 +17,7 @@
 ## 打穿雲
 接在核爆推雲同一套（`AzrCloudDisturb.ush`）後面，沒有另外的貼圖或立體圖，新增 0 MB。
 - `Shaders/AzrCloudBeam.ush`：洞的形狀。洞＝「起點走過的那一段 × 光束方向」，斜的、平的、往上往下是同一條式子。震波沿著光束往前傳，所以離 ANZU 近的地方先開。
+- 上層雲的切口另外補撕裂的碎邊（`AzrBm_RagNear`、`AZRB_RAG`，讀現有的立體雜訊兩次，只在洞邊那一圈）；不補的話切口是一整片光滑的面，像枕頭。
 - `Core/AzrCloudBeam.h`：會動的時間。0.9 秒撐開六成三，第 8 秒開始合，第 34 秒合完。
 - 雲的著色器多一份「只有光束」（`AZR_DISTURB` 3）；沒有光束、沒有核彈時用原本的 0，和加這個以前一字不差。核彈和光束同時才用 1（兩個都算）。
 - `UAzrWeatherDirector::CloudBeam()` 光束亮著時每格叫一次；`ClearCloudBeams()` 重飛時清掉。最多同時兩條。
@@ -26,6 +27,7 @@
 - `azr.CloudBeam 0`：不推雲（比對用）。`azr.CloudBeam.Glow`：照亮洞壁多亮。`azr.CloudBeam.HoldSec 秒`：停在打穿後第幾秒。
 - `azr.CloudBeam.Test 前方幾公里 高幾公尺 右轉幾度 往上幾度 [起點每秒右移幾公尺]`：不用等 ANZU，只打洞沒有光束；`clear` 清掉。
 - `azr.AnzuEye 前,右,上,看前,看右,看上,1`：鏡頭掛在 ANZU 旁邊，最後的 1＝方向照光束，不照機頭。`run` 後面不加 `eye` 才會跟著走。
+- `azr.AnzuFace 公尺`＋`azr.AnzuFaceLow 比例`：代飛跟在 ANZU 後面多遠、低多少（預設 .17；.03 時光束和切開的雲都在畫面裡），從玩家的位置看開火用。
 
 ## 改完要跑
 - `tools/ue/cloud_disturb/beam_test.cpp`：洞的軸線跟不跟光束、位移折不折回、跨步夠不夠保守、範圍有沒有漏掉。編譯指令在檔頭。

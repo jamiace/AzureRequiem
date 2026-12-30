@@ -5,7 +5,7 @@
 ## 檔案
 | 檔案 | 做什麼 |
 |---|---|
-| `Source/AzrWeather/Public/AzrAnzu.h`、`Private/AzrAnzu.cpp` | 模型、部件、受損、匿蹤、震盪束、雷射、尾流、碎片。只看 `FAnzuLook`，不認識 Sim |
+| `Source/AzrWeather/Public/AzrAnzu.h`、`Private/AzrAnzu.cpp` | 模型、部件、受損、匿蹤、震盪束（樣子、打穿雲：[shock-beam.md](shock-beam.md)）、雷射、尾流、碎片。只看 `FAnzuLook`，不認識 Sim |
 | `Source/AzureRequiem/Game/AzrAnzuView.h/.cpp` | 戰況 → `FAnzuLook`，煙火爆炸浪花交給 `AAzrBoom` |
 | `Shaders/AzrAnzu.ush`、`Scripts/build_anzu.py` | 材質；貼圖和網格匯入到 `/Game/AzrWeather/Anzu` |
 | `tools/ue/anzu/make_anzu.py` | `stingray.glb` → `anzu.bin`、7 張貼圖、`AzrAnzuRig.inc` |
