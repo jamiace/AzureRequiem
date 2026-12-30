@@ -89,6 +89,7 @@ public:
   const std::string& flyMode() const { return ctl.mode; }
   int pathIndex() const { return ctl.pi; }
 
+  void debugCast(const std::string& a) { cast(a); }      // 測試用：馬上放一招，走正常的規則（距離、傷害、台詞）
 private:
   Sim* sim;
   FlagMap f; TimeMap t0;
