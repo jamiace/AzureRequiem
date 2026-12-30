@@ -28,4 +28,4 @@
 `tools/ue/cine/cine_track.cpp`：用遊戲自己的 Sim 和鏡頭走一遍，每格輸出鏡頭和飛機位置，並印出離飛機最近、離地最低。用法在檔頭。
 
 ## 在 Unreal 裡直接跳到那一段
-雲端連拍（`-AzrTestCmd`）在 `run` 前面加一行：地獄犬 `skip 900 cine:cerbCut`；ANZU 先下 `azr.AnzuStage reveal`，再 `skip 900 cine:anzu`。代飛會照真的流程打到那裡，字幕、語音順序才對。開場直接 `run`。
+雲端連拍（`-AzrTestCmd`）在 `run` 前面加一行：地獄犬 `skip 900 cine:cerbCut`；ANZU 先下 `azr.AnzuStage 1`，再 `skip 900 cine:anzu`。代飛會照真的流程打到那裡，字幕、語音順序才對。開場直接 `run`。
