@@ -52,7 +52,7 @@ struct Play {
 
   void Start(const std::string& map, const std::string& diff, uint32_t seed) {
     MissionRoster r = defaultRoster(); r.settings.story = true; r.settings.mission = map; r.settings.difficulty = diff; r.allies[0].aircraft = "F-14";
-    if (map == "D02") { r.settings.altitude = jsRound(15000 * 0.3048); r.waves = mission2Waves(); }
+    if (map == "D02") { r.settings.altitude = jsRound(20000 * 0.3048); r.waves = mission2Waves(); }
     if (map == "D03") { r.settings.d03Mission = true; r.settings.groundDefenses = true; }
     if (radio) radio->reset(); radio.reset(); voice.now.reset();      // 照遊戲的順序：先清無線電，再換 Sim
     if (map == "D03") { sim.reset(); setTerrainMap("D03"); ResetCity(); }
