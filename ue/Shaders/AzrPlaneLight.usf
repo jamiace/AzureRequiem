@@ -24,6 +24,8 @@ int PlShow;
 float4 PlN[3];      // 兩個後燃器噴管的開口：0、1 中心（減掉鏡頭位移的世界座標，公分；w＝開口半徑）、2 朝機尾（w＝多深）
 float4 PlV[16];      // 0～3 天頂、地平線、海、太陽（a＝用幾成）；4 太陽方向（w＝傍晚用幾成真正的天空）；5、6 半球光；7 月光方向、四周實景倍率；8 月光、引擎燈光倍率；9 補光、入夜幾成；10 場景月光；11、12 反算表；13 對比、中間亮度、天空比例；14 太陽換色；15 金屬、亮漆、亮漆粗糙
 
+float4 PlT[3];      // 第三關的隧道：0 中心線上最近的點（路面，減掉鏡頭位移的世界座標，公分）、1（方向北、東, 沿隧道幾公尺, 全長）、2（兩端露天段, 夜裡幾成, 有沒有）
+
 Texture2D PlB;      // 引擎原本的 GBufferB（金屬感、反射率、粗糙度、種類），只有 StashPS 用
 Texture2D PlD;      // 引擎原本的 GBufferD（亮漆），只有 StashPS 用
 Texture2D PlSun;      // 灰飛機照到引擎燈光的樣子，只有 JoinPS 用
@@ -62,6 +64,31 @@ AzrAirNoz AzrPl_Noz(int2 p, float3 P, float3 V)
 }
 float3 AzrPl_Pos(int2 p) { return SvPositionToTranslatedWorld(float4(float2(p) + 0.5, SceneTexturesStruct.SceneDepthTexture.Load(int3(p, 0)).r, 1.0)); }
 
+/** 隧道裡的燈照在機身上（網頁版 GltfModels.ts 的 AC_TUN_GLSL，燈的位置、顏色、亮度和隧道牆面 AzrS3_TunnelLight 同一套；1.8 倍也是網頁版的）。
+ *  回傳這一點換掉幾成天光；Lk＝燈亮幾成；L＝（沿隧道, 往旁邊, 離路面高），公尺 */
+float AzrPl_TunIn(float3 P, out float Lk, out float3 L, out float3 eS, out float3 eO)
+{
+	eS = float3(PlT[1].xy, 0.0); eO = float3(-PlT[1].y, PlT[1].x, 0.0); const float3 r = (P - PlT[0].xyz) * 0.01; L = float3(PlT[1].z + dot(r, eS), dot(r, eO), r.z); Lk = 0.0; if (PlT[2].w <= 0.0) return 0.0;
+	const float D = min(L.x - PlT[2].x, PlT[1].w - PlT[2].y - L.x), In = step(abs(dot(r, eS)), 80.0) * step(abs(L.y), 20.75) * step(-4.0, L.z) * step(L.z, 24.5); Lk = smoothstep(-10.0, 60.0, D) * In; return smoothstep(4.0, 60.0, D) * In;
+}
+float3 AzrPl_TunLamp(float3 B, float Metal, float Rough, float3 N, float3 V, float3 Ld, float3 Col)
+{
+	const float NoL = saturate(dot(N, Ld)); if (NoL <= 0.0) return 0.0; const float3 H = normalize(Ld + V), F0 = lerp(0.04, B, Metal); const float a2 = max(Rough * Rough * Rough * Rough, 1e-3), NoH = saturate(dot(N, H)), NoV = saturate(abs(dot(N, V)) + 1e-5), d = (NoH * a2 - NoH) * NoH + 1.0;
+	return Col * NoL * (B * (1.0 - Metal) + F0 * a2 / (d * d) * Vis_SmithJointApprox(a2, NoV, NoL));      // 漫射沒有除以 π、亮光也跟著乘回 π：和牆面一樣亮
+}
+float3 AzrPl_Tun(float3 B, float Metal, float Rough, float3 N, float3 V, float3 L, float3 eS, float3 eO, float Tk, float Lk)
+{
+	const float3 nt = lerp(1.0, float3(0.62, 0.55, 0.45), PlT[2].z) * 1.8, R = reflect(-V, N), F0 = lerp(0.04, B, Metal); const float rS = dot(R, eS), rO = dot(R, eO);
+	float3 O = Tk * nt * (B * (1.0 - Metal) * float3(0.95, 0.9, 0.82) * (0.16 + 0.06 * N.z) + F0 * (float3(0.3, 0.285, 0.26) * rS * rS + float3(0.55, 0.47, 0.35) * rO * rO + (R.z > 0.0 ? float3(0.3, 0.26, 0.2) : float3(0.1, 0.09, 0.08)) * R.z * R.z));
+	UNROLL for (int i = 0; i < 2; i++) { const float3 q = eO * ((i == 0 ? -0.45 : 0.45) * 18.75 - L.y) + float3(0.0, 0.0, 21.44 - L.z); const float d = length(q); O += AzrPl_TunLamp(B, Metal, Rough, N, V, q / max(d, 1e-3), float3(1.0, 0.94, 0.84) * 11.0 * nt * Lk / (d + 2.0)); }
+	UNROLL for (int s = 0; s < 2; s++)
+	{
+		const float g = s == 0 ? 1.0 : -1.0, ph = s == 0 ? 8.0 : 14.0, b = floor((L.x - ph) / 12.0 + 0.5) * 12.0 + ph; const float3 Aim = normalize(float3(0.0, 0.0, -1.0) - eO * g * 0.55);
+		UNROLL for (int j = -1; j <= 1; j++) { const float3 q = eS * (b + float(j) * 12.0 - L.x) + eO * (g * 18.15 - L.y) + float3(0.0, 0.0, 7.2 - L.z); const float d2 = dot(q, q); const float3 u = q * rsqrt(max(d2, 1e-6)); O += AzrPl_TunLamp(B, Metal, Rough, N, V, u, float3(1.0, 0.88, 0.7) * 26.0 * nt * Lk * smoothstep(-0.15, 0.75, dot(-u, Aim)) * step(0.0, 7.6 - L.z) / (d2 + 3.0)); }
+	}
+	return O;
+}
+
 /** 這一點的光，拆成兩份：顏色 ＝ 塗裝 × X ＋ Y（畫面的單位） */
 void AzrPl_Light(int2 p, out float3 X, out float3 Y)
 {
@@ -89,6 +116,8 @@ void AzrPl_Light(int2 p, out float3 X, out float3 Y)
 			+ Tc * AzrAir_NozVis(Nz, PlV[7].xyz, 0.02) * AzrAir_Moon(S, B, Metal, Coat, PlV[7].xyz, PlV[8].rgb, 1.0)      // 只照飛機的那盞光：傍晚是很橘的夕陽，雲要擋得住（夜裡 Tc 固定是 1）
 			+ AzrAir_NozVis(Nz, PlV[10].xyz, 0.02) * AzrAir_Moon(S, B, Metal, Coat, PlV[10].xyz, PlV[10].w * float3(0.55, 0.68, 1.0), 1.0);
 	}
+	float Lk; float3 Lt, eS, eO; const float Tk = AzrPl_TunIn(AzrPl_Pos(p), Lk, Lt, eS, eO);
+	[branch] if (Lk > 0.0) { UNROLL for (int t = 0; t < 2; t++) E[t] = E[t] * (1.0 - Tk) + AzrPl_Tun((float)t, Metal, S.Rough, N, V, Lt, eS, eO, Tk, Lk); }
 	Y = E[0]; X = E[1] - E[0];
 }
 
@@ -130,7 +159,7 @@ void JoinPS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
 	if ((p.y & 1) == 0) AzrPl_Row(p, 1.0, N, G, Z, X, Y, W); else { AzrPl_Row(p - int2(0, 1), 0.5, N, G, Z, X, Y, W); AzrPl_Row(p + int2(0, 1), 0.5, N, G, Z, X, Y, W); }
 	const bool bSelf = W < 0.2; [branch] if (bSelf || PlShow == 2) AzrPl_Light(p, X, Y); else { X /= W; Y /= W; }
 	const float3 C = DecodeBaseColor(PlBase.Load(int3(p - PlMin, 0)).rgb);
-	const float Tc = AzrPl_Cloud(p); const float3 Sun = AzrPl_Sun(p, C) * (Tc / max(Tc, 0.3));      // 引擎在厚雲裡最少留三成當散射（AzrSeaShadow.ush）；機身的散射光已經由四周實景給了，直射只留雲真的放過來的那幾成
+	const float Tc = AzrPl_Cloud(p); float Lk; float3 Lt, eS, eO; const float3 Sun = AzrPl_Sun(p, C) * (Tc / max(Tc, 0.3)) * (1.0 - AzrPl_TunIn(AzrPl_Pos(p), Lk, Lt, eS, eO));      // 引擎在厚雲裡最少留三成當散射（AzrSeaShadow.ush）；機身的散射光已經由四周實景給了，直射只留雲真的放過來的那幾成
 	Out = float4(Sun + AzrAir_NightTone(max(C * X + Y, 0.0), 1.0, PlV[9].w, (float2(p) + 0.5 - ResolvedView.ViewRectMin.xy) * ResolvedView.ViewSizeAndInvSize.zw, PlV[11], PlV[12], PlV[13].xy, AzrPl_AE(p)), 0.0);
 	if (PlShow == 3) Out = float4(Sun, 0.0); if (PlShow == 6) Out = float4(PlSun.Load(int3(p - PlMin, 0)).rgb, 0.0);      // 核對用：只看太陽。3＝這裡算的、6＝引擎照真塗裝算的（關 Lumen 才準），兩張要一樣
 	if (PlShow == 4) Out = float4(SceneTexturesStruct.GBufferDTexture.Load(int3(p, 0)).ggg, 0.0);      // 核對用：太陽還看得到幾成（白＝全部、黑＝被雲擋光）

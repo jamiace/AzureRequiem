@@ -48,8 +48,14 @@ AAzrJetPawn::AAzrJetPawn()
 }
 
 /** 隧道裡眼睛適應暗處：第三關的地圖問鏡頭離洞口多遠（隧道的資料在這個模組） */
-static double TunnelDepthM(const FVector& Cm) { const auto T = azr::sim::tunnelInside(Cm.Y * .01, Cm.Z * .01, -Cm.X * .01, true, 1); return T ? FMath::Min(T->s, T->len - T->s) : -1.0; }
-static const bool bTunnelDepth = (AAzrStage3Actor::TunnelDepth = &TunnelDepthM, true);
+static double TunnelDepthM(const FVector& Cm) { const auto T = azr::sim::tunnelInside(Cm.Y * .01, Cm.Z * .01, -Cm.X * .01, true, 1); if (!T) return -1.0; const auto O = azr::sim::tunnelOpenLen(T->bore); return FMath::Max(FMath::Min(T->s - O.a, T->len - O.b - T->s), 0.0); }      // 從洞口算起，不是從中心線的端點（洞口往山裡退了 180～540 m）
+/** 機身在隧道裡的燈光（網頁版 tunnelAdapt.ts 的 updateAircraftTunnel）：這一點在哪一管，中心線當直線。洞口外 60 m 也算，機頭先進洞就開始換 */
+static bool TunnelAxisM(const FVector& Cm, FVector& O, FVector4f& A, FVector4f& B)
+{
+	const auto T = azr::sim::tunnelAt(Cm.Y * .01, -Cm.X * .01, true, 6, 60); if (!T || Cm.Z * .01 < T->deck - 10 || Cm.Z * .01 > T->ceil + 10) return false;
+	const auto Op = azr::sim::tunnelOpenLen(T->bore); O = FVector(-T->cz, T->cx, T->deck) * 100; A = FVector4f(-T->dz, T->dx, T->s, T->len); B = FVector4f(Op.a, Op.b, 0, 1); return true;
+}
+static const bool bTunnelDepth = (AAzrStage3Actor::TunnelDepth = &TunnelDepthM, AAzrStage3Actor::TunnelAxis = &TunnelAxisM, true);
 
 void AAzrJetPawn::BeginPlay()
 {

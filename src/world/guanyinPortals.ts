@@ -92,6 +92,12 @@ export function abovePortal(bi: number, s: number, len: number, h: number): numb
 /** 打開：改中心線露天段的路面高、露天段長度、拱的形狀。要在任何讀 D03_TUNNELS 的東西之前呼叫 */
 export function applyPortals(): void {
   if (UE_PORTALS.on) return; UE_PORTALS.on = true;
+  // 中心線磨順：原本每隔幾十公尺突然轉 2～3 度，從洞口往裡看，天花板的燈帶折成閃電形。兩端各 60 m 不動，接得到外面的路
+  for (const bi of [0, 1]) {
+    const P = D03_TUNNELS[bi].pts, m = P.length / 3, S = [0], w: number[] = []; for (let j = 1; j < m; j++) S.push(S[j - 1] + Math.hypot(P[j * 3] - P[j * 3 - 3], P[j * 3 + 1] - P[j * 3 - 2]));
+    for (let j = 0; j < m; j++) { const t = Math.min(1, Math.max(0, (Math.min(S[j], S[m - 1] - S[j]) - 60) / 140)); w.push(t * t * (3 - 2 * t) * 0.5); }
+    for (const c of [0, 1]) { let a = Array.from({ length: m }, (_, j) => P[j * 3 + c]); for (let n = 0; n < 500; n++) a = a.map((v, j) => w[j] ? v + w[j] * ((a[j - 1] + a[j + 1]) / 2 - v) : v); a.forEach((v, j) => { P[j * 3 + c] = Math.round(v * 1000) / 1000; }); }
+  }
   for (const p of PORTALS) {
     const T = D03_TUNNELS[p.bi], P = T.pts, m = P.length / 3; let s = 0, F = 0, bd = 1e9;
     const S: number[] = []; for (let j = 0; j < m; j++) { const k = (p.e ? m - 1 - j : j) * 3, q = (p.e ? m - j : j - 1) * 3; if (j) s += Math.hypot(P[k] - P[q], P[k + 1] - P[q + 1]); S.push(s); if (Math.abs(s - p.F) < bd) { bd = Math.abs(s - p.F); F = s; } if (s > REACH) break; }

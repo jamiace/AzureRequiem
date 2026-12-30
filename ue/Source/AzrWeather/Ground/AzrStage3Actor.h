@@ -104,6 +104,8 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	/** 在隧道裡離近的洞口幾公尺（不在隧道裡是負的）；隧道的資料在遊戲那一邊，由它給 */
 	static double (*TunnelDepth)(const FVector& Cm);
+	/** 這一點附近的隧道：O＝中心線上最近的點（路面，cm）、A＝（方向北、東, 沿隧道幾公尺, 全長）、B＝（兩端露天段, 夜裡幾成, 1）；不在隧道附近回傳 false */
+	static bool (*TunnelAxis)(const FVector& Cm, FVector& O, FVector4f& A, FVector4f& B);
 	/** 眼睛在隧道深處適應暗處，曝光乘幾倍（網頁版 tunnelAdapt.ts：最多 3.2，1.2 秒升、0.8 秒降；夜裡幾乎不變）。天氣導演乘進曝光；隧道燈在畫面上不變，洞口外會過曝 */
 	static float EyeGain;
 protected:

@@ -126,6 +126,7 @@ AAzrStage3Actor* AAzrStage3Actor::Open(UWorld* World)
 }
 
 double (*AAzrStage3Actor::TunnelDepth)(const FVector&) = nullptr;
+bool (*AAzrStage3Actor::TunnelAxis)(const FVector&, FVector&, FVector4f&, FVector4f&) = nullptr;
 float AAzrStage3Actor::EyeGain = 1.f;
 
 void AAzrStage3Actor::EndPlay(const EEndPlayReason::Type Why)

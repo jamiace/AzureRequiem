@@ -49,11 +49,13 @@ float AzrS3_CovF(float u, float c, float w, float fw) { fw = max(fw, 1e-4); floa
 float AzrS3_DashW(float v, float on, float per, float fw) { fw = max(fw, 1e-4); return (floor((v + fw * 0.5) / per) * on + min(AzrS3_Mod(v + fw * 0.5, per), on) - floor((v - fw * 0.5) / per) * on - min(AzrS3_Mod(v - fw * 0.5, per), on)) / fw; }
 
 /** 地面：航照；頂點 a＝1 是岸壁（水泥） */
+/** 立體的雜點：陡坡上不會拉成長條 */
+float AzrS3_Noise3(float3 p) { float k = floor(p.y), t = p.y - k; t = t * t * (3.0 - 2.0 * t); return lerp(AzrS3_RNoise(p.xz + k * float2(17.3, 41.7)), AzrS3_RNoise(p.xz + (k + 1.0) * float2(17.3, 41.7)), t); }
 /** 觀音山隧道洞口的坡面（導演 12-30 的照片）：K＝（南側乾草, 北側矮綠藤, 平台邊的樹籬）0～1。顏色是把兩張照片的坡面反算成反射率【提案】 */
 float3 AzrS3_PortalCover(float3 C, float3 K, float3 W)
 {
 	if (max(K.x, K.y) < 0.004) return C;
-	float2 q = W.xz + W.y * float2(0.7, 0.45); float px = max(length(ddx(q)), length(ddy(q))), a = AzrS3_RNoise(q * 0.06), b = AzrS3_RNoise(q * 0.27 + 5.3), c = AzrS3_RNoise(q * 1.1) * 0.6 + lerp(0.5, AzrS3_RNoise(q * 3.7 + 2.1), 1.0 - smoothstep(0.12, 0.35, px)) * 0.4, f = 0.72 + 0.56 * c;
+	float px = max(length(ddx(W)), length(ddy(W))), a = AzrS3_Noise3(W * 0.06), b = AzrS3_Noise3(W * 0.27 + 5.3), c = AzrS3_Noise3(W * 1.1) * 0.6 + lerp(0.5, AzrS3_Noise3(W * 3.7 + 2.1), 1.0 - smoothstep(0.12, 0.35, px)) * 0.4, f = 0.72 + 0.56 * c;
 	float3 Dry = lerp(lerp(float3(0.285, 0.230, 0.050), float3(0.30, 0.240, 0.13), smoothstep(0.45, 0.75, a)), float3(0.15, 0.155, 0.030), smoothstep(0.52, 0.80, b * 0.65 + a * 0.35)) * f;
 	float3 Ivy = lerp(float3(0.060, 0.105, 0.030), float3(0.100, 0.142, 0.048), smoothstep(0.35, 0.75, b)) * (0.62 + 0.76 * c) * lerp(0.85, 1.12, a);
 	Ivy = lerp(Ivy, float3(0.030, 0.058, 0.014) * f, K.z * 0.8);
