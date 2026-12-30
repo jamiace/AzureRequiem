@@ -23,10 +23,10 @@ def material():
         w, t = g.node(cls, -2100), g.node(U.MaterialExpressionTransformPosition, -1900); bw.setp(t, "transform_source_type", U.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD); bw.setp(t, "transform_type", U.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_LOCAL); g.connect(w, "", t, ["", "Input"]); return t
     def vec(n, d): e = g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(e, "parameter_name", n); bw.setp(e, "default_value", U.LinearColor(*d)); return e
     ins = []
-    for n, d in (("Mid", (0, 0, 0, .05)), ("Size", (40, 20, 20, 0)), ("Stage", (-60, 0, 0, 0)), ("Glow", (9, .05, 0, 0))): e = vec(n, d); ins += [(n + "V", e), (n + "W", (e, "A"))]
+    for n, d in (("Mid", (0, 0, 0, .05)), ("Size", (40, 20, 20, 0)), ("Stage", (-60, 0, 0, 0)), ("Glow", (9, .05, 3.5, .55))): e = vec(n, d); ins += [(n + "V", e), (n + "W", (e, "A"))]
     for n, t in (("MapT", "Map"), ("NoiT", "Noise")): ins.append((n, g.texobj(bw.EAL.load_asset(bw.TEX_DIR + "/VT_AzrPlasma" + t))))
     code = """Cover = 0.0; if (Parameters.TwoSidedSign > 0.0) return 0.0;
-const float3 Ro = Cam * SizeV * 0.01 + MidV, Rp = Pix * SizeV * 0.01 + MidV; const float L = length(Rp - Ro); AzrPlasma S; S.On = 1.0; S.Front = StageV.x; S.Burn = StageV.y; S.Gone = StageV.z; S.T = StageW; S.Wide = SizeW;
+const float3 Ro = Cam * SizeV * 0.01 + MidV, Rp = Pix * SizeV * 0.01 + MidV; const float L = length(Rp - Ro); AzrPlasma S; S.On = 1.0; S.Front = StageV.x; S.Burn = StageV.y; S.Gone = StageV.z; S.T = StageW; S.Wide = SizeW; S.Gain = GlowV.z; S.Cover = GlowW;
 const float4 c = AzrPl_Box(Ro, (Rp - Ro) / L, min(Depth / max(Parameters.SvPosition.w, 1e-3) * L, 1e7), MidW, Keep, GlowV.x, GlowV.y, S, MapT, MapTSampler, NoiT, NoiTSampler); Cover = c.a; return c.rgb * max(View.OneOverPreExposure, 1e-3);"""
     c = g.custom("電漿", code, [("Cam", local(U.MaterialExpressionCameraPositionWS)), ("Pix", local(U.MaterialExpressionWorldPosition)), ("Depth", g.node(U.MaterialExpressionSceneDepth, -1900)), ("Keep", f.keep(g))] + ins, F3, include=USH, outputs=[("Cover", F1)])
     g.prop(c, P.MP_EMISSIVE_COLOR); g.prop(c, P.MP_OPACITY, "Cover"); f.finish(m)

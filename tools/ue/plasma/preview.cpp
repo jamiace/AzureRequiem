@@ -45,7 +45,7 @@ int main(int n, char** v)
 	const auto raw = Load(v[1]); const float* tri = reinterpret_cast<const float*>(raw.data()); const size_t NT = raw.size() / 36; Map = Load(v[2]); Noi = Load(v[3]);
 	const int W = atoi(v[5]), H = atoi(v[6]); const float Fov = atof(v[7]) * M_PI / 180, D = atof(v[8]), Az = atof(v[9]) * M_PI / 180, El = atof(v[10]) * M_PI / 180; const AzrPlasma S0{float(atof(v[11])), float(atof(v[12])), float(atof(v[13])), float(atof(v[14])), float(atof(v[15])), 0}; const int Bg = atoi(v[16]); const float Halo = n > 17 ? atof(v[17]) : 0;
 	const float3 At(-1.5, 0, 0), Dir(-cosf(Az) * cosf(El), sinf(Az) * cosf(El), sinf(El)), Eye = At + Dir * D, F = norm(At - Eye), R = norm(cross(float3(0, 0, 1), F)), U = cross(F, R); const float K = H / 2.f / tanf(Fov / 2), Px = D / K;
-	AzrPlasma S = S0; S.Wide = max(Px * 1.1f - .1f, 0);
+	AzrPlasma S = S0; S.Wide = max(Px * .7f - .1f, 0); S.Gain = 1; S.Cover = .55f;
 	std::vector<float> Z(W * H, 1e9f); std::vector<float3> Nr(W * H);
 	for (size_t i = 0; i < NT; i++)
 	{

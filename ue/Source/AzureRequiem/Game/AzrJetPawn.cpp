@@ -689,7 +689,7 @@ void AAzrJetPawn::FitResolution()
 	Set(TEXT("r.ScreenPercentage"), Pct); Set(TEXT("r.TSR.History.ScreenPercentage"), FMath::Max(100.f, 2 * Pct));
 }
 
-static TAutoConsoleVariable<FString> CVarTyrantEye(TEXT("azr.TyrantEye"), TEXT(""), TEXT("測試用：鏡頭掛在第一關暴君旁邊，前,右,上（公尺），只跟航向；空的＝玩家的鏡頭"));
+static TAutoConsoleVariable<FString> CVarTyrantEye(TEXT("azr.TyrantEye"), TEXT(""), TEXT("測試用：鏡頭掛在第一關暴君旁邊，前,右,上（公尺），只跟航向；或 秒,前,右,上 好幾組，鏡頭照時間走；空的＝玩家的鏡頭。這時不畫抬頭顯示"));
 static TAutoConsoleVariable<FString> CVarHasturEye(TEXT("azr.HasturEye"), TEXT(""), TEXT("測試用：鏡頭掛在 Hastur 旁邊，前,右,上（公尺）；0,0,0＝回到玩家的鏡頭"));
 static TAutoConsoleVariable<FString> CVarAnzuEye(TEXT("azr.AnzuEye"), TEXT(""), TEXT("測試用：鏡頭掛在 ANZU 旁邊，前,右,上（公尺）；這時不畫抬頭顯示"));
 
@@ -704,7 +704,7 @@ void AAzrJetPawn::DrawFlightHud(const azr::AircraftState& Now, const azr::Camera
 	azr::HudPlane P; P.throttle = LastInput.throttle; P.brake = LastInput.brake; P.highG = LastInput.highG; P.warns = Combat.Warnings(); Combat.Gauge(P.speedOff, P.altOff);
 	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { static const TCHAR* const Sky[] = {TEXT("晴"), TEXT("多雲"), TEXT("陰"), TEXT("雨"), TEXT("雷雨"), TEXT("霧"), TEXT("超級好天氣")}; const int32 Wx = FMath::Clamp(WeatherNow(*Dir), 0, 6); Combat.Env(Wx == 0 && Dir->CurrentSky() == 0 && TakeoffDone.sky == azrw::TakeoffSky::Sea ? TEXT("雲海") : Sky[Wx], Dir->Applied()[azrw::P::TimeHour]); }      // 名稱同選單 SAzrMenu；起飛設定檔指定雲海就寫雲海
 	if (DeadFor >= 0) HudView->List.Clear(); else Hud.Build(HudView->List, Now, W, P, bPullUp, Dt, FPlatformTime::Seconds());
-	Combat.DrawHud(HudView->List, Now, W, Dt); if (!bHud || !CVarAnzuEye.GetValueOnGameThread().IsEmpty()) HudView->List.Clear();      // 藏起來也要算：機砲往準星指的地方打
+	Combat.DrawHud(HudView->List, Now, W, Dt); if (!bHud || !CVarAnzuEye.GetValueOnGameThread().IsEmpty() || !CVarTyrantEye.GetValueOnGameThread().IsEmpty()) HudView->List.Clear();      // 藏起來也要算：機砲往準星指的地方打
 }
 
 /** 走 1/60 秒。傳回 false＝飛機剛剛沒了，這一格剩下的時間丟掉 */
@@ -796,9 +796,14 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	const FVector AnzuEye = [] { TArray<FString> W; CVarAnzuEye.GetValueOnGameThread().ParseIntoArray(W, TEXT(",")); return W.Num() > 2 ? FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2])) : FVector(0); }();
 	const FVector HasturEye = [] { static const FString Arg = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrHasturEye="), V, false); return V; }(); const FString Now = CVarHasturEye.GetValueOnGameThread(); TArray<FString> W; (Now.IsEmpty() ? Arg : Now).ParseIntoArray(W, TEXT(",")); return W.Num() > 2 ? FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2])) : FVector(0); }();
 	FVector HasturAt, HasturFwd; const bool bHasturEye = bReady && !HasturEye.IsZero() && Combat.HasturDrawn(HasturAt, HasturFwd);      // 測試用：鏡頭掛在 Hastur 旁邊（前、右、上，公尺）
-	const FVector TyrantEye = [] { TArray<FString> W; CVarTyrantEye.GetValueOnGameThread().ParseIntoArray(W, TEXT(",")); return W.Num() > 2 ? FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2])) : FVector(0); }();
+	const FVector TyrantEye = [this]
+	{
+		TArray<FString> W; CVarTyrantEye.GetValueOnGameThread().ParseIntoArray(W, TEXT(",")); auto At = [&](int32 I) { return FVector(FCString::Atod(*W[I]), FCString::Atod(*W[I + 1]), FCString::Atod(*W[I + 2])); }; if (W.Num() < 3) return FVector(0); if (W.Num() < 8) return At(0);
+		int32 K = 0; const int32 Keys = W.Num() / 4; while (K < Keys - 2 && TestAt >= FCString::Atod(*W[K * 4 + 4])) K++;      // 秒,前,右,上 一組一組：鏡頭照時間走過去
+		const double T0 = FCString::Atod(*W[K * 4]), T1 = FCString::Atod(*W[K * 4 + 4]), X = FMath::SmoothStep(0.0, 1.0, FMath::Clamp((TestAt - T0) / FMath::Max(T1 - T0, .01), 0.0, 1.0)); return FMath::Lerp(At(K * 4 + 1), At(K * 4 + 5), X);
+	}();
 	FVector TyrantAt, TyrantFwd; const bool bTyrantEye = bReady && !TyrantEye.IsZero() && Combat.TyrantDrawn(TyrantAt, TyrantFwd);
-	if (bTyrantEye) { const FVector Eye = TyrantAt + FRotator(0, TyrantFwd.Rotation().Yaw, 0).RotateVector(TyrantEye); P = {Eye.X, Eye.Y, Eye.Z}; R = (TyrantAt - Eye).Rotation(); const FVector Fe = R.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1}; }
+	if (bTyrantEye) { static FVector Last(0); FVector Go = TyrantAt - Last; Last = TyrantAt; if (Go.Size() < 200) TyrantAt += Go; const FVector Eye = TyrantAt + FRotator(0, TyrantFwd.Rotation().Yaw, 0).RotateVector(TyrantEye); P = {Eye.X, Eye.Y, Eye.Z}; R = (TyrantAt - Eye).Rotation(); const FVector Fe = R.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1}; }
 	if (bHasturEye)
 	{
 		static FVector Eye, At; static FAutoConsoleVariable Stop(TEXT("azr.HasturStop"), 99999.f, TEXT("測試用：這一輪拍到第幾秒起，azr.HasturEye 的鏡頭停在原地不跟（看脈衝那圈水氣用）"));

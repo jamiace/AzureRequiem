@@ -68,6 +68,7 @@ void FAzrCombat::LoadStory()
 	try { MissionStore::loadFrom(azr::json::parse(TCHAR_TO_UTF8(*Script)), azr::json::parse(TCHAR_TO_UTF8(*Lines))); } catch (const std::exception& E) { UE_LOG(LogTemp, Error, TEXT("任務腳本讀不懂：%s"), UTF8_TO_TCHAR(E.what())); }
 }
 
+static TAutoConsoleVariable<float> CVarTestAlt(TEXT("azr.TestTyrantAlt"), 0.f, TEXT("測試用，配 -AzrTestTyrant：暴君從多高（公尺）進場；0＝照任務"));
 void FAzrCombat::Reset(EAzrFight InMode)
 {
 	const bool bRange = InMode == EAzrFight::Range, bBattle = InMode == EAzrFight::Battle; Range.Reset(); if (Radio && !(bRange && Sim && Mode != InMode)) Radio->reset(); if (bRange && Sim && Mode != InMode) { if (Radio) Radio->setPaused(true); Saved = MoveTemp(Sim); SavedRadio = MoveTemp(Radio); SavedEnd = EndSeq; SavedTune = Tune; SavedMode = Mode; } else if (!bRange) { SavedRadio.Reset(); Saved.Reset(); } Radio.Reset(); Mode = InMode;
@@ -78,7 +79,7 @@ void FAzrCombat::Reset(EAzrFight InMode)
 	 Plan.Into(R.settings); R.settings.freeFlight = !bBattle;
 	 if (bBattle && R.settings.mission == "D02") { const size_t Few = R.waves.size(); R.waves = mission2Waves(); if (Few < R.waves.size()) R.waves.resize(Few); R.settings.altitude = jsRound(20000 * .3048); }      // 第二關自己的兩波護航機和高度（網頁版 Screens.ts fixMission）
 	 if (static const bool bTy = FParse::Param(FCommandLine::Get(), TEXT("AzrTestTyrant")); bTy && bBattle && R.settings.mission != "D02" && R.settings.mission != "D03")      // 測試用：第一關只打暴君一架，他一進場就是解放狀態
-	 { std::vector<WaveDef> W; for (WaveDef Q : R.waves) { std::vector<UnitLoadout> U; for (const UnitLoadout& X : Q.units) if (X.pilot == "TYRANT") U.push_back(X); if (!U.empty()) { Q.units = U; W.push_back(Q); } } R.waves = W; }
+	 { std::vector<WaveDef> W; for (WaveDef Q : R.waves) { std::vector<UnitLoadout> U; for (const UnitLoadout& X : Q.units) if (X.pilot == "TYRANT") U.push_back(X); if (!U.empty()) { Q.units = U; W.push_back(Q); } } R.waves = W; if (const float Alt = CVarTestAlt.GetValueOnGameThread(); Alt > 0) R.settings.altitude = Alt; }
 	 Wrecks.Reset(); Paths.Reset(); Passed.Reset(); HitStop = 0; Anzu.Reset();
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->ClearCloudNukes();
 	if (R.settings.mission == "D03") Stage3.Open(World); else Stage3.Close();      // 要在建 Sim 之前：艦艇、防空的高度當場就讀
@@ -209,11 +210,12 @@ bool FAzrCombat::HasturAhead() const
 	Vector3 To; To.subVectors(Sim->m3->hastur->pos(), Sim->player->pos()); const double D = To.length(); return D > 2000 && D < 3500 && To.dot(Sim->player->state.fwd) / D > .97;
 }
 bool FAzrCombat::TyrantDrawn(FVector& AtM, FVector& Fwd) const { if (!TyrantBody) return false; AtM = TyrantBody->GetLocation(); Fwd = TyrantBody->GetRotation().GetForwardVector(); return true; }
-/** 測試用 -AzrTestCloak=第幾秒開,開幾秒,隔幾秒：照固定的時刻開關暴君的匿蹤，改前改後拍同一刻。平常完全照規則 */
+/** 測試用 azr.TestCloak 第幾秒開,開幾秒,隔幾秒：照固定的時刻開關暴君的匿蹤，改前改後拍同一刻。平常（空的）完全照規則 */
+static TAutoConsoleVariable<FString> CVarTestCloak(TEXT("azr.TestCloak"), TEXT(""), TEXT("測試用：暴君的電漿匿蹤照固定時刻開關，第幾秒開,開幾秒,隔幾秒；空的＝照規則"));
 void FAzrCombat::TyrantTest()
 {
-	static const FVector C = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrTestCloak="), V, false); TArray<FString> W; V.ParseIntoArray(W, TEXT(",")); return W.Num() > 2 ? FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2])) : FVector(0); }(); if (C.Y <= 0) return;
-	for (Aircraft* A : Sim->aircraft) if (A->pilot == "TYRANT" && A->active() && A->plasma) { const double T = Sim->time - C.X; A->cloakNext = 1e9; if (T >= 0 && FMath::Fmod(T, C.Y + C.Z) < C.Y) A->cloakT = 1; else if (A->cloakT > .02) A->cloakT = .01; }
+	const FString V = CVarTestCloak.GetValueOnGameThread(); if (V.IsEmpty()) return; TArray<FString> W; V.ParseIntoArray(W, TEXT(",")); if (W.Num() < 3) return; const double On = FCString::Atod(*W[1]), Loop = On + FCString::Atod(*W[2]), T = Sim->time - FCString::Atod(*W[0]); if (On <= 0) return;
+	for (Aircraft* A : Sim->aircraft) if (A->pilot == "TYRANT" && A->active()) { A->plasma = true; A->cloakNext = 1e9; if (T >= 0 && FMath::Fmod(T, Loop) < On) A->cloakT = 1; else if (A->cloakT > .02) A->cloakT = .01; }
 }
 bool FAzrCombat::HasturDrawn(FVector& AtM, FVector& Fwd) const { if (!HasturBody) return false; AtM = HasturBody->GetLocation(); if (Sim && Sim->m3 && Sim->m3->hastur) { const Vector3& Q = Sim->m3->hastur->pos(); AtM = FVector(-Q.z, Q.x, Q.y); } Fwd = HasturBody->GetRotation().GetForwardVector(); return true; }
 double FAzrCombat::Interference() const { return FMath::Max(Sim->nukeInterference(*Sim->player), FAzrHasturView::Jam(*Sim)); }
@@ -526,8 +528,9 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 	if (Plasma.IsValid())      // 暴君的電漿匿蹤（GameView.ts updatePlasma：解放後 cloakT > 0 的期間）
 	{
 		const Aircraft* Ty = nullptr; for (const Aircraft* A : Sim->aircraft) if (A->pilot == "TYRANT" && A->active()) { Ty = A; break; }
-		TyrantBody.Reset(); if (Ty) if (const auto* W = Paths.Find(Ty->id); W && FVector::Dist(D(Ty->pos()), EyeM) <= COMMON().visualRangeFt * .3048) { const azrw::plane::PlaneState S = (*W)->At((*W)->End() + Back); TyrantBody = FTransform(Facing(S), FVector(S.pos.x, S.pos.y, S.pos.z)); }
-		Plasma->Draw(TyrantBody.GetPtrOrNull(), Ty && Ty->plasmaOn(), Dt, EyeM, MPerPx);
+		TyrantBody.Reset(); if (Ty) if (const auto* W = Paths.Find(Ty->id); W) { const azrw::plane::PlaneState S = (*W)->At((*W)->End() + Back); TyrantBody = FTransform(Facing(S), FVector(S.pos.x, S.pos.y, S.pos.z)); }
+		const bool bNear = TyrantBody && FVector::Dist(TyrantBody->GetLocation(), EyeM) <= COMMON().visualRangeFt * .3048;      // 飛機本身也是這麼遠才畫
+		Plasma->Draw(bNear ? TyrantBody.GetPtrOrNull() : nullptr, Ty && Ty->plasmaOn(), Dt, EyeM, MPerPx);
 	}
 	if (Units.IsValid()) Units->Draw(Back, EyeM);
 	{

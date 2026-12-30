@@ -10,6 +10,8 @@ namespace
 {
 const TCHAR* const WarmPlasma = TEXT("暴君的電漿匿蹤");
 TAutoConsoleVariable<int32> CVarPlasma(TEXT("azr.Plasma"), 1, TEXT("暴君電漿匿蹤的光：1 畫、0 不畫（改前改後對照、量毫秒用；規則不受影響）"));
+TAutoConsoleVariable<float> CVarGain(TEXT("azr.Plasma.Gain"), 3.f, TEXT("電漿匿蹤多亮【我們訂的】"));
+TAutoConsoleVariable<float> CVarCover(TEXT("azr.Plasma.Cover"), .8f, TEXT("電漿匿蹤最濃的地方擋掉背景幾成【我們訂的】"));
 // 三段的秒數【我們訂的】。網頁版是半秒開、.7 秒關的指數漸變（看起來約 1.2～1.6 秒走完），總長差不多
 constexpr double SweepSec = .7, FadeSec = 1.6, Nose = 9.6, Tail = -27;
 double Ease(double A, double B, double X) { X = FMath::Clamp((X - A) / (B - A), 0.0, 1.0); return X * X * (3 - 2 * X); }
@@ -32,11 +34,11 @@ bool AAzrPlasmaFx::Build()
 void AAzrPlasmaFx::Show(const FTransform& Body, double Front, double Burn, double Gone, double Halo, const FVector& EyeM, double MPerPx)
 {
 	// 遠看：一個像素比殼還寬的時候加厚，柔光也跟著放大，才不會變成一格亮一格不亮的點
-	const double Px = FVector::Dist(EyeM, Body.GetLocation()) * MPerPx, Wide = FMath::Clamp(Px * 1.1 - .1, 0.0, 12.0), R = 9 + Px * 5, W = Wide * 2.5;
+	const double Px = FVector::Dist(EyeM, Body.GetLocation()) * MPerPx, Wide = FMath::Clamp(Px * .7 - .1, 0.0, 12.0), R = 9 + Px * 5, W = Wide * 2.5;
 	const FVector Lo(FMath::Min(-25.0, -.8 - R * 1.1), -FMath::Max(8.6 + W, R * 1.1), FMath::Min(-3.2 - W, .2 - R * 1.1)), Hi(FMath::Max(10.4 + W, -.8 + R * 1.1), -Lo.Y, FMath::Max(4 + W, .2 + R * 1.1)), Mid = (Lo + Hi) / 2, Size = Hi - Lo;
 	Box->SetWorldTransform(FTransform(Body.GetRotation(), (Body.GetLocation() + Body.GetRotation().RotateVector(Mid)) * 100, Size)); if (!Box->IsVisible()) Box->SetVisibility(true);
 	Mat->SetVectorParameterValue(TEXT("Mid"), FLinearColor(Mid.X, Mid.Y, Mid.Z, Px)); Mat->SetVectorParameterValue(TEXT("Size"), FLinearColor(Size.X, Size.Y, Size.Z, Wide));
-	Mat->SetVectorParameterValue(TEXT("Stage"), FLinearColor(Front, Burn, Gone, FMath::Fmod(T, 600.0))); Mat->SetVectorParameterValue(TEXT("Glow"), FLinearColor(R, Halo * FMath::Lerp(1.0, 4.0, FMath::Clamp(Px, 0.0, 1.0)), 0, 0));
+	Mat->SetVectorParameterValue(TEXT("Stage"), FLinearColor(Front, Burn, Gone, FMath::Fmod(T, 600.0))); Mat->SetVectorParameterValue(TEXT("Glow"), FLinearColor(R, Halo * FMath::Lerp(1.0, 4.0, FMath::Clamp(Px, 0.0, 1.0)), CVarGain.GetValueOnGameThread(), CVarCover.GetValueOnGameThread()));
 }
 
 void AAzrPlasmaFx::Draw(const FTransform* Body, bool bOn, double Dt, const FVector& EyeM, double MPerPx)
