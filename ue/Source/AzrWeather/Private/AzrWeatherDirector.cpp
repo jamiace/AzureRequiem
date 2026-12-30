@@ -2016,6 +2016,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 				default: break;
 				}
 			}
+			else if (SunRingFeed) SunRingFeed.Reset();      // 關掉就把環（64 MB）放掉，比對顯存時才準
 			Inst->SetVectorParameterValue(TEXT("SunVol"), SunVolNow);
 			BindSunRing();      // 第四個數和 CloudK 送給引擎的一樣
 			for (int32 I = 0; I < 6; I++) Inst->SetVectorParameterValue(Names[I], FLinearColor(F(T.sky[I][0]), F(T.sky[I][1]), F(T.sky[I][2]), 1.f));
