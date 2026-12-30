@@ -960,7 +960,9 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 				const bool bStorm = band == 1 && HighOn > 1.001 && HighOn < 1.5;
 				[branch] if (bStorm)
 				{
-					const float2 mu = max(float2(L0.z, L1.z), 0.06), q2 = 0.1125 / mu; const float2 F2l = mu / PI * (1.0 + q2 * max(h.Tot - h.Up, 0.0)) / (1.0 + q2 * h.Tot);
+					const float2 mu = max(float2(L0.z, L1.z), 0.06), q2 = 0.1125 / mu; float2 F2l = mu / PI * (1.0 + q2 * max(h.Tot - h.Up, 0.0)) / (1.0 + q2 * h.Tot);
+					// 從上面看：太陽斜照，凸的地方亮、凹的地方暗。只有雙流近似的話整片一樣亮，30,000 ft 看下去是一張白紙（12-30 雲端）【提案】
+					[branch] if (d.z < 0.0) { F2l.x *= lerp(0.5, 1.0, exp(-0.35 * AzrP_MidTauX(qs, rel, L0, bMain0))); [branch] if (any(e1 > 1e-6)) F2l.y *= lerp(0.5, 1.0, exp(-0.35 * AzrP_MidTauX(qs, rel, L1, !bMain0))); }
 					s.Sky += (e0 / max(CloudK0.rgb, 1e-4) * F2l.x + e1 / max(CloudK1.rgb, 1e-4) * F2l.y) / AZR_SL_ALBEDO; alb = 0.0;
 				}
 				if (band == 1 && !bStorm) { [loop] for (int k = 0; k < 2; k++) { const bool b = k == 0; if (!any((b ? e0 : e1) > 1e-6)) continue; const float x = AzrP_MidTauX(qs, rel, b ? L0 : L1, b == bMain0); if (b) x0 = x; else x1 = x; } }
@@ -1644,9 +1646,10 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	// 圈雲開著、從雲上面看：改用三色的遠霧，最遠的雲一路排到海平線、和天分得開
 	[branch] if (RingV.x > 0.0 && tc < 1.0e8) kc = lerp(kc, AzrP_HighHaze(tc) * night, smoothstep(1500.0, 3000.0, CamZ) * RingV.x);
 	// 雲洞裡的海先和同樣遠的雲化一樣多、化進同一個天色，再照 kb 接到遠雲，才不會雲變暖了、洞裡還是紫的（12-27 第三版 17:50）。海只有一個透明度，用綠的那條；加上去的天色三色各自算，不然近處的海會變紅（第四版）
-	const float3 kh = RingV.x > 0.0 && far < 1.6e7 ? AzrP_HighHaze(far) * ((1.0 - FarNight) * smoothstep(1500.0, 3000.0, CamZ) * smoothstep(0.05, 0.20, ResolvedView.AtmosphereLightDirection[0].z) * RingV.x) : 0.0;
+	float3 kh = RingV.x > 0.0 && far < 1.6e7 ? AzrP_HighHaze(far) * ((1.0 - FarNight) * smoothstep(1500.0, 3000.0, CamZ) * smoothstep(0.05, 0.20, ResolvedView.AtmosphereLightDirection[0].z) * RingV.x) : 0.0;
 	const float w = RingV.x > 0.0 && far < 1.6e7 && dir.z < 0.0 ? (1.0 - smoothstep(2500.0, 4000.0, CamZ)) * RingV.x : 0.0; if (w > 0.0) kb = lerp(kb, AzrFlatSky_Veil(far * 1.6), w);      // 低空的遠海早一點化進正上方的雲：照原本 300 km，海平線下第 2～4 排還留一條比雲亮的淡色邊（12-27 白天 3,000 ft 雲端）。只照距離，整圈一樣高【提案】
 	[branch] if (w * RingV.w > 0.0 && far > 25000.0) kb += (1.0 - kb) * w * RingV.w * AzrP_SeaHaze(dir, far, cam);
+	if (StormFog.g > 0.0) { kb = 0.0; kc = 0.0; kh = 0.0; }      // 陰雨：遠處只化進下面那片灰。原本的遠霧化進雲後面的藍天，兩層雲中間會多一條藍帶（12-30 20,000 ft 雲端）
 	[branch] if (max(max(kb, kc.b), kh.b) > 0.001)
 	{
 		const float3 H = AzrP_Horizon(dir);
@@ -1658,11 +1661,13 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 			Out.rgb += lerp(AzrP_SeaFar(dir, cam, H), up.rgb, q) * (Out.a * kb); Out.a *= 1.0 - kb; bg *= 1.0 - kb * q;
 		}
 	}
-	// 陰雨的能見度照網頁版（WorldView.ts 的 storm 和 updateAtmosphere）：2.2 km 開始灰、30 km 全灰；穿出腳下那片雲（頂 15,900 ft）以後空氣清澈，換成 25～160 km。雲、海、島、飛機同一條，海平線上下都化進同一片灰，沒有線
+	// 陰雨的能見度照網頁版（WorldView.ts 的 storm 和 updateAtmosphere）：2.2 km 開始灰、30 km 全灰；穿出腳下那片雲（頂 15,900 ft）以後空氣清澈，換成 25～60 km。網頁版是 160 km，但這裡逐步畫的雲只到 60 km，再遠換成貼上去的一圈雲，厚的上層雲會在那裡切出一條直邊，所以先化完【提案】。雲、海、島、飛機同一條，海平線上下都化進同一片灰，沒有線
 	[branch] if (StormFog.g > 0.0)
 	{
-		const float above = saturate((CamZ - 4550.0) / 300.0), n = lerp(2200.0, 25000.0, above), f = lerp(30000.0, 160000.0, above), tb = dir.z > 0.0 ? min(far, max(7620.0 - CamZ, 0.0) / max(dir.z, 1.0e-5)) : far, fc = smoothstep(n, f, tc < 1.0e8 ? tc : tb), fb = smoothstep(n, f, tb);
-		float3 F = StormFog * View.PreExposure; [branch] if (CamZ > 7620.0) F = lerp(F, AzrP_Horizon(dir), 0.6 * saturate((CamZ - 7620.0) / 300.0));      // 飛到上層雲上面才看得到天
+		const float above = saturate((CamZ - 4550.0) / 300.0), over = saturate((CamZ - 7620.0) / 300.0), n = lerp(2200.0, 25000.0, above), f = lerp(30000.0, lerp(60000.0, 160000.0, over), above), tb = dir.z > 0.0 ? min(far, max(7620.0 - CamZ, 0.0) / max(dir.z, 1.0e-5)) : far, fc = smoothstep(n, f, tc < 1.0e8 ? tc : tb), fb = smoothstep(n, f, tb);
+		float3 F = StormFog * View.PreExposure;
+		[branch] if (above > 0.0) { const float4 air = AzrP_AirTo(cam, dir * 6.0e6); F += air.rgb * ((1.0 - UnderK.x) * above * View.PreExposure); }      // 60 km 的空氣也有顏色，不加的話這片灰比旁邊的雲偏黃
+		[branch] if (over > 0.0) F = lerp(F, AzrP_Horizon(dir), over);      // 飛到上層雲上面才看得到天：遠處化進天色，距離回到網頁版的 160 km，雲面才一路鋪到海平線
 		Out.rgb = Out.rgb * (1.0 - fc) + F * ((1.0 - Out.a) * fc + Out.a * fb); Out.a *= 1.0 - fb; shade *= 1.0 - fc; bg *= 1.0 - fb;
 	}
 	shade += bg;
