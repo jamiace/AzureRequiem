@@ -63,6 +63,11 @@ public:
 	const azr::ControlInput& AutoInput() const { return Sim->player->input; }
 	/** 代飛時玩家自己推的桿：每一軸推出去就用玩家的，放開 3 秒後目標和兵裝也還給 AI（main.ts:1904） */
 	void Hand(const azr::ControlInput& In) { Mine = In; }
+	/** 演出裡剛換鏡頭：前幾格留下來的畫面要丟掉。CineHome：演出的鏡頭已經滑回遊戲原本的位置，結束那一格不算換鏡頭 */
+	bool CineCut() { return CineCam.TookCut(); }
+	bool CineHome() const { return CineCam.Home(); }
+	/** 測試用（skip 秒 cine:名稱）：走到某一段演出開始 */
+	bool CineAt(const FString& What) const { return Sim && Sim->cine() && What == FString(TEXT("cine:")) + UTF8_TO_TCHAR(Sim->cine()->name.c_str()); }
 	/** 打完了（贏或輸），結尾的無線電講完、大字也演完，畫面已經全黑 */
 	bool Over() const { return EndSeq.black >= 0 && Sim->time >= EndSeq.black + .6; }
 	bool Won() const { return Sim && Sim->result == "victory"; }
@@ -71,15 +76,12 @@ public:
 	/** 測試用：ANZU 現形、在自機正前方 16 度內、離 1.2～4 公里；bBeam＝還要正在充能 */
 	bool AnzuSeen(bool bBeam) const { const auto& S = *Sim->s2; const auto& Q = Sim->player->state; const azr::sim::Vector3 To = azr::sim::Vector3().subVectors(S.pos, Q.pos); const double L = To.length(); return S.cloakK < .1 && !S.sinking && L > 1200 && L < 4000 && To.dot(Q.fwd) > .96 * L && (!bBeam || (S.beam.charge > .05 && S.beam.charge < .35)); }
 	bool HasturAhead() const;      // 測試用（skip 秒 near）：Hastur 在正前方、2～3.5 公里，雷射射得到
-	bool AnzuAt(const FString& What) const { return (What == TEXT("near") && HasturAhead()) || (Sim && Sim->cine() && What == FString(TEXT("cine:")) + UTF8_TO_TCHAR(Sim->cine()->name.c_str())) || (Sim && Sim->s2 && Sim->s2->hull && ((What.StartsWith(TEXT("see")) && AnzuSeen(What == TEXT("seebeam"))) || (What == TEXT("beam") && Sim->s2->beam.charge > 0) || (What == TEXT("aim") && Sim->s2->beam.charge > .85) || (What == TEXT("fire") && Sim->s2->beam.firing) || (What == TEXT("sink") && Sim->s2->sinking))); }
+	bool AnzuAt(const FString& What) const { return (What == TEXT("near") && HasturAhead()) || (Sim && Sim->s2 && Sim->s2->hull && ((What.StartsWith(TEXT("see")) && AnzuSeen(What == TEXT("seebeam"))) || (What == TEXT("beam") && Sim->s2->beam.charge > 0) || (What == TEXT("aim") && Sim->s2->beam.charge > .85) || (What == TEXT("fire") && Sim->s2->beam.firing) || (What == TEXT("sink") && Sim->s2->sinking))); }
 	double EndFade() const { return EndSeq.fadeAt < 0 ? 0 : EndSeq.black >= 0 ? 1 : FMath::Clamp((Sim->time - Sim->resultTime - EndSeq.fadeAt) / EndSeq.fade, 0.0, 1.0); }
 	/** 演出（動畫）中：玩家不能操作，鏡頭從 CineCamera 拿 */
 	bool InCine() const { return Sim && InBattle() && (Sim->cine().has_value() || InCrash()); }
 	/** ANZU 墜機動畫：也算演出（main.ts:1872），但畫面上不畫字 */
 	bool InCrash() const { return Sim && Sim->s2 && Sim->s2->crashCameraActive(); }
-	/** 演出裡剛換鏡頭：前幾格留下來的畫面要丟掉。CineHome：演出的鏡頭已經滑回遊戲原本的位置，結束那一格不算換鏡頭 */
-	bool CineCut() { return CineCam.TookCut(); }
-	bool CineHome() const { return CineCam.Home(); }
 	bool CineCamera(double Frac, double Aspect, azr::CameraOut& Out) { if (!InCrash()) CrashCam.Reset(); else if (InCine()) { CrashCam.Frame(*Sim->s2, Sim->time, Aspect, Out); return true; } return InCine() && CineCam.Frame(*Sim, (Frac - 1) / 60, Aspect, Out); }
 	/** 劇情剛剛把飛機搬到別的地方：軌跡和鏡頭要重來 */
 	/** 第二關飛出戰場的補給（main.ts resupplyOpen、resupplyDone）。補給頁：TakeResupply 傳回真的那一刻打開，選好叫 ResupplyDone；自動飛行自己挑，1.8 秒後走 */
