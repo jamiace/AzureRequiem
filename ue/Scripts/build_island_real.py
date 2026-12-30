@@ -203,7 +203,7 @@ def interp(g, x):
 
 
 # 第三關的樹：腳下地表的綠從航照來（tools/ue/stage3/roads.py 的 S3_TreeColor，x −16128～28224、z −12096～44352），不是島的圖
-S3_TINT = ("AzrCard_Base(Map, MapSampler, C,", "AzrCard_BaseG(Map.SampleLevel(MapSampler, (float2(W.y, -W.x) * 0.01 - float2(-16128.0, -12096.0)) / float2(44352.0, 56448.0), 0).rgb * 0.9, C,")
+S3_TINT = ("AzrCard_Base(Map, MapSampler, C,", "AzrCard_BaseG(Map.SampleLevel(MapSampler, (float2(W.y, -W.x) * 0.01 - float2(-16128.0, -12096.0)) / float2(44416.0, 56448.0), 0).rgb * 0.9, C,")
 
 
 def card(g, s3=None):
