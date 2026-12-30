@@ -164,7 +164,7 @@ void AIController::startExtend() {
 void AIController::pickTarget() {
   if (targetHeld()) return;
   std::vector<Aircraft*> hs;
-  for (Aircraft* h : sim->hostilesOf(*ac)) if (!unseen(h) && !(demo && (h->ground || h->bossPart))) hs.push_back(h);      // 匿蹤中的敵機不挑。【待接】自動飛行打地面目標、第二關
+  for (Aircraft* h : demo ? sim->targetsOf(*ac) : sim->hostilesOf(*ac)) if (!unseen(h) && !(demo && h->bossPart)) hs.push_back(h);      // 匿蹤中的敵機不挑；自動飛行也打地面目標。【待接】第二關
   if (demo && ac->weapons->laser.on && laserTarget && laserTarget->active() && std::find(hs.begin(), hs.end(), laserTarget) != hs.end() && laserTarget->pos().distanceTo(ac->pos()) <= ac->weapons->lockRange()) return;
   if (hs.empty()) { ac->target = nullptr; return; }      // 【待接】第二關：僚機去打 Stingray 的部件
   const std::vector<Aircraft*> friends = sim->friendsOf(*ac);
@@ -449,8 +449,8 @@ void AIController::updateCore(double dt) {
     else aim.set(-ac->pos().x, 0, -ac->pos().z).normalize();
     wantSpeed = def.cruiseSpeed * 1.15;
   } else if (demo && mode == "engage") {
-    const SpeedCmd c = demoEngage(dt, *t, corner, aim); wantSpeed = c.speed; highG = c.highG; hardBrake = c.brake;
-    if (psmTimer > 0) { psm = psmTimer > 1.0; highG = true; note = "PSM SNAP"; }
+    const SpeedCmd c = t->ground ? demoGround(dt, *t, corner, aim) : demoEngage(dt, *t, corner, aim); wantSpeed = c.speed; highG = c.highG; hardBrake = c.brake;
+    if (psmTimer > 0 && !t->ground) { psm = psmTimer > 1.0; highG = true; note = "PSM SNAP"; }
   } else if (mode == "engage") {
     if (t) {
       rel.subVectors(t->pos(), ac->pos());

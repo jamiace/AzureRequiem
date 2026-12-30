@@ -1,6 +1,6 @@
 // src/ai/AIController.ts 的 demo 分支：自動飛行（玩家的飛機交給 AI 開）。選目標、纏鬥、選兵裝、齊射、下僚機命令、雷射和機砲追蹤。
 //   每幀控制的主流程在 AzrAIController.cpp；網頁版寫進共用向量 _aim 的，這裡改成參數 aim。
-//   省略【待接】：第二關（Stingray 的部件、閃避、補給）、打地面目標（demoGround）。
+//   省略【待接】：第二關（Stingray 的部件、閃避、補給）。
 #include "AzrAIController.h"
 #include "AzrSim.h"
 #include "AzrTerrain.h"
@@ -68,7 +68,10 @@ bool AIController::targetHeld() {
 Aircraft* AIController::demoPick(std::vector<Aircraft*>& hs) {
   const FlightState& s = ac->state; Vector3 v;
   Aircraft* cur = ac->target && ac->target->active() ? ac->target : nullptr;
-  if (cur) {
+  // 還有敵機（不論多遠）就先打敵機；地面／海上目標只有在沒有敵機時才打
+  const bool airAny = std::any_of(hs.begin(), hs.end(), [](const Aircraft* h) { return !h->ground && h->active(); });
+  const bool airNear = std::any_of(hs.begin(), hs.end(), [&](const Aircraft* h) { return !h->ground && h->pos().distanceTo(ac->pos()) < 20000; });
+  if (cur && !(airAny && cur->ground)) {
     const double R = cur->pos().distanceTo(ac->pos()), ata = jsm::acos(clamp(v.subVectors(cur->pos(), ac->pos()).normalize().dot(s.fwd), -1, 1));
     if (R < 2200 && ata < 0.35 && sim->story.damageMul(*cur) >= 1) return cur;
   }
@@ -78,6 +81,7 @@ Aircraft* AIController::demoPick(std::vector<Aircraft*>& hs) {
   for (Aircraft* h : hs) {
     const double R = h->pos().distanceTo(ac->pos()), off = jsm::acos(clamp(v.subVectors(h->pos(), ac->pos()).normalize().dot(s.fwd), -1, 1));
     double sc = R / 1000 + off * 1.6 - h->damagePct() * 0.02;
+    if (h->ground) { const GroundUnit* gu = h->asGround(); sc += airAny ? 1000 : airNear ? 14 : 1.5 - (gu && gu->kind == "sam" ? 1 : 0); }      // 飛彈車威脅較大，先處理
     Aircraft* saving = nullptr;
     for (Aircraft* f : friends) {
       if (h->target != f) continue;
@@ -202,6 +206,46 @@ AIController::SpeedCmd AIController::demoEngage(double dt, Aircraft& t, double c
   if (ac->cmdFire && !ac->weapons->laser.on && ac->weapons->current()->def->kind != "laser" && !demoShotOk(R, AA)) { ac->cmdFire = false; lastLaunch = -99; }
   demoAfterFire(t, R, AA, ATA);
   return { speed, highG, brake };
+}
+
+/** 攻擊地面與海上目標：在上空約 2,400 公尺接近 → 7 公里內淺俯衝開火 → 拉起脫離，再轉回來下一輪 */
+AIController::SpeedCmd AIController::demoGround(double dt, Aircraft& t, double corner, Vector3& aim) {
+  const FlightState& s = ac->state; Gnd& G = gnd; Vector3 rel, los;
+  rel.subVectors(t.pos(), ac->pos());
+  const double R = std::max(1.0, rel.length()), horiz = hypot2(rel.x, rel.z);
+  los.copy(rel).multiplyScalar(1 / R);
+  const double ATA = jsm::acos(clamp(los.dot(s.fwd), -1, 1));
+  const double gy = t.pos().y, agl = ac->pos().y - gy, cruiseAlt = gy + 2400; const bool beam = ac->weapons->laser.on;
+  auto set = [&](const char* ph) { if (G.phase != ph) { G.phase = ph; G.since = sim->time; } };
+  auto leave = [&] { set("egress"); G.side = mathRandom() < 0.5 ? -1 : 1; };
+  if (G.phase == "approach" && horiz < 7000 && agl > 1500 && ATA < 0.6) set("dive");
+  else if (G.phase == "dive" && !beam && (agl < 1150 || R < 1500 || (ATA > 0.7 && sim->time - G.since > 2.5))) leave();
+  else if (G.phase == "dive" && beam && agl < 800) leave();
+  else if (G.phase == "egress" && sim->time - G.since > 5 && (horiz > 5500 || sim->time - G.since > 14) && agl > 1700) set("approach");
+  double speed = corner * 1.15; bool highG = false;
+  if (G.phase == "approach") {
+    aim.set(rel.x, 0, rel.z).normalize();
+    aim.y = clamp((cruiseAlt - ac->pos().y) / 3000, -0.25, 0.3);
+    speed = ac->def->cruiseSpeed * 1.1;
+    note = "GND APPROACH";
+  } else if (G.phase == "dive") {
+    aim.copy(los);
+    speed = std::min(corner * 1.15, ac->def->cruiseSpeed * 1.05);
+    note = "GND ATTACK";
+    demoTLS(t, R, ATA);
+    fireControl(dt, t, R, ATA);
+    if (!ac->weapons->laser.on && !ac->cmdFire && salvoAt < 0 && ac->weapons->readyRails() <= 0) demoWeapon(t);
+  } else {
+    const double a = jsm::atan2(rel.x, rel.z) + kPi + G.side * 0.6;      // 偏離目標方向 35°、往上爬
+    aim.set(jsm::sin(a), 0, jsm::cos(a));
+    aim.y = clamp((cruiseAlt + 300 - ac->pos().y) / 1500, 0.05, 0.45);
+    speed = ac->def->maxSpeed;
+    highG = sim->time - G.since < 1.5 && s.speed > corner;
+    note = "GND EGRESS";
+  }
+  aim.normalize();
+  engageTimer += dt;
+  return { speed, highG, false };
 }
 
 /** 對僚機下命令：被咬 → 掩護；目標是王牌而且在 6 公里內 → 集中攻擊；其他 → 自由交戰 */
