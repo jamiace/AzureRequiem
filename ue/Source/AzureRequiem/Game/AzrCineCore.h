@@ -51,15 +51,15 @@ inline const std::vector<Shot>& Shots(const std::string& name)
 		{14.95, 19.2, {-96, -20, 92}, {-74, -6, 104}, {0, -5, -30}, {0, -5, -30}, 28, 28, .03, .25, .05, .27, 1, .4}};
 	// ANZU（15 秒）：右前上方貼近看現形，機身佔滿大半個畫面，邊拍邊退（0.4～3.4 秒從機首掃到機尾）→ 從頭頂壓過去、看不到盡頭的機腹 → 繞到正後方，跟玩家回來時看的是同一個方向
 	static const std::vector<Shot> Anzu = {
-		{0, 5.8, {190, 270, 560}, {380, 260, 600}, {0, 0, 40}, {0, 0, 0}, 40, 42, .06, .02, -.06, -.04, 1, .3},
-		{5.8, 9.8, {90, -120, 660}, {60, -90, 215}, {0, 0, 60}, {-20, 0, 60}, 36, 58, 0, .05, 0, .1, 0, .7},
+		{0, 5.8, {190, 270, 560}, {380, 260, 600}, {0, 0, 40}, {0, 0, 0}, 40, 42, .13, .02, -.03, -.04, 1, .3},
+		{5.8, 9.8, {90, -120, 660}, {60, -90, 215}, {0, 0, 60}, {-20, 0, 60}, 36, 58, -.08, .05, -.02, .1, 0, .7},
 		{9.8, 15, {-560, 175, -760}, {-20, 115, -1090}, {0, 0, 0}, {0, 0, 0}, 42, 40, .08, .3, .06, .28, 1, .3}};
 	static const std::vector<Shot> None; return name == "intro" ? Intro : name == "cerbCut" ? Cerb : name == "anzu" ? Anzu : None;
 }
 
-/** 左下角的隊徽和隊名什麼時候出來（演出第幾秒）、什麼時候收：放在看得到全隊的那個鏡頭，前面的近景不擋。0＝不收，留到演出結束【提案】 */
+/** 左下角的隊徽和隊名什麼時候出來（演出第幾秒，再過 .1 秒才看得到，要在切鏡之後）、什麼時候收：放在看得到全隊的那個鏡頭，前面的近景不擋。0＝不收，留到演出結束【提案】 */
 struct CardTime { double in = .5, out = 0; double bars = 0; };      // bars：第幾秒起把上下黑邊收掉（0＝不收，跟著演出一起消失）
-inline CardTime Card(const std::string& name) { return name == "intro" ? CardTime{5.85, 8.9, 9.25} : name == "cerbCut" ? CardTime{14.6, 0, 0} : name == "anzu" ? CardTime{9.6, 0, 0} : CardTime(); }
+inline CardTime Card(const std::string& name) { return name == "intro" ? CardTime{5.85, 8.9, 9.25} : name == "cerbCut" ? CardTime{14.85, 0, 0} : name == "anzu" ? CardTime{9.7, 0, 0} : CardTime(); }
 
 /** 演出第幾秒以後才放無線電的頭像框（字幕、語音照常）：ANZU 的六角片全部關好以前，畫面上只有牠【提案】 */
 inline double FaceFrom(const std::string& name) { return name == "anzu" ? 4 : 0; }
