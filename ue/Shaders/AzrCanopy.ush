@@ -229,6 +229,22 @@ AzrCardHit AzrCard_At(Texture2D TC, SamplerState CS, Texture2D TT, SamplerState 
 	R.t = to.x * w; R.open = lerp(to.y * w, 0.66, AZR_CARD_FLAT * fine); R.v = lerp(R.v, 0.85, AZR_CARD_FLAT * fine); R.v = lerp(R.v, max(R.v, 0.55), low); R.open = lerp(R.open, max(R.open, 0.50), low);
 	n = n * (1.0 - 0.5 * AZR_CARD_FLAT * fine); R.n = normalize(float3(n.x, n.y, sqrt(saturate(1.0 - dot(n, n))))); return R;
 }
+/** 淡入淡出時這一點留不留（1＝留）。以前用照螢幕點排的亂數，淡到一半的樹蓋著一片規則的細格子，像紗網（12-30 查圖，抗鋸齒多等幾格也不會消）。
+    現在葉叢凹進去的地方先不見、最外面照得到光的葉子最後才不見，看起來是樹變疏：亂數跟著圖片走，不跟螢幕走。Seed＝每棵不同，Open＝遮蔽（1＝開闊） */
+float AzrCard_Hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float AzrCard_Noise(float2 p)
+{
+	float2 i = floor(p), f = p - i; f = f * f * (float2(3.0, 3.0) - f * 2.0);
+	return lerp(lerp(AzrCard_Hash(i), AzrCard_Hash(i + float2(1.0, 0.0)), f.x), lerp(AzrCard_Hash(i + float2(0.0, 1.0)), AzrCard_Hash(i + float2(1.0, 1.0)), f.x), f.y);
+}
+static const float AZR_CARD_CLUMP = 22.0;      // 一張圖（32 m）橫著分幾簇：一簇約 1.5 m【提案】
+float AzrCard_Keep(float2 q, float K, float Seed, float Open)
+{
+	if (K >= 0.999) return 1.0;
+	float2 p = q * AZR_CARD_CLUMP + float2(17.0, 41.0) * floor(Seed * 64.0); float n = 0.62 * AzrCard_Noise(p) + 0.38 * AzrCard_Noise(p * 2.7 + float2(5.3, 9.1));
+	float m = 0.45 * n + 0.55 * (1.0 - smoothstep(0.32, 0.92, Open));
+	return 0.02 + 0.96 * saturate((m - 0.15) / 0.72) < K ? 1.0 : 0.0;
+}
 static const float2 AZR_CARD_TOWARD = float2(0.50, 0.93);      // 視線離太陽 60 度開始壓、22 度以內壓到底：引擎的葉片透光到那麼近才強，壓太早樹會變成深綠的剪影
 /** 看向太陽幾成：這時葉子的透光要壓低，不然整片發螢光（圖片不投影子）；壓掉的那份天光改由底色補（AzrCanopy_BackLeaf） */
 float AzrCard_Toward(float3 Wcm, float3 Cam, float3 S) { return smoothstep(AZR_CARD_TOWARD.x, AZR_CARD_TOWARD.y, dot(normalize(Wcm - Cam), S)) * smoothstep(-0.05, 0.05, S.z); }
