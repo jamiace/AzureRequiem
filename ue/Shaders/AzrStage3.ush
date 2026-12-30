@@ -176,7 +176,7 @@ float3 AzrS3_Road(float2 UV, float3 Info, float3 WCm, float Lamp, Texture2D LIdx
 		float big = step(13.9, hw), sp = lerp(36.0, 48.0, big), h = lerp(7.0, 10.6, big), sd = u >= 0.0 ? 1.0 : 0.0;
 		float al = (frac(v / sp - sd * 0.5 + 0.5) - 0.5) * sp, alO = (frac(v / sp + sd * 0.5) - 0.5) * sp;
 		float ac = hw - abs(u) - 1.5, acO = hw + abs(u) - 1.5, pool = (AzrS3_LampSide(al, ac, sp, h, fwV) + AzrS3_LampSide(alO, acO, sp, h, fwV)) * lerp(0.7, 1.0, big), m = AzrS3_LampMap(LIdx, LMap, LMapS, W.xz);
-		if (m >= 0.0) pool = lerp(m, pool, smoothstep(sp * 0.4, sp * 1.25, fwV));      // 兩條路疊在一起：各畫各的光圈會像拼磚
+		if (m >= 0.0) pool = lerp(m, pool, smoothstep(sp * 0.4, sp * 1.25, min(fwV, pxm * 1.7)));      // 兩條路疊在一起：各畫各的光圈會像拼磚。一像素幾公尺照世界座標算：沿路距離跳號的三角形（全圖 62 片）fwV 會大到誤判成很遠，變成一道暗縫
 		Glow = AzrS3_LampLit(c, pool, Lamp) + float3(1.0, 0.86, 0.66) * 2.0 * big * Lamp * max(AzrS3_FarHead(al, ac, fwV, fwU, Dist), AzrS3_FarHead(alO, acO, fwV, fwU, Dist));
 	}
 	return c;
