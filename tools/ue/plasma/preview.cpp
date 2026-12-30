@@ -23,11 +23,14 @@ static float smoothstep(float a, float b, float x) { x = saturate((x - a) / (b -
 static float lerp(float a, float b, float t) { return a + (b - a) * t; }
 static float3 lerp(float3 a, float3 b, float t) { return a + (b - a) * t; }
 static float step(float a, float x) { return x >= a ? 1.f : 0.f; }
+static float4 operator*(float4 a, float b) { return {a.x * b, a.y * b, a.z * b, a.w * b}; }
 static float4 operator+(float4 a, float4 b) { return {a.x + b.x, a.y + b.y, a.z + b.z, a.w + b.w}; }
+static float fmod(float a, float b) { return std::fmod(a, b); }
+static float atan2(float a, float b) { return std::atan2(a, b); }
 static float frac(float a) { return a - std::floor(a); }
 static float abs(float a) { return std::fabs(a); }
 static float abs(double a) { return float(std::fabs(a)); }
-using std::exp; using std::floor; using std::pow;
+using std::sin; using std::cos; using std::sqrt; using std::exp; using std::floor; using std::pow;
 static std::vector<unsigned char> Map, Noi; static long Reads = 0;
 #pragma omp threadprivate(Reads)
 static float2 Tri(const std::vector<unsigned char>& V, int X, int Y, int Z, float3 u, bool wrap)
@@ -48,7 +51,7 @@ int main(int n, char** v)
 	const auto raw = Load(v[1]); const float* tri = reinterpret_cast<const float*>(raw.data()); const size_t NT = raw.size() / 36; Map = Load(v[2]); Noi = Load(v[3]);
 	const int W = atoi(v[5]), H = atoi(v[6]); const float Fov = atof(v[7]) * M_PI / 180, D = atof(v[8]), Az = atof(v[9]) * M_PI / 180, El = atof(v[10]) * M_PI / 180; const AzrPlasma S0{float(atof(v[11])), float(atof(v[12])), float(atof(v[13])), float(atof(v[14])), float(atof(v[15])), 0}; const int Bg = atoi(v[16]); const float Halo = n > 17 ? atof(v[17]) : 0;
 	const float3 At(-1.5, 0, 0), Dir(-cosf(Az) * cosf(El), sinf(Az) * cosf(El), sinf(El)), Eye = At + Dir * D, F = norm(At - Eye), R = norm(cross(float3(0, 0, 1), F)), U = cross(F, R); const float K = H / 2.f / tanf(Fov / 2), Px = D / K;
-	AzrPlasma S = S0; S.Wide = max(Px * .7f - .1f, 0); S.Gain = 1.2f; S.Cover = .5f;
+	AzrPlasma S = S0; S.Wide = max(Px * .7f - .1f, 0); S.Gain = 10; S.Cover = .9f; S.Mode = n > 18 ? atof(v[18]) : 1; S.BendY = n > 19 ? atof(v[19]) : 0; S.BendZ = 0; const bool Off = S.Mode < .5f;
 	std::vector<float> Z(W * H, 1e9f); std::vector<float3> Nr(W * H);
 	for (size_t i = 0; i < NT; i++)
 	{
@@ -63,7 +66,7 @@ int main(int n, char** v)
 	{
 		const float3 rd = norm(F * K + R * (x + .5f - W / 2.f) + U * (H / 2.f - y - .5f)); const float h = y / float(H); float3 b = Bg == 0 ? lerp(float3(.09, .22, .50), float3(.30, .48, .72), h) : Bg == 1 ? lerp(float3(.75, .80, .88), float3(.92, .93, .95), h) : lerp(float3(.05, .06, .14), float3(.55, .25, .10), h);
 		float zz = Z[y * W + x], tm = 1e9; if (zz < 1e8) { float3 nn = Nr[y * W + x]; if (dot(nn, rd) > 0) nn = nn * -1; const float l = .12f + .5f * max(dot(nn, Sun), 0) + .12f * nn.z; b = float3(.20, .22, .25) * (l * 1.6f); tm = zz / dot(rd, F); }
-		Reads = 0; const float4 g = AzrPl_Box(Eye, rd, tm, tm < 1e8 ? tm / K : Px, 1, 9 + Px * 5, Halo, S); if (Reads) { All += Reads; Hit++; } const float3 c = b * (1 - g.w) + float3(g.x, g.y, g.z);
+		Reads = 0; const float4 g = Off ? float4(0, 0, 0, 0) : AzrPl_Box(Eye, rd, tm, Px, 1, 9 + Px * 5, Halo, frac(52.9829189f * frac(.06711056f * x + .00583715f * y)), S); if (Reads) { All += Reads; Hit++; } const float3 c = b * (1 - g.w) + float3(g.x, g.y, g.z) * .32f;      // .32：對過遊戲裡的亮度
 		const float q[3] = {c.x, c.y, c.z}; for (int k = 0; k < 3; k++) { float e = q[k] < .8f ? q[k] : .8f + .2f * (1 - expf(-(q[k] - .8f) / .5f)); e = e <= .0031308f ? e * 12.92f : 1.055f * powf(e, 1 / 2.4f) - .055f; O[(y * W + x) * 3 + k] = (unsigned char)(saturate(e) * 255 + .5f); }
 	}
 	FILE* f = fopen(v[4], "wb"); fprintf(f, "P6\n%d %d\n255\n", W, H); fwrite(O.data(), 1, O.size(), f); fclose(f); printf("方塊裡 %ld 點，平均每點讀圖 %.1f 次\n", Hit, Hit ? double(All) / Hit : 0);

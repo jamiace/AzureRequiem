@@ -27,4 +27,5 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Box;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Mat;
 	double T = 0, Age = -1, Off = -1;      // Age：點燃後幾秒，−1＝沒開；Off：解除後幾秒，−1＝不在解除
+	FVector WasAt = FVector::ZeroVector, WasV = FVector::ZeroVector; bool bWas = false; double BendY = 0, BendZ = 0;      // 彗尾怎麼彎
 };
