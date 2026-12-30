@@ -183,7 +183,9 @@ FLinearColor AAzrWeatherDirector::NukeDimNow() const
 	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0); const FVector Eye = Cam ? Cam->GetCameraLocation() / 100.0 : FVector::ZeroVector;
 	double K = 0.0; for (const FCloudNuke& N : CloudNukes) K = FMath::Max(K, azrw::NukeDimK(N.Age, FVector::Dist(FVector(N.North, N.East, N.Alt), Eye)));
 	// 日落、夜裡不壓暗，只把天光的藍、紫收掉，天空才是黃橘褐的末日感（導演 12-29 18:39「我就是要天空偏黃偏橘偏褐的感覺，才有末日感」）【提案：三個數】
-	static const float Low[3] = {.90f, .60f, .28f}; const double Day = azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg()))); const auto M = [&](int32 C) { return float(1.0 + (D[C] - 1.0) * K * Day + (Low[C] - 1.0) * K * (1.0 - Day)); };
+	static const float Low[3] = {.90f, .60f, .28f}; const double Day = azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg())));
+	// 白天還光的時候藍的要最後才還：三色一起還，還到一半是橘光疊在藍天上，整張天和海變紫（雲端 12-30，引爆 75 秒後）。頭尾（全壓、不壓）和以前一樣【提案：三個次方】
+	const double Kd[3] = {FMath::Pow(K, 1.5), 1.0 - FMath::Pow(1.0 - K, 1.4), 1.0 - FMath::Pow(1.0 - K, 2.5)}; const auto M = [&](int32 C) { return float(1.0 + (D[C] - 1.0) * Kd[C] * Day + (Low[C] - 1.0) * K * (1.0 - Day)); };
 	return FLinearColor(M(0), M(1), M(2), float(1.0 - K));
 }
 
