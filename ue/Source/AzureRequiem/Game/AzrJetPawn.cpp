@@ -355,6 +355,8 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 		}
 		// 加 -AzrTestShots=資料夾：每半秒（-AzrTestShotFps=每秒幾張）存一張含抬頭顯示的畫面，沒有人在電腦前也看得到
 		if (!Dir.IsEmpty() && int32(TestAt * ShotFps) != int32((TestAt - Dt) * ShotFps)) FScreenshotRequest::RequestScreenshot(FPaths::Combine(Dir, FString::Printf(TEXT("jet_%05.2f.png"), TestAt)), true, false);
+		// -AzrTestSkim=N：雲端一格要畫幾秒到幾分鐘，整關看一遍只畫存圖前的 N 格，其他只算不畫
+		static const int32 Skim = [] { int32 V = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrTestSkim="), V); return V; }(); if (UGameViewportClient* V = GetWorld()->GetGameViewport(); V && Skim > 0 && !Dir.IsEmpty() && Dt > 0) V->bDisableWorldRendering = int32((TestAt + Skim * Dt) * ShotFps) == int32(TestAt * ShotFps) && int32(TestAt * ShotFps) == int32((TestAt - Dt) * ShotFps);
 		if (int32(TestAt) != int32(TestAt - Dt)) UE_LOG(LogTemp, Display, TEXT("搖桿測試 %.0f 秒：速度 %.0f m/s、傾斜 %.0f 度、俯仰 %.0f 度"), TestAt, Air.speed, FMath::RadiansToDegrees(Air.Bank()), FMath::RadiansToDegrees(Air.PitchAngle()));
 		if (!GunMode && Combat.InBattle() && int32(TestAt) != int32(TestAt - Dt)) UE_LOG(LogTemp, Display, TEXT("空戰測試 %.0f 秒：%s。飛機 北 %.0f 東 %.0f 高 %.0f"), TestAt, *Combat.Report(), -Air.pos.z, Air.pos.x, Air.pos.y);
 		if (Combat.InBattle() && int32(TestAt) != int32(TestAt - Dt)) UE_LOG(LogTemp, Display, TEXT("地面單位 %.0f 秒：%s"), TestAt, *Combat.Forts());
@@ -714,7 +716,7 @@ void AAzrJetPawn::FeelLog(double Real, double Dt, const azrw::plane::PlaneState&
 		Air.pos.x, Air.pos.y, Air.pos.z, Q.x, Q.y, Q.z, Q.w, Air.vel.x, Air.vel.y, Air.vel.z, Air.speed, Air.pitchRate, Air.rollRate, Air.g, Air.visPitch, Air.hgGain, Air.pathRate, Air.throttle, Air.abVis, Acc,
 		F.x, F.y, F.z, U.x, U.y, U.z, C.pos.x, C.pos.y, C.pos.z, K.x, K.y, K.z, K.w, C.fovDeg, double(StepsRun), StepsMs};
 	constexpr int32 N = UE_ARRAY_COUNT(V); float Out[N]; for (int32 A = 0; A < N; A++) Out[A] = float(V[A]);
-	Feel.Row(Out, TEXT("t,real,dt,lx,ly,l2,r2,l1,r1,keys,mode,inPitch,inRoll,inYaw,inThr,inBrk,highG,px,py,pz,qx,qy,qz,qw,vx,vy,vz,speed,pitchRate,rollRate,g,visPitch,hgGain,pathRate,throttle,abVis,acc,fx,fy,fz,ux,uy,uz,cx,cy,cz,cqx,cqy,cqz,cqw,fov,steps,ms"),
+	Feel.Row(Real, Out, TEXT("t,real,dt,lx,ly,l2,r2,l1,r1,keys,mode,inPitch,inRoll,inYaw,inThr,inBrk,highG,px,py,pz,qx,qy,qz,qw,vx,vy,vz,speed,pitchRate,rollRate,g,visPitch,hgGain,pathRate,throttle,abVis,acc,fx,fy,fz,ux,uy,uz,cx,cy,cz,cqx,cqy,cqz,cqw,fov,steps,ms"),
 		[this] { const azr::InputSettings& O = Input.settings; FString Pads; for (const azr::StickState& D : Sticks) Pads += FString(UTF8_TO_TCHAR(D.name.c_str())) + TEXT("; "); return FString::Printf(TEXT("%s | %s | 反轉 %d 靈敏度 %.3f 死區 %.3f 扳機 %.3f 後燃器 %.3f 急轉 %.3f | %s"), *FDateTime::Now().ToString(), UTF8_TO_TCHAR(Def.id.c_str()), int32(O.invertPitch), O.sensitivity, O.deadzone, O.triggerThreshold, O.abThreshold, O.hgTrigger, *Pads); });
 }
 
