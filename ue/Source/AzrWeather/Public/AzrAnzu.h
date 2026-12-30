@@ -21,6 +21,7 @@ struct FAnzuLook
 	bool bShow = false;                    // 整架要不要畫
 	FTransform Body;                       // 位置（公尺）和姿態
 	double Show = 1, Cloak = 0;            // 看得到幾成；迷彩折射多強（0＝不畫）
+	double Open = 1, Sweep = 1, Rush = 0, Heal = -1;      // 現形幾成；1＝從機首掃到機尾、0＝零星幾片；這一刻變化多快（0～1）；奈米修復走到幾成（−1＝沒在修）
 	double Time = 0;
 	FVector4 State = FVector4(0, 0, 0, 0); // 戰損、焦黑（0～2）、修復的藍光、充能的藍光
 	TArray<bool> Seen;                     // 每個零件（不含本體）要不要畫
@@ -29,7 +30,7 @@ struct FAnzuLook
 	struct FSpot { FVector4f At, Look; }; TArray<FSpot> Spots;      // 燒焦的地方（網頁的機體座標）
 	struct FWakePoint { FVector2D At, Dir; double Age, K, Z; }; TArray<FWakePoint> Wake; double WakeHull = 495;
 	struct FBeam { FVector From = FVector::ZeroVector, Dir = FVector::ForwardVector; double K = 0, Radius = 1, Length = 1, Age = 0, Charge = 0; } Beam;      // K＝光束剩幾成（0＝沒射）；Charge＝充能幾成（還沒射的時候），那時 From 是出口
-	struct FLaser { FVector From, To; double K; }; TArray<FLaser> Lasers;
+	struct FLaser { FVector From, To; double K, R = 2, Seed = 0; }; TArray<FLaser> Lasers;
 	struct FLight { FVector At; double Candela, Range; }; TArray<FLight> Lights;      // 震盪束的光，最多 4 盞
 	struct FBit { int32 Kind; FTransform At; FVector3f Colour; }; TArray<FBit> Bits;
 };
@@ -72,5 +73,6 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> VeilMat;
 	UPROPERTY() TObjectPtr<UTexture2D> Spots;
 	UPROPERTY() TObjectPtr<UMaterialInterface> FxMat;
+	FVector4 Span = FVector4(-100, 300, 0, 0);      // 網頁的 z：機首在哪、機身多長
 	TArray<int32> PartMesh, Engines; TArray<FAnzuLook::FSpot> Was;
 };

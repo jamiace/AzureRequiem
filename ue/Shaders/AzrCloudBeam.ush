@@ -18,9 +18,9 @@ AZRD_STATIC float4 AzrBmC[AZRB_MAX];      // xyz＝起點到現在平移了多�
 AZRD_STATIC float4 AzrBmD[AZRB_MAX];      // x、y＝兩端（剛開火的、最後的）震波還沒走完幾成、z＝還剩幾成被推開、w＝光束照亮雲多亮（nits，0＝光束已經收掉）
 // 以下數字全部是【提案】（網頁版的光束沒有推雲）。和 Core/AzrCloudBeam.h 同名的要一樣
 static const float AZRB_CORE = 137.0;      // 一開火馬上打穿多粗（半徑，m）＝看得到的光束外層：91 m × 1.5
-static const float AZRB_WIDE = 620.0;      // 震波把洞撐到多大（半徑，m）
+static const float AZRB_WIDE = 1100.0;      // 震波把洞撐到多大（半徑，m）。620 時光束從兩層雲中間平平射出去碰不到頭上的雲（雲底高 394 m 以上），8 公里外的玩家什麼都看不到；1100 會犁開一道溝
 static const float AZRB_FRONT = 30000.0;      // 震波沿著光束每秒往前傳幾公尺
-static const float AZRB_TAU = 0.9;      // 撐開多快（秒）：這麼久走完六成三
+static const float AZRB_TAU = 1.2;      // 撐開多快（秒）：這麼久走完六成三
 #define AZRB_LUMP 1.25      // 洞邊的凹凸最多凸到幾倍半徑
 #define AZRB_WALL 1.15      // 洞邊外面多寬的雲被推到（幾倍半徑）
 #define AZRB_PUSH 0.5      // 洞邊的雲被推開幾成半徑：.5 時沿著圈拉長兩倍，和核彈一樣

@@ -64,11 +64,13 @@ su ue -c "/opt/azr/fly.sh $P /opt/azr/climb.csv /opt/azr/out/f 5 '-ExecCmds=azr.
 - 不能用的替代：自己編整套引擎（要 300 GB 以上硬碟）。
 
 ## 不用重編：共用資料夾的現成檔
-`Azure_Requiem/ue_cloud_out/評審/雲端Unreal_工具/cloud_linux/`
-- `專案_編好的程式.tar`：`ue/Binaries`，對應的 commit 寫在 `版本.txt`。解到 worktree 的根目錄。C++ 和那個 commit 不同就要 `build.sh` 重編（約 1～2 分鐘，不是整套引擎）。
-- `專案_場景與雲素材.tar`：`ue/Content`，含固定立體雲第二份。解了就可以跳過第 2～4 步直接拍。
-- `著色器快取.tar.gz.aa`、`.ab`…：`cat 著色器快取.tar.gz.* | tar xzf - -C /opt/azr`，省第一次的編譯時間。
-- 解完 `chown -R ue:ue /opt/azr`。搬到別台還沒有實測；開不起來就照步驟自己編。
+`Azure_Requiem/核爆驗收_1229/雲端工具_b3351234/`（12-30 起只剩這一包；舊的 `ue_cloud_out/評審/雲端Unreal_工具/`、`平的世界_1227/雲端Unreal/` 已刪，備份在導演電腦 `D:\Azure_Unreal\_backup\projfiles_1230\`）
+- 怎麼解、腳本寫死的路徑、怎麼拍，看同資料夾的 `讀我_拍圖指令.txt`。
+- `content.tar.gz.*`：`cat content.tar.gz.* | tar -xzf - -C <工作樹>/ue`（Content＋Config/Linux，不可進 GitHub）。
+- `ddc.tar.gz.*`：`cat ddc.tar.gz.* | tar -xzf - -C /opt/azr`（著色器快取，路徑要是 /opt/azr/ddc），省第一次的編譯時間。
+- `scripts/`：b.sh、build.sh、r6.sh、srv2.sh、jet.sh、islands_soft.bin（放 /data/src/）。
+- 這包沒有編好的 `ue/Binaries`：C++ 用 `build.sh` 重編（約 1～2 分鐘）。
+- 解完 `chown -R ue:ue /opt/azr`。
 
 ## 別的雲（舊雲 KitTop、n9624e、160meo）
 共用同一套程式和場景，只換 `ue/Shaders/*.ush` 後重建材質：`AZR_KIT_DIR=/opt/azr/import/skykit`、`AZR_REAL_TEX_DIR=/opt/azr/import/clouds_real`，跑 `build_real_cloud.py` 再跑 `build_sky_kit.py`。這兩支在雲端**還沒跑過**。要先刪掉替身 `M_AzrCloudReal.uasset`、`M_AzrCloudKit.uasset`，也不要跑 `standin.py`、不要開 `azr.CloudVol`。`T_AzrSkyKitBU`、`T_AzrKitHigh`、`T_AzrRealCumSim` 是 ROG 用 Blender 做的，雲端沒有。

@@ -50,6 +50,7 @@ bool AAzrAnzu::Build(UTextureRenderTargetCube* Env)
 	UMaterialInterface *Skin = Load(TEXT("M_AzrAnzu")), *Cloak = Load(TEXT("M_AzrAnzuCloak")), *Trail = Load(TEXT("M_AzrAnzuWake")), *Bit = Load(TEXT("M_AzrAnzuDebris")); FxMat = Load(TEXT("M_AzrAnzuFx")); if (!Skin || !Cloak || !Trail || !Bit || !FxMat) return false;
 	UMaterialInterface* ShockBase = Load(TEXT("M_AzrShock")); UStaticMesh* Box = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")); if (!ShockBase || !Box) return false;
 	for (int32 I = 0; I < kAnzuMeshes; I++) { const FString N = FString::Printf(TEXT("SM_Anzu_%02d"), I); UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Anzu/%s.%s"), *N, *N)); if (!M) return false; Meshes.Add(M); }
+	{ const FBox3d B = Meshes[0]->GetBoundingBox(); Span = FVector4(-B.Max.X / 100, B.GetSize().X / 100, 0, 0); }
 	Spots = UTexture2D::CreateTransient(kSpotMax, 2, PF_A32B32G32R32F, TEXT("AnzuSpots")); Spots->SRGB = false; Spots->Filter = TF_Nearest; Spots->NeverStream = true;
 	if (void* Raw = Spots->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE)) FMemory::Memzero(Raw, kSpotMax * 2 * sizeof(FVector4f)); Spots->GetPlatformData()->Mips[0].BulkData.Unlock(); Spots->UpdateResource();
 	TMap<FName, UMaterialInstanceDynamic*> BySlot;
@@ -63,7 +64,7 @@ bool AAzrAnzu::Build(UTextureRenderTargetCube* Env)
 		}
 		M->SetTextureParameterValue(TEXT("Spots"), Spots); Skins.Add(M); BySlot.Add(FName(S.Name), M);
 	}
-	VeilMat = UMaterialInstanceDynamic::Create(Cloak, this);
+	VeilMat = UMaterialInstanceDynamic::Create(Cloak, this); if (Env) VeilMat->SetTextureParameterValue(TEXT("Env"), Env);
 	const auto Add = [&](int32 Mesh, const FVector& Pos, const FQuat& Rest)
 	{
 		UStaticMeshComponent* C = Piece(Mesh, RootComponent, false); C->SetRelativeLocationAndRotation(Pos * 100, Rest); for (int32 K = 0; K < C->GetNumMaterials(); K++) if (UMaterialInstanceDynamic** M = BySlot.Find(Meshes[Mesh]->GetStaticMaterials()[K].MaterialSlotName)) C->SetMaterial(K, *M); Solid.Add(C);
@@ -92,7 +93,8 @@ bool AAzrAnzu::Build(UTextureRenderTargetCube* Env)
 	}
 	Wake = NewObject<UProceduralMeshComponent>(this); Wake->SetupAttachment(RootComponent); Wake->SetUsingAbsoluteLocation(true); Wake->SetUsingAbsoluteRotation(true); Wake->SetMobility(EComponentMobility::Movable); Wake->SetCollisionEnabled(ECollisionEnabled::NoCollision); Wake->SetCastShadow(false);
 	Wake->bVisibleInReflectionCaptures = false; Wake->bVisibleInRealTimeSkyCaptures = false; Wake->bAffectDistanceFieldLighting = false; Wake->TranslucencySortPriority = -10; Wake->RegisterComponent(); WakeMat = UMaterialInstanceDynamic::Create(Trail, this); if (Env) WakeMat->SetTextureParameterValue(TEXT("Env"), Env); Wake->SetMaterial(0, WakeMat);
-	FAzrPrewarm::Get().Add(WarmAnzu); return true;
+	if (!FAzrPrewarm::Get().Done()) FAzrPrewarm::Get().Add(WarmAnzu);      // 換到第二關再載一次時，材質一直留著，著色器都在
+	return true;
 }
 
 void AAzrAnzu::Shine(UStaticMeshComponent* C, UMaterialInstanceDynamic* M, const FVector& AtM, const FQuat& Q, const FVector& Scale, const FVector4& A)
@@ -132,7 +134,7 @@ void AAzrAnzu::Draw(const FAnzuLook& L, double White)
 {
 	if (Solid.IsEmpty()) return;
 	const FVector At = L.Body.GetLocation(); const FQuat Q = L.Body.GetRotation(); RootComponent->SetWorldLocationAndRotation(At * 100, Q);
-	const bool bBody = L.bShow && L.Show > .03, bVeil = L.Cloak > .02; const float T = float(FMath::Fmod(L.Time, 1000.0));
+	const bool bBody = L.bShow && L.Show > .03 && L.Open > .0005, bVeil = L.Cloak > .02 && L.Open < .9995; const FVector4 Skin(L.Open, L.Sweep, L.Rush, L.Heal); const float T = float(FMath::Fmod(L.Time, 1000.0));
 	const auto Part = [&](int32 S, bool bOn) { Solid[S]->SetVisibility(bBody && bOn); Veil[S]->SetVisibility(bVeil && bOn); Front[S]->SetVisibility(bVeil && bOn); };
 	Part(0, true);
 	for (int32 I = 0; I < PartMesh.Num(); I++) if (const int32 S = PartMesh[I]; S >= 0)
@@ -153,21 +155,26 @@ void AAzrAnzu::Draw(const FAnzuLook& L, double White)
 		for (UMaterialInstanceDynamic* M : Skins)
 		{
 			M->SetVectorParameterValue(TEXT("RootAt"), Dir4(At * 100)); M->SetVectorParameterValue(TEXT("AxisX"), Dir4(Q.GetAxisX())); M->SetVectorParameterValue(TEXT("AxisY"), Dir4(Q.GetAxisY())); M->SetVectorParameterValue(TEXT("AxisZ"), Dir4(Q.GetAxisZ()));
-			M->SetVectorParameterValue(TEXT("State"), L.State); M->SetVectorParameterValue(TEXT("ChargeAt"), FVector4(Core->Pos.Y, Core->Pos.Z, -Core->Pos.X, 0)); M->SetScalarParameterValue(TEXT("Time"), T); M->SetScalarParameterValue(TEXT("SpotCount"), float(N)); M->SetScalarParameterValue(TEXT("Show"), float(L.Show >= .999 ? 1.01 : L.Show));
+			M->SetVectorParameterValue(TEXT("State"), L.State); M->SetVectorParameterValue(TEXT("ChargeAt"), FVector4(Core->Pos.Y, Core->Pos.Z, -Core->Pos.X, 0)); M->SetScalarParameterValue(TEXT("Time"), T); M->SetScalarParameterValue(TEXT("SpotCount"), float(N)); M->SetVectorParameterValue(TEXT("Cloak"), Skin); M->SetVectorParameterValue(TEXT("Span"), Span); M->SetScalarParameterValue(TEXT("Show"), float(L.Show >= .999 ? 1.01 : L.Show));
 		}
 	}
-	if (bVeil) { VeilMat->SetScalarParameterValue(TEXT("Time"), T); VeilMat->SetScalarParameterValue(TEXT("Gate"), float(L.Cloak)); }
+	if (bVeil)
+	{
+		VeilMat->SetVectorParameterValue(TEXT("RootAt"), Dir4(At * 100)); VeilMat->SetVectorParameterValue(TEXT("AxisX"), Dir4(Q.GetAxisX())); VeilMat->SetVectorParameterValue(TEXT("AxisY"), Dir4(Q.GetAxisY())); VeilMat->SetVectorParameterValue(TEXT("AxisZ"), Dir4(Q.GetAxisZ())); VeilMat->SetVectorParameterValue(TEXT("Cloak"), Skin); VeilMat->SetVectorParameterValue(TEXT("Span"), Span);
+		VeilMat->SetScalarParameterValue(TEXT("Time"), T); VeilMat->SetScalarParameterValue(TEXT("Gate"), float(L.Cloak));
+	}
 	for (UStaticMeshComponent* C : Shiny) C->SetVisibility(false); for (UStaticMeshComponent* C : Shock) C->SetVisibility(false);
 	for (int32 I = 0; I < Engines.Num(); I++)      // 尾焰：粗細照部件的命中半徑（buildFlames）
 	{
-		const double K = L.Flame.IsValidIndex(I) ? L.Flame[I] : 0; if (K <= .03) continue; const FPartInfo& P = Parts()[Engines[I]]; const bool bMain = P.Kind == TEXT("mainEngine"); const double Hit = L.Yaw.IsValidIndex(Engines[I]) ? L.Yaw[Engines[I]] : 20;      // 引擎的 Yaw 欄借放命中半徑
+		const FPartInfo& P = Parts()[Engines[I]]; const double Seen = FMath::Clamp((L.Open * 1.02 - .07 - .88 * (-P.Pos.X - Span.X) / FMath::Max(1.0, double(Span.Y))) * 14, 0.0, 1.0);      // 現形掃到這具引擎之前，火不能先亮
+		const double K = (L.Flame.IsValidIndex(I) ? L.Flame[I] : 0) * FMath::Lerp(1.0, Seen, double(L.Sweep)); if (K <= .03) continue; const bool bMain = P.Kind == TEXT("mainEngine"); const double Hit = L.Yaw.IsValidIndex(Engines[I]) ? L.Yaw[Engines[I]] : 20;      // 引擎的 Yaw 欄借放命中半徑
 		const double R = Hit * (bMain ? .5 : .42), Len = R * (bMain ? 6 : 4.5); const FVector Mouth = At + Q.RotateVector(P.Pos - FVector(Hit * kEngineR, 0, 0));
 		for (int32 J = 0; J < 2; J++) Shine(Shiny[kFlame + I * 2 + J], ShinyMat[kFlame + I * 2 + J], Mouth, Q, FVector(Len * (J ? .8 : 1.15), R * (J ? 1 : .55), R * (J ? 1 : .55)), FVector4(K, T, 0, 0));
 	}
 	DrawBeam(L);
-	for (int32 I = 0; I < FMath::Min(8, L.Lasers.Num()); I++)
+	for (int32 I = 0; I < FMath::Min(kFlame - kLaser, L.Lasers.Num()); I++)
 	{
-		const auto& Z = L.Lasers[I]; const FVector D = Z.To - Z.From; const double Len = FMath::Max(1.0, D.Size()); UMaterialInstanceDynamic* M = ShinyMat[kLaser + I]; Shine(Shiny[kLaser + I], M, Z.From, FRotationMatrix::MakeFromX(D).ToQuat(), FVector(Len, 1.6, 1.6), FVector4(Z.K, T, 0, Len));
+		const auto& Z = L.Lasers[I]; const FVector D = Z.To - Z.From; const double Len = FMath::Max(1.0, D.Size()); UMaterialInstanceDynamic* M = ShinyMat[kLaser + I]; Shine(Shiny[kLaser + I], M, Z.From, FRotationMatrix::MakeFromX(D).ToQuat(), FVector(Len, Z.R, Z.R), FVector4(Z.K, T + Z.Seed, 0, Len));
 	}
 	for (int32 I = 0; I < Lamps.Num(); I++)
 	{
@@ -186,7 +193,7 @@ void AAzrAnzu::Draw(const FAnzuLook& L, double White)
 void AAzrAnzu::Warm(const FVector& EyeCm, const FVector& Ahead, double White)
 {
 	if (Solid.IsEmpty() || !FAzrPrewarm::Get().Drawing()) return;
-	const FVector O = EyeCm / 100 + Ahead * 2500 + FVector(0, GFrameCounter % 2 ? .2 : 0, 0); FAnzuLook L; L.bShow = true; L.Body = FTransform(FRotationMatrix::MakeFromX(Ahead).ToQuat(), O); L.Show = .5; L.Cloak = 1; L.Time = double(GFrameCounter) / 60; L.State = FVector4(.5, .5, .5, .5);
+	const FVector O = EyeCm / 100 + Ahead * 2500 + FVector(0, GFrameCounter % 2 ? .2 : 0, 0); FAnzuLook L; L.bShow = true; L.Body = FTransform(FRotationMatrix::MakeFromX(Ahead).ToQuat(), O); L.Show = .5; L.Cloak = 1; L.Open = .5; L.Rush = 1; L.Heal = .5; L.Time = double(GFrameCounter) / 60; L.State = FVector4(.5, .5, .5, .5);
 	L.Spots.Add({FVector4f(0, 0, 0, 60), FVector4f(.1f, .8f, 3, 1)}); L.Flame.Init(1, 8); L.Beam.K = 1; L.Beam.Charge = .5; L.Beam.From = O; L.Beam.Dir = Ahead; L.Beam.Radius = 91; L.Beam.Length = 5000; L.Beam.Age = .6; L.Lasers.Add({O, O + Ahead * 500, 1}); for (int32 I = 0; I < 4; I++) L.Lights.Add({O - Ahead * (I ? 2400.0 : 1000.0), 2, I ? 3000.0 : 8000.0});
 	for (int32 I = 0; I < 8; I++) { L.Bits.Add({I, FTransform(FQuat::Identity, O + FVector(0, I * 10, 60), FVector(5)), FVector3f(.1f, .1f, .1f)}); }
 	for (int32 I = 0; I < 5; I++) L.Wake.Add({FVector2D(O) - FVector2D(Ahead) * (I * 120.0), FVector2D(Ahead).GetSafeNormal(), I * 120.0, 1, O.Z - 100}); Draw(L, White); FAzrPrewarm::Get().Mark(WarmAnzu);

@@ -328,6 +328,7 @@ private:
 	// 核彈推開雲（AzrCloudNuke.cpp）
 	struct FCloudNuke { double East, North, Alt, Age; };      // 世界座標（m）。洞和蕈狀雲都固定在爆心，雲從旁邊飄過去（同網頁版 cloudBlast.ts 的 worldXZ）
 	TArray<FCloudNuke, TInlineAllocator<3>> CloudNukes;      // [0]＝最新的
+	int32 LowUpOf = -1;      // LowCloudUpM 是替哪一次換天空讀的（SkySerial）
 	double LowCloudUpM = 0.0;      // 這份天空的低雲整片移高了幾公尺，要跟 FAzrCloudInputs::LookUp 同一個數字；推雲的高度跟著移（NukeHole 的 up）
 	FVector4f DisA[2], DisB[2], DisFireAt, DisFire;
 	float BlastDust = 0.f;      // 核爆時空氣裡的塵土把火光散到整片天空多少

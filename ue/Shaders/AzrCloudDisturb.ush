@@ -142,7 +142,8 @@ float AzrDis_Peak(float R) { return smoothstep(6500.0, 10000.0, R); }
 // q＝離洞邊幾成（0＝洞邊、1＝影響到的最遠處）。最高的那段在 .10～.42（網頁版 .15～.32）
 float AzrDis_WallOf(float q) { return smoothstep(-0.08, 0.10, q) * (1.0 - smoothstep(0.42, 0.95, q)); }
 // 高度 z 的雲抬高幾成：雲底不動，3 km 抬滿，3.9 km 以上漸漸收到四成半，最高的雲頂不會頂到雲層上限（5.25 km）被切平。以前 3.3 km 就開始收，牆頂只到約 4 km，從上面看和後面的雲一樣高
-float AzrDis_WallZ(float z) { return saturate((z - AzrDisUp - 700.0) / 2300.0) * (1.0 - 0.55 * saturate((z - 3900.0) / 1350.0)); }
+//   低雲整片移高時，收的高度跟著往上（最多 800 m：移高後的雲頂抬滿 850 m 還在上限以內）。以前沒跟著移，移高 1,584 m 的晴天最多只抬到 624 m，比網頁版少（12-30）
+float AzrDis_WallZ(float z) { return saturate((z - AzrDisUp - 700.0) / 2300.0) * (1.0 - 0.55 * saturate((z - 3900.0 - min(AzrDisUp, 800.0)) / 1350.0)); }
 // 疊上來的那批雲，原本的位置。m＝現在的位置
 float3 AzrDis_Pile(float3 m, AzrDisPt o) { return F3(m.x + o.pile.x, m.y + o.pile.y, m.z - (AZRD_LIFT + AZRD_PEAK_LIFT * o.peak) * o.pile.z * AzrDis_WallZ(m.z)); }
 // hi＝上層雲。叫的地方寫死 true／false 時，另一種雲的式子不會編進去

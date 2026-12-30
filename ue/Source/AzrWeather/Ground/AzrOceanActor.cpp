@@ -1,5 +1,6 @@
 // 見 AzrOceanActor.h。未實測（盲寫，ROG 整批編譯）。
 #include "AzrOceanActor.h"
+#include "AzrSeaTile.h"
 #include "AzrGroundCore.h"
 #include "AzrIslandActor.h"
 #include "AzrStage3Actor.h"
@@ -133,7 +134,7 @@ void AAzrOceanActor::RebuildOcean()
 		// 剔除用的範圍：浪會上下左右動，引擎不知道。多放兩個沒有三角形用到的點把範圍撐開 60 m
 		V.Add(Box.Min - FVector(6000.0, 6000.0, 6000.0)); V.Add(Box.Max + FVector(6000.0, 6000.0, 6000.0)); UV.Add(FVector2D::ZeroVector); UV.Add(FVector2D::ZeroVector);
 		TArray<FVector> N; N.Init(FVector(0, 0, 1), V.Num()); TArray<FProcMeshTangent> Tg; Tg.Init(FProcMeshTangent(FVector(1, 0, 0), false), V.Num()); TArray<FColor> Col; Col.Init(FColor::White, V.Num());
-		UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(this);
+		UProceduralMeshComponent* C = NewObject<UAzrSeaTile>(this);
 		C->SetupAttachment(Mesh); C->SetCastShadow(false); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->RegisterComponent();
 		C->CreateMeshSection(0, V, Idx, N, UV, Col, Tg, false); Tiles.Add(C);
 		NV += V.Num() - 2; NT += Idx.Num() / 3;

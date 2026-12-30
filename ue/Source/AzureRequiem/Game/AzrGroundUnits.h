@@ -42,8 +42,14 @@ public:
 	bool TestStep(azr::sim::Sim& Sim, FVector& PosM, double& HeadingDeg);
 
 private:
-	struct FUnit { azr::sim::GroundUnit* G = nullptr; int32 Kind = 0; double LandZ = 0, DeadAt = 0, LeanX = 0, LeanZ = 0; bool bDead = false, bPlaced = false, bShown = false, bFar = false; FTransform At; int32 Wake = INDEX_NONE; };
+	struct FUnit { azr::sim::GroundUnit* G = nullptr; int32 Kind = 0; double LandZ = 0, DeadAt = 0, LeanX = 0, LeanZ = 0; bool bDead = false, bPlaced = false, bShown = false, bFar = false; FTransform At; int32 Wake = INDEX_NONE; double Sea[5] = {}, Heave = 0, Pitch = 0, Roll = 0; };      // Sea：船底下從船尾到船頭五點的海面高度；Heave、Pitch、Roll：船跟著浪抬多高、前後和左右斜多少
 	struct FBlast { double X, Z, Age; };      // 核爆的底浪：掃過的海面沒有航跡
+	/** 船跟著浪走：問海面高度、把上一次的答案套到船上（AzrShipSea.h）。沒有船也沒關係 */
+	void Ride(const FVector& EyeM, bool bWarm);
+	static double SeaAt(const FUnit& U, double North, double East);
+	double SeaLead = 0; float SeaDone = -1.f; uint32 SeaKey = 1;
+	UPROPERTY() TArray<TObjectPtr<class UTexture>> SeaVol;
+	TWeakObjectPtr<class AAzrOceanActor> Ocean;
 	bool Swept(double X, double Z) const;
 	TArray<FBlast> Blasts;
 	struct FWake { azrwake::Wake W; bool bFresh = false; double Keep = 1; };      // Keep：航跡還剩幾成（翻了、毀了以後慢慢散掉）
