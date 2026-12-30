@@ -14,7 +14,7 @@
 守 ROG 的規矩：視窗在第二畫面、不搶焦點、不送按鍵、正常退出、不強關
 下載頁網址裡有密碼，只從參數來，不寫進檔案、不印出來。測試的安裝都不建捷徑、不登記，不會動到導演自己那份。畫面傳到私人 bucket 的 ue/shots/<版本>/，雲端看。"""
 import ctypes, glob, hashlib, json, os, shutil, subprocess, sys, threading, time
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import first_run as fr      # -I 不會自己找隔壁的檔
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import first_run as fr, r2_room      # -I 不會自己找隔壁的檔
 sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 if os.name == "nt": os.environ["TEMP"] = os.environ["TMP"] = r"D:\Azure_Unreal\_work\tmp"; os.makedirs(os.environ["TEMP"], exist_ok=True)      # 暫存也只准放指定的資料夾（gate.py R33）
 OUT, HERE = r"D:\Azure_Unreal\_work\pc_jet_out", os.path.dirname(os.path.abspath(__file__))
@@ -158,7 +158,7 @@ def gate(kind):
                 q = os.path.join(tmp, t, "jet_%05.2f.png" % (s + 1)); os.path.exists(q) and shutil.copy(q, os.path.join(keep, "核爆_%s_%s.png" % (fr.ZH[t], n)))
         for t in ("warm", *fr.TIMES): shutil.rmtree(os.path.join(tmp, t), ignore_errors=True)
     rec["failed_before"] = was; json.dump(rec, open(p, "w", encoding="utf-8"), ensure_ascii=False); no = fr.judge_heat(rec, pack) if kind == "heat" else fr.judge(rec, kind, fr.man_sha(man)); soft = [] if no or kind == "heat" else fr.prove(rec, kind, fr.man_sha(man)); no += ["故意改壞的紀錄沒擋住：" + x for x in soft]; no or kind == "heat" or say("故意把這份紀錄改壞 %d 種，全部擋住" % len(fr.WRECK[kind])); say("%s：%s" % (kind, "過" if not no else "沒過\n  " + "\n  ".join(no)))
-    run(["node", wr, "r2", "object", "put", "azr-private/" + fr.key(kind, fr.man_sha(man)), "--file", p, "--remote", "--content-type", "application/json"], "傳紀錄"); say("紀錄傳好了"); sys.exit(2 if no else 0)
+    up(wr, [("azr-private/" + fr.key(kind, fr.man_sha(man)), p, "application/json")]); say("紀錄傳好了"); sys.exit(2 if no else 0)
 
 def second(u):
     """第二畫面能用的範圍；沒有就回 None"""
@@ -208,9 +208,15 @@ def look(root):
     except NoScreen: say("沒有接第二畫面，不開遊戲視窗，打包版的畫面和聲音都還沒確認"); return
     if not ok and "--no-sound-ok" not in sys.argv: say("有一段沒有聲音，不上傳。確定不是電腦靜音或沒接喇叭，才加 --no-sound-ok 重跑"); sys.exit(1)
 
+def up(wr, jobs):
+    """先算整個 R2 放不放得下再傳（r2_room.py），超過 10 GB 就停，檔案還在本機"""
+    room = r2_room.Room(wr); room.need([(k, os.path.getsize(p)) for k, p, _ in jobs])
+    for k, p, ct in jobs: room.put(k, p, ct)
 def shots(wr):
+    jobs = []
     for p in sorted(glob.glob(os.path.join(TEST, "畫面", "*.*"))):
-        n = os.path.basename(p); k = n[0] + "_" + n[-5] + n[-4:] if n.endswith(".png") else n[0] + n[-4:]; run(["node", wr, "r2", "object", "put", "azr-private/ue/shots/%s/%s" % (VER, k), "--file", p, "--remote", "--content-type", "image/png" if n.endswith(".png") else "image/jpeg"], "傳畫面")
+        n = os.path.basename(p); k = n[0] + "_" + n[-5] + n[-4:] if n.endswith(".png") else n[0] + n[-4:]; jobs.append(("azr-private/ue/shots/%s/%s" % (VER, k), p, "image/png" if n.endswith(".png") else "image/jpeg"))
+    if jobs: up(wr, jobs)
     say("畫面傳好了")
 
 def update():

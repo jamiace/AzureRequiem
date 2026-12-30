@@ -478,14 +478,19 @@ def test():
     # 真的入口：r2_ue.py check --go，雲端那頭換成假的。沒過就不可以寫到線上清單
     sys.path.insert(0, HERE); import contextlib, io, r2_ue
     text = json.dumps({"version": "1", "files": [{"path": "a", "parts": [{"url": "parts/x.bin", "size": 3}]}], "setup": {"url": "parts/s.bin", "size": 4}}); before = json.dumps({"version": "0", "bytes": 1.5e9, "download": 1.3e9}); pack = hashlib.sha256(text.encode()).hexdigest(); ok1, ok2 = but(good, manifest_sha256=pack, to_fly_sec=75), but(nk, manifest_sha256=pack)
-    for name, a, b, want in (("兩份紀錄都過", ok1, ok2, True), ("沒有開過的紀錄", None, ok2, False), ("沒有核爆紀錄", ok1, None, False), ("開過的是別包", good, ok2, False), ("著色器上限未定，沒給協調者看", ok1, ok2, False), ("著色器上限未定，協調者看過", ok1, ok2, True), ("比上一包慢兩成，沒說原因", but(ok1, to_fly_sec=88), ok2, False), ("比上一包慢兩成，說了原因", but(ok1, to_fly_sec=88), ok2, True), ("掉幀沒過，協調者看過", ok1, ok2, True), ("掉幀沒過，沒給協調者看", ok1, ok2, False), ("掉幀沒過，卻說修好", ok1, ok2, False), ("掉幀過了", ok1, ok2, True), ("核爆夜裡死白", ok1, but(ok2, runs__night__frames=[[s, 1.0] for s, _ in film]), False)):
+    for name, a, b, want in (("兩份紀錄都過", ok1, ok2, True), ("沒有開過的紀錄", None, ok2, False), ("沒有核爆紀錄", ok1, None, False), ("開過的是別包", good, ok2, False), ("著色器上限未定，沒給協調者看", ok1, ok2, False), ("著色器上限未定，協調者看過", ok1, ok2, True), ("比上一包慢兩成，沒說原因", but(ok1, to_fly_sec=88), ok2, False), ("比上一包慢兩成，說了原因", but(ok1, to_fly_sec=88), ok2, True), ("掉幀沒過，協調者看過", ok1, ok2, True), ("掉幀沒過，沒給協調者看", ok1, ok2, False), ("掉幀沒過，卻說修好", ok1, ok2, False), ("掉幀過了", ok1, ok2, True), ("R2 滿了", ok1, ok2, False), ("核爆夜裡死白", ok1, but(ok2, runs__night__frames=[[s, 1.0] for s, _ in film]), False)):
         shop = {r2_ue.NEXT: json.dumps({"manifest": text, "parts": {"parts/x.bin": [3, "e"], "parts/s.bin": [4, "e"]}}).encode(), r2_ue.LIVE: before.encode()}; shop[key("first", hashlib.sha256(before.encode()).hexdigest())] = json.dumps(but(good, to_fly_sec=70)).encode(); shop.update({key(k, pack): json.dumps(v).encode() for k, v in (("first", a), ("nuke", b), ("heat", but(ht, manifest_sha256=pack, **({"legs__level__game__frame_p99_ms": 63.5} if "掉幀沒過" in name else {})))) if v})
         def call(path, data=None, method="GET", raw=False):
             k = r2_ue.urllib.parse.unquote(path.split("/objects/")[1]) if "/objects/" in path else ""
             if method == "PUT": shop[k] = data; return
             if k: return shop[k]
             return {"result": {"enabled": False, "domains": []}}
-        r2_ue.call, r2_ue.base, r2_ue.listing = call, lambda: "/b", lambda b: {"ue/parts/x.bin": (3, "e"), "ue/parts/s.bin": (4, "e")}; keep = dict(LIMITS); LIMITS.update(full); r2_ue.fr.LIMITS.update(dict(full, **({k: None for k in OPEN} if "未定" in name else {}))); out = io.StringIO(); stop = None
+        class Room:      # 假的 R2 總量檢查：滿了就擋，沒滿就寫進假的 bucket
+            def need(s, items):
+                if "R2 滿了" in name: raise SystemExit("R2 會變成 43.70 GB，超過 10 GB，沒有傳")
+                s.ok = dict(items)
+            def put(s, full, d, ct, cc=""): assert s.ok[full] == len(d); shop[full.split("/", 1)[1]] = d
+        r2_ue.r2_room.Room = Room; r2_ue.call, r2_ue.base, r2_ue.listing = call, lambda: "/b", lambda b: {"ue/parts/x.bin": (3, "e"), "ue/parts/s.bin": (4, "e")}; keep = dict(LIMITS); LIMITS.update(full); r2_ue.fr.LIMITS.update(dict(full, **({k: None for k in OPEN} if "未定" in name else {}))); out = io.StringIO(); stop = None
         with contextlib.redirect_stdout(out):
             try: r2_ue.check(True, "空戰掉幀修好了" if "卻說修好" in name else "多了敵機" if "說了原因" in name else "", "" if "沒給協調者看" in name else "可以")
             except SystemExit as e: stop = str(e)
