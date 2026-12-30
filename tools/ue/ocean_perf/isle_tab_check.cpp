@@ -21,14 +21,14 @@ static Texture2D g_shore; static Texture3D g_isle; static SamplerState g_s;
 // 顯示卡的 11 位元浮點（6 位尾數）：Unreal 的 FFloat3Packed 直接截掉後面，這裡也截掉
 static float Pack(float v, int bits) { if (v <= 0) return 0; int e; const float m = std::frexp(v, &e); return std::ldexp(std::floor(m * (2 << bits)) / (2 << bits), e); }
 int main(int argc, char** argv) {
-  std::ifstream f(argc > 1 ? argv[1] : "", std::ios::binary); std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), {}); Heightfield hf; std::string err;
+  std::ifstream f(argc > 1 ? argv[1] : "", std::ios::binary); std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), {}); const int map = argc > 2 ? std::atoi(argv[2]) : 1, isle = argc > 3 ? std::atoi(argv[3]) : 0; Heightfield hf(map); std::string err;
   if (!hf.Load(b.data(), b.size(), &err)) { std::printf("讀不到島：%s\n", err.c_str()); return 2; }
-  const ShoreField F = BuildShoreField(hf, 0, 0, ShoreParams());
+  const ShoreField F = BuildShoreField(hf, isle, isle, ShoreParams());
   g_shore.n = F.n; g_shore.v.resize(size_t(F.n) * F.n); for (size_t i = 0; i < g_shore.v.size(); i++) g_shore.v[i] = float4(F.rgba[i * 4], F.rgba[i * 4 + 1], F.rgba[i * 4 + 2], F.rgba[i * 4 + 3]);
   AZR_ISLE_DISC = float4(float(F.discX), float(F.discY), float(F.discR), float(F.discH)); AZR_OC_SKIP = 1; const float4 Box(float(F.x0Cm), float(F.y0Cm), float(F.sizeCm), 1);
-  const int n = kIsleTabN, A = kIsleTabA; const auto t0 = std::chrono::steady_clock::now();
+  const int n = argc > 4 ? std::atoi(argv[4]) : IsleTileN(isle, kIsleTabN, IsleTabSizeM(F.discR), kIsleTabCellM, 8), A = kIsleTabA; const auto t0 = std::chrono::steady_clock::now();
   std::vector<float4> v(size_t(n) * n * A); std::vector<std::thread> th;
-  for (int k = 0; k < 4; k++) th.emplace_back([&, k] { std::vector<float> o(size_t(n) * n * 3); for (int a = k; a < A; a += 4) { BuildIsleTabDir(F, a, o.data()); for (int i = 0; i < n * n; i++) v[size_t(a) * n * n + i] = float4(Pack(o[i * 3], 6), Pack(o[i * 3 + 1], 6), Pack(o[i * 3 + 2], 5), 0); } });
+  for (int k = 0; k < 4; k++) th.emplace_back([&, k] { std::vector<float> o(size_t(n) * n * 3); for (int a = k; a < A; a += 4) { BuildIsleTabDir(F, a, o.data(), n); for (int i = 0; i < n * n; i++) v[size_t(a) * n * n + i] = float4(Pack(o[i * 3], 6), Pack(o[i * 3 + 1], 6), Pack(o[i * 3 + 2], 5), 0); } });
   for (auto& t : th) t.join();
   { Texture3D::Level L; L.nx = L.ny = n; L.nz = A; L.v = std::move(v); g_isle.pv->push_back(std::move(L)); }
   std::printf("烤表 %d×%d×%d：4 條執行緒 %.2f 秒；島半徑 %.0f m、最高 %.0f m\n", n, n, A, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), F.discR, F.discH);
