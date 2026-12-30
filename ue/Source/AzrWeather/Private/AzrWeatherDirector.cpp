@@ -1252,6 +1252,7 @@ void AAzrWeatherDirector::ApplySunDependent(bool bForce)
 		const double Lo = RealLook(A) ? 0.0 : 0.07, Hi = RealLook(A) ? 0.05 : 0.3;
 		const float T = F(FMath::Clamp((SinEl - Lo) / (Hi - Lo), 0.0, 1.0));
 		CloudShadowK = F(A[P::SunCloudShadowStrength]) * T * T * (3.f - 2.f * T);
+		if (bOldGrey) CloudShadowK *= 1.449f;      // 以前的陰雨天：雲再厚也留三成陽光（AzrSea_Through 的 .31）是照晴天、日落的雲縫量的；整片蓋滿的雷雨留著，島上會有一塊塊硬邊的山影。÷ .69 剛好扣到 0，跟當時一樣
 		if (bForce) LastCloudShadowOnSurface = -1.f;
 		UpdateSunCloudShadow();
 	}

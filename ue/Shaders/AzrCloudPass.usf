@@ -808,11 +808,14 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 	{
 		const float3 u = AzrVol_Uvw(q); const float a = VolV.SampleLevel(Smp, u, max(log2(pl / (2.0 * AZRV_VOX)), 0.0)).a, b = VolG1.SampleLevel(Smp, u, 0.0).b; kit = b * b;
 		// 細紋理：雲底、雲頂各一張平面圖（kit_look2d.py，存在這份天空用不到的 VolHi；已經是照眼睛看進去累積好的）。所以一條視線從頭到尾都讀「雲面往裡 35 m」那一點，每一步各讀各的會再抹一次，紋路被拉長（離線對當時的算式：相關 .51 → .61、對比 .63 → .82）
-		const float z = u.z * AZRV_H + AZRV_Z0, s0 = AzrVol_Dist(q, pl, P_VOL), sf = AzrP_FineP(q, s0, pl).x; const float3 oc = AzrOldC; const float3 qs = q + d * (clamp(35.0 - sf, -200.0, 200.0) / max(abs(d.z), z < 1215.0 ? 0.12 : 0.5));      // 雲塔的側面是直的，視線平著看也很快就進去
-		const float4 h = VolHi.SampleLevel(HiSmp, AzrVol_Uvw(qs).xy, max(log2(pl / AZRP_OLDPX), 2.5 * oc.z)); const float2 w = float2(1.0 - smoothstep(1170.0, 1260.0, z), saturate((350.0 - s0) / 200.0));
+		const float z = u.z * AZRV_H + AZRV_Z0, s0 = AzrVol_Dist(q, pl, P_VOL), sf = AzrP_FineP(q, s0, pl).x; const float3 oc = AzrOldC; const float2 w = float2((1.0 - smoothstep(1170.0, 1260.0, z)) * smoothstep(-0.08, 0.0, d.z), saturate((350.0 - s0) / 200.0));      // x＝看到的是雲底（從下往上看、又在交界以下）；從上往下看的一律用雲頂那張，不然雲海的凹處會混到雲底的顏色，一點一點
+		const float3 qs = q + d * (clamp(35.0 - sf, -200.0, 200.0) / max(abs(d.z), lerp(0.12, 0.5, oc.z)));      // 雲塔（oc.z）的側面是直的，視線平著看也很快就進去；平的雲海要照斜度走滿，不然每一點起步不同就讀到不同地方，變成細網點
+		// 斜著看時，畫面一點在雲面上是一條長的（遠處、貼著雲頂飛時長好幾百公尺）：沿著視線取四點平均，不然每一點讀到的紋路都不同，遠處的雲海會一粒一粒
+		const float fl = pl * min(1.0 / max(abs(d.z), 0.05), 12.0) * (1.0 - oc.z), hl = max(log2(max(pl, 0.25 * fl) / AZRP_OLDPX), 2.5 * oc.z); float4 h = 0.0;
+		[branch] if (fl > 2.0 * AZRP_OLDPX) { [unroll] for (int k = 0; k < 4; k++) h += 0.25 * VolHi.SampleLevel(HiSmp, AzrVol_Uvw(qs + float3(d.xy * (fl * (0.25 * float(k) - 0.375)), 0.0)).xy, hl); } else h = VolHi.SampleLevel(HiSmp, AzrVol_Uvw(qs).xy, hl);
 		float up = 1.0; [branch] if (w.x > 0.0) up = AzrP_OldUp(AzrVol_Q(q), pl);
 		// 天光的顏色照當時的算式量的（kit_render 跑 AzrKit_Media，雷雨 14:30）：雲底幾乎是灰的，1,170～1,260 m 以上（換成從高空看的那一套）偏藍
-		o.Sky = dot(KitSky, float3(0.2126, 0.7152, 0.0722)) * lerp(float3(0.958, 1.005, 1.077), float3(0.86, 1.013, 1.28), smoothstep(1170.0, 1260.0, z)) * (lerp(lerp(a * a, h.g * h.g, w.y), h.r * h.r * up, w.x) * AZRP_KITMAX / AZR_SL_ALBEDO) * oc.x; kit = min(kit * oc.y, 1.0); o.Alb = kit;
+		o.Sky = dot(KitSky, float3(0.2126, 0.7152, 0.0722)) * lerp(float3(0.958, 1.005, 1.077), float3(0.86, 1.013, 1.28), 1.0 - w.x) * (lerp(lerp(a * a, h.g * h.g, w.y), h.r * h.r * up, w.x) * AZRP_KITMAX / AZR_SL_ALBEDO) * oc.x; kit = min(kit * oc.y, 1.0); o.Alb = kit;
 	}
 	if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0) * kit; o.Sky += kit * AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc)); }
 	return o;
