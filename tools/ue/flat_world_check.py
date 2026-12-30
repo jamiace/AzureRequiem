@@ -3,7 +3,7 @@
   用法（repo 根目錄）：python3 tools/ue/flat_world_check.py        1～3 只要 python3；4 要 g++
   1. 找地球半徑、直徑的數字和以前的名稱（FarBend、KitRound…）。只有 ALLOW 列的行可以有，那些都只算天空顏色或引擎內建的球殼
   2. 找「距離平方除以很大的數再加到高度上」這種寫法（數字換個樣子寫也抓得到）
-  3. 材質的位移輸出：只有海浪和飛機的可動部位可以有；島、岩石、樹不准有
+  3. 材質的位移輸出：只有海浪和飛機的可動部位可以有；島、岩石、樹不准有。第三關打壞的建築、橋段往下倒也可以，但只能經過 AzrS3_Fall、AzrS3_CableFall（stage3_wpo 逐條查：沒打壞一律 0、不准用鏡頭）
   4. 真的把海面著色器編起來（沒有 g++ 的電腦不能算過：要看 sea_flat.ok 記的是不是同一份海面）：10～1,000 km、海平面～30,000 ft，沒有浪的海一定剛好在 0
   5. 天空怎麼接：0 度剛好是大氣的海平線、越高越高不回頭、頭頂不動、夜空底光兩處相同
   先跑一次自我測試：故意塞進幾種彎曲的寫法，抓不到就算失敗
@@ -40,7 +40,7 @@ ALLOW = {      # 檔案 → [(行裡要有的字, 為什麼可以)]
     "tools/ue/weather_params_test.cpp": [("", "只測引擎雲層的球殼餘裕")],
     "tools/ue/cloud_parity_test.cpp": [("", "只測引擎雲層的球殼與網頁大氣的顏色")],
 }
-WPO = {"build_ground_content.py": "海浪", "build_f14.py": "飛機的可動部位", "build_island_real.py": "轉向鏡頭的樹圖片"}
+WPO = {"build_ground_content.py": "海浪", "build_f14.py": "飛機的可動部位", "build_island_real.py": "轉向鏡頭的樹圖片", "build_stage3.py": "打壞的建築和橋段"}
 FAILS = []
 
 
@@ -71,6 +71,51 @@ def scan(p, text):
         k = "以前的名稱" if NAME.search(l) else "地球半徑的數字" if NUM.search(l) else "平方項加到高度" if SQ.search(l) else ""
         if k and not (k != "以前的名稱" and any(a in l for a, _ in ALLOW.get(p, []))): out.append((n, k, l.strip()[:140]))
     return out
+
+
+S3_CAM = re.compile(r"[Cc]am|View|Depth|[Dd]ist|\blength\b|\bParameters\b|Eye|Screen|Primitive|Object")      # 鏡頭位置，直接或間接（距離、相對座標、深度）
+S3_GET = r"AzrS3_(?:Region)?State\(State, [^()?;]+\)\.x"
+S3_CALL = r"AzrS3_(?:Cable)?Fall\((?:K|" + S3_GET + r"), [^()?;]+\)"
+S3_CODE = re.compile(r"(?:float I = [\w .+-]+; |float K = " + S3_GET + r"; )?return (?:D\.x < -0\.5 \? " + S3_CALL + " : )?" + S3_CALL + ";")
+
+
+def stage3_wpo(py, ush):
+    """第三關打壞的東西往下倒：回傳不對的地方"""
+    bad = []
+    for l in py.split("\n"):
+        if "WORLD_POSITION_OFFSET" not in l: continue
+        m = re.search(r'g\.prop\(g\.custom\("[^"]*", "([^"]*)", \[(.*)\], F3, include=S3\), MP\.MP_WORLD_POSITION_OFFSET\)\s*$', l)
+        if not m or l.count("WORLD_POSITION_OFFSET") != 1: bad.append("位移要寫成一行 g.prop(g.custom(…), MP.MP_WORLD_POSITION_OFFSET)"); continue
+        if not S3_CODE.fullmatch(m[1]): bad.append("位移只能是 AzrS3_Fall、AzrS3_CableFall，倒幾成只能來自狀態貼圖：" + m[1][:90])
+        if S3_CAM.search(m[1] + m[2]) or not re.search(r'\("W", wp\(g\)\)', m[2]): bad.append("位移的輸入不准用鏡頭，W 要是世界位置：" + m[2][:90])
+    if "WORLD_POSITION_OFFSET" in py and not re.search(r"wp = lambda g: g\.node\(U\.MaterialExpressionWorldPosition, -?\d+\)\n", py): bad.append("wp 要是單純的世界位置")
+    if re.search(r"CAMERA_RELATIVE|world_position_shader_offset", py): bad.append("世界位置改成鏡頭相對座標")
+    for f in ("AzrS3_Fall", "AzrS3_CableFall", "AzrS3_State", "AzrS3_RegionState", "AzrS3_Web", "AzrS3_Mod"):
+        ds = list(re.finditer(r"^\w+ " + f + r"\(([^)]*)\)\s*\{", ush, re.M))
+        if not ds: bad.append("找不到 " + f); continue
+        for d in ds:
+            k, q = d.end(), 1
+            while q and k < len(ush): q += {"{": 1, "}": -1}.get(ush[k], 0); k += 1
+            body = ush[d.end():k - 1]
+            if f.endswith("Fall") and not re.match(r"\s*if \(K <= 0\.0\) return 0\.0;", body): bad.append(f + " 沒打壞（K＝0）時第一句就要回傳 0")
+            if S3_CAM.search(d[1] + body): bad.append(f + " 用了鏡頭：" + S3_CAM.search(d[1] + body)[0])
+            if f.endswith("Fall"):
+                other = set(re.findall(r"\b(\w+)\(", body)) - {"if", "float2", "float3", "max", "min", "sin", "cos", "AzrS3_Web"}
+                if other: bad.append(f + " 叫了別的函式：" + "、".join(sorted(other)))
+    return bad
+
+
+def stage3_selftest():
+    """好的例子要過，壞的一個都不能漏"""
+    ush = "float AzrS3_Mod(float x, float y) { return x - y * floor(x / y); }\nfloat3 AzrS3_Web(float3 WCm) { return WCm * 0.01; }\nfloat2 AzrS3_State(Texture2D T, float Index) { return T.Load(int3(0, 0, 0)).rg; }\nfloat2 AzrS3_RegionState(Texture2D T, float R) { return AzrS3_State(T, R); }\nfloat3 AzrS3_Fall(float K, float H, float Seed, float3 WCm)\n{\n\tif (K <= 0.0) return 0.0;\n\tfloat3 W = AzrS3_Web(WCm);\n\treturn float3(0, 0, -H * K);\n}\nfloat3 AzrS3_CableFall(float K, float H, float3 WCm) { if (K <= 0.0) return 0.0; return float3(0, 0, -H * K); }\n"
+    py = 'wp = lambda g: g.node(U.MaterialExpressionWorldPosition, -1800)\n        g.prop(g.custom("倒塌", "float K = AzrS3_RegionState(State, D.x).x; return D.x < -0.5 ? AzrS3_CableFall(K, D.y, W) : AzrS3_Fall(K, D.y, D.x, W);", [("D", uv(g, 2)), ("W", wp(g))], F3, include=S3), MP.MP_WORLD_POSITION_OFFSET)\n'
+    fall, k0 = "return float3(0, 0, -H * K);\n}", "if (K <= 0.0) return 0.0;\n\t"
+    bad = [("第三個函式接位移", py.replace("AzrS3_Fall(K", "AzrS3_Sink(K"), ush), ("K＝0 不回傳 0", py, ush.replace(k0, "")), ("K＝0 回傳別的", py, ush.replace(k0, "if (K <= 0.0) return 0.01;\n\t")),
+           ("函式裡用鏡頭位置", py, ush.replace(fall, "return float3(0, 0, -H * K * (WCm.x - ResolvedView.WorldCameraOrigin.x));\n}")), ("函式裡用鏡頭距離", py, ush.replace(fall, "float CamDist = 1.0; return float3(0, 0, -CamDist * K);\n}")),
+           ("函式裡用鏡頭相對座標", py, ush.replace(fall, "return float3(0, 0, -length(W) * K);\n}")), ("材質把鏡頭接進來", py.replace('("W", wp(g))', '("W", wp(g)), ("C", g.node(U.MaterialExpressionCameraPositionWS, -1800))'), ush),
+           ("世界位置換成鏡頭相對", py + "WPT_CAMERA_RELATIVE_NO_OFFSETS", ush), ("倒幾成不是讀狀態貼圖", py.replace("AzrS3_RegionState(State, D.x).x", "D.y * 0.01"), ush), ("後面再加一項", py.replace("D.x, W);", "D.x, W) + W * 1e-6;"), ush)]
+    miss = [n for n, a, b in bad if not stage3_wpo(a, b)]
+    check(not miss and not stage3_wpo(py, ush), "第三關往下倒：%d 個壞例子都擋得下來、好的會過%s" % (len(bad), "；漏掉：" + "、".join(miss) if miss else "；好的也被擋" if stage3_wpo(py, ush) else ""))
 
 
 def selftest():
@@ -104,7 +149,7 @@ def words():
 
 def materials():
     print("== 3：材質的位移輸出")
-    bad = []
+    bad = ["ue/Scripts/build_stage3.py " + x for x in stage3_wpo(read("ue/Scripts/build_stage3.py"), read("ue/Shaders/AzrStage3.ush"))]
     for p in files():
         if not p.startswith("ue/Scripts/"): continue
         t = read(p); f = os.path.basename(p)
@@ -165,6 +210,6 @@ def sky():
     check("AzrFlatSky_Dir(" in p and "AzrFlatSky_Veil(" in p and "AzrFlatSky_Dir(" in w and "AzrFlatSky_Dir(" in m and "AzrFlatSky_Veil(" in m, "雲、天空球、手機版都用同一份抬法和遠霧")
 
 
-selftest(); words(); materials(); sea(); sky()
+selftest(); stage3_selftest(); words(); materials(); sea(); sky()
 print("== 世界是平的：%s" % ("全部通過" if not FAILS else "失敗 %d 項" % len(FAILS)))
 sys.exit(1 if FAILS else 0)

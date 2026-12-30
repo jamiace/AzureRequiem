@@ -5,6 +5,7 @@
 
 #include "AzrBoom.h"
 #include "AzrIslandActor.h"
+#include "AzrStage3Actor.h"
 #include "AzrJetBridge.h"
 #include "AzrPrewarm.h"
 #include "AzrTakeoffFile.h"
@@ -128,7 +129,9 @@ bool AAzrJetPawn::MissionSky()
 bool AAzrJetPawn::MissionIsland()
 {
 	const int32 Map = Fight != EAzrFight::Battle ? 1 : Combat.Plan.Mission.StartsWith(TEXT("D02")) ? 2 : Combat.Plan.Mission.StartsWith(TEXT("D03")) ? 3 : 1; AAzrIslandActor* A = AAzrIslandActor::Find(GetWorld()); if (!A || A->CurrentMap() == Map) return false;
-	const bool bOk = A->UseMap(Map); UE_LOG(LogTemp, Display, TEXT("換成第 %d 關的島：%s"), Map, bOk ? TEXT("好了") : TEXT("失敗")); return true;
+	const bool bOk = A->UseMap(Map); UE_LOG(LogTemp, Display, TEXT("換成第 %d 關的島：%s"), Map, bOk ? TEXT("好了") : TEXT("失敗"));
+	if (Map == 3) AAzrStage3Actor::Open(GetWorld()); else if (AAzrStage3Actor* S3 = AAzrStage3Actor::Find(GetWorld())) S3->Destroy();      // 離開第三關就整張收掉，不佔記憶體
+	return true;
 }
 
 void AAzrJetPawn::StartSortie(const FAzrSortie& S) { UE_LOG(LogTemp, Display, TEXT("出擊：%s，難度 %s，兵裝 %s、%s、%s"), *S.Mission, *S.Difficulty, *Settings.arms[0], *Settings.arms[1], *Settings.arms[2]); Combat.Plan = S; Fight = S.Free() ? EAzrFight::Free : EAzrFight::Battle; Away.Reset(); Launch(); }
@@ -149,6 +152,7 @@ void AAzrJetPawn::ShowTakeoffNotes()
 
 void AAzrJetPawn::EndPlay(const EEndPlayReason::Type Reason)
 {
+	Feel.Close();
 	if (HudView.IsValid()) if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->RemoveViewportWidgetContent(HudView.ToSharedRef());
 	if (UGameViewportClient* V = GetWorld()->GetGameViewport()) { V->bDisableWorldRendering = false; if (Menu.IsValid()) V->RemoveViewportWidgetContent(Menu.ToSharedRef()); }
 	Menu.Reset(); HudView.Reset(); Devices.Reset();      // 停掉震動、扳機回到原位
@@ -158,6 +162,7 @@ void AAzrJetPawn::EndPlay(const EEndPlayReason::Type Reason)
 
 double AAzrJetPawn::GroundAt(double NorthM, double EastM) const
 {
+	if (Combat.InStage3()) return Combat.Land3(NorthM, EastM);
 	if (!Island.IsValid()) Island = AAzrIslandActor::Find(GetWorld());      // 島沒有碰撞面，射線永遠打不到：直接讀畫出來的地表高度
 	return Island.IsValid() ? Island->LandHeightM(NorthM, EastM) : 0.0;
 }
@@ -166,7 +171,7 @@ double AAzrJetPawn::GroundAt(double NorthM, double EastM) const
 bool AAzrJetPawn::HitGround(double Dt)
 {
 	BumpCd = FMath::Max(0.0, BumpCd - Dt);
-	const double Ground = GroundAt(-Air.pos.z, Air.pos.x); if (Air.pos.y > Ground + 2) return false;
+	double Ground = GroundAt(-Air.pos.z, Air.pos.x); if (Combat.InStage3() && Combat.HitStage3(Air, Dt, Ground)) { Chase.AddShake(1.7); if (Sound) Sound->Bump(); return false; } if (Air.pos.y > Ground + 2) return false;
 	if (BumpCd <= 0)
 	{
 		const azrw::fx::P3 At{-Air.pos.z, Air.pos.x, Air.pos.y};
@@ -667,11 +672,11 @@ void AAzrJetPawn::DrawFlightHud(const azr::AircraftState& Now, const azr::Camera
 {
 	UGameViewportClient* V = GetWorld()->GetGameViewport(); if (!V) return;
 	if (!HudView.IsValid()) V->AddViewportWidgetContent(SAssignNew(HudView, SAzrFlightHud), 4);      // 在左上角的 FPS 和裝置文字下面
-	bPullUp = bReady && !bPaused && DeadFor < 0 && azr::GroundDanger(Now.pos, Now.vel, 30.48, [this](double X, double Z) { return GroundAt(-Z, X); });      // 100 ft，網頁版 src/data/common.ts 的 pullUpAlt
+	bPullUp = bReady && !bPaused && DeadFor < 0 && (Combat.InStage3() ? Combat.PullUp(Now) : azr::GroundDanger(Now.pos, Now.vel, 30.48, [this](double X, double Z) { return GroundAt(-Z, X); }));      // 100 ft，網頁版 src/data/common.ts 的 pullUpAlt
 	HudView->bWarm = !bReady; if (FAzrCombat::FResupply Rs; Menu.IsValid() && !bPaused && !bTitle && Combat.TakeResupply(Rs)) OpenSupply(Rs); if (!bPaused) Combat.Feel(Dt, bReady && DeadFor < 0); HudView->Danger = Combat.Danger(); HudView->Flash = Combat.Blink(); HudView->Hit = Combat.BeamRed(); HudView->Bleach = Combat.NukeWhite();
 	if (!bReady || (DeadFor >= 0 && !Combat.InBattle())) { HudView->List.Clear(); return; }      // 墜毀後不顯示速度、高度、機頭（同網頁版）；空戰還有無線電和 MISSION FAILED
 	azr::HudView W; W.pos = C.pos; W.quat = C.quat; W.fovDeg = VerticalFovDeg; W.nose = Chase.noseView; W.look = Chase.LookAmount(); W.h = 1080; W.w = LastView.Y > 0 ? 1080.0 * LastView.X / LastView.Y : 1920;
-	azr::HudPlane P; P.throttle = LastInput.throttle; P.brake = LastInput.brake; P.highG = LastInput.highG; P.warns = Combat.Warnings();
+	azr::HudPlane P; P.throttle = LastInput.throttle; P.brake = LastInput.brake; P.highG = LastInput.highG; P.warns = Combat.Warnings(); Combat.Gauge(P.speedOff, P.altOff);
 	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { static const TCHAR* const Sky[] = {TEXT("晴"), TEXT("多雲"), TEXT("陰"), TEXT("雨"), TEXT("雷雨"), TEXT("霧"), TEXT("超級好天氣")}; const int32 Wx = FMath::Clamp(WeatherNow(*Dir), 0, 6); Combat.Env(Wx == 0 && Dir->CurrentSky() == 0 && TakeoffDone.sky == azrw::TakeoffSky::Sea ? TEXT("雲海") : Sky[Wx], Dir->Applied()[azrw::P::TimeHour]); }      // 名稱同選單 SAzrMenu；起飛設定檔指定雲海就寫雲海
 	if (DeadFor >= 0) HudView->List.Clear(); else Hud.Build(HudView->List, Now, W, P, bPullUp, Dt, FPlatformTime::Seconds());
 	Combat.DrawHud(HudView->List, Now, W, Dt); if (!bHud) HudView->List.Clear();      // 藏起來也要算：機砲往準星指的地方打
@@ -698,16 +703,19 @@ void AAzrJetPawn::SkipAhead()
 	if (Boom) Boom->Sim.Clear(); UE_LOG(LogTemp, Display, TEXT("空戰測試：先走了 %.1f 秒（亂數 %d）。%s"), T, Seed, *Combat.Report());
 }
 
-/** -AzrFeelLog=檔案：每格記一行，從手把原始值、飛行計算到畫面上的機身和鏡頭。tools/ue/export-replay.ts 拿同一串原始值跑網頁版來比 */
+/** 每格記一筆，從手把原始值、飛行計算到畫面上的機身和鏡頭（AzrFeelLog.h）；導演覺得手感不對時，拿他真的操作去跑網頁版比 */
 void AAzrJetPawn::FeelLog(double Real, double Dt, const azrw::plane::PlaneState& S, const azr::CameraOut& C)
 {
-	static const FString File = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrFeelLog="), V); return V; }(); if (File.IsEmpty() || !bReady || bPaused || DeadFor >= 0) return;
-	static FString Buf = TEXT("real,dt,lx,ly,l2,r2,l1,r1,inPitch,inRoll,inThr,inBrk,highG,px,py,pz,qx,qy,qz,qw,speed,pitchRate,rollRate,g,visPitch,acc,fx,fy,fz,ux,uy,uz,cx,cy,cz,cqx,cqy,cqz,cqw,fov,steps,ms\n"); static int32 Rows = 0;
-	const azr::Q4 &Q = Air.quat, &K = C.quat; const azr::V3 F = azrjet::W(S.fwd), U = azrjet::W(S.up);
-	Buf += FString::Printf(TEXT("%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%d,%d,%.6f,%.6f,%.6f,%.6f,%d,"), Real, Dt, PadNow.roll, PadNow.pitch, PadNow.brake, PadNow.throttle, int32(PadNow.l1), int32(PadNow.r1), LastInput.pitch, LastInput.roll, LastInput.throttle, LastInput.brake, int32(LastInput.highG));
-	Buf += FString::Printf(TEXT("%.4f,%.4f,%.4f,%.8f,%.8f,%.8f,%.8f,%.5f,%.6f,%.6f,%.5f,%.6f,%.6f,"), Air.pos.x, Air.pos.y, Air.pos.z, Q.x, Q.y, Q.z, Q.w, Air.speed, Air.pitchRate, Air.rollRate, Air.g, Air.visPitch, Acc);
-	Buf += FString::Printf(TEXT("%.7f,%.7f,%.7f,%.7f,%.7f,%.7f,%.4f,%.4f,%.4f,%.8f,%.8f,%.8f,%.8f,%.5f,%d,%.3f\n"), F.x, F.y, F.z, U.x, U.y, U.z, C.pos.x, C.pos.y, C.pos.z, K.x, K.y, K.z, K.w, C.fovDeg, StepsRun, StepsMs);
-	if (++Rows % 60 == 0) { FFileHelper::SaveStringToFile(Buf, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append); Buf.Reset(); }
+	if (!FAzrFeelLog::On() || !bReady || bPaused || bTitle || DeadFor >= 0) return;
+	static const double T0 = FPlatformTime::Seconds(); const azr::Q4 &Q = Air.quat, &K = C.quat; const azr::V3 F = azrjet::W(S.fwd), U = azrjet::W(S.up); const azr::RawFlightInput& I = Raw; const azr::StickOut& P = PadNow;
+	int32 Keys = 0, Bit = 1; for (const bool b : {I.kPitchUp, I.kPitchDown, I.kRollL, I.kRollR, I.kThrottle, I.kBrake, I.kYawL, I.kYawR, I.kHighG, I.kAutoLevel}) { if (b) Keys |= Bit; Bit <<= 1; }
+	const int32 Mode = int32(Fight) | (Chase.noseView ? 16 : 0) | (Combat.Auto() ? 32 : 0) | (Combat.Tumbling() ? 64 : 0) | (Combat.InCine() ? 128 : 0) | (Combat.Tracking() ? 256 : 0);      // 哪種玩法＋機鼻視角、代飛、被震波掀翻、演出中、鏡頭盯著目標
+	const double V[] = {FPlatformTime::Seconds() - T0, Real, Dt, P.roll, P.pitch, P.brake, P.throttle, double(P.l1), double(P.r1), double(Keys), double(Mode), LastInput.pitch, LastInput.roll, LastInput.yaw, LastInput.throttle, LastInput.brake, double(LastInput.highG),
+		Air.pos.x, Air.pos.y, Air.pos.z, Q.x, Q.y, Q.z, Q.w, Air.vel.x, Air.vel.y, Air.vel.z, Air.speed, Air.pitchRate, Air.rollRate, Air.g, Air.visPitch, Air.hgGain, Air.pathRate, Air.throttle, Air.abVis, Acc,
+		F.x, F.y, F.z, U.x, U.y, U.z, C.pos.x, C.pos.y, C.pos.z, K.x, K.y, K.z, K.w, C.fovDeg, double(StepsRun), StepsMs};
+	constexpr int32 N = UE_ARRAY_COUNT(V); float Out[N]; for (int32 A = 0; A < N; A++) Out[A] = float(V[A]);
+	Feel.Row(Out, TEXT("t,real,dt,lx,ly,l2,r2,l1,r1,keys,mode,inPitch,inRoll,inYaw,inThr,inBrk,highG,px,py,pz,qx,qy,qz,qw,vx,vy,vz,speed,pitchRate,rollRate,g,visPitch,hgGain,pathRate,throttle,abVis,acc,fx,fy,fz,ux,uy,uz,cx,cy,cz,cqx,cqy,cqz,cqw,fov,steps,ms"),
+		[this] { const azr::InputSettings& O = Input.settings; FString Pads; for (const azr::StickState& D : Sticks) Pads += FString(UTF8_TO_TCHAR(D.name.c_str())) + TEXT("; "); return FString::Printf(TEXT("%s | %s | 反轉 %d 靈敏度 %.3f 死區 %.3f 扳機 %.3f 後燃器 %.3f 急轉 %.3f | %s"), *FDateTime::Now().ToString(), UTF8_TO_TCHAR(Def.id.c_str()), int32(O.invertPitch), O.sensitivity, O.deadzone, O.triggerThreshold, O.abThreshold, O.hgTrigger, *Pads); });
 }
 
 void AAzrJetPawn::Tick(float DeltaSeconds)
@@ -757,6 +765,9 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	static const float TestFov = [] { float V = 30.f; FParse::Value(FCommandLine::Get(), TEXT("AzrTestFov="), V); return V; }();
 	static TAutoConsoleVariable<FString> CVarAnzuEye(TEXT("azr.AnzuEye"), TEXT(""), TEXT("測試用：鏡頭掛在 ANZU 旁邊，前,右,上（公尺）"));
 	const FVector AnzuEye = [] { TArray<FString> W; CVarAnzuEye.GetValueOnGameThread().ParseIntoArray(W, TEXT(",")); return W.Num() > 2 ? FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2])) : FVector(0); }();
+	static const FVector HasturEye = [] { FString V; FVector A(0); if (FParse::Value(FCommandLine::Get(), TEXT("AzrHasturEye="), V, false)) { TArray<FString> W; V.ParseIntoArray(W, TEXT(",")); if (W.Num() > 2) A = FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2])); } return A; }();
+	FVector HasturAt, HasturFwd; const bool bHasturEye = bReady && !HasturEye.IsZero() && Combat.HasturDrawn(HasturAt, HasturFwd);      // 測試用：鏡頭掛在 Hastur 旁邊（前、右、上，公尺）
+	if (bHasturEye) { const FVector Eye = HasturAt + FRotator(0, HasturFwd.Rotation().Yaw, 0).RotateVector(HasturEye); P = {Eye.X, Eye.Y, Eye.Z}; R = (HasturAt - Eye).Rotation(); const FVector Fe = R.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1}; }
 	const auto* Boss = Combat.Boss(); const bool bAnzuEye = bReady && Boss && !AnzuEye.IsZero();      // 測試用：鏡頭掛在 ANZU 旁邊（前、右、上，公尺），只跟它的航向
 	if (bAnzuEye) { const FVector At(-Boss->pos.z, Boss->pos.x, Boss->pos.y); const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(Boss->fwd.x, -Boss->fwd.z)); FVector Eye = At + FRotator(0, Yaw, 0).RotateVector(AnzuEye); Eye.Z = FMath::Max(Eye.Z, 40.0); P = {Eye.X, Eye.Y, Eye.Z}; R = (At - Eye).Rotation(); const FVector Fe = R.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1}; }
 	if (bTestEye && bReady)      // 測試用（-AzrTestEye）：鏡頭停在引爆那一刻的位置、對著爆心，飛機照飛但不畫；核爆每一版從同一個地方比
@@ -767,7 +778,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	}
 	bool bLook = false; if (FVector Te; bReady) if (FRotator Tr; Combat.TestLook(Te, Tr)) { bLook = true; P = {Te.X, Te.Y, Te.Z}; R = Tr; const FVector Fe = Tr.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; const FVector Ue = FRotationMatrix(Tr).GetScaledAxis(EAxis::Z); U = {Ue.X, Ue.Y, Ue.Z}; }      // 測試用（azr.TestGround）
 	static bool bLooked = false; if (bLook != bLooked) { bLooked = bLook; bHud = !bLook; if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame(); }
-	VerticalFovDeg = bTestEye || bAnzuEye || bLook ? TestFov : float(C.fovDeg);      // 導演 12-29：「直向30度，橫向照著換算」。加速、後燃器、High-G 時變寬，幅度照 30/62 縮小
+	VerticalFovDeg = bTestEye || bAnzuEye || bHasturEye || bLook ? TestFov : float(C.fovDeg);      // 導演 12-29：「直向30度，橫向照著換算」。加速、後燃器、High-G 時變寬，幅度照 30/62 縮小
 	Now.vel = Air.vel; Now.right = azr::V3(Now.fwd.y * Now.up.z - Now.fwd.z * Now.up.y, Now.fwd.z * Now.up.x - Now.fwd.x * Now.up.z, Now.fwd.x * Now.up.y - Now.fwd.y * Now.up.x); DrawFlightHud(Now, C, bHold ? 0.0 : Dt);
 	Combat.Hear(!bHold && DeadFor < 0); if (Sound) Sound->Fly(Air, Def, !bHold, bPullUp);
 	RollDeg = R.Roll; Teleport(P.x, P.y, P.z, R.Yaw, R.Pitch); FeelLog(DeltaSeconds, Dt, S, C);
