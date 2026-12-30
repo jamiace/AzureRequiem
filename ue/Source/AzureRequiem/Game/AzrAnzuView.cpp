@@ -368,7 +368,7 @@ void FAzrAnzuView::Draw(Sim& Sim, double Back, double Dt, const FVector& EyeM, d
 			for (int32 I = 0; I < Wk.Num(); I++) { if (I) { Wk[I].Age = Wk[I - 1].Age + FVector2D::Distance(Wk[I].At, Wk[I - 1].At); if (Wk[I].Age > kWakeLen) Wk.SetNum(I + 1); } Wk[I].Z = kWakeY + (Tip.Z - kWakeY) * FMath::Exp(-Wk[I].Age / 2500); bAny |= Wk[I].K > .01; }
 			if (!bAny) Wk.Reset();
 		}
-		if (bNear) Trail(Sim, Dt); if (S.sinking) Sinking(Sim, Dt); if (S.sinking && CVarWater->GetInt() != 0) Boom->Sim.flashI = FMath::Min(Boom->Sim.flashI, 2.5e5); Boom->Sim.sparkK = S.sinking && CVarWater->GetInt() != 0 ? .12 : 1; Spots(Sim, Dt); Engines(Sim, Dt); Beam(Sim);
+		if (bNear) Trail(Sim, Dt); if (S.sinking) Sinking(Sim, Dt); if (S.sinking && CVarWater->GetInt() != 0) { Boom->Sim.flashI = FMath::Min(Boom->Sim.flashI, 2.5e5); Boom->Sim.flashS = FMath::Min(Boom->Sim.flashS, .2); } Boom->Sim.sparkK = S.sinking && CVarWater->GetInt() != 0 ? .12 : 1; Spots(Sim, Dt); Engines(Sim, Dt); Beam(Sim);
 		for (int32 I = Bits.Num() - 1; I >= 0; I--)
 		{
 			FBit& B = Bits[I]; if ((B.T += Dt) >= B.Life) { Bits.RemoveAt(I); continue; } const double K = FMath::Exp(-1.2 * Dt); B.V.X *= K; B.V.Y *= K; B.V.Z = B.V.Z * K + (-5 - B.S * .5) * (1 - K); B.P += B.V * Dt; B.R += FRotator(B.Spin.X, B.Spin.Z, B.Spin.Y) * Dt;
