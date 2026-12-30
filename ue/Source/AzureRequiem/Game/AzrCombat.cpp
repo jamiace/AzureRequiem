@@ -252,7 +252,8 @@ double FAzrCombat::Slow(double Real) { const double T = HitStop; HitStop = FMath
 TSharedPtr<const azr::sim::Recorder> FAzrCombat::Debrief(FAzrDebrief& O)
 {
 	if (!Sim) return nullptr; const azr::sim::Sim& S = *Sim; const Aircraft& Me = *S.player; O.bWin = Won(); O.Score = S.score; O.Time = S.resultTime; O.MslFired = Me.stats.mslFired; O.MslHits = Me.stats.mslHits; O.GunFired = Me.stats.gunFired; O.GunHits = Me.stats.gunHits; O.Damage = Me.damagePct();
-	const std::string Name = !S.story.story() ? std::string() : S.story.m3 ? std::string("D03 DEFENSE OF THE ESTUARY") : S.story.s2 ? std::string("D02 CLOUD LEVIATHAN") : S.story.d1 ? S.story.d1->missionName() : std::string();      // 同網頁版各關導演的 S.name O.Mission = Name.empty() ? FString(TEXT("FREE MISSION")) : FString(TEXT("MISSION ")) + UTF8_TO_TCHAR(Name.c_str());
+	const std::string Name = !S.story.story() ? std::string() : S.story.m3 ? std::string("D03 DEFENSE OF THE ESTUARY") : S.story.s2 ? std::string("D02 CLOUD LEVIATHAN") : S.story.d1 ? S.story.d1->missionName() : std::string();      // 同網頁版各關導演的 S.name
+	O.Mission = Name.empty() ? FString(TEXT("FREE MISSION")) : FString(TEXT("MISSION ")) + UTF8_TO_TCHAR(Name.c_str());
 	for (const Aircraft* W : Sim->wingmen()) O.Wing.Add({UTF8_TO_TCHAR(W->callsign.c_str()), UTF8_TO_TCHAR(W->pilot.c_str()), W->alive, int32(W->stats.kills)});
 	if (O.bWin)      // 評價：玩家擊墜的比例 60%、完成時間 40%（7 分鐘內滿分、15 分鐘以上 0），受損超過一半扣一級（Debrief.ts buildResults）
 	{
