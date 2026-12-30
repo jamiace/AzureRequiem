@@ -165,19 +165,20 @@ float AzrPl_Wake(float3 Ro, float3 Rd, float Tmax, float Px, AzrPlasma S AZRPL_A
 {
 	// 四縷，每一縷是一條彎的線：直接算視線離它最近幾公尺，不沿視線取樣，所以沒有顆粒
 	float sum = 0.0; const float far_ = min(Px, 1.6);
+	const float slant = sqrt(max(1.0 - Rd.x * Rd.x, 0.0)), pq = Px / max(slant, 0.06), lx = 1.0 / (1.0 + pq * 2.0), soft = saturate((pq - 0.3) / 1.3) * 0.65;      // 一個像素跨過尾跡幾公尺：越遠、越順著尾跡看就越多，紋路跟著放大、變柔，不然縮成幾個像素一格的碎點
 	for (int i = 0; i < 4; i++)
 	{
-		const bool tip = i > 1; const float side = frac(float(i) * 0.5) > 0.25 ? 1.0 : -1.0; float s0 = 0.0, best = 0.0, at = 0.0, slant = 1.0; float3 a = AzrPl_Strand(0.0, side, tip, S);
+		const bool tip = i > 1; const float side = frac(float(i) * 0.5) > 0.25 ? 1.0 : -1.0; float s0 = 0.0, best = 0.0, at = 0.0; float3 a = AzrPl_Strand(0.0, side, tip, S);
 		for (int j = 1; j < 9; j++)
 		{
-			const float s1 = AZRPL_LEN * float(j * j) / 64.0; const float3 b = AzrPl_Strand(s1, side, tip, S), u = b - a; const float2 k = AzrPl_Seg(Ro, Rd, Tmax, a, b); const float s = lerp(s0, s1, k.y), r = tip ? 0.45 + 0.010 * s + Px * 1.3 : 0.95 + 0.021 * s + Px * 2.5;
-			const float e = exp(-k.x * k.x / (r * r)) * (tip ? 0.75 * exp(-s / 100.0) : exp(-s / 190.0)); if (e > best) { best = e; at = s; const float c = dot(u, Rd); slant = sqrt(max(1.0 - c * c / dot(u, u), 0.0)); }
+			const float s1 = AZRPL_LEN * float(j * j) / 64.0; const float3 b = AzrPl_Strand(s1, side, tip, S); const float2 k = AzrPl_Seg(Ro, Rd, Tmax, a, b); const float s = lerp(s0, s1, k.y), r = tip ? 0.45 + 0.010 * s + Px * 1.3 : 0.95 + 0.021 * s + Px * 2.5;
+			const float e = exp(-k.x * k.x / (r * r)) * (tip ? 0.75 * exp(-s / 100.0) : exp(-s / 190.0)) * smoothstep(AZRPL_LEN, AZRPL_LEN * 0.6, s) * smoothstep(0.0, 10.0, -5.0 - s - S.Front); if (e > best) { best = e; at = s; }      // 淡出要先乘再比，不然順著尾跡看，末端會有一道硬邊
 			a = b; s0 = s1;
 		}
 		if (best < 0.004) continue;
-		const float3 c = AzrPl_Strand(at, side, tip, S), p = Ro + Rd * clamp(dot(c - Ro, Rd), 0.0, Tmax), q = p - c; const float w = 1.0 / (1.0 + at * 0.012 + Px * 1.5);      // 絲跟著尾跡一起變粗
-		const float2 n = AZRPL_NOI(float3((p.x + S.T * 60.0) / 90.0, q.y * w / 6.0 + float(i) * 0.27, q.z * w / 6.0)), v = AZRPL_NOI(float3((p.x + S.T * 85.0) / 60.0, q.y * w / 3.2 + float(i) * 0.41, q.z * w / 3.2 + 0.4));
-		sum += best * (0.35 + 1.0 * n.y) * (0.25 + 1.9 * smoothstep(0.34, 0.72, v.y)) * smoothstep(AZRPL_LEN, AZRPL_LEN * 0.6, at) * smoothstep(0.0, 10.0, c.x - S.Front) * 1.77 / max(slant, 0.35);
+		const float3 c = AzrPl_Strand(at, side, tip, S), p = Ro + Rd * clamp(dot(c - Ro, Rd), 0.0, Tmax), q = p - c; const float w = 1.0 / (1.0 + at * 0.012 + Px * 2.5);      // 絲跟著尾跡一起變粗
+		const float2 n = AZRPL_NOI(float3((p.x + S.T * 60.0) * lx / 90.0, q.y * w / 6.0 + float(i) * 0.27, q.z * w / 6.0)), v = AZRPL_NOI(float3((p.x + S.T * 85.0) * lx / 60.0, q.y * w / 3.2 + float(i) * 0.41, q.z * w / 3.2 + 0.4));
+		sum += best * (0.35 + 1.0 * n.y) * lerp(0.25 + 1.9 * smoothstep(0.34, 0.72, v.y), 1.1, soft) * 1.77 / max(slant, 0.35);
 	}
 	sum *= 0.9 * (1.0 + 1.6 * far_); const float cap = 3.3 + 0.9 * far_; return cap * (1.0 - exp(-sum / cap));      // 越遠越細，加濃才跟近看一樣搶眼
 }
