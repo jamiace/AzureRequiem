@@ -208,8 +208,9 @@ void FAzrAnzuView::Beam(Sim& Sim)
 void FAzrAnzuView::Unveil(Sim& Sim, double Dt)
 {
 	StingrayDirector& S = *Sim.s2; const double Part = S.cloaked ? S.partialReveal() : 1, Want = S.sinking ? 1 : Part; const bool bCine = Sim.cine() && Sim.cine()->name == "anzu", bWait = bCine && Sim.time - Sim.cine()->t0 < CVarRevealAt->GetFloat();
-	if (Open < 0) Open = Want; if (bWait) Open = 0; const double Step = Dt / FMath::Max(.1, double(bCine ? CVarRevealSec->GetFloat() : 1.5)), Was = Open; if (!bWait) Open += FMath::Clamp(Want - Open, -Step, Step);
-	const double To = S.cloaked && Part > 0 ? 0 : 1; if (Open < .001 || Open > .999) Sweep = To; else Sweep += FMath::Clamp(To - Sweep, -Dt / .6, Dt / .6);
+	if (Open < 0) Open = Want; if (bWait) Open = 0; const double Step = Dt / FMath::Max(.1, double(bCine ? CVarRevealSec->GetFloat() : S.cloaked && Sweep < .5 && Want < Open ? 5. : 1.5)), Was = Open; if (!bWait) Open += FMath::Clamp(Want - Open, -Step, Step);
+	const double To = S.cloaked && (Part > 0 || Sweep < .5) ? 0 : 1;      // 被打中露出的那幾片收掉時，照原本的順序一片片收，不要中途改成從頭掃到尾（那會一次全不見）
+	 if (Open < .001 || Open > .999) Sweep = To; else Sweep += FMath::Clamp(To - Sweep, -Dt / .6, Dt / .6);
 	const double Fast = FMath::Abs(Open - Was) > 1e-5 ? 1 : 0; Rush += (Fast - Rush) * FMath::Min(1.0, Dt / (Fast > 0 ? .08 : .45)); L.Open = Open; L.Sweep = Sweep; L.Rush = Rush;
 	const double E = Sim.time - S.reviveFxT; L.Heal = S.reviveFxT < 0 || E < 0 || E > 10.5 || S.sinking ? -1 : FMath::SmoothStep(.4, 9.2, E);
 }
@@ -218,12 +219,12 @@ void FAzrAnzuView::Unveil(Sim& Sim, double Dt)
 void FAzrAnzuView::Lasers(Sim& Sim, double Dt, const FVector& EyeM)
 {
 	StingrayDirector& S = *Sim.s2; const double T = Sim.time; FX& X = Boom->Sim; L.Lasers.Reset();
-	const auto Wide = [&EyeM](const FVector& A, const FVector& B) { return FMath::Max3(2.6, FVector::Dist(EyeM, FMath::ClosestPointOnSegment(EyeM, A, B)) * .0040, FMath::Max(FVector::Dist(EyeM, A), FVector::Dist(EyeM, B)) * .0024); };      // 遠的那一頭也要夠粗，不然細到不滿一個點，在亮天空前面就淡掉
+	const auto Wide = [&EyeM](const FVector& A, const FVector& B) { return FMath::Max3(2.6, FVector::Dist(EyeM, FMath::ClosestPointOnSegment(EyeM, A, B)) * .0060, FVector::Dist(EyeM, A) * .0055); };      // 照砲口的距離訂粗細【提案】：空戰的距離也看得見；另一頭在 9 公里外，不拿來算，不然朝自己射來的那道會粗到把鏡頭包住
 	for (FAnzuLook::FLaser& Z : Shots) Z.K -= Dt / .18; Shots.RemoveAll([](const FAnzuLook::FLaser& Z) { return Z.K <= 0; });
 	for (const auto& Z : S.lasers)
 	{
 		if (Z->until <= T) continue; const FVector A = U(Z->s), B = U(Z->e); const void* Id = Z.get(); const double Seed = double(GetTypeHash(Id) % 997) * .01, Fl = .85 + .15 * FMath::Sin(T * 71 + Seed * 40), Wr = Wide(A, B); L.Lasers.Add({A, B, Fl, Wr, Seed});
-		const double Q = FMath::Max(1.0, FVector::Dist(EyeM, A) / 900); X.Emit(azrw::fx::Fire, P(A), P(Vel), .05, 15 * Q * Fl, 15 * Q * Fl, .22, .5, 1, .5, 0); X.Emit(azrw::fx::Fire, P(A), P(Vel), .05, 5 * Q, 5 * Q, .85, .94, 1, 1, 0);
+		const double Q = FMath::Max(1.0, FVector::Dist(EyeM, A) / 900); X.Emit(azrw::fx::Fire, P(A), P(Vel), .05, 30 * Q * Fl, 30 * Q * Fl, .22, .5, 1, .6, 0); X.Emit(azrw::fx::Fire, P(A), P(Vel), .05, 11 * Q, 11 * Q, .85, .94, 1, 1, 0);
 		if (Z->hit && T - Hits.FindRef(Id) > .06) { Hits.Add(Id, T); X.Sparks(P(B), 5, 70, .5, .3); X.Emit(azrw::fx::Fire, P(B), P(Rnd(6, -4, 6)), .12, 9, 16, .8, .9, 1, .9, 0); }
 		if (Z->until - T <= Dt * 1.5) Shots.Add({A, B, Fl, Wr, Seed});
 	}

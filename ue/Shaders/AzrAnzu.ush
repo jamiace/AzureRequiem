@@ -58,7 +58,7 @@ void AzrAnzu_Hull(float3 P, float3 Tex, float3 Surf, float3 Tint, float RoughK, 
 	[branch] if (K.z > 0.0) Glow += AzrAnzu_Nano(P, dNear, max(Cl.w, 0.0), K.z, T, fine) + (float3(0.26, 0.74, 1.0) * (0.45 + 2.3 * smoothstep(0.7, 0.95, fine.x)) + float3(1.0, 0.45, 0.12) * 0.25) * 1.25 * knit * K.z;
 	// 白色機身曬著太陽，藍光疊上去看不出來：修到的地方先蓋上一層深色的奈米機，光才亮得出來，補好再退掉
 	[branch] if (K.z > 0.0) { const float cover = saturate(max(knit, smoothstep(2.6, 0.6, dNear + 0.7 * fine.y) * (1.0 - smoothstep(0.75, 1.0, Cl.w))) * K.z) * (0.55 + 0.45 * step(0.25, fine.z)); Base = lerp(Base, float3(0.02, 0.028, 0.036), 0.88 * cover); Rough = lerp(Rough, 0.35, cover); Met = lerp(Met, 0.8, cover); }
-	[branch] if (Cl.x < 0.999 || Cl.z > 0.001) { const float at = AzrCloak_Edge(hex, AzrAnzu_Open(P, Cl, Span, hex)) * saturate(0.12 + Cl.z); Base *= 1.0 - 0.85 * saturate(at * 2.5); Glow += float3(0.36, 0.78, 1.0) * at * 5.5; }      // 剛現形的那幾片
+	[branch] if (Cl.x < 0.999 || Cl.z > 0.001) { const float at = AzrCloak_Edge(hex, AzrAnzu_Open(P, Cl, Span, hex)) * saturate(0.40 + Cl.z); Base *= 1.0 - 0.85 * saturate(at * 2.5); Glow += float3(0.36, 0.78, 1.0) * at * 5.5; }      // 剛現形的那幾片
 	if (K.w > 0.0) Glow += float3(0.45, 0.75, 1.0) * K.w * 4.0 * exp(-distance(P, ChgP) / 55.0);
 }
 
@@ -95,7 +95,9 @@ float4 AzrAnzu_Fx(float Kind, float3 P, float T01, float3 N, float3 V, float4 A,
 		return float4(AzrFx_Lin(c) * a * a, 0.0);
 	}
 	// CIWS 雷射：很細很亮的白芯、藍的光鞘、外面淡淡的散射；能量一段段往目標跑。圓筒比芯粗很多，亮度照離中線多遠算，近看遠看都不會斷成虛線
-	const float s2 = saturate(1.0 - f * f), m = saturate(-P.z) * A.w, core = exp(-s2 * 70.0), sheath = exp(-s2 * 13.0), haze = exp(-s2 * 3.2) * (1.0 - s2), run = 0.70 + 0.30 * AzrAnzu_N1(m * 0.035 - A.y * 55.0) + 0.45 * pow(AzrAnzu_N1(m * 0.011 - A.y * 21.0), 5.0), ends = smoothstep(0.0, 6.0, m) * (1.0 - smoothstep(0.985, 1.0, saturate(-P.z)));
+	// 離中線多遠要照「垂直光束的視線」算：雷射多半朝自己射來，直接拿視線算會整條變成 0，看不到（12-30 用玩家鏡頭才發現）
+	const float3 across = V - Bx * dot(V, Bx); const float side = abs(dot(N, across)) / max(length(across), 0.004);
+	const float s2 = saturate(1.0 - side * side), m = saturate(-P.z) * A.w, core = exp(-s2 * 70.0), sheath = exp(-s2 * 13.0), haze = exp(-s2 * 3.2) * (1.0 - s2), run = 0.70 + 0.30 * AzrAnzu_N1(m * 0.035 - A.y * 55.0) + 0.45 * pow(AzrAnzu_N1(m * 0.011 - A.y * 21.0), 5.0), ends = smoothstep(0.0, 6.0, m) * (1.0 - smoothstep(0.985, 1.0, saturate(-P.z)));
 	return float4((float3(1.0, 1.0, 1.0) * core * 3.4 + float3(0.12, 0.46, 1.0) * sheath * 2.1 * run + float3(0.06, 0.20, 0.75) * haze * 0.30 * run) * A.x * ends, saturate(sheath * 0.85 + core * 0.3 + haze * 0.12) * saturate(A.x) * ends);      // 擋掉一點背景：後面是白雲、亮天空時才不會淡成一片
 }
 

@@ -28,6 +28,15 @@ float4 AzrCloak_Sheen(float3 N, float3 V, float S, float T, float Gate, float3 H
 	const float f = pow(saturate(1.0 - abs(dot(N, V))), 3.0), line_ = smoothstep(0.9, 0.99, Hex.x), run = frac(T / 9.0) * 1.7 - 0.3, band = exp(-pow((S - run) / 0.035, 2.0));
 	float3 Up = reflect(-V, N); Up.z = max(Up.z, 0.10);      // 往下照到的是暗海，那幾條邊會變成黑線：機身底下其實是亮雲，一律當成映到地平線以上
 	const float3 film = 0.68 + 0.32 * cos(6.2831853 * (f * 1.6 + Hex.y * 0.12 + float3(0.0, 0.33, 0.67))), env = AzrAir_Env(Env, SE, Up, 2.0);
-	const float a = saturate(0.52 * f) * Gate;
+	const float a = saturate(0.52 * f) * (1.0 - 0.85 * smoothstep(0.45, 0.95, f)) * Gate;      // 最外緣只有半個點寬，混太重會變成一段段深色虛線：收掉
 	return float4(env * film * (a * 1.2 + (0.05 + 0.16 * f) * (line_ * 0.55 + band * (0.5 + 1.2 * line_)) * Gate) + float3(0.35, 0.72, 1.0) * AzrFx_FlameNits(White) * Near * (0.10 + 0.55 * line_) * Gate, a);
+}
+// 空戰的距離（約 1～4 公里）看得見的那一層：近看靠折射就夠，遠了折射只剩一兩個點，導演 12-30「空戰的距離你覺得能看見那個特效嗎?」【提案】
+//   整架像一塊深色玻璃（亮雲前面看得到），輪廓一圈冷光（暗天前面看得到），大片六角格每 3 秒從機首往機尾亮過一道，零星幾片閃一下。Hex 用大格。機身透明，看得到後面
+//   傳回 rgb 要加上的亮度、a 擋掉多少背景。Far 0 近～1 遠，Glass、Lit＝玻璃多深、光多亮（azr.AnzuVeilGlass、azr.AnzuVeilLit）
+float4 AzrCloak_Far(float3 N, float3 V, float S, float T, float3 Hex, float3 Sky, float White, float Far, float Glass, float Lit)
+{
+	const float r = 1.0 - abs(dot(N, V)), rim = smoothstep(0.35, 0.85, r), line_ = smoothstep(0.80, 0.95, Hex.x), run = frac(T / 3.0) * 1.5 - 0.25, q = (S + (Hex.y - 0.5) * 0.06 - run) / 0.07, wave = exp(-q * q), wink = pow(0.5 + 0.5 * sin(T * (1.6 + 2.2 * Hex.y) + Hex.z * 40.0), 8.0);
+	const float cover = saturate((0.36 + 0.20 * rim + 0.18 * wave + 0.14 * wink) * Glass) * Far;
+	return float4(Sky * float3(0.30, 0.42, 0.55) * cover + float3(0.30, 0.74, 1.0) * AzrFx_FlameNits(White) * (0.75 * rim + line_ * (0.22 + 2.4 * wave) + 0.45 * wave + 0.35 * wink) * Lit * Far, cover);
 }

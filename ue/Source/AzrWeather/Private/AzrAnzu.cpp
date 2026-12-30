@@ -12,6 +12,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 
+static TAutoConsoleVariable<float> CVarVeilGlass(TEXT("azr.AnzuVeilGlass"), 1.f, TEXT("ANZU 隱身在空戰距離看起來像多深的玻璃（1＝預設，0＝只剩折射）"));
+static TAutoConsoleVariable<float> CVarVeilLit(TEXT("azr.AnzuVeilLit"), 1.f, TEXT("ANZU 隱身在空戰距離的冷光輪廓、六角格多亮（1＝預設）"));
+
 namespace
 {
 struct FAnzuSlot { const char* Name; float Metal; };
@@ -169,7 +172,7 @@ void AAzrAnzu::Draw(const FAnzuLook& L, double White)
 	if (bVeil)
 	{
 		VeilMat->SetVectorParameterValue(TEXT("RootAt"), Dir4(At * 100)); VeilMat->SetVectorParameterValue(TEXT("AxisX"), Dir4(Q.GetAxisX())); VeilMat->SetVectorParameterValue(TEXT("AxisY"), Dir4(Q.GetAxisY())); VeilMat->SetVectorParameterValue(TEXT("AxisZ"), Dir4(Q.GetAxisZ())); VeilMat->SetVectorParameterValue(TEXT("Cloak"), Skin); VeilMat->SetVectorParameterValue(TEXT("Span"), Span);
-		VeilMat->SetScalarParameterValue(TEXT("Time"), T); VeilMat->SetScalarParameterValue(TEXT("Gate"), float(L.Cloak));
+		VeilMat->SetScalarParameterValue(TEXT("Time"), T); VeilMat->SetScalarParameterValue(TEXT("Gate"), float(L.Cloak)); VeilMat->SetScalarParameterValue(TEXT("Glass"), CVarVeilGlass.GetValueOnGameThread()); VeilMat->SetScalarParameterValue(TEXT("Lit"), CVarVeilLit.GetValueOnGameThread());
 	}
 	for (UStaticMeshComponent* C : Shiny) C->SetVisibility(false); for (UStaticMeshComponent* C : Caps) C->SetVisibility(false);
 	for (int32 I = 0; I < Engines.Num(); I++)      // 尾焰：粗細照部件的命中半徑（buildFlames）
