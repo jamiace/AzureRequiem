@@ -352,6 +352,7 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 		if (!Dir.IsEmpty() && int32(TestAt * ShotFps) != int32((TestAt - Dt) * ShotFps)) FScreenshotRequest::RequestScreenshot(FPaths::Combine(Dir, FString::Printf(TEXT("jet_%05.2f.png"), TestAt)), true, false);
 		if (int32(TestAt) != int32(TestAt - Dt)) UE_LOG(LogTemp, Display, TEXT("搖桿測試 %.0f 秒：速度 %.0f m/s、傾斜 %.0f 度、俯仰 %.0f 度"), TestAt, Air.speed, FMath::RadiansToDegrees(Air.Bank()), FMath::RadiansToDegrees(Air.PitchAngle()));
 		if (!GunMode && Combat.InBattle() && int32(TestAt) != int32(TestAt - Dt)) UE_LOG(LogTemp, Display, TEXT("空戰測試 %.0f 秒：%s。飛機 北 %.0f 東 %.0f 高 %.0f"), TestAt, *Combat.Report(), -Air.pos.z, Air.pos.x, Air.pos.y);
+		if (Combat.InBattle() && int32(TestAt) != int32(TestAt - Dt)) UE_LOG(LogTemp, Display, TEXT("地面單位 %.0f 秒：%s"), TestAt, *Combat.Forts());
 	}
 	// 導演要一眼看得出有沒有讀到：裝置名稱、每根軸的數值、按著的鍵
 	if (Sticks.empty()) { const FString Bad = Devices ? Devices->Problem() : FString(); HelpLines.Add(Bad.IsEmpty() ? TEXT("搖桿：沒有讀到任何手把或搖桿（插上 USB 或連上藍牙後約 3 秒會出現）") : FString::Printf(TEXT("搖桿：%s"), *Bad)); }
@@ -744,7 +745,9 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		if (!TestEyeAt) TestEyeAt = FTransform(FRotator(TestFov < 45 ? 0 : -3, FVector(S.fwd.x, S.fwd.y, S.fwd.z).Rotation().Yaw + Turn, 0), FVector(P.x, P.y, P.z)); const FVector At = TestEyeAt->GetLocation();
 		P = {At.X, At.Y, At.Z}; R = TestEyeAt->Rotator(); const FVector Fe = R.RotateVector(FVector::ForwardVector); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1};
 	}
-	VerticalFovDeg = bTestEye || bAnzuEye ? TestFov : float(C.fovDeg);      // 導演 12-29：「直向30度，橫向照著換算」。加速、後燃器、High-G 時變寬，幅度照 30/62 縮小
+	bool bLook = false; if (FVector Te; bReady) if (FRotator Tr; Combat.TestLook(Te, Tr)) { bLook = true; P = {Te.X, Te.Y, Te.Z}; R = Tr; const FVector Fe = Tr.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; const FVector Ue = FRotationMatrix(Tr).GetScaledAxis(EAxis::Z); U = {Ue.X, Ue.Y, Ue.Z}; }      // 測試用（azr.TestGround）
+	static bool bLooked = false; if (bLook != bLooked) { bLooked = bLook; bHud = !bLook; if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame(); }
+	VerticalFovDeg = bTestEye || bAnzuEye || bLook ? TestFov : float(C.fovDeg);      // 導演 12-29：「直向30度，橫向照著換算」。加速、後燃器、High-G 時變寬，幅度照 30/62 縮小
 	Now.vel = Air.vel; Now.right = azr::V3(Now.fwd.y * Now.up.z - Now.fwd.z * Now.up.y, Now.fwd.z * Now.up.x - Now.fwd.x * Now.up.z, Now.fwd.x * Now.up.y - Now.fwd.y * Now.up.x); DrawFlightHud(Now, C, bHold ? 0.0 : Dt);
 	Combat.Hear(!bHold && DeadFor < 0); if (Sound) Sound->Fly(Air, Def, !bHold, bPullUp);
 	RollDeg = R.Roll; Teleport(P.x, P.y, P.z, R.Yaw, R.Pitch);
@@ -761,7 +764,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 			azrw::fx::Sim& X = Boom->Sim; const azrw::fx::P3 Me{S.pos.x, S.pos.y, S.pos.z}; X.followP = Me; if (bBoom) X.BoomWave(Me, 1.5);
 			if (const double Hurt = 100 * (1 - Hull); !bHold && DeadFor < 0 && Hurt >= 45)      // 受損冒煙：GameView.ts，每秒 60 次各抽一次
 				for (SmokeAcc += Dt * 60; SmokeAcc >= 1; SmokeAcc--) if (FMath::FRand() < (Hurt >= 75 ? .9 : .45)) { const azrw::plane::V3 Rg = azrw::plane::Cross(S.up, S.fwd); X.DamageSmoke({S.pos.x - S.fwd.x * 6.97 - Rg.x * 1.434 - S.up.x * .33, S.pos.y - S.fwd.y * 6.97 - Rg.y * 1.434 - S.up.y * .33, S.pos.z - S.fwd.z * 6.97 - Rg.z * 1.434 - S.up.z * .33}, Hurt >= 75); }
-			const FVector Eye(P.x, P.y, P.z); Combat.ViewDir(azrjet::W(F)); { const FVector Fw(F.x, F.y, F.z), Uw(U.x, U.y, U.z); Combat.Ears(FVector::CrossProduct(Uw, Fw).GetSafeNormal()); } Combat.bHideMe = bNose || bTestEye; if (bReady) Combat.Draw(Frac, Eye, bHold ? 0.0 : Dt, azrw::plane::NightAt(Dir ? Dir->SunElevationDeg() : 30.0)); else Combat.Warm(Eye * 100, FVector(F.x, F.y, F.z));
+			const FVector Eye(P.x, P.y, P.z); Combat.ViewDir(azrjet::W(F)); { const FVector Fw(F.x, F.y, F.z), Uw(U.x, U.y, U.z); Combat.Ears(FVector::CrossProduct(Uw, Fw).GetSafeNormal()); } Combat.bHideMe = bNose || bTestEye || bLook; if (bReady) Combat.Draw(Frac, Eye, bHold ? 0.0 : Dt, azrw::plane::NightAt(Dir ? Dir->SunElevationDeg() : 30.0)); else Combat.Warm(Eye * 100, FVector(F.x, F.y, F.z));
 			Boom->Draw(bHold ? 0.0 : Dt, FVector(P.x, P.y, P.z), R, VerticalFovDeg, Dir ? Dir->DisplayWhite() : 1.0, bNose);
 		}
 	}

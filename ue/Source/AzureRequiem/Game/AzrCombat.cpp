@@ -14,6 +14,7 @@
 #include "Flight/AzrCameraCore.h"
 #include "Game/AzrArms.h"
 #include "Game/AzrFlightSound.h"
+#include "Game/AzrGroundUnits.h"
 #include "Game/AzrJetBridge.h"
 #include "HAL/PlatformTime.h"
 #include "Sim/AzrAIController.h"
@@ -41,6 +42,7 @@ void FAzrCombat::Init(UWorld* InWorld, AAzrBoom* InBoom, std::function<double(do
 	AAzrArms* A = World->SpawnActor<AAzrArms>(); if (A && !A->Build()) { UE_LOG(LogTemp, Warning, TEXT("找不到飛彈、標靶的模型（要先跑 build_arms.py），看不到彈體和靶，其他照常")); A->Destroy(); A = nullptr; } Arms = A;
 	AAzrPlanes* Q = World->SpawnActor<AAzrPlanes>(); if (Q && !Q->Build(Jet)) { UE_LOG(LogTemp, Warning, TEXT("找不到敵機的模型（要先跑 build_planes.py），空戰看不到飛機，其他照常")); Q->Destroy(); Q = nullptr; } Sky = Q;
 	Anzu.Init(World, InBoom, Jet ? Jet->Env() : nullptr);
+	AAzrGroundUnits* Forts = World->SpawnActor<AAzrGroundUnits>(); if (Forts && !Forts->Build(Jet ? Jet->Env() : nullptr)) { UE_LOG(LogTemp, Warning, TEXT("找不到防空砲、飛彈車、艦艇的模型（要先跑 build_ground_units.py），島上防空先不放")); Forts->Destroy(); Forts = nullptr; } Units = Forts;
 	if (Q)      // 每一波要幾架先做好，進場那一下才不會卡；多兩架給還在往下掉的
 	{
 		const MissionRoster R = defaultRoster(); std::map<std::string, int> Most; if (R.allies.size() > 1) for (size_t I = 1; I < R.allies.size() && I < 4; I++) Most[R.allies[I].aircraft]++;
@@ -60,17 +62,17 @@ void FAzrCombat::LoadStory()
 void FAzrCombat::Reset(EAzrFight InMode)
 {
 	const bool bRange = InMode == EAzrFight::Range, bBattle = InMode == EAzrFight::Battle; Range.Reset(); if (Radio && !(bRange && Sim && Mode != InMode)) Radio->reset(); if (bRange && Sim && Mode != InMode) { if (Radio) Radio->setPaused(true); Saved = MoveTemp(Sim); SavedRadio = MoveTemp(Radio); SavedEnd = EndSeq; SavedTune = Tune; SavedMode = Mode; } else if (!bRange) { SavedRadio.Reset(); Saved.Reset(); } Radio.Reset(); Mode = InMode;
-	BeamHitAt = -1e9; SparkHits.Reset(); EndSeq = FEnd(); CineCam.Reset(); bTook = bRepair = bPage = bMoved = false; SupplyAt = -1; TuneFade = 0; Talker.stop();
+	BeamHitAt = -1e9; SparkHits.Reset(); EndSeq = FEnd(); CineCam.Reset(); bTook = bRepair = bPage = bMoved = false; SupplyAt = -1; TuneFade = 0; Talker.stop(); if (Units.IsValid()) { if (Saved) Units->Stash(); else Units->Clear(); }      // 舊的 Sim 下面就要刪，先放手
 	// 空戰的名單就是網頁版預設的（data/default-roster.json）：三架僚機、每波的機種和人數都照它，只有自己換成 F-14。劇情照 mission-script.json
 	MissionRoster R = defaultRoster(); R.allies[0].aircraft = "F-14"; Rearm(R.allies[0]); if (!bBattle) { R.allies.resize(1); R.waves.clear(); } else if (int32 Few = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrWaves="), Few) && Few > 0 && Few < int32(R.waves.size())) R.waves.resize(Few);      // 測試用：只打前幾波
-	 static const bool bNoStory = FParse::Param(FCommandLine::Get(), TEXT("AzrNoStory")); R.settings.story = bBattle && MissionStore::loaded() && !bNoStory && Plan.bStory; R.settings.groundDefenses = false;      // -AzrNoStory：測試用。【待接】島上防空：模型還沒畫，先不放，不然會被看不見的東西打
+	 static const bool bNoStory = FParse::Param(FCommandLine::Get(), TEXT("AzrNoStory")); R.settings.story = bBattle && MissionStore::loaded() && !bNoStory && Plan.bStory; R.settings.groundDefenses = bBattle && Units.IsValid();      // -AzrNoStory：測試用。島上防空照網頁版空戰才有；缺模型就不放，不然會被看不見的東西打
 	 Plan.Into(R.settings); R.settings.freeFlight = !bBattle; Wrecks.Reset(); Paths.Reset(); Passed.Reset(); HitStop = 0; Anzu.Reset();
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->ClearCloudNukes();
 	Sim = MakeUnique<azr::sim::Sim>(R); Sim->empLate = true; if (Sim->s2 && Sky.IsValid()) for (const auto& K : {std::pair<const TCHAR*, int32>{TEXT("UAV"), 22}, {TEXT("SF37"), 1}}) if (!Sky->Reserve(K.first, K.second)) UE_LOG(LogTemp, Warning, TEXT("沒有這種飛機的模型：%s"), K.first);      // 第二關的無人機和 RAVEN 1：開場先做好
 	bAnzuJump = false; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
 	Sim->flyPlayer = [this](Aircraft& A, double) { if (Fly) A.state.fromCore(*Fly); }; if (bBattle && MissionStore::loaded()) { Radio = MakeUnique<azr::sim::Radio>(RadioSet); Radio->audio = Talker.HasPack() ? &Talker : nullptr; }
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrGod"))) Sim->cheats.noDamage = true;      // 測試用：打不死，才測得到打贏的結尾
-	if (!bRange) { Tune.Reset(); return; }
+	if (Units.IsValid()) Units->Begin(*Sim); if (!bRange) { Tune.Reset(); return; }
 	// 打靶場：彈數無限、沒有冷卻（src/game/Range.ts 開頭的說明）
 	Cheats& C = Sim->cheats; C.infMissiles = C.noMslCooldown = C.infFlares = C.noFlareCooldown = true; Sim->player->weapons->infiniteGun = true;
 	Range = MakeUnique<RangeMode>(*Sim); for (RangeTarget* T : Range->targets) Sim->ground.push_back(T);
@@ -97,7 +99,7 @@ void FAzrCombat::Carry(const FString (&Names)[3])
 void FAzrCombat::Leave()
 {
 	if (!Saved) { Reset(EAzrFight::Free); return; }
-	Range.Reset(); Radio.Reset(); Sim = MoveTemp(Saved); Radio = MoveTemp(SavedRadio); EndSeq = SavedEnd; if (Radio) Radio->setPaused(false); Tune = SavedTune; Mode = SavedMode; Wrecks.Reset(); Paths.Reset(); Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
+	Range.Reset(); Radio.Reset(); Sim = MoveTemp(Saved); Radio = MoveTemp(SavedRadio); EndSeq = SavedEnd; if (Radio) Radio->setPaused(false); Tune = SavedTune; Mode = SavedMode; if (Units.IsValid()) Units->Resume(); Wrecks.Reset(); Paths.Reset(); Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
 }
 
 azr::sim::RangeMode::Spawn FAzrCombat::Spawn() const
@@ -107,7 +109,9 @@ azr::sim::RangeMode::Spawn FAzrCombat::Spawn() const
 
 bool FAzrCombat::Locked() const { return Sim && !Sim->player->weapons->locks.empty() && Sim->player->weapons->locks[0].locked; }
 bool FAzrCombat::OnBigTarget() const { return Sim && Range && Range->targets.size() > 3 && Sim->player->target == Range->targets[3]; }
-void FAzrCombat::Warm(const FVector& EyeCm, const FVector& Ahead) { Hud.BuildMap(); if (Arms.IsValid()) Arms->Warm(EyeCm, Ahead); if (Sky.IsValid()) Sky->Warm(EyeCm, Ahead); Anzu.Warm(EyeCm, Ahead, White()); }
+bool FAzrCombat::TestLook(FVector& EyeM, FRotator& Rot) const { return Sim && Units.IsValid() && Units->TestLook(EyeM, Rot); }
+FString FAzrCombat::Forts() const { return Units.IsValid() ? Units->Report() : TEXT("沒有地面單位的模型"); }
+void FAzrCombat::Warm(const FVector& EyeCm, const FVector& Ahead) { Hud.BuildMap(); if (Arms.IsValid()) Arms->Warm(EyeCm, Ahead); if (Sky.IsValid()) Sky->Warm(EyeCm, Ahead); if (Units.IsValid()) Units->Warm(EyeCm, Ahead); Anzu.Warm(EyeCm, Ahead, White()); }
 
 void FAzrCombat::Press(const FKeys& K)
 {
@@ -156,11 +160,12 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 		const double K = FMath::Clamp(30000 / FMath::Max(1., Far), .25, 1.); Cam->AddShake(1.6 * K); NukeQuake = 1.6 * K; Shake->Pulse(1, 1, 1.6, false, FPlatformTime::Seconds()); if (Sound.IsValid()) { Sound->Play(azrsnd::Play::Nuke, 0, 0, K); Sound->Play(azrsnd::Play::NukeRumble, 0, 0, K); }
 	}
 	if (NukeQuake > .02) { Cam->HoldShake(NukeQuake); NukeQuake *= FMath::Exp(-Dt / 1.8); }      // 震動拖 4、5 秒慢慢退（網頁版半秒就停）
+	if (FVector To; Units.IsValid()) if (double Head = 0; Units->TestStep(*Sim, To, Head)) { Air.pos = azr::V3(To.Y, To.Z, -To.X); Air.SetHeading(Head); Air.UpdateAxes(); Air.vel = azr::V3(Air.fwd.x * Air.speed, Air.fwd.y * Air.speed, Air.fwd.z * Air.speed); Me.state.fromCore(Air); bTook = true; }      // 測試用
 	StepResupply(Air); StepRadio(Dt); Sim->step(Dt); if (Range) Range->update(Dt); else if (!Radio) StepBgm();      // 有腳本：換曲由劇情的 music 事件決定，不再另外算
 	if (Radio && !bDead && Me.pos().distanceToSquared(Vector3(Air.pos.x, Air.pos.y, Air.pos.z)) > 1e-9) Me.state.toCore(Air);      // 劇情帶著飛：外面那架跟著
 	if (Sim->playerMoved) { Sim->playerMoved = false; bTook = true; Paths.Reset(); }
 	AnzuTest();
-	Events(); if (InBattle()) { StepEnd(); Planes(Dt); }
+	Events(); if (Units.IsValid()) Units->Step(*Sim, Dt, Boom.Get()); if (InBattle()) { StepEnd(); Planes(Dt); }
 }
 
 double FAzrCombat::White() const { AAzrWeatherDirector* W = AAzrWeatherDirector::Find(World); return W ? W->DisplayWhite() : 1.0; }
@@ -416,7 +421,7 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 	TArray<FTransform> Shots; struct FBurn { double D; FVector P; }; TArray<FBurn> Burn;
 	for (const Missile* M : Sim->missiles)
 	{
-		const FVector O = D(Mix(M->prev, M->pos, Frac)), F = D(M->dir); Shots.Add(FTransform(FRotationMatrix::MakeFromX(F).ToQuat(), O * 100));
+		const FVector O = D(Mix(M->prev, M->pos, Frac)), F = D(M->dir); Shots.Add(FTransform(FRotationMatrix::MakeFromX(F).ToQuat(), O * 100, FVector(M->owner && M->owner->ground ? 1.3 : 1)));      // 地對空飛彈大三成（GameView.ts:451）
 		if (M->age >= M->def->burnTime) continue;
 		const FVector T = O - F * 1.5; X.jets.push_back({{T.X, T.Y, T.Z}, {-F.X, -F.Y, -F.Z}, .12, FMath::FRandRange(.85, 1.15)}); Burn.Add({FVector::DistSquared(O, EyeM), O - F * 3});
 	}
@@ -435,6 +440,7 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 		}
 		Sky->End();
 	}
+	if (Units.IsValid()) Units->Draw(Back, EyeM);
 	if (!Arms.IsValid()) return;
 	Arms->Missiles(Shots); TArray<FTransform> Boards;
 	if (Range) for (const RangeTarget* T : Range->targets) Boards.Add(FTransform(FRotator(-FMath::RadiansToDegrees(T->angle), 0, 0), D(T->foot) * 100, FVector(T->scale)));

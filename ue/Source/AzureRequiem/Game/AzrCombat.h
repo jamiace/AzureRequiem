@@ -23,6 +23,7 @@
 class UAzrFlightSound;
 class AAzrArms;
 class AAzrF14;
+class AAzrGroundUnits;
 class AAzrPlanes;
 class AAzrBoom;
 namespace azr { class ChaseCamera; }
@@ -123,6 +124,8 @@ public:
 	/** 現在該放第幾號配樂、音量幾倍 */
 	const azrbgm::Bgm& Bgm() const { return Tune; }
 	FString Report() const;      // 測試紀錄用的一行
+	FString Forts() const;      // 地面單位的一行
+	bool TestLook(FVector& EyeM, FRotator& Rot) const;      // 測試用：鏡頭盯著一台地面單位（azr.TestGround）
 
 private:
 	void Events();
@@ -134,7 +137,7 @@ private:
 	azrw::fx::Sim::Beam Beam(const azr::sim::Aircraft& A) const;      // 這架飛機的雷射
 	void Planes(double Dt);      // 走一步：記下每架這一刻的姿態、受損冒煙、殘骸往下掉
 	EAzrFight Mode = EAzrFight::Free;
-	struct FWreck { int32 Id; FString Type; FVector Pos, Was, Vel, Spin; FQuat Q, WasQ; double Age = 0; }; TArray<FWreck> Wrecks; TMap<int32, TUniquePtr<azrw::plane::PlanePath>> Paths; double HitStop = 0; TWeakObjectPtr<AAzrPlanes> Sky; FAzrAnzuView Anzu;
+	struct FWreck { int32 Id; FString Type; FVector Pos, Was, Vel, Spin; FQuat Q, WasQ; double Age = 0; }; TArray<FWreck> Wrecks; TMap<int32, TUniquePtr<azrw::plane::PlanePath>> Paths; double HitStop = 0; TWeakObjectPtr<AAzrPlanes> Sky; FAzrAnzuView Anzu; TWeakObjectPtr<AAzrGroundUnits> Units;
 public:
 	const azr::sim::StingrayDirector* Boss() const { return Sim ? Sim->s2.get() : nullptr; }
 private:
