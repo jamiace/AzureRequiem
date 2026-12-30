@@ -1,0 +1,31 @@
+// AzrCloakFx.ush：會隱形的機身共用的算式（ANZU 在用）。冷的、透明的：看到的是被折彎的背景和一點點反光，不是整片發光
+//   一片片六角形的面板各自開、關：現形時從機首往機尾一片片打開，被打中一部分時零星幾片透出來（導演 12-30「加強第二關ANZU隱身的特效質感、現形的質感」）
+#pragma once
+#include "/Project/AzrWeather/AzrAircraftFx.ush"
+
+// 六角格。x 離格子中心多遠（0 中心～1 邊）、y 這一格的亂數、z 另一個亂數
+float3 AzrCloak_Hex(float2 p)
+{
+	const float2 r = float2(1.0, 1.7320508), h = r * 0.5, a = p - r * floor(p / r) - h, b = (p - h) - r * floor((p - h) / r) - h, q = dot(a, a) < dot(b, b) ? a : b, id = p - q, e = abs(q);
+	return float3(saturate(max(dot(e, float2(0.5, 0.8660254)), e.x) * 2.0), AzrFx_H(id * 1.37 + 0.31), AzrFx_H(id * 2.11 + 7.7));
+}
+// 這一點要到第幾成才現形（0 最早～1 最晚）。S 沿機身 0 機首～1 機尾，Mix 1＝從頭掃到尾、0＝各片隨機
+float AzrCloak_When(float3 Hex, float S, float Mix) { return lerp(Hex.y, saturate(S) * 0.88 + Hex.y * 0.12, Mix); }
+// 剛打開的邊緣：D＝開了多久（門檻差），傳回 0～1。面板的框先亮、面再退掉
+float AzrCloak_Edge(float3 Hex, float D) { return D < 0.0 ? 0.0 : exp(-D * 26.0) * (0.35 + 0.65 * smoothstep(0.72, 0.96, Hex.x)) + 0.7 * exp(-D * 8.0) * smoothstep(0.86, 0.98, Hex.x); }
+
+// 背景推開多少（畫面座標，橫向已除過寬高比）。N 畫面座標的法線（x 右、y 上、z 朝鏡頭），Near＝離正在現形的邊緣多近
+float2 AzrCloak_Bend(float2 Uv, float3 N, float Aspect, float T, float Gate, float3 Hex, float Near)
+{
+	const float2 cn = N.xy; const float e = 1.0 - abs(N.z), rim = e * e * e; Uv.y = 1.0 - Uv.y;
+	const float2 flow = float2(sin(Uv.y * 21.0 + T * 1.3 + cn.x * 2.0) * cos(Uv.x * 9.0 - T * 0.7), cos(Uv.x * 17.0 - T * 1.1 + cn.y * 2.0) * sin(Uv.y * 11.0 + T * 0.9));
+	const float2 facet = (float2(Hex.y, Hex.z) - 0.5) * (0.006 + 0.02 * Near) * (0.6 + 0.4 * sin(T * 1.7 + Hex.z * 40.0));      // 每片面板的角度差一點點：玻璃磚的感覺，不是水波
+	const float2 d = (cn * (0.008 + 0.065 * rim + 0.03 * Near) + flow * 0.0045 * (1.0 - 0.6 * rim) + facet) * Gate; return float2(d.x / Aspect, -d.y);
+}
+// 面板上的反光：輪廓映出四周實景，帶一點點薄膜的顏色；每隔幾秒有一道很淡的光沿機身滑過。rgb 要加上的亮度、a 擋掉多少背景
+float4 AzrCloak_Sheen(float3 N, float3 V, float S, float T, float Gate, float3 Hex, float Near, TextureCube Env, SamplerState SE, float White)
+{
+	const float f = pow(saturate(1.0 - abs(dot(N, V))), 3.0), line_ = smoothstep(0.9, 0.99, Hex.x), run = frac(T / 9.0) * 1.7 - 0.3, band = exp(-pow((S - run) / 0.035, 2.0));
+	const float3 film = 0.68 + 0.32 * cos(6.2831853 * (f * 1.6 + Hex.y * 0.12 + float3(0.0, 0.33, 0.67))), env = AzrAir_Env(Env, SE, reflect(-V, N), 2.0);
+	const float a = saturate(0.62 * f) * Gate; return float4(env * film * (a * 1.15 + (0.05 + 0.16 * f) * (line_ * 0.55 + band * (0.5 + 1.2 * line_)) * Gate) + float3(0.35, 0.72, 1.0) * AzrFx_FlameNits(White) * Near * (0.10 + 0.55 * line_) * Gate, a);
+}

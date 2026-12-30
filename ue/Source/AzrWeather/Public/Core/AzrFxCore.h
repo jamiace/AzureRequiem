@@ -25,7 +25,7 @@ enum Kind : uint8_t { Smoke, Wisp, ExA, ExB, ExBig, Skirt, Fire, FireBall, Flame
 struct PoolDef { int cap, frames; double loopFps, maxPx; bool add; };      // maxPx：畫面高 1080 時一顆最大幾點，再大就改成變淡（網頁 uMax）
 inline const PoolDef& Def(int K) { static const PoolDef D[KindCount] = {{18000, 0, 0, 320, false}, {900, 64, 20, 1100, false}, {160, 25, 0, 1100, false}, {160, 25, 0, 1100, false}, {80, 25, 0, 1100, false}, {4000, 0, 0, 1100, false}, {3000, 0, 0, 400, true}, {120, 64, 0, 1100, true}, {260, 64, 30, 1100, true}}; return D[K]; }
 
-struct Puff { P3 p, v, ax; float r0, g0, b0, a0, r, g, b, a = 0; double life, maxLife, s0, s1, size, drag, rise, rot, spin, cell; uint32_t serial; };      // ax：飛彈尾煙的走向（單位向量），其他是 0
+struct Puff { P3 p, v, ax; float r0, g0, b0, a0, r, g, b, a = 0; double life, maxLife, s0, s1, size, drag, rise, rot, spin, cell; uint32_t serial; double pull = 0; };      // ax：飛彈尾煙的走向（單位向量），其他是 0；pull：水花沿速度拉長幾倍，其他是 0
 struct Spark { P3 p, v; double life, maxLife; P3 base{0, 0, 0}; };      // base：跟著哪個速度走，不受阻力（網頁版 sparksMoving）
 struct Wave { P3 p; double t = 0, life = 1, size = 1, r0 = 0, rv = 0, amp = 1; bool follow = false, full = false; int tag = 0; };      // full：不是爆炸（音爆），強度不打對折。tag：圓心由外面每格搬（Hastur 的脈衝跟著它走）
 
@@ -62,6 +62,7 @@ public:
 	bool Any() const { for (const auto& p : pool) if (!p.empty()) return true; return !sparks.empty() || !waves.empty() || !debris.empty() || !fallers.empty() || !tracers.empty() || !jets.empty() || !slugs.empty() || !beams.empty() || !bursts.empty() || !burns.empty() || flashT < 1; }
 	void Clear() { for (auto& p : pool) p.clear(); sparks.clear(); waves.clear(); debris.clear(); fallers.clear(); tracers.clear(); jets.clear(); lamps.clear(); slugs.clear(); beams.clear(); bursts.clear(); burns.clear(); flashT = 1; }
 
+	double pull = 0;      // 接下來冒出來的水花沿速度拉長幾倍
 	P3 axis;      // 接下來冒出來的煙的走向
 	void Emit(Kind K, P3 p, P3 v, double life, double s0, double s1, double r, double g, double b, double a, double drag = 1.5, double rise = 0, double delay = 0)
 	{
@@ -70,7 +71,7 @@ public:
 			if (K >= ExA && K <= ExBig) r = 3;
 			else { const P3 c = BldSmoke(R01(), R01()); r = K == Wisp ? 3 + c.y : c.x; g = c.y; b = c.z; if (K == Wisp && soft) { if (R01() < .2) return; a *= .6; } }
 		}
-		const PoolDef& D = Def(K); Puff q; q.p = p; q.v = v; q.ax = axis; q.maxLife = life; q.life = life + delay; q.s0 = q.size = s0; q.s1 = s1; q.r0 = q.r = float(r); q.g0 = q.g = float(g); q.b0 = q.b = float(b); q.a0 = float(a); q.a = K == Fire && delay <= 0 ? float(a) : 0; q.drag = drag; q.rise = rise; q.serial = serial++;
+		const PoolDef& D = Def(K); Puff q; q.p = p; q.v = v; q.ax = axis; q.pull = pull; q.maxLife = life; q.life = life + delay; q.s0 = q.size = s0; q.s1 = s1; q.r0 = q.r = float(r); q.g0 = q.g = float(g); q.b0 = q.b = float(b); q.a0 = float(a); q.a = K == Fire && delay <= 0 ? float(a) : 0; q.drag = drag; q.rise = rise; q.serial = serial++;
 		if (D.frames) { q.rot = K == Flame ? 0 : (R01() - .5) * .6; q.spin = D.loopFps > 0 ? R01() * D.frames : 0; q.cell = q.spin; }
 		else { q.rot = R01() * 6.283185307; q.spin = (R01() - .5) * (D.add ? 2.4 : .5); q.cell = std::floor(R01() * 4); }
 		auto& A = pool[K]; if (int(A.size()) < D.cap) { A.push_back(q); return; }
@@ -92,6 +93,8 @@ public:
 		}
 		Sparks(pos, Round(80 + 50 * S), 180 + 100 * S, 1.8, .15);
 	}
+
+	double seaSpray = 1;      // 海面爆炸帶多少水花、白霧（1＝網頁版）。在機身上炸、機身泡在海裡時調低
 
 	/** Effects.ts explosion(pos, size)。size 已經乘過倍率（自機、撞地 × 3＝COMMON.boomAircraft） */
 	void Explosion(P3 pos, double size)
@@ -119,22 +122,22 @@ public:
 		for (int i = 0; i < 8; i++) { const P3 V = Dir(-.3, 1) * (R(60, 140) * S); Emit(Fire, pos, V, R(.25, .6), 2.2 * S, .6, 1, .8, .45, 1, 1.2, -9.8); }
 		if (Gr)
 		{
-			for (int i = 0, N = Round(10 + 8 * S); i < N; i++)      // 塵土（海面：水花）貼地往外推
+			const double Wk = Sea ? seaSpray : 1; for (int i = 0, N = Round((10 + 8 * S) * Wk); i < N; i++)      // 塵土（海面：水花）貼地往外推
 			{
 				const double a = R01() * 6.283, sp = R(14, 30) * S, c = Sea ? R(.85, .95) : R(.36, .48), L = R(2.5, 4.5), B = R(30, 46) * S;
 				Emit(Smoke, {pos.x, pos.y, Gy + R(1, 4)}, {std::cos(a) * sp, std::sin(a) * sp, R(1, 4)}, L, 8 * S, B, c, c * (Sea ? 1 : .88), c * (Sea ? 1.03 : .74), Sea ? .55 : .7, 1.6, .6);
 			}
-			for (int i = 0, N = Round(8 + 6 * S); i < N; i++)      // 往上噴的土石／水柱
+			for (int i = 0, N = Round((8 + 6 * S) * std::max(Wk, .5)); i < N; i++)      // 往上噴的土石／水柱
 			{
 				const double c = Sea ? .92 : R(.16, .26); const P3 P{pos.x + R(-3, 3) * S, pos.y + R(-3, 3) * S, Gy + 2}, V{R(-12, 12) * S, R(-12, 12) * S, R(25, 55) * S};
 				const double L = R(1.6, 2.6), B = R(10, 16) * S; Emit(Smoke, P, V, L, 3 * S, B, c, c * .92, c * .85, .85, 1.4, -9.8);
 			}
-			for (int w = 0; w < 2; w++) for (int i = 0, N = Round(9 + 6 * S); i < N; i++)      // 貼地一圈，蓋住爆炸看板被地面切出的直線
+			for (int w = 0; w < 2; w++) for (int i = 0, N = Round((9 + 6 * S) * Wk); i < N; i++)      // 貼地一圈，蓋住爆炸看板被地面切出的直線
 			{
 				const double a = (i + R01()) / N * 6.283, r = R(6, 22) * S * (1 + w * .6), sp = R(5, 13) * S, A = R(18, 28) * S, B = R(55, 85) * S * (1 + w * .3), c = Sea ? R(.86, .95) : R(.34, .46), Dl = w * .45 + R(0, .12), Vz = R(.5, 2.5), L = R(2.6, 4);
 				Emit(Skirt, {pos.x + std::cos(a) * r, pos.y + std::sin(a) * r, Gy + A * .3}, {std::cos(a) * sp, std::sin(a) * sp, Vz}, L, A, B, c, c * (Sea ? .99 : .9), c * (Sea ? 1.03 : .78), Sea ? R(.5, .65) : R(.55, .7), 1.3, .25, Dl);
 			}
-			if (Sea) for (int i = 0, N = Round(6 + 4 * S); i < N; i++)      // 往外濺開、很快落下的水花
+			if (Sea) for (int i = 0, N = Round((6 + 4 * S) * Wk); i < N; i++)      // 往外濺開、很快落下的水花
 			{
 				const double a = R01() * 6.283, sp = R(18, 36) * S, Vz = R(8, 16) * S, L = R(.9, 1.5), B = R(16, 24) * S; Emit(Skirt, {pos.x, pos.y, Gy + 3 * S}, {std::cos(a) * sp, std::sin(a) * sp, Vz}, L, 4 * S, B, .93, .96, 1, .7, 1.6, -9.8);
 			}

@@ -1,4 +1,6 @@
 // ANZU 墜機鏡頭：移植自 src/main.ts 的 crashCamera、src/ui/CamDirector.ts 的 keyStates／buildSmooth、src/data/crashCameraKeys.ts。純 C++，不依賴 UE
+//   【導演 12-30 要「更棒的墜機運鏡」】前 27 秒（網頁版一直停在 4 公里外等）改成三個鏡頭，見 Lead()；落海、大爆炸、繞圈照舊用導演自己存的 6 個關鍵點。全程加震動，見 Shake()。bWeb＝照網頁版
+//   網頁版的前段：
 //   1. 在 ANZU 右前方（前方 4 km、右方 5,000 ft）海面上 200 ft 等，只轉頭；ANZU 超過鏡頭之後以 400 km/h 追
 //   2. 離海面 600 ft 起追到右方 2,000 ft，盯機身中心    3. 大爆炸前 2 秒起往外、往上退，繞 180 度
 //   到了第一個關鍵點的時間，改照導演在網頁版用鏡頭導演存的 6 個關鍵點，接手時沿用當下的移動和轉頭速度
@@ -36,6 +38,7 @@ private:
 class CrashCamera
 {
 public:
+	bool bWeb = false;
 	void Reset() { bOn = false; }
 	void Frame(const azr::sim::StingrayDirector& boss, double time, double aspect, azr::CameraOut& out)
 	{
@@ -60,7 +63,7 @@ public:
 			const double e = time - t0, R1 = R0 + 250 * FT * std::min(5., e), ang = ang0 + Half * Smooth(time, t0, std::max(t0 + 1, tEnd));
 			p.set(mid.x + std::cos(ang) * R1, 0, mid.z + std::sin(ang) * R1); p.y = std::max(floorY(p.x, p.z), y0 + 200 * FT * std::min(10., e)); look.set(A.x, std::max(A.y, 0.), A.z);
 		}
-		out.fovDeg = 42; Look(out, p, look, aspect, 0, 0);
+		out.fovDeg = 42; const double lead = boss.crashElapsed(); Vector3 at = p; bCut = !bWeb && Lead(boss, lead, hd, rx, rz, at, out.fovDeg); if (bCut) { p = at; look = Vector3(A.x, A.y, A.z); vel.set(0, 0, 0); } Look(out, p, look, aspect, bCut ? aimX : 0, bCut ? aimY : 0);
 		// ---- 接上關鍵點。朝向只有水平角、俯仰角（不傾斜），所以不用四元數
 		const auto fr = boss.crashFrame(); const double et = boss.crashElapsed(), hl = std::max(1e-9, std::hypot(fr.h.x, fr.h.z)), hx = fr.h.x / hl, hz = fr.h.z / hl, base = std::atan2(-hx, -hz), start = KEYS()[0].t + shift();
 		if (et < start || curve.empty())
@@ -77,11 +80,43 @@ public:
 		if (!curve.empty() && et >= start)
 		{
 			const double f = curve[0].at(et), r = curve[1].at(et), u = std::max(3., curve[2].at(et)), yaw = base + curve[3].at(et), pt = std::max(-1.55, std::min(1.55, curve[4].at(et))), cy = std::cos(yaw / 2), sy = std::sin(yaw / 2), cp = std::cos(pt / 2), sp = std::sin(pt / 2);
+			if (!bWeb) { p.set(fr.o.x + hx * f - hz * r, u, fr.o.z + hz * f + hx * r); }
 			out.pos = azr::V3(fr.o.x + hx * f - hz * r, u, fr.o.z + hz * f + hx * r); out.quat.x = cy * sp; out.quat.y = sy * cp; out.quat.z = -sy * sp; out.quat.w = cy * cp; out.fovDeg = curve[5].at(et);
 		}
+		if (!bWeb) Shake(boss, time, out);
 	}
 
 private:
+	/** 前 27 秒的三個鏡頭【提案】。f 沿航向、r 右、u 上（公尺）。傳回 false＝已經交給關鍵點
+	 *  1. 0～10 秒：貼著機首左前方跟飛，慢慢滑到左側，看清楚整台燒著往下掉
+	 *  2. 10～18 秒：右後上方俯看，機身和底下越來越近的海一起在畫面裡
+	 *  3. 18 秒～第一個關鍵點：鏡頭停在海面上，長鏡頭看它迎面壓下來，最後退到關鍵點的位置，接過去不跳 */
+	bool Lead(const azr::sim::StingrayDirector& b, double t, const Vector3& hd, double rx, double rz, Vector3& at, double& fov)
+	{
+		const double end = KEYS()[0].t + shift(); if (t < 0 || t >= end || b.seaT >= 0) return false; const Vector3& A = b.pos; double f, r, u; aimX = aimY = 0;
+		if (t < 18)
+		{
+			if (t < 10) { const double k = Smooth(t, -2, 11.5); f = L(980, 160, k); r = L(-520, -900, k); u = L(70, 25, k); fov = L(36, 40, k); aimX = L(.12, -.06, k); }
+			else { const double k = Smooth(t, 8, 20); f = L(-620, -300, k); r = L(760, 620, k); u = L(400, 300, k); fov = L(46, 42, k); aimY = .12; }
+			at.set(A.x + hd.x * f + rx * r, A.y + u, A.z + hd.z * f + rz * r);
+		}
+		else
+		{
+			const auto fr = b.crashFrame(); const double k = Smooth(t, 18, end), hl = std::max(1e-9, std::hypot(fr.h.x, fr.h.z)), hx = fr.h.x / hl, hz = fr.h.z / hl; const Key& q = KEYS()[0];
+			f = L(-640, q.f, k); r = L(820, q.r, k); u = L(14, q.u, k); fov = L(26, 42, k); at.set(fr.o.x + hx * f - hz * r, u, fr.o.z + hz * f + hx * r);
+		}
+		at.y = std::max(at.y, std::max(0., azr::sim::terrainHeight(at.x, at.z)) + 12); return true;
+	}
+	/** 鏡頭震動【提案】：跟飛時一點點；機腹拍海面、貼海滑行、大爆炸各一下。爆炸的那一下等聲音傳到鏡頭才來（每秒 340 公尺） */
+	void Shake(const azr::sim::StingrayDirector& b, double time, azr::CameraOut& out) const
+	{
+		const Vector3 d(b.pos.x - out.pos.x, b.pos.y - out.pos.y, b.pos.z - out.pos.z); const double far = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z), near = std::min(1., 900 / std::max(300., far)), late = far / 340; double a = .10 * near;
+		if (b.seaT >= 0) { const double e = time - b.seaT - late; if (e >= 0) a += near * (.9 * std::exp(-e / .7) + (b.crashT < 0 || time < b.crashT + late ? .28 : 0.)); }
+		if (b.crashT >= 0) { const double e = time - b.crashT - late; if (e >= 0) a += 1.9 * std::exp(-e / 1.1) + .16 * std::exp(-e / 7); }
+		const auto n = [time](double f, double s) { return std::sin(time * f + s) * .6 + std::sin(time * f * 1.73 + s * 2.1) * .4; }; const double k = a * 3.14159265358979323846 / 360, x = k * n(23, 1.3), y = k * n(19, 4.1), z = k * .6 * n(15, 2.6); const azr::Q4 q = out.quat;
+		out.quat.x = q.x + q.w * x + q.y * z - q.z * y; out.quat.y = q.y + q.w * y + q.z * x - q.x * z; out.quat.z = q.z + q.w * z + q.x * y - q.y * x; out.quat.w = q.w - q.x * x - q.y * y - q.z * z;
+		const double l = std::sqrt(out.quat.x * out.quat.x + out.quat.y * out.quat.y + out.quat.z * out.quat.z + out.quat.w * out.quat.w); out.quat.x /= l; out.quat.y /= l; out.quat.z /= l; out.quat.w /= l;
+	}
 	static double wrap(double a, double near) { constexpr double PI2 = 6.28318530717958647692; while (a - near > PI2 / 2) a -= PI2; while (a - near < -PI2 / 2) a += PI2; return a; }
 	/** 關鍵點是 ANZU 從 3,200 ft 開始墜時做的；現在 2,700 ft，跟著落海、爆炸一起提早 */
 	static double shift() { return -((3200 - azr::sim::CRASH_START_FT) * .3048) / (500 / 3.6 * std::sin(azr::sim::CRASH_DIVE)); }
@@ -93,6 +128,6 @@ private:
 			return o; }();
 		return K;
 	}
-	bool bOn = false, bPrev = false; int phase = 1; Vector3 p, look, vel, from, mid; double t0 = 0, ang0 = 0, R0 = 0, y0 = 0, lastT = 0, tEnd = -1; Key prev{}; std::vector<Spline> curve;
+	bool bOn = false, bPrev = false, bCut = false; double aimX = 0, aimY = 0; int phase = 1; Vector3 p, look, vel, from, mid; double t0 = 0, ang0 = 0, R0 = 0, y0 = 0, lastT = 0, tEnd = -1; Key prev{}; std::vector<Spline> curve;
 };
 }  // namespace azrcine

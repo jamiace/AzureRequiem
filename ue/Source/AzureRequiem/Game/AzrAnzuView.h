@@ -2,17 +2,21 @@
 //   接法（Game/AzrCombat）：Init 裡 Init()；Reset 裡 Reset()；Events() 每個事件叫 Event()；Draw() 每格叫 Draw()；Warm() 裡叫 Warm()。Sim 沒有 s2（第一、三關）時什麼都不畫
 #pragma once
 #include "CoreMinimal.h"
+#include "UObject/StrongObjectPtr.h"
+#include "Engine/TextureRenderTargetCube.h"
+#include "Materials/MaterialInterface.h"
 #include "AzrAnzu.h"
 #include "Sim/AzrSim.h"
 #include "Sim/AzrStingray.h"
 
 class AAzrBoom;
-class UTextureRenderTargetCube;
 
 class FAzrAnzuView
 {
 public:
 	void Init(UWorld* World, AAzrBoom* InBoom, UTextureRenderTargetCube* Env);
+	/** 這一關要不要 ANZU。不要時把模型、貼圖放掉（第一、三關用不到，約 40 MB），要的時候再載回來。只在讀取畫面後面叫；材質一直留著，載回來不用再編著色器。傳回真＝有載或有放 */
+	bool Stock(bool bWant);
 	void Reset();
 	void Event(const azr::sim::SimEvent& E, azr::sim::Sim& Sim);
 	/** Back：畫的時刻比最後一步早幾秒（0 或負的）；Dt：這一格幾秒，暫停是 0 */
@@ -30,10 +34,14 @@ private:
 	void Beam(azr::sim::Sim& Sim);
 	void Sinking(azr::sim::Sim& Sim, double Dt);
 	void Spray(azr::sim::Sim& Sim, double Dt, double SinceCrash);
+	void Unveil(azr::sim::Sim& Sim, double Dt);
+	void Lasers(azr::sim::Sim& Sim, double Dt, const FVector& EyeM);
 	void Throw();
 	void Spots(azr::sim::Sim& Sim, double Dt);
 	TWeakObjectPtr<AAzrAnzu> Body; TWeakObjectPtr<AAzrBoom> Boom; FAnzuLook L; FVector Pos = FVector::ZeroVector, Vel = FVector::ZeroVector; FQuat Rot = FQuat::Identity;
+	TWeakObjectPtr<UWorld> Home; TWeakObjectPtr<UTextureRenderTargetCube> Sky; TArray<TStrongObjectPtr<UMaterialInterface>> Keep;
 	TArray<int32> Variant; TArray<double> Burnt; TMap<int32, FVector> Last; TArray<FBit> Bits;
+	double Open = -1, Sweep = 1, Rush = 0; TArray<FAnzuLook::FLaser> Shots; TMap<const void*, double> Hits;      // 現形；雷射收掉的那一下
 	double Char = 0, Charge = 0, Glow = 0, FlameK = 0, SmokeFade = 1, RepAcc = 0, ChgAcc = 0, SinkAcc = 0, TrailAcc = 0, BitAcc = 0, BurnAcc = 0, BurnSmoke = 0, BurnMp = 0, LocalAcc = 0; bool bSmokeHid = false;
 	struct { bool bOn = false; FVector From, Dir; double FireAt = 0, EndAt = -1; } Shot; double LastTime = 0;
 };

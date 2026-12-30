@@ -42,6 +42,8 @@ FString Kind(const Aircraft& A) { return FString(UTF8_TO_TCHAR(A.def->id.c_str()
 }
 
 static FAutoConsoleVariable CVarFace(TEXT("azr.AnzuFace"), 0, TEXT("測試拍攝用：代飛時跟在 ANZU 後下方幾公尺，平行飛（0＝不管）"));
+static FAutoConsoleVariable CVarCrashCam(TEXT("azr.CrashCam"), 1, TEXT("ANZU 墜機的鏡頭：1＝新的運鏡加震動【提案】，0＝網頁版"));
+bool FAzrCombat::WebCrashCam() { return CVarCrashCam->GetInt() == 0; }
 void FAzrCombat::Init(UWorld* InWorld, AAzrBoom* InBoom, std::function<double(double, double)> GroundNE, azr::ChaseCamera* InCam, azr::RumbleMix* InShake, AAzrF14* Jet)
 {
 	World = InWorld; Boom = InBoom; Cam = InCam; Shake = InShake; InitSimData(); LoadStory();
