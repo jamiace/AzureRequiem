@@ -16,6 +16,7 @@
 #include "Game/AzrFlightSound.h"
 #include "Game/AzrGroundUnits.h"
 #include "Game/AzrJetBridge.h"
+#include "Game/AzrTestPilot.h"
 #include "HAL/PlatformTime.h"
 #include "Sim/AzrAIController.h"
 #include "Sim/AzrDirector.h"
@@ -76,7 +77,7 @@ void FAzrCombat::Reset(EAzrFight InMode)
 	 Wrecks.Reset(); Paths.Reset(); Passed.Reset(); HitStop = 0; Anzu.Reset();
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->ClearCloudNukes();
 	if (R.settings.mission == "D03") Stage3.Open(World); else Stage3.Close();      // 要在建 Sim 之前：艦艇、防空的高度當場就讀
-	Sim = MakeUnique<azr::sim::Sim>(R); Sim->empLate = true; if (Sim->m3) Sim->m3->keepAbove = true; Hastur.Reset(*Sim); bHasturJump = false; if (Sim->s2 && Sky.IsValid()) for (const auto& K : {std::pair<const TCHAR*, int32>{TEXT("UAV"), 22}, {TEXT("SF37"), 1}, {TEXT("Su-30"), 6}, {TEXT("Su-35"), 6}}) if (!Sky->Reserve(K.first, K.second)) UE_LOG(LogTemp, Warning, TEXT("沒有這種飛機的模型：%s"), K.first);      // 第二關的無人機、RAVEN 1 和自己那兩波護航機：開場先做好（多兩架給還在往下掉的）
+	Sim = MakeUnique<azr::sim::Sim>(R); Tester = MakeShared<TestPilot>(); Sim->empLate = true; if (Sim->m3) Sim->m3->keepAbove = Sim->m3->stepOnce = true; Hastur.Reset(*Sim); bHasturJump = false; if (Sim->s2 && Sky.IsValid()) for (const auto& K : {std::pair<const TCHAR*, int32>{TEXT("UAV"), 22}, {TEXT("SF37"), 1}, {TEXT("Su-30"), 6}, {TEXT("Su-35"), 6}}) if (!Sky->Reserve(K.first, K.second)) UE_LOG(LogTemp, Warning, TEXT("沒有這種飛機的模型：%s"), K.first);      // 第二關的無人機、RAVEN 1 和自己那兩波護航機：開場先做好（多兩架給還在往下掉的）
 	bAnzuJump = false; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
 	Sim->flyPlayer = [this](Aircraft& A, double) { if (Fly) A.state.fromCore(*Fly); }; if (bBattle && MissionStore::loaded()) { Radio = MakeUnique<azr::sim::Radio>(RadioSet); Radio->audio = Talker.HasPack() ? &Talker : nullptr; }
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrGod"))) Sim->cheats.noDamage = true;      // 測試用：打不死，才測得到打贏的結尾
@@ -97,7 +98,11 @@ FString FAzrCombat::Arm(const FString (&Names)[3], int32 Slot, int32 Dir)
 	const TArray<FString>& C = Choices(Slot); int32 I = C.IndexOfByKey(Names[Slot]); if (I == INDEX_NONE) return Slot == 1 ? TEXT("QAAM") : C[0]; if (!Dir) return C[I];
 	do I = (I + Dir + C.Num()) % C.Num(); while (Slot && !C[I].IsEmpty() && C[I] == Names[3 - Slot]); return C[I];      // 兩格特殊兵裝不能一樣
 }
-void FAzrCombat::Rearm(UnitLoadout& L) const { const auto S = [](const FString& V) { return std::string(TCHAR_TO_UTF8(*V)); }; L.std = S(Load[0]); L.sp1 = S(Load[1]); L.sp2 = S(Load[2]); }
+void FAzrCombat::Rearm(UnitLoadout& L) const { const auto S = [](const FString& V) { return std::string(TCHAR_TO_UTF8(*V)); }; L.std = S(Load[0]); L.sp1 = S(Load[1]); L.sp2 = S(Load[2]);
+#if !UE_BUILD_SHIPPING
+	if (FString T; FParse::Value(FCommandLine::Get(), TEXT("AzrTestArms="), T)) { FString A, B; T.Split(TEXT("+"), &A, &B); L.sp1 = S(A); L.sp2 = S(B); }      // 測試用：帶哪兩種特殊兵裝，例 TLS+QAAM
+#endif
+}
 void FAzrCombat::Carry(const FString (&Names)[3])
 {
 	bool bSame = true; for (int32 I = 0; I < 3; I++) { bSame &= Load[I] == Names[I]; Load[I] = Names[I]; } if (bSame || !Sim || InBattle()) return;
@@ -151,11 +156,14 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 	{
 		const azr::ControlInput& F = Mine; constexpr double Dead = .05; const auto Pushed = [](double V) { return FMath::Abs(V) > Dead; };
 		if (Pushed(F.pitch) || Pushed(F.roll) || Pushed(F.yaw) || F.throttle > Dead || F.brake > Dead || F.highG || F.psm || F.autoLevel || Keys.bGun || Keys.bFireHeld) Me.ai->manualAt = Sim->time;
-		Sim->playerManual = [F, K = Keys, Pushed](Aircraft& A)
+		Sim->playerManual = [this, F, K = Keys, Pushed](Aircraft& A)
 		{
 			azr::ControlInput& Q = A.input; if (Pushed(F.pitch)) Q.pitch = F.pitch; if (Pushed(F.roll)) Q.roll = F.roll; if (Pushed(F.yaw)) Q.yaw = F.yaw;
 			if (F.throttle > Dead || F.brake > Dead) { Q.throttle = F.throttle; Q.brake = F.brake; }
 			Q.highG |= F.highG; Q.psm |= F.psm; Q.autoLevel |= F.autoLevel; A.cmdGun |= K.bGun; A.cmdFire |= K.bFire; A.cmdFireHeld = K.bFireHeld; A.cmdFlare |= K.bFlare;
+#if !UE_BUILD_SHIPPING
+			if (static const bool bHuman = FParse::Param(FCommandLine::Get(), TEXT("AzrHuman")); bHuman && Tester) { Tester->Step(*Sim, A); static double Said = 0; if (FMath::Abs(Sim->time - Said) > 15) { Said = Sim->time; UE_LOG(LogTemp, Display, TEXT("測試代飛：%.0f 秒 %s，機體 %.0f"), Sim->time, UTF8_TO_TCHAR(Tester->note.c_str()), A.hp); } }
+#endif
 		};
 	}
 	Keys.bFire = Keys.bFlare = false;      // 單次的只在第一步算
@@ -368,7 +376,11 @@ bool FAzrCombat::TakeResupply(FResupply& Out)
 	Out.Slots = int32(Q.slots); Out.Sp1 = S(Me.loadout.sp1.value_or("")); Out.Sp2 = S(Me.loadout.sp2.value_or("")); Out.bAuto = Auto(); const TArray<FString> Made = Offer(1); for (const std::string& Id : Q.allowed) if (Made.Contains(S(Id))) Out.Allowed.Add(S(Id)); if (!Out.bAuto) return true;      // 網頁版那 26 款新特殊兵裝 Unreal 沒有，和出擊準備同一份清單
 	const bool bBoss = Sim->s2->stage == "boss"; const auto Score = [bBoss](const FString& Id) { const auto* W = WEAPONS(TCHAR_TO_UTF8(*Id)); if (!W) return -1e9; if (bBoss && W->kind == "rail") return 100.; if (bBoss && W->kind == "laser") return 90.; return 25 + FMath::Min(30., W->damage / 15) + FMath::Min(20., W->lockRange / 1000) + W->ammo * .25; };
 	TArray<FString> Best = Out.Allowed.FilterByPredicate([&](const FString& Id) { return WEAPONS(TCHAR_TO_UTF8(*Id)) != nullptr; }); Best.StableSort([&](const FString& A, const FString& B) { return Score(A) > Score(B); });
-	Out.Sp1 = Out.Slots >= 1 && Best.Num() > 0 ? Best[0] : FString(); Out.Sp2 = Out.Slots >= 2 && Best.Num() > 1 ? Best[1] : FString(); return true;
+	Out.Sp1 = Out.Slots >= 1 && Best.Num() > 0 ? Best[0] : FString(); Out.Sp2 = Out.Slots >= 2 && Best.Num() > 1 ? Best[1] : FString();
+#if !UE_BUILD_SHIPPING
+	if (FString T; FParse::Value(FCommandLine::Get(), TEXT("AzrTestArms="), T)) T.Split(TEXT("+"), &Out.Sp1, &Out.Sp2);
+#endif
+	return true;
 }
 
 void FAzrCombat::ResupplyDone(const FString& Sp1, const FString& Sp2)
