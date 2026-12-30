@@ -265,17 +265,29 @@ inline double IsleTabSizeM(double discR) { return 2.0 * (discR + 8450.0); }
 void BuildIsleTabDir(const ShoreField& sf, int a, float* out, int n = kIsleTabN);
 
 // ------------------------------------------------------------------ 好幾座島拼在同一張圖
-/** 第 slot 座島在拼圖裡的位置（像素）：第 0 座 N×N 在最上面；其他每座 N/2，兩座一排往下。影子圖、岸邊距離場、倒影山高表都用這個排法（著色器 AzrIsle_Tile 要一起改） */
+/**
+ * 好幾座島拼一張：每座島多大由「一格最多幾公尺」決定，讓誤差和主島（El Hierro，導演認可的那座）差不多；位置由 PackIsles 排，寫進圖裡，著色器照圖上寫的找。
+ *   主島固定 N×N；別的島最少 N/2（原本的大小，不因此變粗）、最多 N。影子圖、岸邊距離場、倒影山高表各排各的
+ */
 struct AtlasTile { int x = 0, y = 0, n = 0; };
-inline AtlasTile IsleTile(int slot, int N) { const int h = N / 2; return slot <= 0 ? AtlasTile{0, 0, N} : AtlasTile{((slot - 1) % 2) * h, N + ((slot - 1) / 2) * h, h}; }
-inline int IsleAtlasRows(int count, int N) { return N + (count / 2) * (N / 2); }
+struct IslePack { int w = 0, h = 0; std::vector<AtlasTile> t; };
+// El Hierro 一格：影子 15.2、岸邊 38.3、倒影 188 m。影子：和 4096 的正解比，Fogo 1024 差 .0035、1536 差 .0018，主島 .0019（仰角 25°，平均差幾成陽光）；
+// 倒影：Fogo 每邊 128 和 240 對正解都差 .005（isle_tab_check），所以倒影不用跟主島一樣細
+constexpr double kIsleShadowCellM = 18.5, kIsleShoreCellM = 38.5, kIsleTabCellM = 350;
+constexpr int kIsleShadowStep = 512;
+/** 第 slot 座島的邊長（像素）：sizeM＝範圍的邊長、cellM＝一格最多幾公尺、step＝對齊到幾的倍數 */
+int IsleTileN(int slot, int N, double sizeM, double cellM, int step);
+/** 排位置：第 0 座在左上角，其他由大到小放進最低的空位；試幾種寬度，取總面積最小的。寬、高不超過 maxDim */
+IslePack PackIsles(const std::vector<int>& sizes, int step, int maxDim = 16000);
+/** 第 island 座島的岸邊距離場範圍邊長（m） */
+double ShoreSizeM(const IslandInfo& I, const ShoreParams& p);
 /** 岸邊拼圖最下面多 kShoreTable 列：左邊 kShoreTable×kShoreTable 是「世界這一格歸哪座島」（0＝沒有、k＝第 k−1 座；一格 kShoreOwnerM，中心在原點），
- *  右邊第 kShoreTable＋3k 起三格是第 k 座島的：範圍左下 X、Y、邊長（除以 kShoreSnapM，半精度才存得準）、包住島的圓和最高點（m） */
+ *  右邊第 kShoreTable＋4k 起四格是第 k 座島的：範圍左下 X、Y、邊長（除以 kShoreSnapM，半精度才存得準）；包住島的圓和最高點（m）；在這張圖裡的左上角和邊長（像素，8 的倍數）；在山高表裡的左上角和邊長 */
 constexpr int kShoreTable = 64;
 constexpr double kShoreOwnerM = 1536, kShoreSnapM = 32;
-struct ShoreAtlas { int w = 0, h = 0; std::vector<float> rgba; };
-/** 把好幾座島的岸邊距離場拼成一張（只有一座＝原樣）。fields[k] 的邊長要等於 IsleTile(k, fields[0].n).n，而且用 ShoreParams::snap 建 */
-ShoreAtlas PackShore(const std::vector<ShoreField>& fields);
+struct ShoreAtlas { int w = 0, h = 0; std::vector<float> rgba; IslePack tab; };      // tab＝山高表怎麼排（tabN＝主島那塊的邊長）
+/** 把好幾座島的岸邊距離場拼成一張（只有一座＝原樣）。fields 要用 ShoreParams::snap 建 */
+ShoreAtlas PackShore(const std::vector<ShoreField>& fields, int tabN = kIsleTabN);
 
 } // namespace ground
 } // namespace azr
