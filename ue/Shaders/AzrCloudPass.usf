@@ -560,7 +560,7 @@ float4 AzrP_RingOne(Texture2D Tex, Texture2D Soft, Texture2D<float> Dist, float4
 	const float4 s1 = Soft.SampleLevel(RingSmp, u, 0.0); const float k = AzrP_RingKeep(t); float T = lerp(lerp(o1.a, s1.a, (1.0 - k) * saturate((AZRP_LOOKZ - 3000.0) / 5000.0) * (1.0 - band)), 1.0, 1.0 - smoothstep(0.0, 0.25 * o.w, u.y * RingM.w * AZRP_RINGH));      // 背景最上面漸漸收掉，高的雲塔不會被切平
 	const float3 c1 = lerp(s1.rgb / max(1.0 - s1.a, 1e-3), o1.rgb / max(1.0 - o1.a, 1e-3), k * saturate((1.0 - o1.a) * 20.0));
 	T *= 1.0 - band * AzrP_RingUnder(AZRP_LOOKZ, ResolvedView.AtmosphereLightDirection[0].z, d.z) * saturate((1.0 - s1.a) * 5.0);      // 那個方位遠處本來就沒有雲的，不補
-	T = lerp(T, 1.0, band * (RedoneOn < 0.0 ? smoothstep(1300.0, 2200.0, CamM.z) : 1.0 - AZRP_RINGSEE));      // 舊陰雨天：在雲底下時這幾列就是遠處的雲腹，全留；飛到雲上面，當時海平線以上沒有雲，照原樣不貼（貼了會多一排浮在海平線上、底是平的假山）
+	T = lerp(T, 1.0, band * (RedoneOn < 0.0 ? smoothstep(1250.0, 1500.0, CamM.z) : 1.0 - AZRP_RINGSEE));      // 舊陰雨天：在雲底下時這幾列就是遠處的雲腹，全留；飛到雲上面，當時海平線以上沒有雲，照原樣不貼（貼了會多一排浮在海平線上、底是平的假山）
 	// 從雲上面看，550 km 起到海平線那半度：圖只剩最後一列，往下重複會變成一條條直邊的方塊（12-27 30,000 ft 日落 ROG）。漸漸換成左右約 24 度平均的雲色、留一半自己的明暗；這麼斜的視線一定穿過雲，所以不透明，不露出後面的天【提案】
 	const float lim = max(CamM.z - LookUp - 1500.0, 0.0) * 1.0e-6, q = d.z < 0.0 ? hi * (1.0 - smoothstep(lim, 1.8 * lim, -d.z)) : 0.0;
 	[branch] if (q > 0.0)
@@ -842,6 +842,12 @@ void AzrP_Rain(inout AzrPAcc A, float3 d, float tEnd, float xi)
 	}
 	// 鏡頭在雲底下：雨在雲前面；在雲上面：雨在雲後面
 	const float f = CamM.z < KitRain.y ? 1.0 : A.T, c = CamM.z < KitRain.y ? T : 1.0;
+	// 在雲上面：雨在雲後面，「平均多遠」要照各自看得到幾成混。照走過的長度混的話，雲只透 2% 也會被後面幾十公里的雨拉遠，近處的雲在水平線以下整片罩上一層藍霧，水平線變成一條橫線
+	[branch] if (CamM.z >= KitRain.y)
+	{
+		const float vc = A.WSum > 0.0 ? 1.0 - A.T : 0.0, vr = A.T * (1.0 - T), v = vc + vr; if (v < 1e-6) return;
+		A.WT = (vc * A.WT / max(A.WSum, 1e-6) + vr * w / max(ws, 1e-6)) / v; A.WSum = 1.0; A.Lum += L * A.T; A.T *= T; return;
+	}
 	A.Lum = A.Lum * c + L * f; A.WT = A.WT * c + w * f; A.WSum = A.WSum * c + ws * f; A.T *= T;
 }
 // 走完一條視線之後：剩下看不到的那一點補滿、加上雲和鏡頭之間的空氣。hz＝遠雲化進霧還剩幾成；tAP＝雲平均多遠
