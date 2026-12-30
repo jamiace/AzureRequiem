@@ -124,7 +124,7 @@ void AAzrGroundUnits::Step(const azr::sim::Sim& Sim, double Dt, AAzrBoom* Boom)
 		{
 			U.DeadAt += Dt; const double Life = U.Kind == Ship ? 240 : 180; if (U.DeadAt < Life) Boom->Sim.SmokeColumn({At.X, At.Y, U.LandZ - G.sink + (U.Kind == Ship ? 14 : 6)}, U.Kind == Ship ? 2.2 : 1, Dt, FMath::Min(1.0, (Life - U.DeadAt) / 15));
 		}
-		else if (U.Kind == Ship && !U.bFar && G.state.speed > .5 && !Swept(G.pos().x, G.pos().z))
+		else if (U.Kind == Ship && !U.bFar && G.state.speed > .5 && !G.flipped && !Swept(G.pos().x, G.pos().z))
 			azrwake::Spray(G.pos().x, G.pos().z, G.yaw, [] { return double(FMath::FRand()); }, [Boom](double X, double Y, double Z, double Vx, double Vy, double Vz, double L, double S0, double S1, double R, double Gn, double B, double A, double Drag, double Rise) { Boom->Sim.Emit(azrw::fx::Smoke, P(X, Y, Z), P(Vx, Vy, Vz), L, S0, S1, R, Gn, B, A, Drag, Rise); });
 	}
 	for (const FUnit& U : Units) if (U.Wake != INDEX_NONE) Wakes[U.Wake]->bFresh |= Wakes[U.Wake]->W.Step(Sim.time, Dt, U.G->active(), U.G->pos().x, U.G->pos().z, U.G->yaw);
@@ -165,7 +165,7 @@ void AAzrGroundUnits::Draw(double Back, const FVector& EyeM)
 		}
 		const bool bSee = !U.bFar; if (bSee != U.bShown) { U.bShown = bSee; Pool[I]->SetVisibility(bSee); }
 		if (U.Wake == INDEX_NONE) continue; UProceduralMeshComponent* C = WakePool[U.Wake];
-		if (C->GetVisibleFlag() != G.active()) C->SetVisibility(G.active()); if (G.active() && Wakes[U.Wake]->bFresh && !Wakes[U.Wake]->W.v.empty()) { Wakes[U.Wake]->bFresh = false; Upload(U.Wake, EyeM); }
+		const bool bSail = G.active() && !G.flipped; if (C->GetVisibleFlag() != bSail) C->SetVisibility(bSail); if (bSail && Wakes[U.Wake]->bFresh && !Wakes[U.Wake]->W.v.empty()) { Wakes[U.Wake]->bFresh = false; Upload(U.Wake, EyeM); }
 	}
 	const double K = FMath::Clamp((WakeLift - WakeZ) / FMath::Max(EyeM.Z - WakeZ, .01), 0., .5); for (int32 I = 0; I < Wakes.Num(); I++) if (WakePool[I]->GetVisibleFlag()) WakePool[I]->SetWorldTransform(FTransform(FQuat::Identity, EyeM * (100 * K), FVector(1 - K)));
 	if (const AAzrWeatherDirector* Dir = Wakes.Num() ? AAzrWeatherDirector::Find(GetWorld()) : nullptr) { Dir->ApplyCloudShadowMap(WakeMat); WakeMat->SetScalarParameterValue(TEXT("ShadowK"), Dir->SunCloudShadowK()); }
