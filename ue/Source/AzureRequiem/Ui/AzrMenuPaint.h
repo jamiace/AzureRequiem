@@ -89,7 +89,7 @@ struct SAzrMenu::FPainter
 		if (!Out) return; const float Q = Std * UE_SQRT_2, Lo = FMath::Min(W, H), Hi = FMath::Max(W, H), Top = Al * Fill * std::erf(Hi * .5f / Q); float Had = 0;
 		for (float E = FMath::CeilToFloat(Std * 2.4f); E > -Lo * .5f; E -= 1)
 		{
-			const float D = E - .5f, Want = Top * .5f * (std::erf((Lo + D) / Q) - std::erf(D / Q)), One = (Want - Had) / (1 - Had); if (One <= 0) break;
+			const float D = E - .5f, Want = Top * .5f * (std::erf((Lo + D) / Q) - std::erf(D / Q)), One = (Want - Had) / (1 - Had); if (One < .008f) continue;      // 太淡的一圈畫面存不下（8 位元），累積到夠了才畫
 			Round(X - E, Y - E, W + 2 * E, H + 2 * E, FMath::Max(E, 0.f) + Lo * .25f, C, One, C, 0, 0); Had = Want;
 		}
 	}

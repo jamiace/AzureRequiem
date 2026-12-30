@@ -279,7 +279,8 @@ void SAzrMenu::PickList(FPainter& P, TArray<FItem>& Items) const
 	for (int32 I = 0; I < L.Num(); I++)
 	{
 		const FPickItem& Q = L[I]; const FVector2f A = Q.R.Min, Z = Q.R.GetSize(); const bool bOn = I == PickAt, bCur = Q.Id == Arm(SRow); if (!I || Q.Group != L[I - 1].Group) P.Text(Q.Group, X, A.Y - 12.9f, 12, Bold, Muted, 1, .72f);
-		P.Round(A.X, A.Y, Z.X, Z.Y, 3, Panel2, 1, Line); if (bOn) { P.Box(A.X, A.Y, Z.X, Z.Y, Signal, .14f); P.Frame(A.X - 2, A.Y - 2, Z.X + 4, Z.Y + 4, 3, Signal); } if (bCur) P.Box(A.X, A.Y, 4, Z.Y, Ok); const float Tx = A.X + (bCur ? 14 : 11);
+		P.Round(A.X, A.Y, Z.X, Z.Y, 3, Panel2, 1, Line); if (bOn) { P.Box(A.X, A.Y, Z.X, Z.Y, Signal, .14f); P.Frame(A.X - 2, A.Y - 2, Z.X + 4, Z.Y + 4, 3, Signal); } if (bCur) P.Box(A.X, A.Y, 4, Z.Y, bOn ? Signal : Ok);      // 網頁的 .on 寫在 .cur 後面，選到時左邊線也是黃的
+		const float Tx = A.X + (bCur ? 14 : 11);
 		P.Text(Q.Label, Tx, A.Y + 18, 14, Bold, Ink); if (!Q.Sub.IsEmpty()) P.Text(Q.Sub, Tx, A.Y + 38.5f, 11, Regular, Muted); Items.Add({TEXT("pick"), Q.R, [this, I]() { M->PickTake(I); }});
 	}
 	const float Dy = Y0 + H - 94; P.Box(X, Dy, 3, 41.6f, Signal); if (L.IsValidIndex(PickAt)) P.Para(L[PickAt].Desc, X + 13, Dy, Ih - 13, 13, 19.5f, Ink);
