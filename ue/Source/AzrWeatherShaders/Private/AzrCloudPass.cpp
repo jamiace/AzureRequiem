@@ -57,6 +57,7 @@ static TAutoConsoleVariable<int32> CVarAir(TEXT("azr.CloudPass.AirOpaque"), 1, T
 static TAutoConsoleVariable<int32> CVarLampOnly(TEXT("azr.CloudPass.LampOnly"), 1, TEXT("1＝空戰只有爆炸、尾焰的燈、沒有核爆時，用平常那份雲著色器加上照燈；0＝以前的做法，整個畫面換成核爆那份。畫面應該一樣【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarLampSee(TEXT("azr.CloudPass.LampSee"), .2f, TEXT("爆炸、飛彈尾焰的燈附近，厚雲後面還要不要繼續算：燈在那裡照出來的光超過天光的幾成才算（那裡只剩 2% 看得到，.2 成＝最多差天光的千分之四）。以前一律算到燈的範圍外（飛彈 1.35 公里），鏡頭在範圍裡時整個畫面都省不到；0＝以前的做法【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarRegroup(TEXT("azr.CloudPass.Regroup"), 1, TEXT("預設 1（同 Core）。1＝同一批像素先各自走到該打光的地方，再一起打光（取樣一樣、畫面應該一樣，只換先後）；0＝原本的迴圈【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarCiJump(TEXT("azr.CloudPass.CiJump"), 1, TEXT("預設 1。最高那兩層薄雲：高度碰不到的幾段一次走完，不再每段讀一次圖（停的位置和逐段走一樣，畫面逐點相同）；0＝逐段走【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarHighTab(TEXT("azr.CloudPass.HighTab"), 1, TEXT("預設 1（同 Core）。1＝上層雲擋掉幾成陽光先畫成圖（1024×1024×4，8 MB，16 格更新一輪），低雲每打一次光少讀 3 次大圖；0＝照舊【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarMidTight(TEXT("azr.CloudPass.MidTight"), 1, TEXT("1＝中層雲每個取樣點先看高度，碰不到雲就不讀雜訊（離線：往前走的讀圖少兩到四成，畫面一模一樣，差 0）；0＝照舊。ROG 毫秒還沒量"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarMidPts(TEXT("azr.CloudPass.MidPts"), 8, TEXT("中層雲每一段（96～192 m）取幾點，4～8。6：讀圖再少約四分之一，離線的差跟每格本來的抖動一樣大；預設 8＝照舊，等 ROG 毫秒和飛行影片【提案】"), ECVF_RenderThreadSafe);
@@ -358,6 +359,7 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(float, ThinLen)
 		SHADER_PARAMETER(float, AirOpaque)
 		SHADER_PARAMETER(float, Regroup)
+		SHADER_PARAMETER(float, CiJump)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStats)
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { const FPermutationDomain D(P.PermutationId); return Supported(P) && int32(D.Get<FRing>()) + int32(D.Get<FCube>()) + int32(D.Get<FStats>()) + int32(D.Get<FLamps>()) <= 1 && !(D.Get<FLamps>() && D.Get<FAzrCloudDisturbDim>() > 0); }
@@ -787,7 +789,7 @@ void FillLight(FRDGBuilder& GB, FAzrCloudCS::FParameters* X, const FAzrCloudComm
 	FRDGTextureRef Face = G.Face ? GB.RegisterExternalTexture(G.Face) : nullptr;
 	X->ThrOn = G.Thr ? 1.f : 0.f;
 	X->ThrTex = G.Thr ? GB.RegisterExternalTexture(G.Thr) : GSystemTextures.GetVolumetricBlackDummy(GB);
-	X->ThinLen = FMath::Max(CVarThinLen.GetValueOnRenderThread(), 1.f); X->ThinLight = FMath::Clamp(CVarThinLight.GetValueOnRenderThread(), 1.f, 4.f); X->Thin = bSky ? 0.f : FMath::Clamp(CVarThin.GetValueOnRenderThread(), 0.f, 16.f); X->Core = bSky ? 0.f : FMath::Clamp(CVarCore.GetValueOnRenderThread(), 0.f, .2f); X->AirOpaque = float(CVarAir.GetValueOnRenderThread()); X->Regroup = float(CVarRegroup.GetValueOnRenderThread()); X->C = C; X->Tau0 = Tau[0]; X->Tau1 = Tau[1]; const bool bPrev = G.TauPrev[0] && G.TauPrev[1]; X->TauP0 = bPrev ? GB.RegisterExternalTexture(G.TauPrev[0]) : Tau[0]; X->TauP1 = bPrev ? GB.RegisterExternalTexture(G.TauPrev[1]) : Tau[1]; X->TauK = FVector3f(float(G.Row[0]) / FMath::Max(G.Dim.Y, 1), float(G.Row[1]) / FMath::Max(G.Dim.Y, 1), bPrev ? 1.f : 0.f); X->TauSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI(); X->FaceOn = Face ? 1.f : 0.f; X->FaceTex = Face ? Face : GSystemTextures.GetVolumetricBlackDummy(GB);
+	X->ThinLen = FMath::Max(CVarThinLen.GetValueOnRenderThread(), 1.f); X->ThinLight = FMath::Clamp(CVarThinLight.GetValueOnRenderThread(), 1.f, 4.f); X->Thin = bSky ? 0.f : FMath::Clamp(CVarThin.GetValueOnRenderThread(), 0.f, 16.f); X->Core = bSky ? 0.f : FMath::Clamp(CVarCore.GetValueOnRenderThread(), 0.f, .2f); X->AirOpaque = float(CVarAir.GetValueOnRenderThread()); X->Regroup = float(CVarRegroup.GetValueOnRenderThread()); X->CiJump = float(CVarCiJump.GetValueOnRenderThread()); X->C = C; X->Tau0 = Tau[0]; X->Tau1 = Tau[1]; const bool bPrev = G.TauPrev[0] && G.TauPrev[1]; X->TauP0 = bPrev ? GB.RegisterExternalTexture(G.TauPrev[0]) : Tau[0]; X->TauP1 = bPrev ? GB.RegisterExternalTexture(G.TauPrev[1]) : Tau[1]; X->TauK = FVector3f(float(G.Row[0]) / FMath::Max(G.Dim.Y, 1), float(G.Row[1]) / FMath::Max(G.Dim.Y, 1), bPrev ? 1.f : 0.f); X->TauSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI(); X->FaceOn = Face ? 1.f : 0.f; X->FaceTex = Face ? Face : GSystemTextures.GetVolumetricBlackDummy(GB);
 	const FIntPoint Cell = MapCell(C.CamM) - G.MapAt; const bool bMap = G.Map && G.MapRow >= kMapN && C.HighOn > .5f && C.HighOn < 1.5f && C.FlowT <= 0.f && FMath::Max(FMath::Abs(Cell.X), FMath::Abs(Cell.Y)) <= 24;
 	X->MidMapOn = bMap ? 1.f : 0.f; X->MidMap = bMap ? GB.RegisterExternalTexture(G.Map) : Tau[0];
 	X->MidOn = Mid ? 1.f : 0.f; X->MidTau = Mid ? Mid : Tau[0]; X->MidTauB = Mid && G.MidB ? GB.RegisterExternalTexture(G.MidB) : X->MidTau; X->MidMix = Mid && G.MidB ? G.MidMix : 0.f; X->MidSmp = X->TauSmp;
