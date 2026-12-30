@@ -66,7 +66,7 @@ void AAzrJetPawn::BeginPlay()
 	if (Dir && Jet) Dir->bVolJet = true;
 	bUnfocusedOk = FParse::Param(FCommandLine::Get(), TEXT("AzrUnfocused"));      // 自動測試：視窗不在最前面也照飛
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrStickTest"))) TestAt = 0;
-	Fight = FParse::Param(FCommandLine::Get(), TEXT("AzrRange")) ? EAzrFight::Range : FParse::Param(FCommandLine::Get(), TEXT("AzrBattle")) ? EAzrFight::Battle : EAzrFight::Free; bAutoFly = FParse::Param(FCommandLine::Get(), TEXT("AzrBattleAI"));      // 測試用：直接從打靶場、空戰開始；空戰由電腦代飛
+	Fight = FParse::Param(FCommandLine::Get(), TEXT("AzrRange")) ? EAzrFight::Range : FParse::Param(FCommandLine::Get(), TEXT("AzrBattle")) ? EAzrFight::Battle : EAzrFight::Free; bAutoFly = FParse::Param(FCommandLine::Get(), TEXT("AzrBattleAI")); if (FString M; FParse::Value(FCommandLine::Get(), TEXT("AzrMission="), M)) { Combat.Plan.Mission = M; MissionIsland(); }      // 測試用：直接從打靶場、空戰開始；空戰由電腦代飛
 	if (FString M; FParse::Value(FCommandLine::Get(), TEXT("AzrGunTest="), M)) { GunMode = M == TEXT("keys") ? 2 : 1; Gunner.arms = M == TEXT("arms"); TestAt = 0; }
 	// -AzrAutoStick=航點檔：錄影時由程式推模擬手把（Game/AzrAutoStick.h），飛行、鏡頭、聲音和人飛的完全一樣
 	if (FString File; FParse::Value(FCommandLine::Get(), TEXT("AzrAutoStick="), File))
@@ -122,6 +122,13 @@ bool AAzrJetPawn::MissionSky()
 	azrw::Takeoff T; T.hour = E->second.hour; T.rate = SunSpeed; T.sky = E->second.weather == "clear" ? azrw::TakeoffSky::Fair : azrw::TakeoffSky::Auto; bMenuSky = false; TakeoffDone = T;      // 記下來：之後按自由飛行，才知道要換回起飛設定檔的天空。【待接】第二關的陰雨
 	if (FString A; !FParse::Param(FCommandLine::Get(), TEXT("AzrHoldTime")) && !FParse::Value(FCommandLine::Get(), TEXT("AzrSunSpeed="), A)) { bAutoHour = true; ClockRate = SunSpeed; }
 	const double HourWas = Dir->Applied()[azrw::P::TimeHour]; const bool bSky = AAzrWeatherGameMode::ApplyTakeoff(*Dir, T); const double Gap = FMath::Abs(Dir->Target()[azrw::P::TimeHour] - HourWas); return bSky || FMath::Min(Gap, 24 - Gap) > .1;
+}
+
+/** 換成這一關的島：第一關、自由飛行 7 座，第二關 6 座，第三關不用這些島。傳回 true＝真的換了，要躲在讀取畫面後面 */
+bool AAzrJetPawn::MissionIsland()
+{
+	const int32 Map = Fight != EAzrFight::Battle ? 1 : Combat.Plan.Mission.StartsWith(TEXT("D02")) ? 2 : Combat.Plan.Mission.StartsWith(TEXT("D03")) ? 3 : 1; AAzrIslandActor* A = AAzrIslandActor::Find(GetWorld()); if (!A || A->CurrentMap() == Map) return false;
+	const bool bOk = A->UseMap(Map); UE_LOG(LogTemp, Display, TEXT("換成第 %d 關的島：%s"), Map, bOk ? TEXT("好了") : TEXT("失敗")); return true;
 }
 
 void AAzrJetPawn::StartSortie(const FAzrSortie& S) { UE_LOG(LogTemp, Display, TEXT("出擊：%s，難度 %s，兵裝 %s、%s、%s"), *S.Mission, *S.Difficulty, *Settings.arms[0], *Settings.arms[1], *Settings.arms[2]); Combat.Plan = S; Fight = S.Free() ? EAzrFight::Free : EAzrFight::Battle; Away.Reset(); Launch(); }
@@ -403,7 +410,7 @@ void AAzrJetPawn::FreeMouse(bool bOn)
 
 void AAzrJetPawn::Launch(bool bLoaded)
 {
-	MenuSong = -1; if (!bLoaded && (Fight == EAzrFight::Battle ? MissionSky() : ReloadTakeoff())) { bLaunchNext = bTitle = bPaused = true; Respawn(false); StartLoad(); ShowMenu(EAzrPage::Loading); return; }      // 讀完由 Waiting 接著起飛
+	MenuSong = -1; const bool bIsle = !bLoaded && MissionIsland(); if (!bLoaded && ((Fight == EAzrFight::Battle ? MissionSky() : ReloadTakeoff()) || bIsle)) { bLaunchNext = bTitle = bPaused = true; Respawn(false); StartLoad(); ShowMenu(EAzrPage::Loading); return; }      // 讀完由 Waiting 接著起飛
 	bTitle = bPaused = false; FlySeconds = 0; Intro = -1; Respawn(false); ShowMenu(EAzrPage::None); StatusText = TEXT(""); StatusUntil = 0; ShowTakeoffNotes();
 	if (Sound) { Sound->PauseMusic(false); Sound->Music(0, .4); } SongAt = FPlatformTime::Seconds() + .4;      // 網頁版出擊：0.4 秒淡出標題曲，再接關卡的第一首
 }
