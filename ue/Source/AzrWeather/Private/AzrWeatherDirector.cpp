@@ -1587,6 +1587,10 @@ bool AAzrWeatherDirector::LoadSky(int32 N, TArray<TObjectPtr<UTexture>>& Out)
 		if (!T) { UE_LOG(LogAzrWeather, Error, TEXT("第 %d 份天空的 %s 載不進來"), N, SkyVols[I]); return false; }
 		Out.Add(T);
 	}
+#if WITH_EDITOR
+	// 編輯器裡貼圖是背景轉檔，沒轉好先給一張空的代替：換天空後好幾格雲沒有散開的光，變成死白（12-29 雲端）。安裝版的圖早就轉好，沒有這件事
+	{ TArray<UTexture*> Busy; for (UTexture* T : Out) if (T->IsCompiling()) Busy.Add(T); if (Busy.Num() > 0) FTextureCompilingManager::Get().FinishCompilation(Busy); }
+#endif
 	return true;
 }
 
