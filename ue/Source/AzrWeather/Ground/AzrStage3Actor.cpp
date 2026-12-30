@@ -5,12 +5,16 @@
 #include "Async/ParallelFor.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Kismet/GameplayStatics.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
@@ -23,11 +27,14 @@
 #include "StaticMeshResources.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
+#include "UObject/UObjectIterator.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrStage3, Log, All);
 
-static TAutoConsoleVariable<FString> CVarS3Hide(TEXT("azr.S3Hide"), TEXT(""), TEXT("第三關：量時間用，不畫哪幾種（G 地面、B 建築、V 高架、U 隧道、F 港口、L 吊車燈、R 街道、K 街道的橋、W 內陸水面、T 樹），例如 BV"));
+static TAutoConsoleVariable<FString> CVarS3Hide(TEXT("azr.S3Hide"), TEXT(""), TEXT("第三關：量時間用，不畫哪幾種（G 地面、B 建築、V 高架、U 隧道、F 港口、L 吊車燈、R 街道、K 街道的橋、W 內陸水面、A 機場、S 運動場、T 樹），例如 BV"));
 
+static TAutoConsoleVariable<float> CVarS3PhotoMB(TEXT("azr.S3PhotoMB"), 215.f, TEXT("第三關：1080p 時航照最多佔幾 MB 顯示卡記憶體，解析度高會自動加；0＝不管，照引擎的貼圖池"));
+static TAutoConsoleVariable<float> CVarS3Shade(TEXT("azr.S3Shade"), 0.30f, TEXT("第三關白天的影子是受光面的幾成（導演 12-27：平常 30%；日出、黃昏、正午自動乘 2/3 變 20%）"));
 static TAutoConsoleVariable<float> CVarS3Near(TEXT("azr.S3Near"), 0.f, TEXT("第三關：只在雲端拍圖用，鏡頭多少公里以外的塊不畫（軟體算圖太慢）；0＝全部都畫"));
 
 namespace
@@ -111,10 +118,42 @@ AAzrStage3Actor* AAzrStage3Actor::Open(UWorld* World)
 {
 	if (!World) return nullptr;
 	if (AAzrStage3Actor* A = Find(World)) return A;
+	for (TActorIterator<AAzrIslandActor> It(World); It; ++It) It->UseMap(3);      // 先把島清空再載城市，兩份不要同時佔顯示卡（演員留著，回第一、二關時再蓋）
 	AAzrStage3Actor* A = World->SpawnActor<AAzrStage3Actor>();
 	if (!A || !A->Build()) { if (A) A->Destroy(); return nullptr; }
-	for (TActorIterator<AAzrIslandActor> It(World); It; ++It) It->UseMap(3);      // 島清空但演員留著，回第一、二關時再蓋
+	if (GEngine) GEngine->ForceGarbageCollection(true);      // 下一格就真的把島的貼圖、模型還給顯示卡，不等引擎一分鐘一次的清理
 	return A;
+}
+
+double (*AAzrStage3Actor::TunnelDepth)(const FVector&) = nullptr;
+float AAzrStage3Actor::EyeGain = 1.f;
+
+void AAzrStage3Actor::EndPlay(const EEndPlayReason::Type Why)
+{
+	EyeGain = 1.f;
+	if (PoolWas >= 0) { if (IConsoleVariable* const V = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Streaming.PoolSize"))) V->Set(PoolWas, ECVF_SetByGameOverride); PoolWas = -1; }
+	if (Why == EEndPlayReason::Destroyed && GEngine) GEngine->ForceGarbageCollection(true);      // 離開第三關：城市也是馬上還
+	Super::EndPlay(Why);
+}
+
+/** 航照全圖最細 499 MB，鏡頭看得到的只要 194 MB（1080p，沿路線算的最大值）。引擎平常把飛過的也留著，直到貼圖池滿；
+    這裡把池縮成「其他貼圖全部最細＋看得到的航照＋一成」：離開視野的先丟，看得到的不會變糊。r.Streaming.DropMips 也能做，但安裝版裡沒有 */
+void AAzrStage3Actor::FitPhotoPool()
+{
+	IConsoleVariable* const V = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Streaming.PoolSize")); const float Want = CVarS3PhotoMB.GetValueOnGameThread(); if (!V || Want <= 0.f) return;
+	FVector2D View(1920, 1080); if (GEngine && GEngine->GameViewport) GEngine->GameViewport->GetViewportSize(View);
+	double Rest = 0.0; int32 N = 0;
+	for (TObjectIterator<UTexture2D> It; It; ++It)
+	{
+		if (!It->IsStreamable() || !It->GetResource()) continue;
+		if (It->GetPathName().StartsWith(TEXT("/Game/AzrWeather/Stage3/Photo"))) { N++; continue; }
+		Rest += It->CalcTextureMemorySizeEnum(TMC_AllMipsBiased);
+	}
+	if (N == 0) return;
+	const double Photo = Want * FMath::Clamp(1.0 + (View.Y - 1080.0) / 360.0 * 0.34, 1.0, 2.3);      // 1440p 量到 259 MB
+	const int32 Pool = FMath::CeilToInt32(Rest / 1048576.0 + Photo + 8.0);      // 8：引擎自己留的餘裕 5 MB＋一點
+	if (PoolWas < 0) PoolWas = V->GetInt();
+	if (V->GetInt() != FMath::Min(Pool, PoolWas)) { V->Set(FMath::Min(Pool, PoolWas), ECVF_SetByGameOverride); UE_LOG(LogAzrStage3, Log, TEXT("貼圖池 %d MB：航照 %.0f（%d 張）、其他 %.0f"), V->GetInt(), Photo, N, Rest / 1048576.0); }
 }
 
 void AAzrStage3Actor::BeginPlay() { Super::BeginPlay(); }
@@ -134,7 +173,7 @@ bool AAzrStage3Actor::Build()
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
 		C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(RootComponent); C->SetStaticMesh(I.Mesh); C->SetWorldLocation(I.LocationCm);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetGenerateOverlapEvents(false);
-		C->SetCastShadow(I.Kind != TEXT("R") && I.Kind != TEXT("W"));
+		C->SetCastShadow(I.Kind != TEXT("R") && I.Kind != TEXT("W") && I.Kind != TEXT("A") && I.Kind != TEXT("S"));
 		if (I.CullCm > 0.f) C->SetCullDistance(I.CullCm);
 		C->bAffectDistanceFieldLighting = false; C->bVisibleInRealTimeSkyCaptures = false; C->bVisibleInRayTracing = false;
 		C->ComponentTags.Add(I.Kind);
@@ -467,8 +506,9 @@ void AAzrStage3Actor::UpdateTrees(const FVector& EyeCm, bool bAll)
 void AAzrStage3Actor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	FlushState();
+	FlushState(); if ((PoolWait -= DeltaSeconds) <= 0.f) { PoolWait = 5.f; FitPhotoPool(); }
 	const AAzrWeatherDirector* W = AAzrWeatherDirector::Find(GetWorld());
+	double Night = 0.0;
 	if (Data && Data->Params && W)
 	{
 		// 夜裡熄燈照導演 12-20 的時間（網頁版 d03BldLightsForHour、d03LampForHour）：郊區 21:00～24:00、城市 22:30～02:30，路燈 18:00～06:00
@@ -476,8 +516,15 @@ void AAzrStage3Actor::Tick(float DeltaSeconds)
 		auto K = [](double T, double A, double L) { return FMath::Clamp(1.0 - (T - A) / L, 0.0, 1.0); };
 		const double Sub = H >= 21 ? K(H, 21, 3) : H < 12 ? 0 : 1, City = H >= 22.5 ? K(H, 22.5, 4) : H < 2.5 ? K(H + 24, 22.5, 4) : H < 12 ? 0 : 1;
 		const double Lamp = FMath::Max(FMath::Clamp((H - 17.75) / 0.5, 0.0, 1.0), FMath::Clamp((6.25 - H) / 0.5, 0.0, 1.0));
-		if (UMaterialParameterCollectionInstance* I = GetWorld()->GetParameterCollectionInstance(Data->Params)) I->SetVectorParameterValue(TEXT("S3Lights"), FLinearColor(float(Sub), float(City), float(Lamp), 1.f));
+		// 影子是受光面的幾成：導演 12-27「現在30%的亮度」，日出、黃昏、正午「最黑用20%」；太陽高度怎麼換和第一關的島同一條（ShadowFill）
+		const double Top = azrw::SunMaxElevation(azrw::JulianDayUT(azrw::ToSkyTime(W->Applied())), azrw::ToGeo(W->Applied())), Shade = CVarS3Shade.GetValueOnGameThread() * azrw::ShadowFill(W->GetSun().elevationDeg, Top, 2.0 / 3.0, 2.0 / 3.0);
+		if (UMaterialParameterCollectionInstance* I = GetWorld()->GetParameterCollectionInstance(Data->Params)) I->SetVectorParameterValue(TEXT("S3Lights"), FLinearColor(float(Sub), float(City), float(Lamp), float(Shade)));
+		Night = Lamp;
 	}
+	double Gain = 1.0;
+	if (const APlayerCameraManager* Cam = TunnelDepth ? UGameplayStatics::GetPlayerCameraManager(this, 0) : nullptr)
+		if (const double In = TunnelDepth(Cam->GetCameraLocation()); In > 0.0) Gain += 2.2 * FMath::SmoothStep(15.0, 185.0, In) * (1.0 - 0.85 * Night);
+	EyeGain += float(Gain - EyeGain) * (1.f - FMath::Exp(-FMath::Min(DeltaSeconds, 0.25f) / (Gain > EyeGain ? 1.2f : 0.8f)));
 	const FString Hide = CVarS3Hide.GetValueOnGameThread(); const double NearCm = CVarS3Near.GetValueOnGameThread() * 1e5;
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController(); FVector Eye = FVector::ZeroVector; FRotator Rot; if (PC) PC->GetPlayerViewPoint(Eye, Rot);
 	if (PC) { UpdateTrees(Hide.Contains(TEXT("T"), ESearchCase::CaseSensitive) ? FVector(0, 0, 1e12) : Eye, bTreesFirst); bTreesFirst = false; }

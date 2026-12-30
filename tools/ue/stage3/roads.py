@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """第三關匯出：畫在地面上的主要道路（網頁版 d03Tex.ts 的 loadD03Roads）和樹的底色圖。
 用法：python -I tools/ue/stage3/roads.py <素材資料夾> <航照 PNG 資料夾> <輸出資料夾>
-  S3_Road_<k>.png   到路緣的距離（128＋公尺×8），8 m 一格，切成 64 格一塊（四周多留 2 格），一層 15×15 塊，只存有路的塊
-  S3_Mark_<k>.png   標線：R 到中心線的帶號距離×4＋128、G 虛線相位、B 路寬的一半×4（＋128＝單向），只存有標線的塊
+  S3_Mark_<k>.png   標線：R 到中心線的帶號距離×4＋128、G 虛線相位、B 路寬的一半×4（＋128＝單向）、A 到路緣的距離（128＋公尺×8），只存有標線的塊
+  S3_Road_<k>.png   到路緣的距離，只存有路但沒有標線的塊
+                    8 m 一格，切成 16 格一塊（四周多留 1 格給內插），一層 56×56 塊。塊切得小，空的地方才不佔顯示卡：64 格一塊要 87 MB，16 格一塊 42 MB，數值一樣
   S3_RoadIdx.png    每塊在哪裡：上半是路、下半是標線；R、G＝編號的低、高位元組，255、255＝沒有
   S3_RoadFar.png    16 m 一格的縮小版，遠處用（有 mip）
   S3_TreeColor.png  32 m 一格，航照裡樹的顏色（只取偏綠的點平均；附近沒有綠的地方用旁邊的）
@@ -12,18 +13,18 @@ import numpy as np
 from PIL import Image
 Image.MAX_IMAGE_PIXELS = None
 A, PH, OUT = sys.argv[1:4]
-T, P, L = 64, 2, 15
+T, P, L = 16, 1, 56
 S = T + 2 * P
 road = np.asarray(Image.open(A + "/roads.png").convert("RGB"))[..., 0]; mark = np.asarray(Image.open(A + "/roadmark.png").convert("RGB"))
 nz, nx = road.shape; tz, tx = -(-nz // T), -(-nx // T)
 
 
-def pack(src, has, name):
+def pack(src, has, name, skip=None):
     pad = np.pad(src, ((P, T * tz - nz + P), (P, T * tx - nx + P)) + ((0, 0),) * (src.ndim - 2), mode="edge"); idx = np.full((tz, tx), 65535, "u2"); out = []
     for z in range(tz):
         for x in range(tx):
             t = pad[z * T:z * T + S, x * T:x * T + S]
-            if has(t): idx[z, x] = len(out); out.append(t)
+            if has(t) and (skip is None or skip[z, x] == 65535): idx[z, x] = len(out); out.append(t)
     n = -(-len(out) // (L * L))
     for k in range(n):
         im = np.zeros((S * L, S * L) + src.shape[2:], "u1")
@@ -32,9 +33,10 @@ def pack(src, has, name):
     print(name, len(out), "塊", n, "層"); return idx
 
 
-i0, i1 = pack(road, lambda t: (t < 255).any(), "S3_Road"), pack(mark, lambda t: (t[..., 2] > 0).any(), "S3_Mark")
+# 透明度 0 的點匯入時顏色會被引擎改掉，所以最小 1（離路緣 16 m 以內的路面，畫起來一樣）
+both = np.dstack([mark, np.maximum(road, 1)]); i1 = pack(both, lambda t: (t[..., 2] > 0).any(), "S3_Mark"); i0 = pack(road, lambda t: (t < 255).any(), "S3_Road", i1)
 ix = np.vstack([i0, i1]); Image.fromarray(np.dstack([ix & 255, ix >> 8, ix * 0]).astype("u1")).save(OUT + "/S3_RoadIdx.png")
-Image.fromarray(road).resize((nx // 2, nz // 2), Image.BOX).save(OUT + "/S3_RoadFar.png")
+far = np.asarray(Image.fromarray(road).resize((nx // 2, nz // 2), Image.BOX)); far = np.pad(far, ((0, -far.shape[0] % 4), (0, -far.shape[1] % 4)), mode="edge"); Image.fromarray(far).save(OUT + "/S3_RoadFar.png"); print("S3_RoadFar", far.shape)      # 長寬補成 4 的倍數，不然顯示卡不能壓縮
 
 # 樹的底色：範圍和 export.ts 的 RANGE 一樣（x −16128～28224、z −12096～44352）
 X0, Z0, X1, Z1, C = -16128, -12096, 28224, 44352, 32; w, h = (X1 - X0) // C, (Z1 - Z0) // C
@@ -72,4 +74,4 @@ cx = ((I0 + ch % TW) * 1008 + e["x"] / 64 - X0) / C - 0.5; cz = ((J0 + ch // TW)
 for a in (0, 1):
     for q in (0, 1): np.add.at(cov, (np.clip(v + q, 0, h), np.clip(u + a, 0, w)), ar * np.abs(1 - a - (cx - u)) * np.abs(1 - q - (cz - v)))
 cov = np.clip(cov[:h, :w], 0, 1); print("樹蓋住的比例：平均 %.2f，過半的格子 %.0f%%" % (cov.mean(), 100 * (cov > 0.5).mean()))
-srgb = np.where(col <= 0.0031308, col * 12.92, 1.055 * np.maximum(col, 1e-6) ** (1 / 2.4) - 0.055); Image.fromarray(np.dstack([np.clip(srgb * 255 + 0.5, 0, 255), cov * 255]).astype("u1")).save(OUT + "/S3_TreeColor.png")
+srgb = np.where(col <= 0.0031308, col * 12.92, 1.055 * np.maximum(col, 1e-6) ** (1 / 2.4) - 0.055); tc = np.dstack([np.clip(srgb * 255 + 0.5, 0, 255), cov * 255]).astype("u1"); tc = np.pad(tc, ((0, -h % 4), (0, -w % 4), (0, 0)), mode="edge"); print("S3_TreeColor", tc.shape); Image.fromarray(tc).save(OUT + "/S3_TreeColor.png")      # 補成 4 的倍數：1388×1764，範圍 44416×56448 m

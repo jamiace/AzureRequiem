@@ -34,6 +34,7 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "PipelineStateCache.h"
+#include "Sim/AzrM3Geo.h"
 #include "Styling/CoreStyle.h"
 #include "Ui/SAzrMenu.h"
 #include "Widgets/Images/SImage.h"
@@ -45,6 +46,10 @@ AAzrJetPawn::AAzrJetPawn()
 	HelpLines = {TEXT("按 F2 收起這些資料")};      // 不能空：抬頭顯示靠它認出是在開飛機。操作說明不放畫面上（導演 12-28），和網頁版一樣在「設定」的按鍵分頁
 	BaseHelp = HelpLines;
 }
+
+/** 隧道裡眼睛適應暗處：第三關的地圖問鏡頭離洞口多遠（隧道的資料在這個模組） */
+static double TunnelDepthM(const FVector& Cm) { const auto T = azr::sim::tunnelInside(Cm.Y * .01, Cm.Z * .01, -Cm.X * .01, true, 1); return T ? FMath::Min(T->s, T->len - T->s) : -1.0; }
+static const bool bTunnelDepth = (AAzrStage3Actor::TunnelDepth = &TunnelDepthM, true);
 
 void AAzrJetPawn::BeginPlay()
 {
@@ -129,8 +134,9 @@ bool AAzrJetPawn::MissionSky()
 bool AAzrJetPawn::MissionIsland()
 {
 	const int32 Map = Fight != EAzrFight::Battle ? 1 : Combat.Plan.Mission.StartsWith(TEXT("D02")) ? 2 : Combat.Plan.Mission.StartsWith(TEXT("D03")) ? 3 : 1; AAzrIslandActor* A = AAzrIslandActor::Find(GetWorld()); if (!A || A->CurrentMap() == Map) return false;
+	if (AAzrStage3Actor* S3 = Map == 3 ? nullptr : AAzrStage3Actor::Find(GetWorld())) S3->Destroy();      // 離開第三關：先收城市再放島，兩份不同時佔顯示卡
 	const bool bOk = A->UseMap(Map); UE_LOG(LogTemp, Display, TEXT("換成第 %d 關的島：%s"), Map, bOk ? TEXT("好了") : TEXT("失敗"));
-	if (Map == 3) AAzrStage3Actor::Open(GetWorld()); else if (AAzrStage3Actor* S3 = AAzrStage3Actor::Find(GetWorld())) S3->Destroy();      // 離開第三關就整張收掉，不佔記憶體
+	if (Map == 3) AAzrStage3Actor::Open(GetWorld());
 	return true;
 }
 

@@ -9,6 +9,7 @@ import * as path from 'path';
 import { ROADS } from '../../../src/render/d03Tex';
 import { CityBuildings, VIADUCT_NEAR } from '../../../src/render/Buildings';
 import { OuterRoads } from '../../../src/render/OuterRoads';
+import { loadSports } from '../../../src/render/SportsFields03';
 import { TreeField, TREE_SPECIES } from '../../../src/render/TreeField';
 const [ASSETS, OUT, PART] = process.argv.slice(2), CHUNK = 1008, RANGE = [-4, -3, 6, 10], G = 21;
 const I0 = RANGE[0] * 4, J0 = RANGE[1] * 4, W = (RANGE[2] - RANGE[0] + 1) * 4, H = (RANGE[3] - RANGE[1] + 1) * 4, tmp = (k: number) => path.join(OUT, `trees_${k}.tmp`);
@@ -32,6 +33,7 @@ async function main() {
   const S = fs.readFileSync(path.join(OUT, 'stage3_solid.bin')), sx = S.readDoubleLE(4), sz = S.readDoubleLE(12), st = S.readDoubleLE(20), sw = S.readInt32LE(28), sh = S.readInt32LE(32), nr = S.readInt32LE(40), T = 44 + nr * 64, P = T + (sh + 1) * 4, near = new Uint8Array(sw * sh);
   for (let j = 0; j < sh; j++) for (let o = S.readInt32LE(T + j * 4); o < S.readInt32LE(T + j * 4 + 4); o++) { const i = S.readUInt16LE(P + o * 8); for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (i + a >= 0 && j + b >= 0 && i + a < sw && j + b < sh) near[(j + b) * sw + i + a] = 1; }
   VIADUCT_NEAR.fn = (x, z) => { const i = Math.floor((x - sx) / st), j = Math.floor((z - sz) / st); return i >= 0 && j >= 0 && i < sw && j < sh && near[j * sw + i] ? 1 : 0; };
+  if (!await loadSports()) throw new Error('運動場沒有讀到');      // 跑道、球場、泳池上不種樹（網頁版 46.14）
   console.log('準備好', ((Date.now() - t0) / 1000).toFixed(1));
   const F: any = new TreeField(() => undefined), out: Buffer[] = []; let trees = 0, groves = 0; const per = [0, 0, 0, 0, 0];
   for (let c = k; c < W * H; c += n) {

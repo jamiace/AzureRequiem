@@ -8,6 +8,7 @@
 import './stub-browser';
 import * as fs from 'fs';
 import { D03_TUNNELS } from '../../src/world/d03Tunnels';
+import { PORTALS } from '../../src/world/guanyinPortals';
 import { setTerrainMap, groundHeight, terrainHeight } from '../../src/world/terrain';
 import '../../src/render/Buildings';
 import { d03Ground } from '../../src/game/D03';
@@ -18,6 +19,9 @@ setTerrainMap('D03');
 const s = JSON.stringify, L: string[] = ['// tools/ue/export-s3-data.ts 產生，不要手改：第三關的隧道中心線、地面與艦艇單位（網頁版 d03Tunnels.ts、D03.ts 的 d03Ground）', '#pragma once', '#include <vector>', '', 'namespace azr {', 'namespace sim {', '',
   '/** pts = [東 x, 南 z, 路面高] × n；w = 寬、h = 淨高；cut = 兩端挖開的長度 */', 'struct D03Tunnel { double w, h, cut0, cut1; std::vector<double> pts; };', 'inline const std::vector<D03Tunnel>& D03_TUNNELS() {', '  static const std::vector<D03Tunnel> v = {'];
 for (const t of D03_TUNNELS) L.push(`    { ${t.w}, ${t.h}, ${t.cut?.[0] ?? 0}, ${t.cut?.[1] ?? 0}, {${t.pts.join(',')}} },`);
+L.push('  };', '  return v;', '}', '');
+L.push('/** 觀音山隧道的四個洞口（src/world/guanyinPortals.ts 的 PORTALS） */', 'struct D03Portal { int bi, e; double F, s, top, s2, fill; bool north; };', 'inline const std::vector<D03Portal>& D03_PORTALS() {', '  static const std::vector<D03Portal> v = {');
+for (const p of PORTALS) L.push(`    { ${p.bi}, ${p.e}, ${p.F}, ${p.s}, ${p.top}, ${p.s2}, ${p.fill}, ${p.north} },`);
 L.push('  };', '  return v;', '}', '');
 const g = d03Ground(0) as any[], count: Record<string, number> = {};
 L.push('/** path：dir 0 = 不是艦艇；r 0 = 停泊（a = 船頭方向） */', 'struct D03Unit { const char* kind; const char* callsign; double x, y, z, yaw; bool city; double r, a; int dir; };', 'inline const std::vector<D03Unit>& D03_GROUND() {', '  static const std::vector<D03Unit> v = {');
