@@ -1,0 +1,31 @@
+# 第二關 ANZU 的畫面：檔案、素材、怎麼接
+
+規則在 `Sim/AzrStingray*.cpp`（逐值比對過）；這份只講看得到的部分。對照網頁版 `src/render/StingrayView.ts`。
+
+## 檔案
+| 檔案 | 做什麼 |
+|---|---|
+| `Source/AzrWeather/Public/AzrAnzu.h`、`Private/AzrAnzu.cpp` | 模型、部件、受損、匿蹤、震盪束、雷射、尾流、碎片。只看 `FAnzuLook`，不認識 Sim |
+| `Source/AzureRequiem/Game/AzrAnzuView.h/.cpp` | 戰況 → `FAnzuLook`，煙火爆炸浪花交給 `AAzrBoom` |
+| `Shaders/AzrAnzu.ush`、`Scripts/build_anzu.py` | 材質；貼圖和網格匯入到 `/Game/AzrWeather/Anzu` |
+| `tools/ue/anzu/make_anzu.py` | `stingray.glb` → `anzu.bin`、7 張貼圖、`AzrAnzuRig.inc` |
+
+## 接線（Game/AzrCombat，已經接好）
+`Anzu.Init`（Init）、`Reset`（Reset）、`Event`（Events 迴圈裡，每個事件一次）、`Draw`（Draw 一開頭；暫停時 Dt＝0）、`Warm`（Warm）。沒有 `Sim->s2`（第一、三關）就什麼都不畫。
+沒有另外的 Begin／Step：ANZU 只有一架，煙火照每格的秒數補，跟網頁版一樣在畫的時候算。部件被打掉時的爆炸由這裡出，`destroyed` 那段看到 `bossPart` 就跳過（網頁版 GameView.ts:523 也是）。
+第二關開始前要先備好無人機和 RAVEN 1：`Q->Reserve(TEXT("UAV"), 22)`、`Reserve(TEXT("SF37"), 1)`（一次最多 20 架，多 2 架給還在往下掉的）。這行等選關接好再加。
+
+測試開關：`-AzrAnzuStage=search／reveal／1～4／end`（第 1 秒跳段）、`-AzrAnzuKill=3+7`（那幾個部件當作已經打掉）、`-AzrAnzuEye=前,右,上`（公尺，鏡頭掛在 ANZU 旁邊）。
+
+## 素材（不進 repo）
+`/mnt/project-files/Azure_Requiem/UE_第二關/`
+- `模型_ANZU/`：`AZR_ANZU_DIR` 指過去，跑 `build_anzu.py`。
+- `模型_飛機/`：無人機 `UAV`、RAVEN 1 `SF37`。併進原本六種的 `AZR_PLANES_DIR`，重跑 `build_planes.py`。
+- `islands_soft_d02.bin`：第二關六座島削緩過的高度，格式和 `islands_soft.bin` 一樣，索引用 `ISLAND_HM_D02()`。海岸線和原檔一格不差。
+
+作者（要列進名單）：stingray.glb cakcibor3315、sf37.glb manilov.ap，都是 CC BY 4.0。
+
+## 和網頁版不同的地方【提案】
+- 貼著機身的煙火：網頁版有「跟著機身走」的錨點；這裡是帶著機身速度、不受空氣阻力。
+- 浪花用一般煙的粒子池（網頁版另外有一池）。
+- 島的峭壁照第一關的做法削緩：豪勳爵島最高點 804 → 631 公尺。

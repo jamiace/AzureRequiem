@@ -1,6 +1,7 @@
 /**
  * 敵機、僚機的模型：跑網頁版自己的 buildAircraftModel()（舵面拆開、Su-57 的尾樑／鴨翼／空速管／噴嘴都照它處理），把結果寫成 planes.json＋planes.bin，給 make_planes.py。
  *   AZR_ASSETS=<放 su30.glb…、models.json 的資料夾> node tools/ue/run-ts.mjs tools/ue/planes/export-planes.ts <輸出資料夾>
+ *   最後加 s2：只出第二關的無人機（uav.glb）和 RAVEN 1（sf37.glb），兩架都沒有可動部位；接著 make_planes.py 也加 --add，才不會蓋掉原本六種
  *   舵面的轉軸不是抄表：真的給一次操縱量，量它轉到哪裡（正角度的意思同 models.ts 的規則）
  */
 import * as fs from 'fs';
@@ -14,16 +15,17 @@ Object.assign(globalThis, { self: globalThis, window: globalThis, Image: FakeIma
 
 (async () => {
   const THREE = await import('three');
-  const { preloadModels } = await import('../../../src/render/GltfModels');
+  const { preloadModels, loadExtraModels, extraModelState } = await import('../../../src/render/GltfModels');
   const { buildAircraftModel } = await import('../../../src/render/models');
   const { AIRCRAFT } = await import('../../../src/data/aircraft');
   const { nozzlesFor } = await import('../../../src/render/Afterburner');
-  const OUT = process.argv[2]; console.warn = noop; await preloadModels();
+  const OUT = process.argv[2]; console.warn = process.env.AZR_DEBUG ? console.error : noop; const S2 = process.argv[3] === 's2'; const { UAV_DEF, RAVEN_DEF } = await import('../../../src/data/stingray');
+  if (!S2) await preloadModels(); else { globalThis.fetch = async (u: any) => { const b = fs.readFileSync(process.env.AZR_ASSETS + '/' + String(u).split('/').pop()!.split('?')[0]); return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; }; await loadExtraModels(); if (extraModelState('uav') !== 'ok' || extraModelState('sf37') !== 'ok') throw new Error('uav.glb 或 sf37.glb 沒讀到'); }
   const out: any = {}, chunks: Buffer[] = []; let at = 0;
   const put = (a: Float32Array | Uint32Array) => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), o = at; chunks.push(b); at += b.length; return o; };
   const still = { ctlPitch: 0, ctlRoll: 0, ctlYaw: 0, sweep: 0, throttle: 0, abVis: 0, alpha: 0, speed: 200, airbrake: 0, pos: { x: 0, y: 1000, z: 0 } };
-  for (const id of ['F/A-18', 'F-14', 'Su-30', 'Su-35', 'Su-47', 'Su-57']) {
-    const def = (AIRCRAFT as any)[id] || Object.values(AIRCRAFT).find((d: any) => d.shortName === id || d.name === id);
+  for (const id of S2 ? ['UAV', 'SF37'] : ['F/A-18', 'F-14', 'Su-30', 'Su-35', 'Su-47', 'Su-57']) {
+    const def = S2 ? (id === 'UAV' ? UAV_DEF : RAVEN_DEF) : (AIRCRAFT as any)[id] || Object.values(AIRCRAFT).find((d: any) => d.shortName === id || d.name === id);
     const m: any = buildAircraftModel(def); m.update(still, 1, 0); m.group.updateMatrixWorld(true);
     // 會動的節點：給操縱量時姿勢會變的
     const all: any[] = []; m.group.traverse((o: any) => all.push(o)); const q0 = all.map((o) => o.quaternion.clone()); const mv = new Map<any, any>();
