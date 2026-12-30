@@ -92,7 +92,7 @@ AAzrPlanes::FPlane* AAzrPlanes::Take(int32 Id, const FString& Type)
 			C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(true); C->bLightAttachmentsAsGroup = I == 0; C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bAffectDistanceFieldLighting = false; C->bAffectDynamicIndirectLighting = false;
 			C->RegisterComponent(); P.Parts.Add(C); P.Deg.Add(1e9);
 		}
-		P.Fx.bOther = true; P.Fx.NozAt = T->Noz; P.Fx.NozRad = T->NozR; P.Fx.TipAt = T->Tips; P.Fx.PointAt = [this, &P, T](const PlaneState& S, int32 N, const FVector3f& At) { return PointAt(P, *T, S, N, At); }; P.Fx.Build(this, Lead->Env());
+		P.Fx.bOther = true; P.Fx.NozAt = T->Noz; P.Fx.NozRad = T->NozR * T->Scale; P.Fx.TipAt = T->Tips; P.Fx.PointAt = [this, &P, T](const PlaneState& S, int32 N, const FVector3f& At) { return PointAt(P, *T, S, N, At); }; P.Fx.Build(this, Lead->Env());
 	}
 	Free->Id = Id; Free->Seen = Mark; for (double& X : Free->Tv) X = 0; Free->Root->SetVisibility(true, true); return Free;
 }
@@ -101,6 +101,12 @@ bool AAzrPlanes::Reserve(const FString& Type, int32 N)
 {
 	if (!Types.Contains(Type)) return false;
 	Begin(); for (int32 I = 0; I < N; I++) Take(2000000 + I, Type); Begin(); End(); return true;
+}
+
+bool AAzrPlanes::Scaled(const FString& Type, const FString& From, double Scale, double NozR)
+{
+	const FType* F = Types.Find(From); if (!F || !Planes.IsEmpty()) return false;      // 做好的飛機記著 Types 裡的位置，之後再加會搬家
+	FType T = *F; T.Scale = Scale; T.NozR = NozR; Types.Add(Type, MoveTemp(T)); return true;
 }
 
 double AAzrPlanes::Deg(const FJoint& J, const PlaneState& S) { return (S.pitch >= 0 ? S.pitch * J.Pitch : -S.pitch * J.Push) + S.roll * J.Roll + S.yaw * J.Yaw; }
@@ -125,20 +131,20 @@ FVector AAzrPlanes::PointAt(const FPlane& P, const FType& T, const PlaneState& S
 {
 	FVector A(-W.Z * 100.0, W.X * 100.0, W.Y * 100.0);
 	for (int32 I = Node; I >= 0; I = T.Joints[I].Parent) { const FJoint& J = T.Joints[I]; double D = 0; if (J.Lead >= 0) { const AAzrF14::FNode& N = Lead->Nodes[J.Lead]; if (N.Part.role >= 1 && N.Part.role <= 7) D = AAzrF14::NodeDeg(N, S); } else if (!J.bNozzle) D = Deg(J, S); A = J.Pos + (J.Rest * FQuat(J.Axis, -D * Rad)).RotateVector(A); }
-	return FVector(S.pos.x, S.pos.y, S.pos.z) * 100.0 + Facing(S).RotateVector(A);
+	return FVector(S.pos.x, S.pos.y, S.pos.z) * 100.0 + Facing(S).RotateVector(A * T.Scale);
 }
 
 void AAzrPlanes::Fly(int32 Id, const FString& Type, const PlanePath& Path, double T, double Dt, const FVector& CamCm, double Night)
 {
 	FPlane* P = Take(Id, Type); if (!P) return; const PlaneState S = Path.At(T); const double K = FMath::Min(1.0, Dt * 9), In[3] = {S.pitch, S.roll, S.yaw}; for (int32 I = 0; I < 3; I++) P->Tv[I] += (In[I] - P->Tv[I]) * K;
-	P->Root->SetWorldLocationAndRotation(FVector(S.pos.x, S.pos.y, S.pos.z) * 100.0, Facing(S)); Pose(*P, Types[Type], S);
+	const FType& Ty = Types[Type]; P->Root->SetWorldTransform(FTransform(Facing(S), FVector(S.pos.x, S.pos.y, S.pos.z) * 100.0, FVector(Ty.Scale))); Pose(*P, Ty, S);
 	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) P->Fx.SetTone(AzrFlameToneAt(Dir->GetSun().elevationDeg, Dir->NukeLook()));
 	P->Fx.Update(Path, T, CamCm, Night);
 }
 
 void AAzrPlanes::Wreck(int32 Id, const FString& Type, const FTransform& At)
 {
-	if (FPlane* P = Take(Id, Type)) { P->Root->SetWorldLocationAndRotation(At.GetLocation() * 100.0, At.GetRotation()); P->Fx.Hide(); }
+	if (FPlane* P = Take(Id, Type)) { P->Root->SetWorldTransform(FTransform(At.GetRotation(), At.GetLocation() * 100.0, FVector(Types[Type].Scale))); P->Fx.Hide(); }
 }
 
 void AAzrPlanes::End()
