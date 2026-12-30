@@ -150,7 +150,7 @@ int main(int n, char** v) {
       R.Start(map, diff, seed); R.follow = mode == "follow"; R.trail.clear(); if (mode == "god" || mode == "city" || mode == "final" || mode == "strong" || mode == "follow") R.sim->cheats.noDamage = true; if (mode == "strong" || mode == "final") { auto& C = R.sim->cheats; C.infMissiles = C.noMslCooldown = true; C.lockMul = 3; } if (mode == "win" || mode == "restart" || mode == "god" || mode == "city" || mode == "final" || mode == "strong" || mode == "follow") { R.sim->player->ai = std::make_unique<AIController>(R.sim->player, R.sim.get(), 0, true); }
       bool jumped = false;
       while (R.sim->time < maxMin * 60) {
-        if ((mode == "city" || mode == "final") && R.sim->m3 && R.sim->time > 150 && !jumped) { jumped = true; R.sim->m3->debugPhase(mode); }      // 代飛鑽不過隧道，跳到城市段看後面
+        if ((mode == "city" || mode == "final") && R.sim->m3 && R.sim->time > (std::getenv("AZR_JUMP") ? std::atof(std::getenv("AZR_JUMP")) : 150) && !jumped) { jumped = true; R.sim->m3->debugPhase(mode); }      // 代飛鑽不過隧道，跳到城市段看後面
         if (mode == "die") { auto& p = *R.sim->player; p.input.pitch = 0; p.input.roll = 0; p.input.throttle = .3; } if (mode == "away") { auto& p = *R.sim->player; p.input.throttle = 1; p.input.pitch = 0; p.input.roll = 0; }
         if (!R.Step(1. / 60)) break;
       }
