@@ -81,6 +81,14 @@ float AzrN_Cloud(int2 px, float d)
 }
 float3 AzrN_Out(float3 c) { return min(pow(max(c, 0.0), 2.2), 60.0); }
 
+// 水霧、薄雲受的真的光：太陽、天光照白，火光從底下、裡面把它照成金橘（和雲一樣，不是自己發光）。後面會再乘 K0.w、開 2.2 次方，所以先開回來
+float3 AzrN_Steam(float sun, float fire, float glow)
+{
+	const float KK = View.PreExposure / PI; const float3 up = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[1], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[2], float4(0, 0, 1, 1))), 0.0) * View.SkyLightColor.rgb;
+	const float3 c = View.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * (KK * 2.0 * sun) + up * (KK * 4.2) + float3(1.0, 0.64, 0.33) * (1.9 * glow * pow(max(K0.w, 1e-3), 2.2) * fire);
+	return pow(max(c, 0.0), 0.4545) / max(K0.w, 1e-3);
+}
+
 void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1)      // Cover：只有 NoAA 開著時才接
 {
 	Cover = 0.0;
@@ -96,26 +104,27 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 	const float d = length(I.P.xy), ang = d > 1e-5 ? atan2(I.P.y, I.P.x) : 0.0, x = (d - K0.x + (AzrN_N2(I.P.xy * Scale.x / 1500.0) - 0.5) * 1.8 * K0.y) / K0.y, band = exp(-x * x * 2.0) * (x < 0.0 ? 1.0 : 0.7) + 0.42 * exp(-max(0.0, -x) * 0.16) * step(x, 0.0);
 	const float2 m = I.P.xy * Scale.x; const float n = AzrN_N2(m / 900.0) * 0.55 + AzrN_N2(m / 310.0) * 0.45;      // 照真的公尺取雜訊：以前照角度取，牆內的海一條條放射細線
 	a = K0.z * band * (0.45 + 0.75 * n) * AzrN_S(1.0, 0.86, max(abs(I.P.x), abs(I.P.y)));      // 這塊方形的邊先淡掉
-	 c = float3(0.93, 0.95, 0.97);
+	 c = 0.62 * AzrN_Steam(0.45, 0.45 / (1.0 + Scale.x * Scale.x / 2.5e8), 1.0);      // 浪花和上面的水霧受一樣的光；以前是固定的白，低空看是一條白線
 #elif AZRN_KIND == K_WALL
 	// 一圈有厚度的水霧：沿視線穿過去走 10 步。長度都用半徑當單位，橫的直的疙瘩才一樣大；以前是一張薄片上畫直條，近看像浴簾、遠看像白色塑膠盒（ROG 12-29）
 	const float hr = Scale.y / Scale.x, th = max(0.42 * hr, 0.025); float2 rs; sincos(K0.y * 0.35, rs.x, rs.y);      // rs：整圈像滾筒往前翻，每秒 .35 弧度【提案】
 	 const float3 dl = float3(-V.y, -V.z, V.x), p0 = float3(I.P.x, I.P.y * hr, I.P.z);
-	const float R0 = length(I.P.xz), nd = abs(dot(I.P.xz / R0, dl.xz)), len = Side > 0.0 ? min(3.6 * th / max(nd, 0.05), R0 * nd) : 3.6 * th / max(nd, 0.12), st = len / 10.0;      // 兩半都從殼往前走，各走半條弦；兩端才會自己變薄，不是切齊的直角
-	float T = 1.0, lit = 0.0, deep = 0.0; const float jit = frac(52.9829189 * frac(dot(I.Pos.xy, float2(0.06711056, 0.00583715))));
+	const float R0 = length(I.P.xz), nd = abs(dot(I.P.xz / R0, dl.xz)), len = Side > 0.0 ? min(3.6 * th / max(nd, 0.05), R0 * nd) : 3.6 * th / max(nd, 0.12), st = len / 10.0, foot = lerp(0.40, 0.22, AzrN_S(6000.0, 22000.0, dist));      // foot：貼海那一段多高才變實，近看才是霧、不是切平的白板，遠看照樣接著海【提案】。兩半都從殼往前走，各走半條弦；兩端才會自己變薄，不是切齊的直角
+	float T = 1.0, lit = 0.0, fire = 0.0, deep = 0.0; const float jit = frac(52.9829189 * frac(dot(I.Pos.xy, float2(0.06711056, 0.00583715))));
+	const float limb = lerp(0.35, 1.0, AzrN_S(0.05, 0.70, nd)), thick = min(st, 0.55 * th) / th * 4.5;      // 看過去的兩端：高度收矮、厚度封頂。視線在那裡順著圈走很長一段，不收會各立一根直柱【提案】
 	for (int k = 0; k < 10; k++)
 	{
 		const float3 p = p0 + dl * ((float(k) + 0.44 + 0.12 * jit) * st); const float up = p.y / hr; if (up < 0.0 || up > 1.3) continue;
 		const float r = length(p.xz); const float2 z = float2(r - 1.0, p.y - 0.35 * hr), zr = float2(z.x * rs.y - z.y * rs.x, z.x * rs.x + z.y * rs.y); const float3 q = float3(p.x / r * (1.0 + zr.x), zr.y, p.z / r * (1.0 + zr.x));      // 疙瘩跟著橫切面一起轉：上緣往外、往下翻，不是往上拖直絲
 		const float big = AzrN_N3(q * 11.0 + 3.7), mid = AzrN_N3(q * 26.0 + K0.y * 0.05), fine = AzrN_N3(q * 66.0 - K0.y * 0.06), puff = big * 0.40 + mid * 0.42 + fine * 0.18;
-		const float x = (r - 1.0 - up * up * hr * 0.15 - (big - 0.5) * th * 0.7) / th, crest = 0.50 + 0.50 * AzrN_S(0.25, 0.80, big) + 0.30 * (mid - 0.5);      // 上緣跟著大團起伏，但整圈連著：最矮也有一半高（ROG 第 7 版破成一塊塊）
-		const float den = AzrN_S(0.0, 0.95, exp(-x * x * 1.6) * AzrN_S(crest + 0.10, crest * 0.35, up) * (0.45 + 0.9 * (1.0 - up)) + (puff - 0.5) * lerp(0.35, 1.3, AzrN_S(0.10, 0.75, up / max(crest, 0.25))) + 0.05);      // 貼海那一段是實的，越高越散
-		const float al = 1.0 - exp(-den * st / th * 4.5); deep += T * al * float(k); lit += T * al * saturate(0.48 + 0.40 * saturate(up / max(crest, 0.25)) + 2.4 * (puff - 0.45)); T *= 1.0 - al;
+		const float x = (r - 1.0 - up * up * hr * 0.15 - (big - 0.5) * th * 0.7) / (th * lerp(1.0, 0.25, saturate(up * 1.2))), crest = (0.42 + 0.58 * AzrN_S(0.25, 0.80, big) + 0.45 * (mid - 0.5)) * limb;      // 上緣跟著大團起伏，但整圈連著：最矮也有一半高（ROG 第 7 版破成一塊塊）
+		const float den = AzrN_S(0.0, 0.95, exp(-x * x * 1.6) * AzrN_S(crest + 0.10, crest * 0.35, up) * (0.45 + 0.9 * (1.0 - up)) + (puff - 0.5) * lerp(0.35, 1.3, AzrN_S(0.10, 0.75, up / max(crest, 0.25))) + 0.05) * AzrN_S(0.0, foot * (0.5 + mid), up) * saturate(1.6 * exp(-x * x * 0.8));      // 離霧心遠的地方不留：不然疙瘩把整個殼填滿，上半截是一塊白方塊。越高越窄、越散：從旁邊看兩端是圓的，不是垂直的切口
+		const float al = 1.0 - exp(-den * thick); deep += T * al * float(k); lit += T * al * saturate(0.48 + 0.40 * saturate(up / max(crest, 0.25)) + 2.4 * (puff - 0.45)); fire += T * al * saturate(0.42 - 0.30 * clamp(x, -1.0, 1.0) + 0.30 * saturate(up / max(crest, 0.25)) + 1.5 * (puff - 0.45)); T *= 1.0 - al;
 	}
 	if (T > 0.996) discard;
 	const float mist = dist + (deep / (1.0 - T) + 0.5) * st * Scale.x;      // 水霧真正在的距離；殼的距離比它近，拿殼去比，會畫到雲牆前面
-	a = K0.x * (1.0 - T) * AzrN_S(0.0, 0.22, nd) * AzrN_S(300.0, 5000.0, dist);      // 快撲到鏡頭時先淡掉，不要整張蓋白
-	c = lerp(float3(0.42, 0.47, 0.53), float3(1.04, 1.04, 1.03), lit / max(1.0 - T, 1e-3)) + float3(0.45, 0.22, 0.05) * K0.z;
+	a = K0.x * (1.0 - T) * AzrN_S(0.0, 0.35, nd) * AzrN_S(300.0, 5000.0, dist);      // 快撲到鏡頭時先淡掉，不要整張蓋白
+	const float li = lit / (1.0 - T), fi = fire / (1.0 - T); c = 0.62 * AzrN_Steam(li * li, fi * (0.7 + 1.1 * fi) / (1.0 + Scale.x * Scale.x / 2.5e8), 1.0) * float3(1.0, 0.80, 0.60);      // 圈越大離火越遠，照到的火光越弱
 #elif AZRN_KIND == K_RING
 	// 薄雲凝成的環：沿著圈拉長的絲、有厚有薄、有的地方斷開，外緣撕破、內側慢慢淡掉（照 Castle Bravo 第 36.6 秒）
 	const float R = Scale.x, wy = Scale.y, wr = Scale.z; const float3 dl = float3(-V.y, -V.z, V.x), p0 = float3(I.P.x * R, I.P.y * wy, I.P.z * R);
@@ -141,17 +150,13 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 		for (int i = 0; i < 4; i++) { const int2 o2 = int2(i & 1, i >> 1); const float2 f = SmokeFar.Load(int3(clamp(int2(floor(h)) + o2, 0, int2(sn) - 1), 0)), w2 = lerp(1.0 - hf, hf, float2(o2)); vis += w2.x * w2.y * lerp(saturate(f.y), 1.0, AzrN_S(500.0, -500.0, at - f.x)); }
 		if (sn.x > 8u) a *= vis;
 	}
-	{
-		// 真的光：太陽、天光照白的水氣，火光從底下、裡面把它照成金橘（和雲一樣，不是自己發光）
-		const float KK = View.PreExposure / PI; const float3 up = max(float3(dot(View.SkyIrradianceEnvironmentMap[0], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[1], float4(0, 0, 1, 1)), dot(View.SkyIrradianceEnvironmentMap[2], float4(0, 0, 1, 1))), 0.0) * View.SkyLightColor.rgb;
-		c = View.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * (KK * 2.0 * sun / (1.0 - T)) + up * (KK * 4.2) + float3(1.0, 0.64, 0.33) * (1.9 * K0.z * pow(max(K0.w, 1e-3), 2.2) * fire / (1.0 - T)); c = pow(max(c, 0.0), 0.4545) / max(K0.w, 1e-3);      // 後面會再乘 K0.w、開 2.2 次方
-	}
+	c = AzrN_Steam(sun / (1.0 - T), fire / (1.0 - T), K0.z);
 #elif AZRN_KIND == K_SHELL
 	const float mu = abs(dot(normalize(I.N.xyz), V)), edge = 1.0 - sqrt(saturate(1.0 - mu * mu)), n = AzrN_N3(I.P.xyz * 16.0 + K0.y * 0.4) * 0.6 + AzrN_N3(I.P.xyz * 47.0) * 0.4;
 	// 白色半圓：最外緣一道亮邊，往內是有厚度的一層霧，貼海那一段最濃（導演 12-29 准的第 4 項）
 	// 不是玻璃泡泡：被壓緊的濕空氣凝成一片片水氣，有的地方厚有的地方幾乎沒有，破成一塊塊；最外緣也是霧，不是一條細白線（協調者 12-29）
 	const float big = AzrN_N3(I.P.xyz * 3.1 + float3(0.0, K0.y * 0.10, 0.0)) * 0.6 + AzrN_N3(I.P.xyz * 7.3 + K0.y * 0.12) * 0.4, vap = AzrN_S(0.34, 0.68, big), wisp = AzrN_N3(I.P.xyz * 19.0 - float3(0.0, K0.y * 0.25, 0.0)) * 0.6 + AzrN_N3(I.P.xyz * 43.0) * 0.4, mist = vap * (0.35 + 0.9 * wisp * (0.5 + n));
-	a = K0.x * ((0.62 * exp(-edge / 0.020) * lerp(0.85, 1.25, vap) + 0.52 * exp(-edge / 0.110) * (0.20 + 1.10 * mist) + 0.24 * exp(-edge / 0.45) * mist) * AzrN_S(0.0, 0.004 + 0.020 * n, edge + 0.002) + 0.02 + AzrN_S(0.32, 0.0, I.P.y) * 0.42 * (0.4 + mist) * n) * AzrN_S(-0.01, 0.02, I.P.y); c = lerp(float3(1.06, 1.05, 1.03), float3(1.16, 0.93, 0.66), 0.30 * K0.z);      // 水氣被裡面的火照亮，帶一點金，還是白的【提案】
+	a = K0.x * ((0.62 * exp(-edge / 0.020) * lerp(0.85, 1.25, vap) + 0.52 * exp(-edge / 0.110) * (0.20 + 1.10 * mist) + 0.24 * exp(-edge / 0.45) * mist) * AzrN_S(0.0, 0.004 + 0.020 * n, edge + 0.002) + 0.02 + AzrN_S(0.32, 0.0, I.P.y) * 0.42 * (0.4 + mist) * n) * AzrN_S(-0.01, 0.06, I.P.y); c = lerp(0.62 * AzrN_Steam(0.5, 0.5, 1.0), lerp(float3(1.06, 1.05, 1.03), float3(1.16, 0.93, 0.66), 0.30 * K0.z), AzrN_S(0.05, 0.45, I.P.y));      // 貼海那一段和水霧環受一樣的光：不然低空看是水霧上面一塊白方塊。上面的半圓照舊是白的。      // 水氣被裡面的火照亮，帶一點金，還是白的【提案】
 	 a = min(a, 0.95);
 #else
 	const float r = dot(I.P.xy, I.P.xy);

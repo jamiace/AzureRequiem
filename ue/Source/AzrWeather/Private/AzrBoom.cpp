@@ -120,18 +120,23 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	// 一顆球（廣域爆炸彈）：U0＝方向的北、東，A＝濃度，R＝方向的高，T、G、B 每種自己用；F1 裡的 R 是這個方向往外鼓到幾成
 	const auto Ball = [&](const FVector& O, double Rad, int32 K, int32 NU, int32 NV, bool bFront, TFunctionRef<void(const FVector& Dir, const FVector& ToCam, double& R, double& T, double& A, double& G, double& B)> F1)
 	{
-		const int32 V0 = P.Num(); TArray<bool> Seen; Seen.SetNumUninitialized((NU + 1) * (NV + 1));
+		const FVector Mid = O + CamM; const bool bWet = Mid.Z < Rad * 1.4 && Sim.ground(Mid.X, Mid.Y) < .5; const int32 V0 = P.Num(); TArray<bool> Seen; Seen.SetNumUninitialized((NU + 1) * (NV + 1));      // bWet：下半截泡在海裡。整顆直接被海面切斷會留一條硬邊、水面一條橘帶，往海面淡掉【提案】
 		for (int32 J = 0; J <= NV; J++) for (int32 U = 0; U <= NU; U++)
 		{
 			const double Th = J * UE_DOUBLE_PI / NV, Ph = U * 2 * UE_DOUBLE_PI / NU; const FVector Dn(FMath::Sin(Th) * FMath::Cos(Ph), FMath::Sin(Th) * FMath::Sin(Ph), FMath::Cos(Th)); double R = 1, Tm = 0, A = 0, G = 0, B = 0; F1(Dn, -(O + Dn * Rad).GetSafeNormal(), R, Tm, A, G, B);
-			const FVector At = O + Dn * (Rad * R); Seen[P.Num() - V0] = (Dn | At) < 0; Vert(At, Dn.X, Dn.Y, K, Tm, A, Dn.Z, G, B);
+			const FVector At = O + Dn * (Rad * R); if (bWet) A *= FMath::SmoothStep(0.0, Rad * .16, At.Z + CamM.Z); Seen[P.Num() - V0] = (Dn | At) < 0; Vert(At, Dn.X, Dn.Y, K, Tm, A, Dn.Z, G, B);
+		}
+		if (bFront) for (int32 J = 0; J <= NV; J++) for (int32 U = 0; U <= NU; U++)      // 鼓起來以後的表面轉到側面就淡掉：只看球的方向的話，凸出來的那一塊會露出一格一格的稜角【提案】
+		{
+			const auto Pt = [&](int32 j, int32 u) { return P[V0 + FMath::Clamp(j, 0, NV) * (NU + 1) + (u + NU) % NU]; }; const int32 V = J * (NU + 1) + U; FVector Nm = ((Pt(J, U + 1) - Pt(J, U - 1)) ^ (Pt(J + 1, U) - Pt(J - 1, U))).GetSafeNormal(); if ((Nm | (P[V0 + V] - O * 100)) < 0) Nm = -Nm;
+			U2[V0 + V].X *= FMath::Square(FMath::SmoothStep(-.05, .42, -(Nm | P[V0 + V].GetSafeNormal())));
 		}
 		for (int32 J = 0; J < NV; J++) for (int32 U = 0; U < NU; U++) { const int32 a = J * (NU + 1) + U, b = a + 1, c = a + NU + 1, d = c + 1; if (!bFront || Seen[a] || Seen[b] || Seen[c] || Seen[d]) I.Append({V0 + a, V0 + b, V0 + c, V0 + b, V0 + d, V0 + c}); }
 	};
 	const auto Burst = [&](const FxSim::Burst& B)
 	{
 		const FxSim::BurstNow W = FxSim::At(B); const FVector O = Rel(B.p); const double S = B.t;
-		if (W.a > .004) Ball(O, W.r, 14, 64, 32, true, [&](const FVector& D, const FVector& C, double& R, double& T, double& A, double& G, double& Sd)
+		if (W.a > .004) Ball(O, W.r, 14, 96, 48, true, [&](const FVector& D, const FVector& C, double& R, double& T, double& A, double& G, double& Sd)
 		{
 			const double b = Fbm(D.Y * 2.6 + B.seed, D.Z * 2.6 + B.seed * .7 - S * .9, D.X * 2.6 + S * .4) * .7 + Fbm(D.Y * 6 + S * .7, D.Z * 6 + B.seed, D.X * 6 - S) * .3, Mu = FMath::Clamp(D | C, 0.0, 1.0);
 			R = .74 + .36 * b; T = S; A = W.a * FMath::SmoothStep(0.0, .35, Mu); G = W.heat + (b - .5) * .7 + (Mu - .6) * .8; Sd = B.seed;
@@ -149,8 +154,21 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	for (const FQuad& Q : Qs)
 	{
 		if (Q.B) { Burst(*Q.B); continue; }
-		const Puff& S = *Q.Q; const FVector O = Rel(S.p); const double Cs = FMath::Cos(S.rot) * Q.Half, Sn = FMath::Sin(S.rot) * Q.Half; const FVector Y = Up * -Cs + Rt * Sn; FVector X = Rt * Cs + Up * Sn; const double Id = (Q.K == Flame ? 18 : Q.K) + (S.ax.x != 0 || S.ax.y != 0 || S.ax.z != 0 ? .25 : 0); if (Q.K == Flame) X *= .5;      // 貼圖由上往下；火苗的格子是瘦長的。種類多 .25＝飛彈尾煙，材質看到就不做碰到東西的柔邊
-		const int32 V = Vert(O - X - Y, 0, 0, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O + X - Y, 1, 0, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O + X + Y, 1, 1, Id, S.cell, Q.A, S.r, S.g, S.b); Vert(O - X + Y, 0, 1, Id, S.cell, Q.A, S.r, S.g, S.b); Quad(V);
+		const Puff& S = *Q.Q; const FVector O = Rel(S.p); const double Cs = FMath::Cos(S.rot) * Q.Half, Sn = FMath::Sin(S.rot) * Q.Half; FVector Y = Up * -Cs + Rt * Sn, X = Rt * Cs + Up * Sn; const double Id = (Q.K == Flame ? 18 : Q.K) + (S.ax.x != 0 || S.ax.y != 0 || S.ax.z != 0 ? .25 : 0); if (S.pull > 0) { const FVector Vl(S.v.x, S.v.y, S.v.z); const double A = Vl | Rt, B = Vl | Up, Sp = FMath::Sqrt(A * A + B * B); if (Sp > 1) { const FVector Dn = (Rt * A + Up * B) / Sp; Y = Dn * (Q.Half * (1 + S.pull * FMath::Min(1.0, Sp / 60))); X = FVector::CrossProduct(F, Dn) * Q.Half; } }      // 水：沿著飛的方向拉長，才是一股一股的
+		if (Q.K == Flame) X *= .5;      // 貼圖由上往下；火苗的格子是瘦長的。種類多 .25＝飛彈尾煙，材質看到就不做碰到東西的柔邊
+		P3 Tint{S.r, S.g, S.b}; if (Q.K == Smoke) for (const FxSim::Burst& B : Sim.bursts)      // 大火球旁邊的水霧、煙被火照亮：網頁版沒有，火前面的白霧會是一塊死灰【提案】
+		{
+			const FxSim::BurstNow W = FxSim::At(B); const double Hot = FMath::Clamp(W.heat, 0.0, 1.0) * W.a, Gap = FVector::Dist(FVector(S.p.x, S.p.y, S.p.z), FVector(B.p.x, B.p.y, B.p.z)) / FMath::Max(W.r, 1.0), Lit = Hot * FMath::Square(FMath::Clamp(1.8 - Gap, 0.0, 1.0)); Tint = {Tint.x * (1 + 1.4 * Lit), Tint.y * (1 + .7 * Lit), Tint.z * (1 + .1 * Lit)};
+		}
+		const double Low = O.Z + CamM.Z - FMath::Abs(X.Z) - FMath::Abs(Y.Z), Soft = Q.Half * .3;
+		if (Low < Soft && Q.K != Flame && Sim.ground(S.p.x, S.p.y) < .5)      // 泡在海裡的看板：被海面切斷會是一條直的硬邊，改成往海面淡掉（直徑的一成五）【提案】
+		{
+			struct FCorner { FVector At; double U, V; }; using FPoly = TArray<FCorner, TInlineAllocator<8>>; const double Sea = -CamM.Z; const FPoly All = {{O - X - Y, 0, 0}, {O + X - Y, 1, 0}, {O + X + Y, 1, 1}, {O - X + Y, 0, 1}};
+			const auto Cut = [](const FPoly& In, double H, double Side) { FPoly Out; for (int32 A = 0; A < In.Num(); A++) { const FCorner &M = In[A], &E = In[(A + 1) % In.Num()]; const double Da = (M.At.Z - H) * Side, Db = (E.At.Z - H) * Side; if (Da >= 0) Out.Add(M); if ((Da >= 0) != (Db >= 0)) { const double K = Da / (Da - Db); Out.Add({FMath::Lerp(M.At, E.At, K), FMath::Lerp(M.U, E.U, K), FMath::Lerp(M.V, E.V, K)}); } } return Out; };
+			const auto Fan = [&](const FPoly& Shape) { if (Shape.Num() < 3) return; const int32 V0 = P.Num(); for (const FCorner& M : Shape) Vert(M.At, M.U, M.V, Id, S.cell, Q.A * FMath::Clamp((M.At.Z - Sea) / Soft, 0.0, 1.0), Tint.x, Tint.y, Tint.z); for (int32 A = 2; A < Shape.Num(); A++) I.Append({V0, V0 + A - 1, V0 + A}); };
+			Fan(Cut(All, Sea + Soft, 1)); Fan(Cut(Cut(All, Sea, 1), Sea + Soft, -1)); continue;
+		}
+		const int32 V = Vert(O - X - Y, 0, 0, Id, S.cell, Q.A, Tint.x, Tint.y, Tint.z); Vert(O + X - Y, 1, 0, Id, S.cell, Q.A, Tint.x, Tint.y, Tint.z); Vert(O + X + Y, 1, 1, Id, S.cell, Q.A, Tint.x, Tint.y, Tint.z); Vert(O - X + Y, 0, 1, Id, S.cell, Q.A, Tint.x, Tint.y, Tint.z); Quad(V);
 	}
 	for (const Spark& S : Sim.sparks)      // 火星：沿速度拉長 .075 秒，半寬 .5 m、遠處至少距離的 .0028 倍；近處最多 .005 倍（1080 條線約 9 點寬【提案】：網頁沒有上限，從鏡頭旁飛過會變成幾十點寬的白色粗棒）
 	{
