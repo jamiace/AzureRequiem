@@ -97,7 +97,7 @@ export function buildPortals(at: (x: number, z: number) => Mesh | null, solid: S
           box(a - 0.12, a + 0.12, ea + sg * (g + 0.14) - 0.12, ea + sg * (g + 0.14) + 0.12, -0.8, 1.5, 2);
         }
       }
-      if (br) { quad(W(a, La - 0.5, -GIRDER), W(b, Lb - 0.5, -GIRDER), W(b, Rb + 0.5, -GIRDER), W(a, Ra + 0.5, -GIRDER), [0, -1, 0], 1, [[a, -9], [b, -9], [b, 9], [a, 9]], 0, true); quad(W(a, La, 0), W(b, Lb, 0), W(b, Rb, 0), W(a, Ra, 0), UP, 1, O4, 0, true); }
+      if (br) { quad(W(a, La - 0.5, -GIRDER), W(b, Lb - 0.5, -GIRDER), W(b, Rb + 0.5, -GIRDER), W(a, Ra + 0.5, -GIRDER), [0, -1, 0], 1, [[a, -9], [b, -9], [b, 9], [a, 9]], 0, true); quad(W(a, La, -0.3), W(b, Lb, -0.3), W(b, Rb, -0.3), W(a, Ra, -0.3), UP, 1, O4, 0, true); }
     }
     // 往八里那條在路堤盡頭接成高架：每 40 m 一對方形橋墩
     if (p.north) for (let d = 20; d < p.fill; d += 40) for (const sg of [-1, 1]) { const q = W(d, sg * 6.5, 0), g = portalGrade(q[0], q[2], d03GroundY(q[0], q[2]) ?? 0) - q[1]; if (g < -GIRDER - 1.5) { box(d - 1.8, d + 1.8, sg * 6.5 - 2.6, sg * 6.5 + 2.6, g - 1.5, -GIRDER, 4, 3, true); } }
@@ -138,25 +138,27 @@ export function treeAt(x: number, y: number, z: number): number | null {
   for (const l of L) { const a = portalAt(l, x, z); if (!a) continue; any = true; const [d, o] = a, v = d - l.p.F, w = HW + (l.p.north ? 16 : 34); if (d > -12 && v < 6 && Math.abs(o) < HW + 9 + (o > 0 ? hatchW(l.p, v) : 0)) return null; if (v > -70 && v < (l.p.north ? 44 : 62) && Math.abs(o) < w) return null; }
   if (!any) return y;
   for (const m of MOVED) { const P = m.p, r = ((m.hw ?? 10) + 7) ** 2; for (let k = 0; k + 3 < P.length; k += 2) { const dx = P[k + 2] - P[k], dz = P[k + 3] - P[k + 1], t = Math.max(0, Math.min(1, ((x - P[k]) * dx + (z - P[k + 1]) * dz) / (dx * dx + dz * dz || 1))); if ((x - P[k] - dx * t) ** 2 + (z - P[k + 1] - dz * t) ** 2 < r) return null; } }
-  const g = d03GroundY(x, z) ?? y; return y + portalGrade(x, z, g) - g;
+  const g = d03GroundY(x, z) ?? y, r = y + portalGrade(x, z, g) - g;
+  for (const l of L) { const a = portalAt(l, x, z); if (a && a[0] > l.p.F && Math.abs(a[1]) < HW + 8 && r - a[2] < archAt(Math.min(HW, Math.abs(a[1]))) + 7) return null; }      // 土只蓋薄薄一層的地方：樹根會穿進隧道裡
+  return r;
 }
-/** 南側往八里那條右邊加寬了：旁邊那條路往外讓開 */
-function aside(l: { p: Float32Array; hw?: number }, B: (typeof L)[0]) {
-  const P = l.p, w = (l.hw ?? 10) + 3; let any = false; for (let k = 0; k < P.length; k += 2) { const b = portalAt(B, P[k], P[k + 1]); if (b && b[0] > -20 && b[0] < B.p.F && b[1] > HW && b[1] < HW + 40) any = true; } if (!any) return;
+/** 旁邊那條路往外讓開（sd＝1 右邊、−1 左邊；clear＝離中心線至少多遠）：右邊讓開加寬的斜紋區，左邊讓開挖低的草坡，不會忽高忽低 */
+function aside(l: { p: Float32Array; hw?: number }, B: (typeof L)[0], sd = 1, clear = HW + 15, far = HW + 40) {
+  const P = l.p, w = (l.hw ?? 10) + 3; let any = false; for (let k = 0; k < P.length; k += 2) { const b = portalAt(B, P[k], P[k + 1]); if (b && b[0] > -20 && b[0] < B.p.F && b[1] * sd > HW && b[1] * sd < far) any = true; } if (!any) return;
   const o: number[] = []; for (let k = 0; k + 3 < P.length; k += 2) { const d = Math.hypot(P[k + 2] - P[k], P[k + 3] - P[k + 1]), m = portalAt(B, P[k], P[k + 1]) ? Math.max(1, Math.ceil(d / 8)) : 1; for (let i = 0; i < m; i++) o.push(P[k] + (P[k + 2] - P[k]) * i / m, P[k + 1] + (P[k + 3] - P[k + 1]) * i / m); } o.push(P[P.length - 2], P[P.length - 1]);
-  const n = o.length / 2, S = new Float64Array(n); for (let k = 0; k < n; k++) { const b = portalAt(B, o[k * 2], o[k * 2 + 1]); if (b && b[0] > -40 && b[0] < B.p.F + 10 && b[1] > HW) S[k] = Math.max(0, HW + 5 + 10 + w - b[1]); }
+  const n = o.length / 2, S = new Float64Array(n); for (let k = 0; k < n; k++) { const b = portalAt(B, o[k * 2], o[k * 2 + 1]); if (b && b[0] > -40 && b[0] < B.p.F + 10 && b[1] * sd > HW) S[k] = Math.max(0, clear + w - b[1] * sd); }
   for (let i = 0; i < 40; i++) { const Q = S.slice(); for (let k = 1; k + 1 < n; k++) S[k] = Math.max(Q[k], (Q[k - 1] + Q[k + 1]) / 2 * 0.97); }
-  const ux = -(B.z[10] - B.z[0]), uz = B.x[10] - B.x[0], q = Math.hypot(ux, uz); for (let k = 0; k < n; k++) { o[k * 2] += ux / q * S[k]; o[k * 2 + 1] += uz / q * S[k]; } l.p = Float32Array.from(o); MOVED.push(l);
+  const ux = -(B.z[10] - B.z[0]) * sd, uz = (B.x[10] - B.x[0]) * sd, q = Math.hypot(ux, uz); for (let k = 0; k < n; k++) { o[k * 2] += ux / q * S[k]; o[k * 2 + 1] += uz / q * S[k]; } l.p = Float32Array.from(o); MOVED.push(l);
 }
 export function detour(lines: { p: Float32Array }[]): string {
   const A = L.find((l) => l.p.bi === 0 && l.p.e === 1)!, B = L.find((l) => l.p.bi === 1 && l.p.e === 0)!, B0 = B, need = (c: number[]) => Math.max(A.p.F + 48 - c[4], B0.p.F + 48 - c[5]); let n = 0;
   const loc = (x: number, z: number) => { const a = portalAt(A, x, z), b = portalAt(B, x, z); return a && b ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[1], b[1], a[0], b[0]] : null; };
   for (const l of lines) {
-    const P = l.p; let cross = false; for (let k = 0; k < P.length; k += 2) { const c = loc(P[k], P[k + 1]); if (c && c[0] > 0 && c[0] < B.p.F && (Math.abs(c[2]) < HW || Math.abs(c[3]) < HW)) cross = true; } if (!cross) { aside(l, B); continue; } n++; let UP = 0; for (let k = 0; k < P.length; k += 2) { const c = loc(P[k], P[k + 1]); if (c && c[0] > -60 && (Math.abs(c[2]) < HW + 24 || Math.abs(c[3]) < HW + 24)) UP = Math.max(UP, need(c)); }
+    const P = l.p; let cross = false; for (let k = 0; k < P.length; k += 2) { const c = loc(P[k], P[k + 1]); if (c && c[0] > 0 && c[0] < B.p.F && (Math.abs(c[2]) < HW || Math.abs(c[3]) < HW)) cross = true; } if (!cross) { aside(l, B); aside(l, A, -1, HW + 62, HW + 90); continue; } n++; let UP = 0; for (let k = 0; k < P.length; k += 2) { const c = loc(P[k], P[k + 1]); if (c && c[0] > -60 && (Math.abs(c[2]) < HW + 24 || Math.abs(c[3]) < HW + 24)) UP = Math.max(UP, need(c)); }
     const o: number[] = []; for (let k = 0; k + 3 < P.length; k += 2) { const d = Math.hypot(P[k + 2] - P[k], P[k + 3] - P[k + 1]), m = loc(P[k], P[k + 1]) ? Math.max(1, Math.ceil(d / 8)) : 1; for (let i = 0; i < m; i++) o.push(P[k] + (P[k + 2] - P[k]) * i / m, P[k + 1] + (P[k + 3] - P[k + 1]) * i / m); } o.push(P[P.length - 2], P[P.length - 1]);
     const q = B, ux = (q.x[20] - q.x[0]) / Math.hypot(q.x[20] - q.x[0], q.z[20] - q.z[0]), uz = (q.z[20] - q.z[0]) / Math.hypot(q.x[20] - q.x[0], q.z[20] - q.z[0]);
     for (let k = 0; k < o.length; k += 2) { const c = loc(o[k], o[k + 1]); if (!c) continue; const t = Math.min(1, Math.max(0, (135 - Math.abs(c[1])) / 70)), w = t * t * (3 - 2 * t) * UP; o[k] += ux * w; o[k + 1] += uz * w; }
-    l.p = Float32Array.from(o); MOVED.push(l); aside(l, B);
+    l.p = Float32Array.from(o); MOVED.push(l); aside(l, B); aside(l, A, -1, HW + 62, HW + 90);
   }
   return `南側橫過洞口的小路改道 ${n} 條`;
 }
