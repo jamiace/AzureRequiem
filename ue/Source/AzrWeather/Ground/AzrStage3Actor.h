@@ -100,6 +100,8 @@ public:
 	void ResetDamage();
 	UTexture2D* GetShoreTexture() const { return ShoreTexture; }
 	FVector4 GetShoreBoxCm() const { return ShoreBoxCm; }
+	/** 路燈亮著（晚上六點到早上六點） */
+	bool LampsOn() const { return LampNow > .003f; }
 
 	virtual void Tick(float DeltaSeconds) override;
 	/** 在隧道裡離近的洞口幾公尺（不在隧道裡是負的）；隧道的資料在遊戲那一邊，由它給 */
@@ -123,6 +125,7 @@ private:
 		bool Load(const TCHAR* File);
 		bool At(const TArray<int16>& V, double NorthM, double EastM, double& Out) const;
 	};
+	float LampNow = 0.f;
 	bool Build();
 	bool LoadRoofs();
 	bool LoadSolid();
