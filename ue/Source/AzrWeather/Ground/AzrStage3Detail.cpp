@@ -26,13 +26,16 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrStage3Detail, Log, All);
 
+static TAutoConsoleVariable<int32> CVarSmokeSpread(TEXT("azr.S3SmokeSpread"), 0, TEXT("會議中心倒了以後的煙：0＝照網頁版從五個定點冒，1＝整片瓦礫都冒、加貼地薄煙（等導演選）"));
+
 namespace
 {
 	const TCHAR* DetailPath = TEXT("/Game/AzrWeather/Stage3/Detail/DA_AzrStage3Detail.DA_AzrStage3Detail");
 	const TCHAR* LampFile = TEXT("AzrWeather/Stage3Data/stage3_lamps.bin");
+	const TCHAR* StreetFile = TEXT("AzrWeather/Stage3Data/stage3_street_lamps.bin");
 	const TCHAR* const WarmLamp = TEXT("第三關路燈");
 	const TCHAR* const WarmChunk = TEXT("第三關倒塌的碎片");
-	constexpr double PoleCm = 1800, PoleCullCm = 400000, LampCellM = 1000;      // 燈桿 18 m；4 km 外燈桿不到一個像素，不畫【提案】
+	constexpr double PoleCm = 1800, PoleCullCm = 400000, LampCellM = 1000, HaloM = 2.6, HaloFarM = 1500, StreetPoleM = 2200, StreetFarM = 4500, OwnSizeM = 900;      // 燈桿 18 m；4 km 外燈桿不到一個像素，不畫【提案】
 
 	template <class T> T* Part(AActor* Owner, UStaticMesh* Mesh, const FVector& At, bool bShadow)
 	{
@@ -51,7 +54,7 @@ namespace { void ForBreak(const TArray<FString>& Args, UWorld* World) { if (AAzr
 
 AAzrStage3Detail::AAzrStage3Detail()
 {
-	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bCanEverTick = true; PrimaryActorTick.TickGroup = TG_PostUpdateWork;      // 等這一格的鏡頭定了才算：切鏡頭那一格，遠近才不會用舊的（近處路燈會變成一大塊）
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
@@ -94,8 +97,9 @@ bool AAzrStage3Detail::Build()
 		{
 			UInstancedStaticMeshComponent* G = Part<UInstancedStaticMeshComponent>(this, Data->Glow, FVector::ZeroVector, false); TArray<FTransform> X; for (int32 I : C.Lamps) X.Add(FTransform(FQuat::Identity, LampHead[I], FVector(.35)));
 			G->RegisterComponent(); G->AddInstances(X, false); G->SetVisibility(false); Glow.Add(G); C.SizeM = .35;
+			if (Data->Halo) { UInstancedStaticMeshComponent* A = Part<UInstancedStaticMeshComponent>(this, Data->Halo, FVector::ZeroVector, false); for (FTransform& T : X) T.SetScale3D(FVector(HaloM)); A->RegisterComponent(); A->AddInstances(X, false); A->SetVisibility(false); Halo.Add(A); }
 		}
-		FAzrPrewarm::Get().Add(WarmLamp);
+		LoadStreet(); FAzrPrewarm::Get().Add(WarmLamp);
 	}
 	if (Data->Chunk) { Chunk = Part<UInstancedStaticMeshComponent>(this, Data->Chunk, FVector::ZeroVector, true); Chunk->SetNumCustomDataFloats(3); Chunk->RegisterComponent(); Chunk->SetVisibility(false); FAzrPrewarm::Get().Add(WarmChunk); }
 	// 測試：-AzrS3Break=conf@5,lovers@8（起飛後幾秒打垮誰）。照路線錄影時沒有飛機，爆炸和煙的那一套要自己開
@@ -222,6 +226,9 @@ void AAzrStage3Detail::DrawChunks()
 }
 
 // 路燈的光點：畫面上至少約兩個像素寬，遠處才看得到一整排；一個像素大到 6～20 公尺時縮掉（網頁同一個距離，之後只剩路面的光圈）。每 1 公里一批，大小差一成二才改
+/** 這盞燈的光點多大（公尺）：真的燈頭大小，遠到不滿一個多像素就放大到剛好看得見 */
+static double OwnSize(const FVector& At, const FVector& Eye, double PerM, double MinM) { return FMath::Max(MinM, FVector::Dist(At, Eye) * .01 * PerM * 1.2); }
+
 void AAzrStage3Detail::StepLamps(bool bWarm)
 {
 	if (Glow.Num() == 0) return;
@@ -229,7 +236,7 @@ void AAzrStage3Detail::StepLamps(bool bWarm)
 	{
 		const double K = S->RegionFallen(R); if (K == RegionK[R] || RegionLamps[R].Num() == 0) continue; RegionK[R] = K;
 		const double Floor = S->GetRegions()[R].FloorM * 100; for (int32 I : RegionLamps[R]) { FTransform T = LampAt[I]; FVector L = T.GetLocation(); L.Z -= FMath::Max(0.0, L.Z - Floor) * .88 * K; T.SetLocation(L); Pole->UpdateInstanceTransform(I, T, true, false, true); }
-		Pole->MarkRenderStateDirty(); for (FLampCell& C : Cells) if (C.Lamps.ContainsByPredicate([&](int32 I) { return RegionLamps[R].Contains(I); })) C.SizeM = -1;
+		Pole->MarkRenderStateDirty(); for (FLampCell& C : Cells) if (C.Lamps.ContainsByPredicate([&](int32 I) { return RegionLamps[R].Contains(I); })) { C.SizeM = -1; const int32 J = int32(&C - Cells.GetData()); if (!Halo.IsValidIndex(J)) continue; for (int32 I = 0; I < C.Lamps.Num(); I++) if (RegionLamps[R].Contains(C.Lamps[I])) Halo[J]->UpdateInstanceTransform(I, FTransform(FQuat::Identity, LampHead[C.Lamps[I]], FVector(K > 0 ? .001 : HaloM)), true, true, true); }
 	}
 	FLinearColor L(0, 0, 0, 0); if (Data && Data->Params) if (const UMaterialParameterCollectionInstance* I = GetWorld()->GetParameterCollectionInstance(Data->Params)) I->GetVectorParameterValue(TEXT("S3Lights"), L);
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController(); const bool bOn = L.B > .003f && PC && PC->PlayerCameraManager;
@@ -237,14 +244,65 @@ void AAzrStage3Detail::StepLamps(bool bWarm)
 	const FVector Eye = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector; const double PerM = 2 * FMath::Tan(FMath::DegreesToRadians((PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 60) / 2)) / FMath::Max(1.0, V.X);
 	for (int32 I = 0; I < Cells.Num(); I++)
 	{
-		FLampCell& C = Cells[I]; const double Near = FMath::Sqrt(C.Box.ComputeSquaredDistanceToPoint(Eye)) * .01, Px = FMath::Max(Near, FVector::Dist(Eye, C.Box.GetCenter()) * .01) * PerM;
+		FLampCell& C = Cells[I]; const double Near = FMath::Sqrt(C.Box.ComputeSquaredDistanceToPoint(Eye)) * .01, Px = FMath::Max(Near, FVector::Dist(Eye, C.Box.GetCenter()) * .01) * PerM; const bool bOwn = Near < OwnSizeM;      // 近的一批一盞一盞照自己的距離算：整批同一個大小的話，不是眼前的變成大菱形，就是幾百公尺外的小到看不見
 		const double Size = FMath::Max(Near < 300 ? .35 : .6, Px) * (1 - FMath::SmoothStep(6.0, 20.0, Px)); const bool bShow = (bOn && Size > .05) || (bWarm && I == 0);
-		Glow[I]->SetVisibility(bShow); if (!bShow || (C.SizeM > 0 && FMath::Abs(Size - C.SizeM) < .12 * C.SizeM)) continue;
-		TArray<FTransform> X; X.Reserve(C.Lamps.Num()); C.SizeM = Size;
-		for (int32 J : C.Lamps) { const bool bOut = RegionLamps.ContainsByPredicate([&](const TArray<int32>& Q) { return RegionK[int32(&Q - RegionLamps.GetData())] > 0 && Q.Contains(J); }); X.Add(FTransform(FQuat::Identity, LampHead[J], FVector(bOut ? .001 : Size))); }
+		if (Halo.IsValidIndex(I)) Halo[I]->SetVisibility((bOn && Near < HaloFarM) || (bWarm && I == 0));
+		Glow[I]->SetVisibility(bShow); if (!bShow || (bOwn ? C.SizeM > 0 && (I + GFrameCounter) % 8 != 0 : C.SizeM > 0 && !C.bOwn && FMath::Abs(Size - C.SizeM) < .12 * C.SizeM)) continue;
+		TArray<FTransform> X; X.Reserve(C.Lamps.Num()); C.SizeM = Size; C.bOwn = bOwn;
+		for (int32 J : C.Lamps) { const bool bOut = RegionLamps.ContainsByPredicate([&](const TArray<int32>& Q) { return RegionK[int32(&Q - RegionLamps.GetData())] > 0 && Q.Contains(J); }); X.Add(FTransform(FQuat::Identity, LampHead[J], FVector(bOut ? .001 : bOwn ? OwnSize(LampHead[J], Eye, PerM, .35) : Size))); }
 		Glow[I]->BatchUpdateInstancesTransforms(0, X, true, true, true);
 	}
-	if (bWarm) FAzrPrewarm::Get().Mark(WarmLamp);
+	StepStreet(Eye, bOn, PerM); if (bWarm) FAzrPrewarm::Get().Mark(WarmLamp);
+}
+
+// 'S3S1'、格數、盞數（int32）；每格 int32×4：北、東（公里）、第一盞、幾盞；每盞 8 bytes（tools/ue/stage3/street_lamps.py）
+void AAzrStage3Detail::LoadStreet()
+{
+	TArray<uint8> Raw; int32 Head[2] = {0, 0}; const FString Path = FPaths::Combine(FPaths::ProjectContentDir(), StreetFile);
+	if (!FFileHelper::LoadFileToArray(Raw, *Path) || Raw.Num() < 12 || FMemory::Memcmp(Raw.GetData(), "S3S1", 4) != 0) { UE_LOG(LogAzrStage3Detail, Error, TEXT("讀不到街道路燈：%s"), *Path); return; }
+	FMemory::Memcpy(Head, Raw.GetData() + 4, 8); if (Head[0] <= 0 || Head[1] <= 0 || int64(Raw.Num()) != 12 + int64(Head[0]) * 16 + int64(Head[1]) * 8) { UE_LOG(LogAzrStage3Detail, Error, TEXT("街道路燈的大小不對：%s"), *Path); return; }
+	static_assert(sizeof(FStreetLamp) == 8); Street.SetNumUninitialized(Head[1]); FMemory::Memcpy(Street.GetData(), Raw.GetData() + 12 + int64(Head[0]) * 16, int64(Head[1]) * 8);
+	for (int32 I = 0; I < Head[0]; I++)
+	{
+		int32 Q[4]; FMemory::Memcpy(Q, Raw.GetData() + 12 + I * 16, 16); FStreetCell C; C.N = Q[0]; C.E = Q[1]; C.First = Q[2]; C.Num = Q[3]; if (C.First < 0 || C.Num <= 0 || int64(C.First) + C.Num > Head[1]) { Street.Empty(); StreetCells.Empty(); return; }
+		double Lo = 1.e9, Hi = -1.e9; for (int32 J = 0; J < C.Num; J++) { const double Z = Street[C.First + J].Z * .05; Lo = FMath::Min(Lo, Z); Hi = FMath::Max(Hi, Z); }
+		C.Box = FBox(FVector(C.N * 1000., C.E * 1000., Lo) * 100, FVector(C.N * 1000. + 1000, C.E * 1000. + 1000, Hi + 12) * 100); StreetCells.Add(C);
+	}
+}
+
+void AAzrStage3Detail::StepStreet(const FVector& Eye, bool bOn, double PerM)
+{
+	int32 Budget = 2;      // 一格最多放兩批，免得一次放太多卡一下
+	const double T0 = FPlatformTime::Seconds(); int32 Put = 0, Held = 0;
+	for (FStreetCell& C : StreetCells)
+	{
+		const double Near = FMath::Sqrt(C.Box.ComputeSquaredDistanceToPoint(Eye)) * .01;
+		if (C.Slot >= 0 && Near > StreetFarM * 1.15) { StreetPole[C.Slot]->ClearInstances(); StreetGlow[C.Slot]->ClearInstances(); if (Data->Halo) StreetHalo[C.Slot]->ClearInstances(); FreeSlot.Add(C.Slot); C.Slot = -1; }
+		if (C.Slot < 0)
+		{
+			if (Near > StreetFarM || (Budget <= 0 && Near > 1500)) continue; Budget--; Put++;      // 剛進關、切鏡頭：1.5 公里內的當場放齊
+			if (FreeSlot.Num() == 0)
+			{
+				const auto New = [&](UStaticMesh* M) { UInstancedStaticMeshComponent* P = Part<UInstancedStaticMeshComponent>(this, M, FVector::ZeroVector, false); P->RegisterComponent(); return P; };
+				FreeSlot.Add(StreetPole.Add(New(Data->Pole))); StreetGlow.Add(New(Data->Glow)); if (Data->Halo) StreetHalo.Add(New(Data->Halo));
+			}
+			C.Slot = FreeSlot.Pop(); C.SizeM = .3; C.bOwn = false; TArray<FTransform> P, G, A;
+			for (int32 J = 0; J < C.Num; J++)
+			{
+				const FStreetLamp& L = Street[C.First + J]; const double H = L.H * .1; const FQuat Q(FVector::UpVector, L.Yaw / 256. * UE_DOUBLE_TWO_PI);
+				const FVector At = FVector(C.N * 1000. + L.N / 65.535, C.E * 1000. + L.E / 65.535, L.Z * .05) * 100, Hd = L.H == 0 ? At : At + Q.GetForwardVector() * 40 * (H * 100 / PoleCm) + FVector(0, 0, H * 100 - 20);      // 桿高 0＝別的模型已經有桿子（隧道洞口外），只加光
+				P.Add(FTransform(Q, At, FVector(L.H == 0 ? .001 : H * 100 / PoleCm))); G.Add(FTransform(FQuat::Identity, Hd, FVector(.3))); A.Add(FTransform(FQuat::Identity, Hd, FVector(HaloM * .8)));
+			}
+			StreetPole[C.Slot]->AddInstances(P, false); StreetGlow[C.Slot]->AddInstances(G, false); if (Data->Halo) StreetHalo[C.Slot]->AddInstances(A, false);
+		}
+		const double Px = FMath::Max(Near, FVector::Dist(Eye, C.Box.GetCenter()) * .01) * PerM, Size = FMath::Max(Near < 300 ? .3 : .5, Px) * (1 - FMath::SmoothStep(StreetFarM * .7, StreetFarM, Near)); const bool bShow = bOn && Size > .05;
+		StreetPole[C.Slot]->SetVisibility(Near < StreetPoleM); if (Data->Halo) StreetHalo[C.Slot]->SetVisibility(bOn && Near < HaloFarM); StreetGlow[C.Slot]->SetVisibility(bShow); const bool bOwn = Near < OwnSizeM; if (!bShow || (bOwn ? C.bOwn && (C.Slot + GFrameCounter) % 8 != 0 : !C.bOwn && FMath::Abs(Size - C.SizeM) < .12 * C.SizeM)) continue;
+		C.SizeM = Size; C.bOwn = bOwn; TArray<FTransform> X; X.SetNum(C.Num); for (int32 J = 0; J < C.Num; J++) { StreetGlow[C.Slot]->GetInstanceTransform(J, X[J], true); X[J].SetScale3D(FVector(bOwn ? OwnSize(X[J].GetLocation(), Eye, PerM, .3) : Size)); }
+		StreetGlow[C.Slot]->BatchUpdateInstancesTransforms(0, X, true, true, true);
+	}
+	if (!UE_LOG_ACTIVE(LogAzrStage3Detail, Verbose)) return;      // -LogCmds="LogAzrStage3Detail Verbose"：看同時放著幾盞、這一格花多久
+	int32 PoleN = 0; for (const FStreetCell& C : StreetCells) if (C.Slot >= 0) { Held += C.Num; if (StreetPole[C.Slot]->IsVisible()) PoleN += C.Num; }
+	UE_LOG(LogAzrStage3Detail, Verbose, TEXT("街道路燈 新放 %d 格、放著 %d 盞（畫燈桿 %d 盞）、%.2f 毫秒"), Put, Held, PoleN, (FPlatformTime::Seconds() - T0) * 1000);
 }
 
 void AAzrStage3Detail::Tick(float DeltaSeconds)
@@ -259,7 +317,16 @@ void AAzrStage3Detail::Tick(float DeltaSeconds)
 		if (Data && !bConfGone && ConfDmg > 0) for (int32 I = 0; I < Data->Fires.Num(); I++)      // 會議中心受損：屋頂一處一處冒灰煙
 		{
 			const FVector4& F = Data->Fires[I]; if (ConfDmg < F.W) continue; const FVector P = Data->ConferenceCm * .01 + FVector(F.X, F.Y, F.Z * (1 - .86 * ConfK));
-			Boom->Sim.bld = true; Boom->Sim.SmokeColumn({P.X, P.Y, P.Z}, Data->FireSize.IsValidIndex(I) ? Data->FireSize[I] : 1.5, DeltaSeconds, FMath::Min(1.0, (ConfDmg - F.W) * 4 + .35)); Boom->Sim.bld = false;
+			const double Size = Data->FireSize.IsValidIndex(I) ? Data->FireSize[I] : 1.5, Dens = FMath::Min(1.0, (ConfDmg - F.W) * 4 + .35);
+			// 開關（預設關＝照網頁版：一直從五個定點往上冒，倒了以後是幾根圓頭柱子）。開：倒了以後從整片瓦礫裡到處冒、大小不一，再加一層貼著地爬的薄煙【提案，等導演選】
+			const double Sp = CVarSmokeSpread.GetValueOnGameThread() ? ConfK : 0, A = FMath::FRand() * UE_DOUBLE_TWO_PI, Rad = 34 * Sp * FMath::Sqrt(FMath::FRand());
+			Boom->Sim.bld = true; Boom->Sim.SmokeColumn({P.X + Rad * FMath::Cos(A), P.Y + Rad * FMath::Sin(A), FMath::Lerp(P.Z, FMath::Min(P.Z, Data->ConferenceCm.Z * .01 + 2), Sp)}, Size * FMath::Lerp(1.0, FMath::FRandRange(.45, 1.15), Sp), DeltaSeconds, Dens, true);
+			if (Sp > .5 && FMath::FRand() < DeltaSeconds * 3)
+			{
+				const double A2 = FMath::FRand() * UE_DOUBLE_TWO_PI, R2 = 60 * FMath::Sqrt(FMath::FRand()), V2 = FMath::FRandRange(1.0, 4.0);
+				Boom->Sim.Emit(azrw::fx::Smoke, {P.X + R2 * FMath::Cos(A2), P.Y + R2 * FMath::Sin(A2), Data->ConferenceCm.Z * .01 + 3}, {V2 * FMath::Cos(A2), V2 * FMath::Sin(A2) + 2, FMath::FRandRange(.3, 1.2)}, FMath::FRandRange(9.0, 14.0), FMath::FRandRange(8.0, 14.0), FMath::FRandRange(28.0, 46.0), 1, 1, 1, FMath::FRandRange(.16, .32), .2, .12);
+			}
+			Boom->Sim.bld = false;
 		}
 	}
 	DrawChunks();

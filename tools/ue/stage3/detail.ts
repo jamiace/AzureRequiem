@@ -8,6 +8,8 @@ import * as path from 'path';
 import { createRequire } from 'module';
 import { Mesh } from './out';
 import { RANGE } from './range';
+import { levelT64 } from './t64_level';
+import { d03Struct } from '../../../src/world/d03Geo';
 import { DESTRUCT } from '../../../src/world/destruct';
 import { groundHeight } from '../../../src/world/terrain';
 import { Viaducts } from '../../../src/render/Viaducts';
@@ -156,12 +158,14 @@ function parts() {
   put(L, head, I, 0, -1, () => [0, 0, 0, 0], (i) => P.getY(i) < -0.5 ? [0.8, 0.8, 0.8, 1] : [0.2, 0.21, 0.21, 0]);      // 底面發光
   save('Lamp_Pole', 'Pole', L, 0);
   const Q = new Mesh(0, 0); put(Q, new THREE.Mesh(new THREE.OctahedronGeometry(1, 0)), I, 0, -1, () => [0, 0, 0, 0], () => [1, 1, 1, 1]); save('Lamp_Glow', 'Glow', Q, 0);      // 遠景光點：半徑 1 m 的八面體，大小由 AzrStage3Detail 照距離放大
+  const Z = new Mesh(0, 0); put(Z, new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8)), I, 0, -1, () => [0, 0, 0, 0], () => [1, 1, 1, 1]); save('Lamp_Halo', 'Halo', Z, 0);      // 光暈：半徑 1 m 的球，材質從中間往外淡
   // CollapseFx.ts 的石塊：二十面體的頂點各自亂推，平面著色
   const g0 = new THREE.IcosahedronGeometry(0.5, 0), pa = g0.getAttribute('position'), moved = new Map<string, number[]>(); let sd = 7; const rn = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
   for (let i = 0; i < pa.count; i++) { const key = [pa.getX(i), pa.getY(i), pa.getZ(i)].map((v) => v.toFixed(3)).join(); let d = moved.get(key); if (!d) moved.set(key, (d = [0.65 + 0.55 * rn(), 0.65 + 0.55 * rn(), 0.65 + 0.55 * rn()])); pa.setXYZ(i, pa.getX(i) * d[0], pa.getY(i) * d[1], pa.getZ(i) * d[2]); }
   g0.computeVertexNormals(); const K = new Mesh(0, 0); put(K, new THREE.Mesh(g0), I, 0, -1, () => [0, 0, 0, 0], () => [1, 1, 1, 0]); save('Chunk', 'Chunk', K, 0);
 }
 
+console.log(levelT64(d03Struct().lines));      // 台64 的高度和 export.ts 同一套，路燈才站在路面上
 const ground = buildGround(); for (const g of ground) g.geometry.dispose();
 const conf = conference(), pt = port(); lamps(); parts();
 fs.writeFileSync(path.join(OUT, 'detail.json'), JSON.stringify({ conference: conf, ...pt, items }, null, 1));

@@ -6,6 +6,7 @@
 #include "Components/PointLightComponent.h"
 #include "AzrCloudPass.h"
 #include "Ground/AzrIslandActor.h"
+#include "Ground/AzrStage3Actor.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -1126,6 +1127,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		S.bOverride_AutoExposureBias = true;
 		// 網頁整個畫面的曝光 EXPOSURE 10 × 天氣 exp：exp 走曝光補償 log2(exp)（三種模式都算）
 		S.AutoExposureBias = F(A[P::PostExposureBias] + azrw::WebExposureBiasEV(A[P::CloudExposure]) + (RealLook(A) ? A[P::PostRealDuskEV] * azrw::RealDuskEV(SunState.elevationDeg) + A[P::PostRainDuskEV] * azrw::RainDuskEV(SunState.elevationDeg) : 0.0) + DuskLiftEV * DuskLift(A, SunState.elevationDeg));
+		S.AutoExposureBias += FMath::Log2(FMath::Max(1.f, AAzrStage3Actor::EyeGain));      // 第三關：鏡頭在隧道深處時眼睛適應暗處
 		// 布局天空：爬高以後畫面幾乎全是被太陽直射的雲頂，像相機一樣收光（8,000 呎起、28,000 呎收 0.6 級），雲頂才有起伏、不會一片死白；只在白天【提案】
 		if (RealLook(A) && A[P::CloudRealSky] > 0.0)      // 換天空的途中 CloudRealSky 是 0～1：這幾處都照比例，不要過半才一次跳
 		{
