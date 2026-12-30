@@ -98,6 +98,7 @@ private:
 	FVector CrashAt = FVector::ZeroVector; TArray<FVector> CrashTo; double CrashMove = -1;      // 火球中間、可以退去的地方、第幾秒開始退（-1＝還在等顯示卡回答）
 	FVector CrashEye = FVector::ZeroVector;      // 墜毀後鏡頭要退到的地方（北、東、上，公尺）
 	TArray<FVector> ScoutAt; int32 ScoutNow = 0, ScoutWait = -1, ScoutPick = 0; double ScoutBest = -1; void ScoutBegin(); bool Scouting();      // 空戰開打前找沒有雲的高度：可以去的地方（北、東、高）、正在問第幾個、等了幾格（-1＝還沒問）、目前最好的
+	int32 SkySettle = 0; void SettleSky(bool bJump, double Real = 0);      // 換位置後還要幾格，海面反射的天空才換成新地方的
 	double Revive = 0; bool bBlack = false; TSharedPtr<class SImage> Curtain;      // 重飛後還要幾秒才全亮；現在蓋著黑幕
 	double DeadFor = -1, SmokeAcc = 0;      // DeadFor：墜毀後過了幾秒（−1＝還在飛）
 	UPROPERTY() TObjectPtr<class UAzrFlightSound> Sound;
