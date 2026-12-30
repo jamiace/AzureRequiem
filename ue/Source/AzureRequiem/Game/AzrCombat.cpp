@@ -166,14 +166,14 @@ void FAzrCombat::SetAuto(bool bOn) { if (Sim && InBattle()) { if (!bOn) Sim->pla
 /** 網頁版的順序：先走無線電，再走戰鬥，最後把這一步的事件交給無線電（Events） */
 void FAzrCombat::StepRadio(double Dt) { if (!Radio) return; Talker.Tick(); Radio->emp = Sim->nukeInterference(*Sim->player); Radio->update(Dt, *Sim); if (Sound.IsValid()) Sound->Duck(Radio->storySpeaking()); }
 
-/** 結束演出（main.ts endSeq）：安靜 5 秒 → 結尾的無線電講完 → 再 5 秒出現大字 → 再 5 秒，畫面和聲音 2.5 秒內一起淡掉 → 全黑 */
+/** 結束演出（main.ts endSeq）：安靜 5 秒 → 結尾的無線電講完 → 再 5 秒出現大字 → 再 5 秒，畫面和聲音 2.5 秒內一起淡掉 → 全黑。打下 ANZU：大字馬上出，2.1 秒後用 .9 秒變黑 */
 void FAzrCombat::StepEnd()
 {
-	if (Sim->result.empty()) return; const double T = Sim->time - Sim->resultTime; FEnd& Q = EndSeq;
+	if (Sim->result.empty()) return; const double T = Sim->time - Sim->resultTime; FEnd& Q = EndSeq; const bool bAnzu = Won() && Sim->s2 && Sim->s2->sinking; Q.fade = bAnzu ? .9 : 2.5;
 	if (T >= 5.6 && (!Radio || Radio->idle())) { if (Q.idleAt < 0) Q.idleAt = T; } else Q.idleAt = -1;
-	if (Q.banner < 0 && ((Q.idleAt >= 0 && T - Q.idleAt >= 5) || T >= 60)) { Q.banner = Hud.endAt = T; Say(Won() ? azrsnd::Play::Victory : azrsnd::Play::Defeat); UE_LOG(LogTemp, Display, TEXT("任務%s：%.1f 秒（%s）"), Won() ? TEXT("成功") : TEXT("失敗"), Sim->time, UTF8_TO_TCHAR(Sim->resultReason.c_str())); }      // 60 秒是網頁版的上限
-	if (Q.banner >= 0 && Q.fadeAt < 0 && T >= Q.banner + 5) Q.fadeAt = T;
-	if (Q.fadeAt >= 0 && Q.black < 0 && T >= Q.fadeAt + 2.5) { Q.black = Sim->time; if (Radio) Radio->stop(); Tune.cue = 0; TuneFade = .1; Hud.endAt = -1; }
+	if (Q.banner < 0 && (bAnzu || (Q.idleAt >= 0 && T - Q.idleAt >= 5) || T >= 60)) { Q.banner = Hud.endAt = T; Say(Won() ? azrsnd::Play::Victory : azrsnd::Play::Defeat); UE_LOG(LogTemp, Display, TEXT("任務%s：%.1f 秒（%s）"), Won() ? TEXT("成功") : TEXT("失敗"), Sim->time, UTF8_TO_TCHAR(Sim->resultReason.c_str())); }      // 60 秒是網頁版的上限
+	if (Q.banner >= 0 && Q.fadeAt < 0 && T >= Q.banner + (bAnzu ? 2.1 : 5)) Q.fadeAt = T;
+	if (Q.fadeAt >= 0 && Q.black < 0 && T >= Q.fadeAt + Q.fade) { Q.black = Sim->time; if (Radio) Radio->stop(); Tune.cue = 0; TuneFade = .1; Hud.endAt = -1; }
 }
 bool FAzrCombat::EnemyAhead(double Far) const
 {

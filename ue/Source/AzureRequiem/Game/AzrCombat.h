@@ -55,7 +55,7 @@ public:
 	bool Over() const { return EndSeq.black >= 0 && Sim->time >= EndSeq.black + .6; }
 	bool Won() const { return Sim && Sim->result == "victory"; }
 	/** 結尾畫面和聲音淡出幾成（0～1） */
-	double EndFade() const { return EndSeq.fadeAt < 0 ? 0 : EndSeq.black >= 0 ? 1 : FMath::Clamp((Sim->time - Sim->resultTime - EndSeq.fadeAt) / 2.5, 0.0, 1.0); }
+	double EndFade() const { return EndSeq.fadeAt < 0 ? 0 : EndSeq.black >= 0 ? 1 : FMath::Clamp((Sim->time - Sim->resultTime - EndSeq.fadeAt) / EndSeq.fade, 0.0, 1.0); }
 	/** 演出（動畫）中：玩家不能操作，鏡頭從 CineCamera 拿 */
 	bool InCine() const { return Sim && InBattle() && (Sim->cine().has_value() || InCrash()); }
 	/** ANZU 墜機動畫：也算演出（main.ts:1872），但畫面上不畫字 */
@@ -125,5 +125,5 @@ private:
 	UWorld* World = nullptr; TWeakObjectPtr<AAzrBoom> Boom; TWeakObjectPtr<AAzrArms> Arms; azr::ChaseCamera* Cam = nullptr; azr::RumbleMix* Shake = nullptr;
 	TUniquePtr<azr::sim::Sim> Sim, Saved; EAzrFight SavedMode = EAzrFight::Free; TUniquePtr<azr::sim::RangeMode> Range; azr::CombatHud Hud; azr::HudGlitch Glitch; FKeys Keys; azr::V3 Track; FVector Eye = FVector::ZeroVector; const azr::AircraftState* Fly = nullptr;
 	FAzrRadioVoice Talker; azr::sim::RadioSettings RadioSet; TUniquePtr<azr::sim::Radio> Radio, SavedRadio;      // 排隊的台詞記著 Sim 的東西：一定要排在 Sim 後面宣告（先刪），Sim 換掉之前先清
-	struct FEnd { double idleAt = -1, banner = -1, fadeAt = -1, black = -1; } EndSeq, SavedEnd; azrcine::Camera CineCam; azrcine::CrashCamera CrashCam; bool bTook = false;
+	struct FEnd { double idleAt = -1, banner = -1, fadeAt = -1, black = -1, fade = 2.5; } EndSeq, SavedEnd; azrcine::Camera CineCam; azrcine::CrashCamera CrashCam; bool bTook = false;
 };
