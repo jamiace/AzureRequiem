@@ -26,6 +26,8 @@ float4 PlV[16];      // 0～3 天頂、地平線、海、太陽（a＝用幾成�
 
 Texture2D PlB;      // 引擎原本的 GBufferB（金屬感、反射率、粗糙度、種類），只有 StashPS 用
 Texture2D PlD;      // 引擎原本的 GBufferD（亮漆），只有 StashPS 用
+Texture2D PlTg;      // 只有一格：r＝「太陽還看得到幾成」還差多少沒跟上、g＝漸漸跟上的整架平均（EasePS，azr.F14CloudEase）
+float2 PlEase;      // x＝用幾成（0＝照舊每點自己的）、y＝這一格跟上幾成
 Texture2D PlSun;      // 灰飛機照到引擎燈光的樣子，只有 JoinPS 用
 #define AZR_PL_GREY 0.5
 bool AzrPl_Is(int2 p) { return all(p >= PlMin) && all(p < PlMax) && (uint(round(SceneTexturesStruct.GBufferBTexture.Load(int3(p, 0)).a * 255.0)) & SHADINGMODELID_MASK) == SHADINGMODELID_CLEAR_COAT; }
@@ -72,7 +74,7 @@ void AzrPl_Light(int2 p, out float3 X, out float3 Y)
 	const AzrAirNoz Nz = AzrPl_Noz(p, AzrPl_Pos(p), V); const float Op = AzrAir_NozOpen(Nz);
 	const float g = AzrPl_Turn(p), Tc = AzrPl_Cloud(p);
 	S.Rough = min(max(Rough, 0.0525) + g, 1.0); S.CoatRough = min(max(PlV[15].z, 0.0525) + g, 1.0);      // 同 AzrAir_Surf
-	AzrAirSky K; K.Top = PlV[0].rgb; K.Hor = PlV[1].rgb; K.Bot = PlV[2].rgb; K.Sun = PlV[3].rgb; K.Dir = PlV[4].xyz; const float Tg = SceneTexturesStruct.GBufferDTexture.Load(int3(p, 0)).g; K.W = PlV[0].a * Tg * lerp(1.0, Tg * Tg, PlV[15].w);      // 網頁那片傍晚天空很亮很橘，厚雲裡只剩一成也會在機身側面映出一條亮橘色
+	AzrAirSky K; K.Top = PlV[0].rgb; K.Hor = PlV[1].rgb; K.Bot = PlV[2].rgb; K.Sun = PlV[3].rgb; K.Dir = PlV[4].xyz; const float Tp = SceneTexturesStruct.GBufferDTexture.Load(int3(p, 0)).g, Tg = saturate(Tp + PlTg.Load(int3(0, 0, 0)).r * PlEase.x * (1.0 - PlV[15].w)); K.W = PlV[0].a * Tg * lerp(1.0, Tg * Tg, PlV[15].w);      // 網頁那片傍晚天空很亮很橘，厚雲裡只剩一成也會在機身側面映出一條亮橘色
 	// 每一項都是塗裝的一次式：塗裝當 0 算一次、當 1 算一次就夠。四周實景只讀一次（編譯器會合併兩次裡相同的部分）
 	// 傍晚、日出（azr.F14DuskReal）：補光、半球光的亮度照舊，顏色換成這一面真的朝到的天空和海。朝夕陽那面暖、背光那面偏藍紫都是照出來的，沒有寫死的顏色；核爆的火光映在四周實景裡，也會跟著
 	float3 Hs = PlV[5].rgb, Hg = PlV[6].rgb, Fl = PlV[9].rgb;
@@ -90,6 +92,15 @@ void AzrPl_Light(int2 p, out float3 X, out float3 Y)
 			+ AzrAir_NozVis(Nz, PlV[10].xyz, 0.02) * AzrAir_Moon(S, B, Metal, Coat, PlV[10].xyz, PlV[10].w * float3(0.55, 0.68, 1.0), 1.0);
 	}
 	Y = E[0]; X = E[1] - E[0];
+}
+
+/** 機身映的是網頁那片晴空，還是四周的實景（雲），看「太陽還看得到幾成」。材質只往太陽看 376 m、雲又濃，一碰到雲 2 格內就從 1 掉到 0，機身整架一格變色（12-30 影片 13.3 秒）。
+ *  所以整架的平均照時間漸漸跟上，還差多少就補給每一點；跟上以後差 0，和以前逐點一樣。傍晚那段（PlV[15].w）不動 */
+void EasePS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
+{
+	const float Old = PlTg.Load(int3(0, 0, 0)).g; float s = 0.0, n = 0.0; const float2 Sz = float2(PlMax - PlMin);
+	for (int i = 0; i < 576; i++) { const int2 p = PlMin + int2((float2(i % 24, i / 24) + 0.5) / 24.0 * Sz); [branch] if (AzrPl_Is(p)) { s += SceneTexturesStruct.GBufferDTexture.Load(int3(p, 0)).g; n += 1.0; } }
+	const float Now = n > 0.0 ? s / n : Old, E = lerp(Old, Now, PlEase.y); Out = float4(E - Now, E, 0.0, 0.0);
 }
 
 int2 AzrPl_At(int2 q) { return int2(q.x * 2 + (((PlMin.y >> 1) + q.y) & 1), q.y * 2) + PlMin; }      // 這一格算的是哪一點：一排 0101、下一排 1010
