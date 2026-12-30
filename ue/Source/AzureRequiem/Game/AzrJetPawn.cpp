@@ -131,6 +131,7 @@ void AAzrJetPawn::ShowTakeoffNotes()
 
 void AAzrJetPawn::EndPlay(const EEndPlayReason::Type Reason)
 {
+	Feel.Close();
 	if (HudView.IsValid()) if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->RemoveViewportWidgetContent(HudView.ToSharedRef());
 	if (UGameViewportClient* V = GetWorld()->GetGameViewport()) { V->bDisableWorldRendering = false; if (Menu.IsValid()) V->RemoveViewportWidgetContent(Menu.ToSharedRef()); }
 	Menu.Reset(); HudView.Reset(); Devices.Reset();      // 停掉震動、扳機回到原位
@@ -644,16 +645,19 @@ void AAzrJetPawn::SkipAhead()
 	if (Boom) Boom->Sim.Clear(); UE_LOG(LogTemp, Display, TEXT("空戰測試：先走了 %.1f 秒（亂數 %d）。%s"), T, Seed, *Combat.Report());
 }
 
-/** -AzrFeelLog=檔案：每格記一行，從手把原始值、飛行計算到畫面上的機身和鏡頭。tools/ue/export-replay.ts 拿同一串原始值跑網頁版來比 */
+/** 每格記一筆，從手把原始值、飛行計算到畫面上的機身和鏡頭（AzrFeelLog.h）；導演覺得手感不對時，拿他真的操作去跑網頁版比 */
 void AAzrJetPawn::FeelLog(double Real, double Dt, const azrw::plane::PlaneState& S, const azr::CameraOut& C)
 {
-	static const FString File = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrFeelLog="), V); return V; }(); if (File.IsEmpty() || !bReady || bPaused || DeadFor >= 0) return;
-	static FString Buf = TEXT("real,dt,lx,ly,l2,r2,l1,r1,inPitch,inRoll,inThr,inBrk,highG,px,py,pz,qx,qy,qz,qw,speed,pitchRate,rollRate,g,visPitch,acc,fx,fy,fz,ux,uy,uz,cx,cy,cz,cqx,cqy,cqz,cqw,fov,steps,ms\n"); static int32 Rows = 0;
-	const azr::Q4 &Q = Air.quat, &K = C.quat; const azr::V3 F = azrjet::W(S.fwd), U = azrjet::W(S.up);
-	Buf += FString::Printf(TEXT("%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%d,%d,%.6f,%.6f,%.6f,%.6f,%d,"), Real, Dt, PadNow.roll, PadNow.pitch, PadNow.brake, PadNow.throttle, int32(PadNow.l1), int32(PadNow.r1), LastInput.pitch, LastInput.roll, LastInput.throttle, LastInput.brake, int32(LastInput.highG));
-	Buf += FString::Printf(TEXT("%.4f,%.4f,%.4f,%.8f,%.8f,%.8f,%.8f,%.5f,%.6f,%.6f,%.5f,%.6f,%.6f,"), Air.pos.x, Air.pos.y, Air.pos.z, Q.x, Q.y, Q.z, Q.w, Air.speed, Air.pitchRate, Air.rollRate, Air.g, Air.visPitch, Acc);
-	Buf += FString::Printf(TEXT("%.7f,%.7f,%.7f,%.7f,%.7f,%.7f,%.4f,%.4f,%.4f,%.8f,%.8f,%.8f,%.8f,%.5f,%d,%.3f\n"), F.x, F.y, F.z, U.x, U.y, U.z, C.pos.x, C.pos.y, C.pos.z, K.x, K.y, K.z, K.w, C.fovDeg, StepsRun, StepsMs);
-	if (++Rows % 60 == 0) { FFileHelper::SaveStringToFile(Buf, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append); Buf.Reset(); }
+	if (!FAzrFeelLog::On() || !bReady || bPaused || bTitle || DeadFor >= 0) return;
+	static const double T0 = FPlatformTime::Seconds(); const azr::Q4 &Q = Air.quat, &K = C.quat; const azr::V3 F = azrjet::W(S.fwd), U = azrjet::W(S.up); const azr::RawFlightInput& I = Raw; const azr::StickOut& P = PadNow;
+	int32 Keys = 0, Bit = 1; for (const bool b : {I.kPitchUp, I.kPitchDown, I.kRollL, I.kRollR, I.kThrottle, I.kBrake, I.kYawL, I.kYawR, I.kHighG, I.kAutoLevel}) { if (b) Keys |= Bit; Bit <<= 1; }
+	const int32 Mode = int32(Fight) | (Chase.noseView ? 16 : 0) | (Combat.Auto() ? 32 : 0) | (Combat.Tumbling() ? 64 : 0) | (Combat.Tracking() ? 256 : 0);      // 哪種玩法＋機鼻視角、代飛、被震波掀翻、演出中、鏡頭盯著目標
+	const double V[] = {FPlatformTime::Seconds() - T0, Real, Dt, P.roll, P.pitch, P.brake, P.throttle, double(P.l1), double(P.r1), double(Keys), double(Mode), LastInput.pitch, LastInput.roll, LastInput.yaw, LastInput.throttle, LastInput.brake, double(LastInput.highG),
+		Air.pos.x, Air.pos.y, Air.pos.z, Q.x, Q.y, Q.z, Q.w, Air.vel.x, Air.vel.y, Air.vel.z, Air.speed, Air.pitchRate, Air.rollRate, Air.g, Air.visPitch, Air.hgGain, Air.pathRate, Air.throttle, Air.abVis, Acc,
+		F.x, F.y, F.z, U.x, U.y, U.z, C.pos.x, C.pos.y, C.pos.z, K.x, K.y, K.z, K.w, C.fovDeg, double(StepsRun), StepsMs};
+	constexpr int32 N = UE_ARRAY_COUNT(V); float Out[N]; for (int32 A = 0; A < N; A++) Out[A] = float(V[A]);
+	Feel.Row(Out, TEXT("t,real,dt,lx,ly,l2,r2,l1,r1,keys,mode,inPitch,inRoll,inYaw,inThr,inBrk,highG,px,py,pz,qx,qy,qz,qw,vx,vy,vz,speed,pitchRate,rollRate,g,visPitch,hgGain,pathRate,throttle,abVis,acc,fx,fy,fz,ux,uy,uz,cx,cy,cz,cqx,cqy,cqz,cqw,fov,steps,ms"),
+		[this] { const azr::InputSettings& O = Input.settings; FString Pads; for (const azr::StickState& D : Sticks) Pads += FString(UTF8_TO_TCHAR(D.name.c_str())) + TEXT("; "); return FString::Printf(TEXT("%s | %s | 反轉 %d 靈敏度 %.3f 死區 %.3f 扳機 %.3f 後燃器 %.3f 急轉 %.3f | %s"), *FDateTime::Now().ToString(), UTF8_TO_TCHAR(Def.id.c_str()), int32(O.invertPitch), O.sensitivity, O.deadzone, O.triggerThreshold, O.abThreshold, O.hgTrigger, *Pads); });
 }
 
 void AAzrJetPawn::Tick(float DeltaSeconds)

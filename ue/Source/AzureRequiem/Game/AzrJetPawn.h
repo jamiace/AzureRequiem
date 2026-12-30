@@ -4,6 +4,7 @@
 //   -AzrJetStart=北,東,高,方位（公尺、度）指定起點；-AzrJetHour=時刻
 #pragma once
 
+#include "AzrFeelLog.h"
 #include "CoreMinimal.h"
 #include "AzrAutoStick.h"
 #include "AzrCombat.h"
@@ -128,6 +129,7 @@ private:
 	bool bHadPad = false, bWasActive = true, bUnfocusedOk = false;
 	azrw::plane::PlanePath Path;
 	FVector4d Start = FVector4d(21000.0, 1000.0, 700.0, 195.0);      // 北、東、高（m）、方位【提案】。晴天那份雲前方 12 公里、左右 40 度低雲 0%，6 公里內沒有 200 m 以上的地，正面看得到島（原本的 −4064、5298 朝東有 85%，看起來像陰天）。700＝在雲底下；1,500 時晴天那份雲一開始就在雲裡（12-28 ROG 試玩）
+	FAzrFeelLog Feel;
 	int32 StepsRun = 0; double StepsMs = 0;      // 這一格算了幾步、花幾毫秒
 	double Acc = 0, LookX = 0, LookY = 0, Hull = 1, BumpCd = 0;      // Hull 耐久 0～1、BumpCd 撞擊後幾秒內不重複扣
 	azr::FlightHud Hud;
