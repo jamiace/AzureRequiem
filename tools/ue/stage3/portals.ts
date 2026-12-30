@@ -26,6 +26,8 @@ export function cover(x: number, z: number): number[] {
 }
 /** street：街道網格。切到 5 m 以下、貼著整理過的山坡，不會被坡面蓋住 */
 export function gradeMesh(M: Mesh, street = false): number {
+  // 地面的頂點色先全部設成 1（＝用航照）：原本帶的是網頁版的底色，留著會被當成草坡，整張地圖的航照都被蓋掉。下面只有洞口一帶改
+  if (!street) for (let i = 0; i < M.nv; i++) M.v.a.fill(1, i * 16 + 12, i * 16 + 15);
   const V = () => M.v.a; let near = false; const x0 = M.cx, z0 = M.cz; for (const l of L) if (Math.abs((l.box[0] + l.box[2]) / 2 - x0) < 9000 && Math.abs((l.box[1] + l.box[3]) / 2 - z0) < 9000) near = true; if (!near) return 0;
   const old = M.tri, keep: number[] = [], ids = new Map<string, number>(); let n = 0;
   const at = (i: number) => Array.from(V().subarray(i * 16, i * 16 + 16)), mid = (a: number[], b: number[]) => a.map((v, k) => (v + b[k]) / 2);
