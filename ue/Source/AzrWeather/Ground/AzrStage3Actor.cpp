@@ -521,7 +521,7 @@ void AAzrStage3Actor::Tick(float DeltaSeconds)
 		// 影子是受光面的幾成：導演 12-27「現在30%的亮度」，日出、黃昏、正午「最黑用20%」；太陽高度怎麼換和第一關的島同一條（ShadowFill）
 		const double Top = azrw::SunMaxElevation(azrw::JulianDayUT(azrw::ToSkyTime(W->Applied())), azrw::ToGeo(W->Applied())), Shade = CVarS3Shade.GetValueOnGameThread() * azrw::ShadowFill(W->GetSun().elevationDeg, Top, 2.0 / 3.0, 2.0 / 3.0);
 		if (UMaterialParameterCollectionInstance* I = GetWorld()->GetParameterCollectionInstance(Data->Params)) I->SetVectorParameterValue(TEXT("S3Lights"), FLinearColor(float(Sub), float(City), float(Lamp), float(Shade)));
-		Night = Lamp;
+		Night = Lamp; LampNow = float(Lamp);
 	}
 	double Gain = 1.0, Seen = 0.0;
 	if (const APlayerCameraManager* Cam = TunnelDepth ? UGameplayStatics::GetPlayerCameraManager(this, 0) : nullptr)
