@@ -109,18 +109,21 @@ float2 AzrDis_Reach(float R, float k, bool hi) { const float n = hi ? 0.0 : smoo
 //   堆的方法：洞邊原本的雲留著，再把從洞裡推出來的那批雲疊上去（往裡 AZRD_PILE 倍半徑的雲，整批搬出來、墊高 AZRD_LIFT，兩批取厚的）。
 //   只把原本的雲拉高 1,300 m 試過：小朵的雲變成一顆顆直立的蛋，中間還是空的，不像牆（12-29 雲端 Unreal 3～7 秒）
 #define AZRD_WALL 500.0       // 原本的雲雲頂最多拉高幾公尺
-#define AZRD_LIFT 550.0       // 疊上來的那批最多墊高幾公尺
+// 高度照網頁版：抬高最多 850 m、不長胖（導演 12-26「為什麼叫你依照網頁版，你還會自作主張?」、12-30「推動是假的嗎」）。以前自己加到 1,500 m、再胖 260 m，兩批雲疊起來沒有縫：
+//   16,000 ft、28 公里看，第 32 秒的火環被雲牆擋掉 79%，完全不推也才擋 36%，網頁版的算式 0%（離線，移高後的晴天）
+#define AZRD_LIFT 350.0       // 疊上來的那批最多墊高幾公尺，加上 AZRD_PEAK_LIFT 就是網頁版的 850
 #define AZRD_PILE 0.55
-// 引爆後 8～11 秒牆最高最厚、左右連成一整片，12 秒後才慢慢矮下來碎開（網頁版並排，12-29 驗收第 7 版）：那時再多墊高、多長胖幾公尺
-#define AZRD_PEAK_LIFT 950.0
-#define AZRD_PEAK_FAT 110.0      // 和 AZRD_FAT 加起來不可超過約 280：貼圖最遠只存到 384 m，長太胖連空的地方都會冒出一片片薄雲
+// 引爆後 8～11 秒牆最高最厚、左右連成一整片，12 秒後才慢慢矮下來碎開（網頁版並排，12-29 驗收第 7 版）：那時再多墊高幾公尺
+#define AZRD_PEAK_LIFT 500.0
+#define AZRD_PEAK_FAT 0.0      // 和 AZRD_FAT 加起來不可超過約 280：貼圖最遠只存到 384 m，長太胖連空的地方都會冒出一片片薄雲
 //   墊高的部分之後不收：16～56 秒牆也要明顯高過後面的雲（導演電腦白天側飛，12-29 驗收）。跟著恢復（B.x）一起矮下去
 float AzrDis_Peak(float R) { return smoothstep(6500.0, 10000.0, R); }
-#define AZRD_FAT 150.0        // 往四面長胖幾公尺，雲和雲之間的縫就填起來
+#define AZRD_FAT 0.0          // 往四面長胖幾公尺；網頁版沒有，雲和雲之間的縫留著，才看得到後面的火
 // q＝離洞邊幾成（0＝洞邊、1＝影響到的最遠處）。最高的那段在 .10～.42（網頁版 .15～.32）
 float AzrDis_WallOf(float q) { return smoothstep(-0.08, 0.10, q) * (1.0 - smoothstep(0.42, 0.95, q)); }
 // 高度 z 的雲抬高幾成：雲底不動，3 km 抬滿，3.9 km 以上漸漸收到四成半，最高的雲頂不會頂到雲層上限（5.25 km）被切平。以前 3.3 km 就開始收，牆頂只到約 4 km，從上面看和後面的雲一樣高
-float AzrDis_WallZ(float z) { return saturate((z - AzrDisUp - 700.0) / 2300.0) * (1.0 - 0.55 * saturate((z - 3900.0) / 1350.0)); }
+//   低雲整片移高時，收的高度跟著往上（最多 800 m：移高後的雲頂抬滿 850 m 還在上限以內）。以前沒跟著移，移高 1,584 m 的晴天最多只抬到 624 m，比網頁版少（12-30）
+float AzrDis_WallZ(float z) { return saturate((z - AzrDisUp - 700.0) / 2300.0) * (1.0 - 0.55 * saturate((z - 3900.0 - min(AzrDisUp, 800.0)) / 1350.0)); }
 // 疊上來的那批雲，原本的位置。m＝現在的位置
 float3 AzrDis_Pile(float3 m, AzrDisPt o) { return F3(m.x + o.pile.x, m.y + o.pile.y, m.z - (AZRD_LIFT + AZRD_PEAK_LIFT * o.peak) * o.pile.z * AzrDis_WallZ(m.z)); }
 // hi＝上層雲。叫的地方寫死 true／false 時，另一種雲的式子不會編進去

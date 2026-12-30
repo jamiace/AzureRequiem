@@ -1,7 +1,7 @@
 # 試作：把真實空拍的雲的分布做成擺位圖，改寫 AzrCloudReal.ush 的擺位表（AzrCloudRealStorm.ush 就是它產生後再接上積雨雲）。用法：python make_cloud_map.py <來源.ush> <輸出.ush> <T_AzrPlace.png> <種子> <倍率> [sc]
 # mkmap.py <src.ush> <dst.ush> <place.png> <seed>   cloud banks + lookup map
 import sys, numpy as np
-sys.path.insert(0,'D:/Azure_Unreal/AzureRequiem/tools/ue')
+sys.path.insert(0,'D:/Azure_Unreal/sky_wt/tools/ue')
 from make_soft_maps import write_png16
 src,dst,png,seed=sys.argv[1:5]; r=np.random.default_rng(int(seed))
 t=open(src,encoding='utf-8',newline='').read(); nl='\r\n' if '\r\n' in t else '\n'; t=t.replace('\r\n','\n')
@@ -92,4 +92,4 @@ open(dst,'w',encoding='utf-8',newline='').write(t.replace('\n',nl))
 from PIL import Image,ImageDraw
 im=Image.new('RGB',(900,900),(20,60,110)); D=ImageDraw.Draw(im)
 for e,no,z,w,rot,k,*sq in C: x,y=450+e/230,450-no/230; R=126*w/230; D.ellipse((x-R,y-R,x+R,y+R),outline=(120,220,255) if sq else (255,255,255) if k>2 else (255,180,60))
-x,y=450+3289/230,450+12268/230; D.ellipse((x-4,y-4,x+4,y+4),fill=(255,0,0)); im.save('C:/Users/sugas/AppData/Local/Temp/claude/s/065964218183/scratchpad/pl.png')
+x,y=450+3289/230,450+12268/230; D.ellipse((x-4,y-4,x+4,y+4),fill=(255,0,0)); im.save('D:/Azure_Unreal/_work/tmp/cloud_map.png')

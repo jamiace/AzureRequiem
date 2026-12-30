@@ -41,6 +41,7 @@ private:
 	void CrashNow();
 	bool SimOnce();
 	void SkipAhead();
+	void FeelLog(double Real, double Dt, const azrw::plane::PlaneState& S, const azr::CameraOut& C);
 	/** -AzrGunTest：把該按的鍵變成手把報告或鍵盤事件 */
 	void GunTestTick(double Dt, uint8* PadReport);
 	void ReadKeys(float Dt);
@@ -97,6 +98,7 @@ private:
 	FVector CrashAt = FVector::ZeroVector; TArray<FVector> CrashTo; double CrashMove = -1;      // 火球中間、可以退去的地方、第幾秒開始退（-1＝還在等顯示卡回答）
 	FVector CrashEye = FVector::ZeroVector;      // 墜毀後鏡頭要退到的地方（北、東、上，公尺）
 	TArray<FVector> ScoutAt; int32 ScoutNow = 0, ScoutWait = -1, ScoutPick = 0; double ScoutBest = -1; void ScoutBegin(); bool Scouting();      // 空戰開打前找沒有雲的高度：可以去的地方（北、東、高）、正在問第幾個、等了幾格（-1＝還沒問）、目前最好的
+	int32 SkySettle = 0; void SettleSky(bool bJump, double Real = 0);      // 換位置後還要幾格，海面反射的天空才換成新地方的
 	double Revive = 0; bool bBlack = false; TSharedPtr<class SImage> Curtain;      // 重飛後還要幾秒才全亮；現在蓋著黑幕
 	double DeadFor = -1, SmokeAcc = 0;      // DeadFor：墜毀後過了幾秒（−1＝還在飛）
 	UPROPERTY() TObjectPtr<class UAzrFlightSound> Sound;
@@ -127,6 +129,7 @@ private:
 	bool bHadPad = false, bWasActive = true, bUnfocusedOk = false;
 	azrw::plane::PlanePath Path;
 	FVector4d Start = FVector4d(21000.0, 1000.0, 700.0, 195.0);      // 北、東、高（m）、方位【提案】。晴天那份雲前方 12 公里、左右 40 度低雲 0%，6 公里內沒有 200 m 以上的地，正面看得到島（原本的 −4064、5298 朝東有 85%，看起來像陰天）。700＝在雲底下；1,500 時晴天那份雲一開始就在雲裡（12-28 ROG 試玩）
+	int32 StepsRun = 0; double StepsMs = 0;      // 這一格算了幾步、花幾毫秒
 	double Acc = 0, LookX = 0, LookY = 0, Hull = 1, BumpCd = 0;      // Hull 耐久 0～1、BumpCd 撞擊後幾秒內不重複扣
 	azr::FlightHud Hud;
 	azr::ControlInput LastInput;

@@ -10,7 +10,7 @@
 
 1. 編譯 AzrWeather（新檔：`ue/Shaders/AzrNight.ush`；導演程式多了夜空球、月亮做法）。
 2. 銀河照片：`python -I tools/ue/convert_night_texture.py <網頁素材 assets/sky/milky-way-eso.webp> D:/Azure_Unreal/ue_import/sky`
-   （網頁素材的實際位置未確認：原始碼 repo 不放素材，應在 `D:\azr_store\assets_source` 或網頁建置的資料夾）。
+   （網頁素材的實際位置未確認：原始碼 repo 不放素材，應在 `D:\Azure_Unreal\_work\assets_source` 或網頁建置的資料夾）。
 3. 重跑 `build_weather_content.py`：MPC 多 5 個純量、2 個向量（`ue/Config/AzrWeather_MPC.json`），雲材質多 4 個輸入，新材質 `M_AzrNightSky`、新貼圖 `T_AzrMilkyWay`。
    記錄檔要看：`網頁夜空材質`、`銀河照片` 兩行；有【失敗】要回報（特別是「材質沒有 Is Sky 屬性」「找不到 Sky Atmosphere View Luminance 節點／Light Disk Luminance 節點」）。
 

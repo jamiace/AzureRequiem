@@ -1,10 +1,12 @@
 // AAzrWeatherDirector 實作（UE 端；純邏輯都在 Core/，這裡只把值套到 UE 元件）
 #include "AzrWeatherDirector.h"
+#include "AzrSkyInfo.h"
 
 #include "AzrWeatherParamNames.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "AzrCloudPass.h"
+#include "AzrLocalExposure.h"
 #include "Ground/AzrIslandActor.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
@@ -1499,6 +1501,7 @@ void AAzrWeatherDirector::SetPlaneShade(const FVector& PosCm, const FVector& Fwd
 static TAutoConsoleVariable<float> CVarLocalExp(TEXT("azr.LocalExposure"), 1.f, TEXT("傍晚的局部曝光：1＝照 TrueSunCamera、0＝關（並排比對用）"));
 static TAutoConsoleVariable<float> CVarLocalExpHi(TEXT("azr.LocalExposure.Highlight"), 0.f, TEXT("試拍用：高光反差剩幾成；0＝照 TrueSunCamera"));
 static TAutoConsoleVariable<float> CVarLocalExpDetail(TEXT("azr.LocalExposure.Detail"), 0.f, TEXT("試拍用：小地方的明暗放大幾倍；0＝照 TrueSunCamera"));
+static TAutoConsoleVariable<int32> CVarLocalExpOwn(TEXT("azr.LocalExposure.Own"), 1, TEXT("局部曝光用誰的：1＝自己那份（鏡頭動的時候雲不變色，AzrLocalExposure.cpp）、0＝引擎內建（並排比對用）"));
 /** 局部曝光：亮的大區塊壓、暗的大區塊提，小地方的明暗另外放大 */
 static void SetLocalExposure(FPostProcessSettings& S, bool bOn, float Highlight, float Shadow, float Detail)
 {
@@ -1587,6 +1590,10 @@ bool AAzrWeatherDirector::LoadSky(int32 N, TArray<TObjectPtr<UTexture>>& Out)
 		if (!T) { UE_LOG(LogAzrWeather, Error, TEXT("第 %d 份天空的 %s 載不進來"), N, SkyVols[I]); return false; }
 		Out.Add(T);
 	}
+#if WITH_EDITOR
+	// 編輯器裡貼圖是背景轉檔，沒轉好先給一張空的代替：換天空後好幾格雲沒有散開的光，變成死白（12-29 雲端）。安裝版的圖早就轉好，沒有這件事
+	{ TArray<UTexture*> Busy; for (UTexture* T : Out) if (T->IsCompiling()) Busy.Add(T); if (Busy.Num() > 0) FTextureCompilingManager::Get().FinishCompilation(Busy); }
+#endif
 	return true;
 }
 
@@ -1719,6 +1726,12 @@ void AAzrWeatherDirector::PushCloudPass()
 		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
 		In.BlastDust = BlastDust; In.DisFireW = FireWhite(); In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisturbSec = bDisturb ? DisturbSec : 0.f; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire); In.BlastAt = FVector3f(BlastAt.R, BlastAt.G, BlastAt.B); In.BlastRgb = FVector3f(BlastRgb.R, BlastRgb.G, BlastRgb.B);
 		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; }
+		if (LowUpOf != SkySerial)      // 低雲移高幾公尺寫在雲圖自己身上，換雲圖就跟著換；沒寫的是舊雲圖＝0
+		{
+			LowUpOf = SkySerial; UTexture* Shape = SkyTexture(SkyVols[0]); const UAzrSkyInfo* Info = Shape ? Cast<UAzrSkyInfo>(Shape->GetAssetUserDataOfClass(UAzrSkyInfo::StaticClass())) : nullptr;
+			LowCloudUpM = Info ? Info->LowUpM : 0.0; UE_LOG(LogAzrWeather, Display, TEXT("第 %d 份天空：低雲移高 %.0f m（%s）"), SkySet, LowCloudUpM, Info ? TEXT("雲圖寫的") : TEXT("雲圖沒寫，照原本高度"));
+		}
+		In.LookUp = float(LowCloudUpM);
 		In.SkySerial = SkySerial; In.Redone = SkySet == 0 ? 1.f : 0.f; In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
 		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }
 		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
@@ -1976,11 +1989,12 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	S.ColorGamma = S.ColorGain = S.ColorSaturationHighlights = FVector4(1.f, 1.f, 1.f, 1.f);
 	S.ColorCorrectionHighlightsMin = 0.5f;
 	S.ExpandGamut = 1.f;
-	// 傍晚的局部曝光：引擎內建。三個都是 1 時等於沒開
+	// 傍晚的局部曝光。三個都是 1 時等於沒開
 	const azrw::TrueSunCam Cam = azrw::TrueSunCamera(GradeEl);
 	{
 		const float On = FMath::Clamp(CVarLocalExp.GetValueOnGameThread(), 0.f, 1.f), Hi = CVarLocalExpHi.GetValueOnGameThread(), De = CVarLocalExpDetail.GetValueOnGameThread();
-		SetLocalExposure(S, true, FMath::Lerp(1.f, Hi > 0.f ? Hi : F(Cam.highlight), On), FMath::Lerp(1.f, F(Cam.shadow), On), FMath::Lerp(1.f, De > 0.f ? De : F(Cam.detail), On));
+		const float H = FMath::Lerp(1.f, Hi > 0.f ? Hi : F(Cam.highlight), On), Sh = FMath::Lerp(1.f, F(Cam.shadow), On), D = FMath::Lerp(1.f, De > 0.f ? De : F(Cam.detail), On);
+		const bool bOwn = CVarLocalExpOwn.GetValueOnGameThread() > 0; SetLocalExposure(S, true, bOwn ? 1.f : H, bOwn ? 1.f : Sh, bOwn ? 1.f : D); AzrSetLocalExposure(bOwn ? H : 1.f, bOwn ? Sh : 1.f, bOwn ? D : 1.f);
 	}
 	// 太陽的光暈：引擎的泛光，細的幾層收小、寬的加大
 	S.bOverride_BloomIntensity = true;
@@ -1991,7 +2005,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 // 關掉時：把記住的「上一次」清掉，下一次 ApplyToScene(true) 就會把舊的打光整組設回去
 void AAzrWeatherDirector::EndTrueSun()
 {
-	if (PostVolume) { SetBloomTints(PostVolume->Settings, nullptr); SetLocalExposure(PostVolume->Settings, false, 1.f, 1.f, 1.f); PostVolume->Settings.bOverride_ColorContrastShadows = false; PostVolume->Settings.bOverride_ColorCorrectionShadowsMax = PostVolume->Settings.bOverride_FilmToe = PostVolume->Settings.bOverride_FilmShoulder = false; PostVolume->Settings.ColorContrastShadows = FVector4(1.f, 1.f, 1.f, 1.f); }
+	if (PostVolume) { SetBloomTints(PostVolume->Settings, nullptr); SetLocalExposure(PostVolume->Settings, false, 1.f, 1.f, 1.f); AzrSetLocalExposure(1.f, 1.f, 1.f); PostVolume->Settings.bOverride_ColorContrastShadows = false; PostVolume->Settings.bOverride_ColorCorrectionShadowsMax = PostVolume->Settings.bOverride_FilmToe = PostVolume->Settings.bOverride_FilmShoulder = false; PostVolume->Settings.ColorContrastShadows = FVector4(1.f, 1.f, 1.f, 1.f); }
 	for (UDirectionalLightComponent* L : {SunLight.Get(), MoonLight.Get()}) if (L) { SetFloatByName(L, TEXT("DiffuseScale"), 1.0); L->SetSpecularScale(1.f); L->MarkRenderStateDirty(); }
 	LastSunSurf = LastMoonSurf = LastMoonSpec = -1.f;
 	if (MoonGroundLight) MoonGroundLight->SetVisibility(false);

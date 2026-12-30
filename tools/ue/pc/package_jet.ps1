@@ -7,11 +7,12 @@ param(
   [string]$Wt = "D:\Azure_Unreal\sky_run",      # Unreal 專案（有素材）
   [string]$Repo = "D:\Azure_Unreal\sky_wt",      # git 工作樹（有 tools、desktop）
   [string]$Ue = "$env:USERPROFILE\Epic Games\UE_5.9",
-  [string]$Out = "D:\azr_store\pc_jet_out",
+  [string]$Out = "D:\Azure_Unreal\_work\pc_jet_out",
   [string]$Game = "",
-  [string]$Islands = "D:\azr_store\assets_source\terrain\islands_soft.bin"
+  [string]$Islands = "D:\Azure_Unreal\ue_import\terrain\islands_soft.bin"
 )
 $ErrorActionPreference = "Stop"
+$env:TEMP = $env:TMP = "D:\Azure_Unreal\_work\tmp"; New-Item -ItemType Directory -Force $env:TEMP | Out-Null      # 暫存也只准放指定的資料夾（gate.py R33）
 function Run($exe, $a) { & $exe @a; if ($LASTEXITCODE -ne 0) { throw "失敗（$LASTEXITCODE）：$exe" } }
 if (!$Ver) { throw "要給 -Ver（版本）" }
 $Dst = "$Out\$Ver"; if (Test-Path $Dst) { throw "已經有 $Dst：換一個版本，不覆蓋" }; New-Item -ItemType Directory -Force $Dst | Out-Null
@@ -23,6 +24,7 @@ if ((Get-FileHash "$Repo\ue\AzureRequiem.uproject").Hash -ne (Get-FileHash "$Wt\
 $Eng = @(Get-Content "$Wt\ue\Config\DefaultEngine.ini" -Encoding UTF8 | ForEach-Object { $_.Trim() }); $Miss = @(Get-Content "$Repo\ue\Config\DefaultEngine.ini" -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ -and !$_.StartsWith(";") -and !($Eng -contains $_) }); if ($Miss.Count) { throw "專案的 DefaultEngine.ini 少了：$($Miss -join '、')" }
 if (!(Test-Path "$Repo\ue\Source\AzureRequiem\Game\AzrLoadCore.h")) { throw "這一版還沒有讀取進度條（AzrLoadCore.h），不打包" }
 Run "python" @("-X", "utf8", "-I", "$Repo\tools\ue\gate.py", "source")      # 導演定案的東西被改掉就不打包，約 3 秒（ue/docs/gate.md）
+Run "python" @("-X", "utf8", "-I", "$Repo\tools\ue\gate.py", "sky", "$Wt\ue\Content\AzrWeather")      # 雲圖和程式成對，低雲的高度才對
 $Proj = "$Wt\ue\AzureRequiem.uproject"; $C = "$Wt\ue\Content\AzrWeather"
 # 程式直接從硬碟讀、打包工具不會自己帶的檔：來源、安裝版裡的位置
 $Loose = @(@($Islands, "Content\AzrWeather\Ground\islands.bin"), @("$C\Ground\rock_height.bin", "Content\AzrWeather\Ground\rock_height.bin"), @("$C\F14\f14.bin", "Content\AzrWeather\F14\f14.bin"), @("$Wt\ue\Config\AzrDuskKeys.json", "Config\AzrDuskKeys.json"))

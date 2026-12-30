@@ -6,12 +6,13 @@ param(
   [string]$Commit = "",
   [string]$Ver = "",
   [string]$Ue = "$env:USERPROFILE\Epic Games\UE_5.9",
-  [string]$Wt = "D:\Azure_Unreal\pc_wt",
-  [string]$Out = "D:\azr_store\pc_out",
-  [string]$Islands = "D:\azr_store\assets_source\terrain\islands_soft.bin",
+  [string]$Wt = "D:\Azure_Unreal\_wt\pc",
+  [string]$Out = "D:\Azure_Unreal\_work\pc_out",
+  [string]$Islands = "D:\Azure_Unreal\ue_import\terrain\islands_soft.bin",
   [int]$Jobs = 0
 )
 $ErrorActionPreference = "Stop"
+$env:TEMP = $env:TMP = "D:\Azure_Unreal\_work\tmp"; New-Item -ItemType Directory -Force $env:TEMP | Out-Null      # 暫存也只准放指定的資料夾（gate.py R33）
 $Proj = "$Wt\ue\AzureRequiem.uproject"
 function Run($exe, $a) { & $exe @a; if ($LASTEXITCODE -ne 0) { throw "失敗（$LASTEXITCODE）：$exe" } }
 if (!(Test-Path $Proj)) { throw "找不到 $Proj：先 git worktree add $Wt" }
