@@ -24,6 +24,7 @@ const TCHAR* const WarmTrail = TEXT("艦艇的航跡");
 enum { Gun, Sam, Ship, Kinds };
 const TCHAR* const Names[Kinds] = {TEXT("AaGun"), TEXT("Sam"), TEXT("Ship")};
 constexpr int32 MainCap = 640, SideCap = 64, VertCap = (MainCap + 2 * SideCap) * 2;      // 一條航跡：中央 601～602 點、兩側各 54 點左右；頂點數固定，只更新內容
+constexpr double WakeZ = .35, WakeLift = 4;      // 帶子平躺在 .35 m，海浪會高過它。整片以鏡頭為中心縮近，縮到離海 4 m 高【提案】：畫面上的位置一點都不變，只有前後關係往前，浪蓋不掉、船身照樣擋得住
 constexpr float Rough[Kinds] = {1.f, .5f, 1.f}, Bump[Kinds] = {1.f, 1.f, .5175f}, Glow[Kinds] = {0.f, 0.f, .2694f};      // glb 裡的係數；金屬感網頁版一律壓到 .35 以下
 FVector D(const Vector3& V) { return FVector(-V.z, V.x, V.y); }      // 網頁座標（東、上、南）→ 北、東、上
 azrw::fx::P3 P(double X, double Y, double Z) { return {-Z, X, Y}; }
@@ -161,6 +162,7 @@ void AAzrGroundUnits::Draw(double Back, const FVector& EyeM)
 		if (U.Wake == INDEX_NONE) continue; UProceduralMeshComponent* C = WakePool[U.Wake];
 		if (C->GetVisibleFlag() != G.active()) C->SetVisibility(G.active()); if (G.active() && Wakes[U.Wake]->bFresh && !Wakes[U.Wake]->W.v.empty()) { Wakes[U.Wake]->bFresh = false; Upload(U.Wake, EyeM); }
 	}
+	const double K = FMath::Clamp((WakeLift - WakeZ) / FMath::Max(EyeM.Z - WakeZ, .01), 0., .5); for (int32 I = 0; I < Wakes.Num(); I++) if (WakePool[I]->GetVisibleFlag()) WakePool[I]->SetWorldTransform(FTransform(FQuat::Identity, EyeM * (100 * K), FVector(1 - K)));
 	if (const AAzrWeatherDirector* Dir = Wakes.Num() ? AAzrWeatherDirector::Find(GetWorld()) : nullptr) { Dir->ApplyCloudShadowMap(WakeMat); WakeMat->SetScalarParameterValue(TEXT("ShadowK"), Dir->SunCloudShadowK()); }
 }
 

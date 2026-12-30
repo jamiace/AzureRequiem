@@ -52,12 +52,10 @@ g.prop(g.custom("船橋的燈（網頁的 1＝畫面剛好白）", "return T * G
 # 航跡
 H = "/Project/AzrWeather/AzrWake.ush"
 mat, g = begin("M_AzrWake", shading_model=U.MaterialShadingModel.MSM_UNLIT, blend_mode=U.BlendMode.BLEND_TRANSLUCENT, apply_cloud_fogging=True)
-uv, wp, w0, cam = g.node(U.MaterialExpressionTextureCoordinate, -1900), g.node(U.MaterialExpressionWorldPosition, -1900), g.node(U.MaterialExpressionWorldPosition, -1900), g.node(U.MaterialExpressionCameraPositionWS, -1900)
-bw.setp(w0, "world_position_shader_offset", U.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
+uv, wp, cam = g.node(U.MaterialExpressionTextureCoordinate, -1900), g.node(U.MaterialExpressionWorldPosition, -1900), g.node(U.MaterialExpressionCameraPositionWS, -1900)
 env = g.node(U.MaterialExpressionTextureObjectParameter, -1900); bw.setp(env, "parameter_name", "Env"); bw.setp(env, "texture", U.load_asset("/Engine/EngineResources/DefaultTextureCube")); bw.setp(env, "sampler_type", S.SAMPLERTYPE_LINEAR_COLOR)
 def sh(n): e = g.node(U.MaterialExpressionTextureObjectParameter, -1900); bw.setp(e, "parameter_name", "AzrSh" + n); bw.setp(e, "texture", U.load_asset("/Engine/EngineResources/WhiteSquareTexture")); bw.setp(e, "sampler_type", S.SAMPLERTYPE_LINEAR_COLOR); return ("Sh" + n, e)
 def vec(n): e = g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(e, "parameter_name", "AzrSh" + n); bw.setp(e, "default_value", U.LinearColor(0, 0, 0, 0)); return ("Sh" + n, (e, "RGBA"))
-g.prop(g.custom("往鏡頭移到浪的前面", "return AzrWake_Lift(W, Cam);", [("W", w0), ("Cam", cam)], F3, include=H), P.MP_WORLD_POSITION_OFFSET)
 g.prop(g.custom("白沫照到的光", "return AzrWake_Color(W, Cam, float2(CloudWindOffsetYM, CloudWindOffsetXM), ShadowK, Env, EnvSampler, ShA, ShB, ShC, ShW, ShASampler);",
                 [("W", wp), ("Cam", cam), ("CloudWindOffsetYM", g.param("CloudWindOffsetYM")), ("CloudWindOffsetXM", g.param("CloudWindOffsetXM")), scalar(g, "ShadowK", 1.0), ("Env", env), sh("A"), sh("B"), vec("C"), vec("W")], F3, include=H), P.MP_EMISSIVE_COLOR)
 g.prop(g.custom("濃淡", "return Keep * AzrWake_Alpha(AS);", [("AS", uv), ("Keep", azr_cloud_fx.keep(g))], F1, include=H), P.MP_OPACITY); finish(mat)
