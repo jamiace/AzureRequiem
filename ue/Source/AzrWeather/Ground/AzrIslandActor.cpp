@@ -12,6 +12,7 @@
 #include "Math/PackedVector.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Engine/Engine.h"
 #include "HAL/PlatformTime.h"
 #include "Kismet/GameplayStatics.h"
@@ -47,6 +48,8 @@ namespace
 	TAutoConsoleVariable<int32> CVarTreeTiles(TEXT("azr.IsleTreeTiles"), 8, TEXT("樹分成幾乘幾塊：8 分 64 塊（看不見的塊整塊不畫）、1 整座島一份（以前的）"));
 	TAutoConsoleVariable<int32> CVarTreePaint(TEXT("azr.IsleTreePaint"), 1, TEXT("島上的樹怎麼畫：1 樹冠畫在地面上、4.8 km 內加樹的圖片（導演 12-27：不要真的用多邊形的樹）、0 多邊形的樹（以前的，只拿來對照）、2 沒有 Nanite 的機器也用貼圖（雲端拍圖用）"));
 	TAutoConsoleVariable<int32> CVarTreeCards(TEXT("azr.IsleTreeCards"), 1, TEXT("貼圖的樹：近處的樹圖片 1 畫、0 不畫（只給量時間用，畫面會不對：地面那邊仍然讓位給圖片）"));
+	TAutoConsoleVariable<int32> CVarIsles(TEXT("azr.Isles"), 1, TEXT("一關的島放幾座：1 全部（沒有 Nanite 的機器，例如手機，只放主島）、0 只放主島、2 沒有 Nanite 也放全部（雲端拍圖用）。建島時才讀"));
+	TAutoConsoleVariable<int32> CVarIslandMap(TEXT("azr.IslandMap"), 0, TEXT("第幾關的島：0＝照演員的設定、1、2。進場時讀一次（遊戲中換關呼叫 UseMap）"));
 	const TCHAR* DefaultTerrainMaterial = TEXT("/Game/AzrWeather/Materials/M_AzrIslandTerrain.M_AzrIslandTerrain");
 
 	// 林地分布：和 ue/Shaders/AzrIslandReal.ush 的 AzrIsland_Forest 同一條式子（改一邊要改另一邊）
@@ -119,7 +122,74 @@ AAzrIslandActor::AAzrIslandActor()
 void AAzrIslandActor::BeginPlay()
 {
 	Super::BeginPlay();
-	RebuildIsland();      // 讀取時全部建好（含每一層精細度），之後只切換顯示
+	if (CVarIslandMap.GetValueOnGameThread() > 0 && !Lead.IsValid()) IslandMap = CVarIslandMap.GetValueOnGameThread();
+	if (!Lead.IsValid()) RebuildIsland();      // 讀取時全部建好（含每一層精細度），之後只切換顯示。別人生出來的島由主島建
+}
+
+void AAzrIslandActor::EndPlay(const EEndPlayReason::Type Reason)
+{
+	DropMates();
+	Super::EndPlay(Reason);
+}
+
+AAzrIslandActor* AAzrIslandActor::Find(const UWorld* World)
+{
+	if (World) for (TActorIterator<AAzrIslandActor> It(const_cast<UWorld*>(World)); It; ++It) if (!It->Lead.IsValid() && !It->IsActorBeingDestroyed()) return *It;
+	return nullptr;
+}
+
+TArray<const AAzrIslandActor*> AAzrIslandActor::AllIsles() const
+{
+	TArray<const AAzrIslandActor*> Out;
+	if (bBuilt) Out.Add(this);
+	for (const AAzrIslandActor* M : Mates) if (IsValid(M) && M->bBuilt) Out.Add(M);
+	return Out;
+}
+
+bool AAzrIslandActor::UseMap(int32 Map)
+{
+	if (Lead.IsValid()) return Lead->UseMap(Map);
+	if (bBuilt && MapNow == Map) return true;
+	IslandMap = Map; IslandIndex = -1;
+	if (azr::ground::Islands(Map).empty()) { DropMates(); ClearTiles(); Heights.Reset(); ShoreTexture = nullptr; IsleTab = nullptr; ShoreBoxCm = IsleDiscM = FVector4(0, 0, 0, 0); IslandHalfM = 0; AtlasCount = 0; BuiltIsland = -1; MapNow = Map; Serial++; return true; }
+	return RebuildIsland();
+}
+
+void AAzrIslandActor::DropMates()
+{
+	for (AAzrIslandActor* M : Mates) if (IsValid(M)) M->Destroy();
+	Mates.Reset();
+}
+
+void AAzrIslandActor::SpawnMates()
+{
+	DropMates();
+	UWorld* World = GetWorld();
+	const int32 Want = CVarIsles.GetValueOnGameThread();
+	if (!World || !World->IsGameWorld() || Lead.IsValid() || !bUseWebWorldPosition || Want <= 0 || (Want == 1 && !DoesPlatformSupportNanite(GMaxRHIShaderPlatform))) return;
+	for (int32 I = 0; I < Heights->Count(); I++)
+	{
+		if (I == BuiltIsland) continue;
+		AAzrIslandActor* M = World->SpawnActorDeferred<AAzrIslandActor>(GetClass(), FTransform::Identity, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!M) continue;
+		M->Lead = this; M->Heights = Heights; M->IslandMap = MapNow; M->IslandIndex = I;
+		M->TerrainMaterial = TerrainMaterial; M->RealTerrainMaterial = RealTerrainMaterial; M->GroveSpacingM = GroveSpacingM; M->Subdivide = Subdivide; M->TileCells = TileCells;
+		M->FinishSpawning(FTransform::Identity);
+		if (M->RebuildIsland()) Mates.Add(M); else M->Destroy();
+	}
+}
+
+FString AAzrIslandActor::HeightFile() const
+{
+	FString Path = IslandsBinPath;
+	if (!SoftIslandsBinPath.IsEmpty() && FPaths::FileExists(SoftIslandsBinPath)) Path = SoftIslandsBinPath;      // 峭壁削緩過的高度（只有 Unreal 用）
+	if (const FString F = CVarIslandFile.GetValueOnGameThread(); !F.IsEmpty()) Path = F;
+	if (MapNow == 2)      // 第二關的檔和第一關放在一起；削緩過的優先（soften_islands.py 最後加 D02）
+	{
+		const FString Dir = FPaths::GetPath(Path); Path = Dir / TEXT("islands_soft_d02.bin");
+		if (!FPaths::FileExists(Path)) Path = Dir / TEXT("islands_d02.bin");
+	}
+	return FPaths::IsRelative(Path) ? FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Path) : Path;
 }
 
 void AAzrIslandActor::ClearTiles()
@@ -130,7 +200,7 @@ void AAzrIslandActor::ClearTiles()
 	for (UStaticMeshComponent* C : ShadowTiles) if (C) C->DestroyComponent();
 	ShadowTiles.Reset();
 	for (UStaticMeshComponent* C : RockTiles) if (C) C->DestroyComponent();
-	RockTiles.Reset();
+	RockTiles.Reset(); RockMap.Reset(); bBuilt = false;
 	LookApplied = -1;
 	TileStates.Reset();
 }
@@ -140,39 +210,45 @@ bool AAzrIslandActor::RebuildIsland()
 	const double T0 = FPlatformTime::Seconds();
 	ClearTiles();
 	BuildReport.Reset();
-	FString Path = IslandsBinPath;
-	if (!SoftIslandsBinPath.IsEmpty() && FPaths::FileExists(SoftIslandsBinPath)) Path = SoftIslandsBinPath;      // 峭壁削緩過的高度（只有 Unreal 用）
-	if (const FString F = CVarIslandFile.GetValueOnGameThread(); !F.IsEmpty()) Path = F;
-	if (FPaths::IsRelative(Path)) Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Path);
-	TArray<uint8> BinBytes;      // 解碼成 float 之後就不需要了
-	if (!FFileHelper::LoadFileToArray(BinBytes, *Path))
+	const bool bMate = Lead.IsValid();
+	MapNow = IslandMap;
+	if (!bMate)      // 別的島共用主島讀好的那一份
 	{
-		BuildReport = FString::Printf(TEXT("讀不到高度圖檔：%s"), *Path);
-		UE_LOG(LogAzrIsland, Error, TEXT("%s"), *BuildReport);
-		return false;
-	}
-	Heights = MakeShared<azr::ground::Heightfield>();
-	std::string Err;
-	if (!Heights->Load(BinBytes.GetData(), size_t(BinBytes.Num()), &Err))
-	{
-		BuildReport = FString::Printf(TEXT("高度圖檔格式不對：%s（%s）"), UTF8_TO_TCHAR(Err.c_str()), *Path);
-		UE_LOG(LogAzrIsland, Error, TEXT("%s"), *BuildReport);
-		Heights.Reset();
-		return false;
+		DropMates(); Serial++;
+		const FString Path = HeightFile();
+		TArray<uint8> BinBytes;      // 解碼成 float 之後就不需要了
+		if (!FFileHelper::LoadFileToArray(BinBytes, *Path))
+		{
+			BuildReport = FString::Printf(TEXT("讀不到高度圖檔：%s"), *Path);
+			UE_LOG(LogAzrIsland, Error, TEXT("%s"), *BuildReport);
+			return false;
+		}
+		Heights = MakeShared<azr::ground::Heightfield>(MapNow);
+		std::string Err;
+		if (!Heights->Load(BinBytes.GetData(), size_t(BinBytes.Num()), &Err))
+		{
+			BuildReport = FString::Printf(TEXT("高度圖檔格式不對：%s（%s）"), UTF8_TO_TCHAR(Err.c_str()), *Path);
+			UE_LOG(LogAzrIsland, Error, TEXT("%s"), *BuildReport);
+			Heights.Reset();
+			return false;
+		}
 	}
 
 	azr::ground::TerrainBuildParams P;
-	P.island = IslandIndex < 0 ? azr::ground::LargestIsland() : FMath::Clamp(IslandIndex, 0, Heights->Count() - 1);
+	P.island = IslandIndex < 0 ? azr::ground::LargestIsland(MapNow) : FMath::Clamp(IslandIndex, 0, Heights->Count() - 1);
 	P.allIslands = bAllIslandsInBox;
 	P.subdiv = FMath::Clamp(Subdivide, 1, 4);
 	P.tileCells = FMath::Clamp(TileCells, 16, 512);
-	const azr::ground::TerrainMesh M = azr::ground::BuildTerrain(*Heights, P);
-	BuiltIsland = M.island;
-	SampleOnly = P.allIslands ? -1 : M.island;
-	CenterX = M.centerX; CenterZ = M.centerZ;
+	BuiltIsland = P.island;
+	SampleOnly = P.allIslands ? -1 : P.island;
+	const azr::ground::IslandInfo& Info = Heights->List()[size_t(P.island)];
+	CenterX = Info.x; CenterZ = Info.z; IslandHalfM = Info.b;
+	AddRockTiles();
+	azr::ground::TerrainMesh M;      // 別的島有立體網格就不必再建這份分塊地形（主島照舊建著，外觀開關關掉時要用）
+	if (!bMate || RockTiles.Num() == 0) M = azr::ground::BuildTerrain(*Heights, P);
 
 	if (bUseWebWorldPosition)      // 網頁版 (x, 0, z) m → UE (−z, x, 0) cm
-		SetActorLocation(FVector(-M.centerZ * azr::ground::kMToCm, M.centerX * azr::ground::kMToCm, 0.0));
+		SetActorLocation(FVector(-CenterZ * azr::ground::kMToCm, CenterX * azr::ground::kMToCm, 0.0));
 
 	UMaterialInterface* Mat = TerrainMaterial;
 	if (!Mat) Mat = LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial);
@@ -222,7 +298,7 @@ bool AAzrIslandActor::RebuildIsland()
 			C->CreateMeshSection(L, V, Idx, N, UV, Col, Tg, bCreateCollision && L == 0);
 			C->SetMaterial(L, Mat);
 			C->SetMeshSectionVisible(L, false);
-			if (L == FMath::Min(1, int32(T.lods.size()) - 1)) AddShadowTile(V, N, Idx, FString::Printf(TEXT("SM_AzrShadow_%d_%d_%d"), int32(M.island), T.tx, T.tz));
+			if (L == FMath::Min(1, int32(T.lods.size()) - 1)) AddShadowTile(V, N, Idx, FString::Printf(TEXT("SM_AzrShadow_%s%d_%d_%d"), MapNow == 1 ? TEXT("") : *FString::Printf(TEXT("D%02d_"), MapNow), int32(M.island), T.tx, T.tz));
 			S.LodErrM.Add(Lm.maxErrM);
 			Verts += size_t(NV); Tris += Lm.idx.size() / 3;
 		}
@@ -231,14 +307,19 @@ bool AAzrIslandActor::RebuildIsland()
 		TileStates.Add(MoveTemp(S));
 	}
 	UpdateLods(true);
-	IslandHalfM = M.halfM;
-	BuildShoreTexture();
-	AddRockTiles();
 	PlantGroves();
+	if (!RockMap && DoesPlatformSupportNanite(GMaxRHIShaderPlatform) && bMate)      // 還沒有立體網格的島：影子圖、撞地照畫出來的那份分塊地形
+	{
+		RockMap = MakeShared<azrw::IsleHeights>(); azrw::IsleHeights& R = *RockMap; R.n = 1024; R.cell = 2 * IslandHalfM / (R.n - 1); R.x0 = -CenterZ - IslandHalfM; R.y0 = CenterX - IslandHalfM; R.h.resize(size_t(R.n) * R.n);
+		ParallelFor(R.n, [&](int32 A) { for (int32 B = 0; B < R.n; B++) R.h[size_t(A) * R.n + B] = GroundHeightAt(FVector(R.x0 + A * R.cell, R.y0 + B * R.cell, 0.0) * 100.0) / 100.f; });
+	}
+	bBuilt = true;
+	if (!bMate) SpawnMates();      // 樹的材質共用主島的：主島先種
+	if (!bMate) BuildShoreTexture();
 	UpdateLook();
-	const azr::ground::IslandInfo& I = azr::ground::D01Islands()[size_t(M.island)];
+	const azr::ground::IslandInfo& I = Info;
 	BuildReport = FString::Printf(TEXT("%s：%d×%d 塊、每邊 %d 格（%.1f m）、全部精細度共 %llu 頂點 %llu 三角形、%.2f 秒"),
-		UTF8_TO_TCHAR(I.name.c_str()), M.tilesPerSide, M.tilesPerSide, M.cells, 2 * M.halfM / M.cells,
+		UTF8_TO_TCHAR(I.name.c_str()), M.tilesPerSide, M.tilesPerSide, M.cells, 2 * IslandHalfM / FMath::Max(1, M.cells),
 		(unsigned long long)Verts, (unsigned long long)Tris, FPlatformTime::Seconds() - T0);
 	UE_LOG(LogAzrIsland, Log, TEXT("%s"), *BuildReport);
 	return true;
@@ -313,13 +394,24 @@ void AAzrIslandActor::AddShadowTile(const TArray<FVector>& V, const TArray<FVect
 namespace
 {
 	const TCHAR* RockDir = TEXT("/Game/AzrWeather/Ground/Rock/");
-	const TCHAR* RockHeightFile = TEXT("AzrWeather/Ground/rock_height.bin");      // Content 底下；沒有就用原本的高度種樹
+}
+
+// 第一關主島照原本的名字；其他的島多寫第幾關、第幾座
+FString AAzrIslandActor::RockName(int32 K) const
+{
+	return MapNow == 1 && BuiltIsland <= 0 ? FString::Printf(TEXT("SM_AzrRock_%02d"), K) : FString::Printf(TEXT("SM_AzrRock_D%02d_%d_%02d"), MapNow, BuiltIsland, K);
+}
+FString AAzrIslandActor::RockHeightPath() const      // Content 底下；沒有就用原本的高度種樹
+{
+	if (MapNow == 1 && BuiltIsland <= 0) return CVarRockFile.GetValueOnGameThread().IsEmpty() ? FPaths::ProjectContentDir() / TEXT("AzrWeather/Ground/rock_height.bin") : CVarRockFile.GetValueOnGameThread();
+	return FPaths::ProjectContentDir() / FString::Printf(TEXT("AzrWeather/Ground/rock_height_D%02d_%d.bin"), MapNow, BuiltIsland);
 }
 
 int32 AAzrIslandActor::SaveRockTiles(const FString& Folder)
 {
 	int32 Saved = 0;
 #if WITH_EDITOR
+	MapNow = IslandMap; BuiltIsland = FMath::Max(0, IslandIndex);
 	UMaterialInterface* Mat = Cast<UMaterialInterface>(RealTerrainMaterial.TryLoad());
 	for (int32 K = 0; K < 64; K++)
 	{
@@ -334,7 +426,7 @@ int32 AAzrIslandActor::SaveRockTiles(const FString& Folder)
 		for (int32 i = 0; i < NV; i++) { const FVertexID V = MD.CreateVertex(); Pos[V] = P[i]; Ids[i] = MD.CreateVertexInstance(V); Nrm[Ids[i]] = N[i]; }
 		const FPolygonGroupID G = MD.CreatePolygonGroup();
 		for (int32 i = 0; i < NT; i++) { const int32* t = T + i * 3; if (P[t[0]] == P[t[1]] || P[t[1]] == P[t[2]] || P[t[0]] == P[t[2]]) continue; MD.CreateTriangle(G, {Ids[t[0]], Ids[t[2]], Ids[t[1]]}); }
-		const FString Name = FString::Printf(TEXT("SM_AzrRock_%02d"), K), Path = RockDir + Name;
+		const FString Name = RockName(K), Path = RockDir + Name;
 		UPackage* Pkg = CreatePackage(*Path); Pkg->FullyLoad();
 		UStaticMesh* SM = NewObject<UStaticMesh>(Pkg, *Name, RF_Public | RF_Standalone);
 		SM->GetStaticMaterials().Add(FStaticMaterial(Mat ? Mat : UMaterial::GetDefaultMaterial(MD_Surface)));
@@ -345,7 +437,7 @@ int32 AAzrIslandActor::SaveRockTiles(const FString& Folder)
 		FSavePackageArgs SA; SA.TopLevelFlags = RF_Public | RF_Standalone;
 		if (UPackage::SavePackage(Pkg, SM, *FPackageName::LongPackageNameToFilename(Path, FPackageName::GetAssetPackageExtension()), SA)) Saved++; else UE_LOG(LogAzrIsland, Error, TEXT("立體島存檔失敗：%s"), *Path);
 	}
-	TArray<uint8> Hb; if (Saved > 0 && FFileHelper::LoadFileToArray(Hb, *(Folder / TEXT("height.bin")))) FFileHelper::SaveArrayToFile(Hb, *(FPaths::ProjectContentDir() / RockHeightFile));
+	TArray<uint8> Hb; if (Saved > 0 && FFileHelper::LoadFileToArray(Hb, *(Folder / TEXT("height.bin")))) FFileHelper::SaveArrayToFile(Hb, *RockHeightPath());
 	UE_LOG(LogAzrIsland, Log, TEXT("立體島：存了 %d 塊"), Saved);
 #endif
 	return Saved;
@@ -353,12 +445,12 @@ int32 AAzrIslandActor::SaveRockTiles(const FString& Folder)
 
 void AAzrIslandActor::AddRockTiles()
 {
-	RockH.Reset(); RockN = 0;
+	RockMap.Reset();
 	for (int32 K = 0; K < 64; K++)
 	{
-		const FString Name = FString::Printf(TEXT("SM_AzrRock_%02d"), K);
+		const FString Name = RockName(K);
 		UStaticMesh* SM = LoadObject<UStaticMesh>(nullptr, *(RockDir + Name + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
-		if (!SM) continue;
+		if (!SM) { if (Lead.IsValid()) break; continue; }      // 別的島從 0 號起連號，沒有就是沒了
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
 		C->SetMobility(EComponentMobility::Movable);
 		C->SetupAttachment(RootComponent);
@@ -371,42 +463,51 @@ void AAzrIslandActor::AddRockTiles()
 		RockTiles.Add(C);
 	}
 	TArray<uint8> Hb;
-	if (RockTiles.Num() > 0 && FFileHelper::LoadFileToArray(Hb, *(CVarRockFile.GetValueOnGameThread().IsEmpty() ? FPaths::ProjectContentDir() / RockHeightFile : CVarRockFile.GetValueOnGameThread()), FILEREAD_Silent) && Hb.Num() > 16)
+	if (RockTiles.Num() > 0 && FFileHelper::LoadFileToArray(Hb, *RockHeightPath(), FILEREAD_Silent) && Hb.Num() > 16)
 	{
-		const int32 N = *reinterpret_cast<const int32*>(Hb.GetData());
-		if (N > 1 && N < 20000 && int64(Hb.Num()) == 16 + int64(N) * N * 4) { RockN = N; FMemory::Memcpy(&RockO, Hb.GetData() + 4, 12); RockH.SetNumUninitialized(N * N); FMemory::Memcpy(RockH.GetData(), Hb.GetData() + 16, SIZE_T(N) * N * 4); }
+		const int32 N = *reinterpret_cast<const int32*>(Hb.GetData()); FVector3f O; FMemory::Memcpy(&O, Hb.GetData() + 4, 12);
+		if (N > 1 && N < 20000 && int64(Hb.Num()) == 16 + int64(N) * N * 4)
+		{
+			RockMap = MakeShared<azrw::IsleHeights>(); RockMap->n = N; RockMap->x0 = O.X; RockMap->y0 = O.Y; RockMap->cell = O.Z;
+			RockMap->h.resize(size_t(N) * N); FMemory::Memcpy(RockMap->h.data(), Hb.GetData() + 16, SIZE_T(N) * N * 4);
+		}
 	}
-	UE_LOG(LogAzrIsland, Log, TEXT("立體島 %d 塊、種樹高度 %d 格"), RockTiles.Num(), RockN);
+	if (RockTiles.Num() > 0 && !RockMap) UE_LOG(LogAzrIsland, Error, TEXT("有立體島但讀不到它的高度檔 %s：撞地、影子會和看到的山對不上"), *RockHeightPath());
+	UE_LOG(LogAzrIsland, Log, TEXT("第 %d 關第 %d 座島：立體島 %d 塊、高度 %d 格"), MapNow, BuiltIsland, RockTiles.Num(), RockMap ? RockMap->n : 0);
 }
 
-bool AAzrIslandActor::GetRockHeights(azrw::IsleHeights& Out) const
-{
-	if (RockN < 2) return false;
-	Out.n = RockN; Out.x0 = RockO.X; Out.y0 = RockO.Y; Out.cell = RockO.Z;
-	Out.h.assign(RockH.GetData(), RockH.GetData() + RockH.Num());
-	return true;
-}
 
 double AAzrIslandActor::RockHeight(double Xm, double Ym) const
 {
-	const double U = FMath::Clamp((Xm - RockO.X) / RockO.Z, 0.0, RockN - 1.001), V = FMath::Clamp((Ym - RockO.Y) / RockO.Z, 0.0, RockN - 1.001);
-	const int32 I = int32(U), J = int32(V); const float* D = RockH.GetData() + int64(I) * RockN + J;
-	return FMath::Lerp(FMath::Lerp(D[0], D[RockN], U - I), FMath::Lerp(D[1], D[RockN + 1], U - I), V - J);
+	const azrw::IsleHeights& R = *RockMap;
+	const double U = FMath::Clamp((Xm - R.x0) / R.cell, 0.0, R.n - 1.001), V = FMath::Clamp((Ym - R.y0) / R.cell, 0.0, R.n - 1.001);
+	const int32 I = int32(U), J = int32(V); const float* D = R.h.data() + int64(I) * R.n + J;
+	return FMath::Lerp(FMath::Lerp(D[0], D[R.n], U - I), FMath::Lerp(D[1], D[R.n + 1], U - I), V - J);
 }
 
 void AAzrIslandActor::BuildShoreTexture()
 {
-	// 新海面（OceanV2）的岸邊距離場：讀取時建一次（純 C++，1024² 約幾十毫秒，未實測），遊戲中不再建
-	ShoreTexture = nullptr; IsleTab = nullptr; ShoreBoxCm = FVector4(0, 0, 0, 0);
+	// 新海面（OceanV2）的岸邊距離場：讀取時建一次，遊戲中不再建。好幾座島拼成一張（排法 azr::ground::IsleTile），著色器先查「這一格歸哪座島」
+	ShoreTexture = nullptr; IsleTab = nullptr; ShoreBoxCm = FVector4(0, 0, 0, 0); AtlasCount = 0;
 	if (!Heights.IsValid() || BuiltIsland < 0) return;
-	azr::ground::ShoreParams SP; SP.res = FMath::Clamp(ShoreFieldRes, 64, 4096);
+	using namespace azr::ground;
+	TArray<int32> Isles; Isles.Add(BuiltIsland);      // 主島在最前面，用大的那一格
+	for (const AAzrIslandActor* M : Mates) if (IsValid(M)) Isles.Add(M->BuiltIsland);
+	const int32 Count = Isles.Num(), Big = FMath::Clamp(ShoreFieldRes, 64, 4096) & ~1;
+	const bool bAtlas = Count > 1;
 	// 島沒有放在網頁位置時（bUseWebWorldPosition 關），整張距離場跟著演員平移（不支援旋轉、縮放）
-	const azr::ground::IslandInfo& I = azr::ground::D01Islands()[size_t(BuiltIsland)];
-	const FVector WebCm(-I.z * azr::ground::kMToCm, I.x * azr::ground::kMToCm, 0.0);
+	const FVector WebCm(-CenterZ * kMToCm, CenterX * kMToCm, 0.0);
 	const FVector Off = bUseWebWorldPosition ? FVector::ZeroVector : GetActorLocation() - WebCm;
-	const azr::ground::ShoreField F = azr::ground::BuildShoreField(*Heights, BuiltIsland, SampleOnly, SP, Off.X, Off.Y);
-	if (F.n <= 0) return;
-	UTexture2D* T = UTexture2D::CreateTransient(F.n, F.n, PF_FloatRGBA, TEXT("AzrShoreField"));
+	std::vector<ShoreField> Fields((size_t(Count)));
+	ParallelFor(Count, [&](int32 K)
+	{
+		ShoreParams SP; SP.res = IsleTile(K, Big).n; SP.snap = SP.all = bAtlas;
+		Fields[size_t(K)] = BuildShoreField(*Heights, Isles[K], bAtlas ? Isles[K] : SampleOnly, SP, Off.X, Off.Y);
+	});
+	for (const ShoreField& F : Fields) if (F.n <= 0) return;
+	const ShoreField& F0 = Fields[0];
+	const ShoreAtlas Atlas = PackShore(Fields); const int32 H = Atlas.h;
+	UTexture2D* T = UTexture2D::CreateTransient(Big, H, PF_FloatRGBA, TEXT("AzrShoreField"));
 	if (!T || !T->GetPlatformData() || T->GetPlatformData()->Mips.Num() == 0) { UE_LOG(LogAzrIsland, Warning, TEXT("建不出岸邊距離場貼圖：新海面沒有岸邊效果")); return; }
 	T->SRGB = false;
 	T->Filter = TF_Bilinear;
@@ -415,38 +516,39 @@ void AAzrIslandActor::BuildShoreTexture()
 	T->NeverStream = true;
 	FTexture2DMipMap& Mip = T->GetPlatformData()->Mips[0];
 	FFloat16Color* Px = static_cast<FFloat16Color*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
-	for (int32 k = 0; k < F.n * F.n; k++)      // 第 k 格 = (i = k % n 沿 UE X ＝ 貼圖 u, j = k / n 沿 UE Y ＝ 貼圖 v)
-		Px[k] = FFloat16Color(FLinearColor(F.rgba[size_t(k) * 4], F.rgba[size_t(k) * 4 + 1], F.rgba[size_t(k) * 4 + 2], F.rgba[size_t(k) * 4 + 3]));
+	for (int32 k = 0; k < Big * H; k++) Px[k] = FFloat16Color(FLinearColor(Atlas.rgba[size_t(k) * 4], Atlas.rgba[size_t(k) * 4 + 1], Atlas.rgba[size_t(k) * 4 + 2], Atlas.rgba[size_t(k) * 4 + 3]));      // 第 k 格 = (i = k % 寬 沿 UE X ＝ 貼圖 u, j = k / 寬 沿 UE Y ＝ 貼圖 v)
 	Mip.BulkData.Unlock();
 	T->UpdateResource();
-	ShoreTexture = T;
-	ShoreBoxCm = FVector4(F.x0Cm, F.y0Cm, F.sizeCm, 1.0); IsleDiscM = FVector4(F.discX, F.discY, F.discR, F.discH);
-	UE_LOG(LogAzrIsland, Log, TEXT("岸邊距離場：%d×%d、一格 %.1f m；島在半徑 %.0f m 的圓裡、最高 %.0f m"), F.n, F.n, F.sizeCm / 100.0 / F.n, F.discR, F.discH);
+	ShoreTexture = T; AtlasCount = Count;
+	ShoreBoxCm = FVector4(F0.x0Cm, F0.y0Cm, F0.sizeCm, double(Count)); IsleDiscM = FVector4(F0.discX, F0.discY, F0.discR, F0.discH);
+	UE_LOG(LogAzrIsland, Log, TEXT("岸邊距離場：%d 座島、%d×%d、主島一格 %.1f m；主島在半徑 %.0f m 的圓裡、最高 %.0f m"), Count, Big, H, F0.sizeCm / 100.0 / F0.n, F0.discR, F0.discH);
 	// 島倒影的山高表：載入時烤一次，分給所有執行緒
 	const double T0 = FPlatformTime::Seconds();
-	UVolumeTexture* V = UVolumeTexture::CreateTransient(azr::ground::kIsleTabN, azr::ground::kIsleTabN, azr::ground::kIsleTabA, PF_FloatR11G11B10, TEXT("AzrIsleTab"));
+	const int32 TabH = IsleAtlasRows(Count, kIsleTabN);
+	UVolumeTexture* V = UVolumeTexture::CreateTransient(kIsleTabN, TabH, kIsleTabA, PF_FloatR11G11B10, TEXT("AzrIsleTab"));
 	if (!V || !V->GetPlatformData() || V->GetPlatformData()->Mips.Num() == 0) { UE_LOG(LogAzrIsland, Warning, TEXT("建不出島倒影的山高表：azr.OceanIsleTab 1 沒有作用")); return; }
 	V->SRGB = false; V->Filter = TF_Bilinear; V->AddressMode = TA_Wrap; V->CompressionSettings = TC_HDR; V->NeverStream = true;
 	FTexture2DMipMap& VMip = V->GetPlatformData()->Mips[0];
 	FFloat3Packed* Out = static_cast<FFloat3Packed*>(VMip.BulkData.Lock(LOCK_READ_WRITE));
-	ParallelFor(azr::ground::kIsleTabA, [&F, Out](int32 A)
+	FMemory::Memzero(Out, SIZE_T(kIsleTabN) * TabH * kIsleTabA * sizeof(FFloat3Packed));
+	ParallelFor(kIsleTabA * Count, [&Fields, Out, TabH](int32 Q)
 	{
-		const int32 M = azr::ground::kIsleTabN * azr::ground::kIsleTabN;
-		std::vector<float> D(size_t(M) * 3);
-		azr::ground::BuildIsleTabDir(F, A, D.data());
-		for (int32 K = 0; K < M; K++) Out[size_t(A) * M + K] = FFloat3Packed(FLinearColor(D[size_t(K) * 3], D[size_t(K) * 3 + 1], D[size_t(K) * 3 + 2]));
+		const int32 A = Q % kIsleTabA, K = Q / kIsleTabA; const AtlasTile B = IsleTile(K, kIsleTabN);
+		std::vector<float> D(size_t(B.n) * B.n * 3);
+		BuildIsleTabDir(Fields[size_t(K)], A, D.data(), B.n);
+		for (int32 J = 0; J < B.n; J++) for (int32 I = 0; I < B.n; I++) { const float* P = &D[(size_t(J) * B.n + I) * 3]; Out[(size_t(A) * TabH + B.y + J) * kIsleTabN + B.x + I] = FFloat3Packed(FLinearColor(P[0], P[1], P[2])); }
 	});
 	VMip.BulkData.Unlock();
 	V->UpdateResource();
 	IsleTab = V;
-	UE_LOG(LogAzrIsland, Log, TEXT("島倒影的山高表：%d×%d×%d，烤了 %.2f 秒"), azr::ground::kIsleTabN, azr::ground::kIsleTabN, azr::ground::kIsleTabA, FPlatformTime::Seconds() - T0);
+	UE_LOG(LogAzrIsland, Log, TEXT("島倒影的山高表：%d×%d×%d，烤了 %.2f 秒"), kIsleTabN, TabH, kIsleTabA, FPlatformTime::Seconds() - T0);
 }
 
 void AAzrIslandActor::UpdateLook()
 {
 	const AAzrWeatherDirector* D = AAzrWeatherDirector::Find(GetWorld());
 	const int32 Look = D ? D->Target().I(azrw::P::CloudLook) : 0;
-	if (TileComponents.Num() == 0) return;
+	if (!bBuilt) return;
 	const int32 Tiles = FMath::Clamp(CVarTreeTiles.GetValueOnGameThread(), 1, 16), TreeMesh = CVarTreeMesh.GetValueOnGameThread(), Ground = CVarGround.GetValueOnGameThread();
 	const bool bTrees = CVarTrees.GetValueOnGameThread() != 0, bMap = D && D->IsleShadowReplacesCasters(), bTreeShadow = !bMap && CVarTreeShadow.GetValueOnGameThread() != 0, bRockOn = CVarRock.GetValueOnGameThread() != 0, bRockShadow = !bMap && CVarRockShadow.GetValueOnGameThread() != 0;      // bMap＝影子改查算好的圖（azr.IsleShadowMap 1）
 	const FIntVector4 Key(Tiles, TreeMesh, Ground, (bTrees ? 1 : 0) | (bTreeShadow ? 2 : 0) | (bRockOn ? 4 : 0) | (bRockShadow ? 8 : 0) | (CVarTreeCards.GetValueOnGameThread() != 0 ? 32 : 0) | (FMath::Clamp(CVarTreePaint.GetValueOnGameThread(), 0, 2) << 6));
@@ -477,7 +579,7 @@ void AAzrIslandActor::UpdateLook()
 	for (UProceduralMeshComponent* C : TileComponents) for (int32 L = 0; L < C->GetNumSections(); L++) C->SetMaterial(L, Mat);
 	for (UInstancedStaticMeshComponent* C : Groves) { C->SetVisibility(Real != nullptr && bTrees); C->SetCastShadow(bTreeShadow); }
 	for (UInstancedStaticMeshComponent* C : Cards) C->SetVisibility(Real != nullptr && bTrees && CVarTreeCards.GetValueOnGameThread() != 0);
-	const bool bRock = Real && RockTiles.Num() > 0;      // 真立體的島自己投影子：看到的和投影子的是同一份，影子才不會一塊塊忽有忽無
+	const bool bRock = RockTiles.Num() > 0 && (Real || TileComponents.Num() == 0);      // 真立體的島自己投影子：看到的和投影子的是同一份，影子才不會一塊塊忽有忽無
 	for (UStaticMeshComponent* C : RockTiles) { C->SetMaterial(0, Mat); C->SetVisibility(bRock && bRockOn); C->SetCastShadow(bRockShadow); }
 	for (UProceduralMeshComponent* C : TileComponents) C->SetVisibility(!bRock);
 	for (UStaticMeshComponent* C : ShadowTiles) { if (TerrainMaterial) C->SetMaterial(0, TerrainMaterial); C->SetVisibility(!bRock); }
@@ -487,7 +589,7 @@ void AAzrIslandActor::ClearGroves()
 {
 	for (UInstancedStaticMeshComponent* C : Groves) if (C) C->DestroyComponent();
 	for (UInstancedStaticMeshComponent* C : Cards) if (C) C->DestroyComponent();
-	Groves.Reset(); Cards.Reset(); CardMids.Reset(); bPainted = false;
+	Groves.Reset(); Cards.Reset(); bPainted = false;
 }
 
 UMaterialInstanceDynamic* AAzrIslandActor::WithCanopy(UMaterialInterface* M, bool bTreesOn)
@@ -524,6 +626,14 @@ namespace
 	}
 }
 
+UMaterialInstanceDynamic* AAzrIslandActor::CardMid(int32 G, UMaterialInterface* M)
+{
+	if (Lead.IsValid()) return Lead->CardMid(G, M);      // 每座島的樹長一樣：共用主島的十份，每格只要寫一次
+	if (CardMids.Num() < 10) CardMids.SetNum(10);
+	if (!CardMids[G]) { CardMids[G] = UMaterialInstanceDynamic::Create(M, this); if (G >= 5) CardMids[G]->SetScalarParameterValue(TEXT("CardRidge"), 1.f); }
+	return CardMids[G];
+}
+
 void AAzrIslandActor::PlantGroves()
 {
 	TArray<UStaticMesh*> Meshes;
@@ -553,7 +663,7 @@ void AAzrIslandActor::PlantGroves()
 		for (int32 I = 0; I < N; I++)
 		{
 			const double X = C0.X - IslandHalfM + (I + 0.15 + 0.7 * Hash01(I, J + 7001)) * Step, Y = C0.Y - IslandHalfM + (J + 0.15 + 0.7 * Hash01(I + 9001, J)) * Step;
-			auto H = [this](double A, double B) { if (RockN > 0) return float(RockHeight(A, B)); return GroundHeightAt(FVector(A, B, 0.0) * 100.0) * 0.01f; };
+			auto H = [this](double A, double B) { if (RockMap) return float(RockHeight(A, B)); return GroundHeightAt(FVector(A, B, 0.0) * 100.0) * 0.01f; };
 			const float Z = H(X, Y);
 			if (Z < 6.f) continue;
 			const FVector Nrm = FVector(H(X - 12, Y) - H(X + 12, Y), H(X, Y - 12) - H(X, Y + 12), 24.0).GetSafeNormal();
@@ -592,7 +702,7 @@ void AAzrIslandActor::PlantGroves()
 		const int32 K = G % 5; const bool bRidge = G >= 5; int32 Num = 0; for (const TArray<FTransform>& R : Rows[G]) Num += R.Num();
 		if (Num == 0) continue;
 		UMaterialInterface* CardMat = bPaint ? CardMats[K] : nullptr;
-		if (CardMat) { UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(CardMat, this); CardMids.Add(D); if (bRidge) D->SetScalarParameterValue(TEXT("CardRidge"), 1.f); CardMat = D; }
+		if (CardMat) CardMat = CardMid(G, CardMat);
 		if (bRidge) UE_LOG(LogAzrIsland, Log, TEXT("稜線上的樹：第 %d 種 %d 叢"), K, Num);
 		// 分塊時每一塊自己的範圍比較小：鏡頭外的整塊不送；樹的位置、大小完全一樣
 		TArray<TArray<FTransform>> Cells; Cells.SetNum(Tiles * Tiles);
@@ -611,6 +721,8 @@ void AAzrIslandActor::PlantGroves()
 				C->SetStaticMesh(CardMesh); C->SetMaterial(0, CardMat);
 				C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(RootComponent); C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 				C->SetCullDistances(890000, 902000);      // 著色器在 9 km 剛好淡完（AZR_CARD_DIST、AZR_CARD_FAR），再遠的一片都不送
+				FBox Bx(ForceInit); for (const FTransform& T : All) Bx += T.GetLocation();
+				C->SetCachedMaxDrawDistance(float(912000.0 + Bx.GetExtent().Size() + 3000.0));      // 整塊都在 9 km 外就連送都不送：七座島幾十萬片，不必叫顯示卡一片片丟
 				C->SetCastShadow(false);      // 影子由地面那層的樹冠貼圖畫（AzrCanopy.ush），不用再畫一次陰影貼圖
 				C->bAffectDistanceFieldLighting = false; C->bAffectDynamicIndirectLighting = false; C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bVisibleInRayTracing = false;
 				C->RegisterComponent();
@@ -640,7 +752,7 @@ void AAzrIslandActor::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	UpdateLook();
 	if (const AAzrWeatherDirector* D = AAzrWeatherDirector::Find(GetWorld()))
-	{
+	{      // 別的島沒有自己的 CardMids（CardMid）
 		D->ApplyIsleShadowNow(GroundMid);
 		for (UMaterialInstanceDynamic* M : CardMids) D->ApplyIsleShadowNow(M);
 	}
@@ -684,9 +796,56 @@ float AAzrIslandActor::GroundHeightAt(const FVector& WorldCm) const
 	return float(azr::ground::Heightfield::VisualHeight(Heights->SignedHeight(Wx, Wz, SampleOnly)) * azr::ground::kMToCm);
 }
 
-double AAzrIslandActor::LandHeightM(double NorthM, double EastM) const
+double AAzrIslandActor::OwnHeightM(double NorthM, double EastM) const
 {
-	const double End = (RockN - 1) * double(RockO.Z);
-	if (RockN > 1 && NorthM >= RockO.X && EastM >= RockO.Y && NorthM <= RockO.X + End && EastM <= RockO.Y + End) return FMath::Max(0.0, RockHeight(NorthM, EastM));
+	if (RockMap)
+	{
+		const azrw::IsleHeights& R = *RockMap; const double End = (R.n - 1) * R.cell;
+		if (NorthM >= R.x0 && EastM >= R.y0 && NorthM <= R.x0 + End && EastM <= R.y0 + End) return FMath::Max(0.0, RockHeight(NorthM, EastM));
+		if (bUseWebWorldPosition) return 0.0;      // 立體島的高度檔蓋住整座島，外面是海
+	}
 	return FMath::Max(0.0, GroundHeightAt(FVector(NorthM, EastM, 0.0) * 100.0) / 100.0);
 }
+
+double AAzrIslandActor::LandHeightM(double NorthM, double EastM) const
+{
+	if (Lead.IsValid()) return Lead->LandHeightM(NorthM, EastM);
+	double H = OwnHeightM(NorthM, EastM);
+	for (const AAzrIslandActor* M : Mates) if (IsValid(M)) H = FMath::Max(H, M->OwnHeightM(NorthM, EastM));
+	return H;
+}
+
+#if !UE_BUILD_SHIPPING
+#include "StaticMeshResources.h"
+// azr.IslandCheck：畫面上每座島的每個岩面頂點（世界座標）和 LandHeightM（撞地、敵機、飛彈、雷達、地面砲讀的）差多少，寫進記錄
+static FAutoConsoleCommandWithWorld GAzrIslandCheck(TEXT("azr.IslandCheck"), TEXT("看得到的岩面和 LandHeightM 逐頂點比"), FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* W)
+{
+	const AAzrIslandActor* A = AAzrIslandActor::Find(W);
+	if (!A) { UE_LOG(LogAzrIsland, Error, TEXT("[島核對] 沒有島")); return; }
+	for (const AAzrIslandActor* M : A->AllIsles())
+	{
+		TInlineComponentArray<UStaticMeshComponent*> Cs(M); TArray<float> D; double TopSee = 0, TopRead = 0; FBox B(ForceInit);
+		for (const UStaticMeshComponent* C : Cs)
+		{
+			const UStaticMesh* S = C->GetStaticMesh();
+			if (!S || !S->GetName().StartsWith(TEXT("SM_AzrRock_")) || !S->GetRenderData()) continue;
+			const FPositionVertexBuffer& P = S->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer; const FTransform T = C->GetComponentTransform();
+			for (uint32 I = 0; I < P.GetNumVertices(); I++)
+			{
+				const FVector V = T.TransformPosition(FVector(P.VertexPosition(I))) / 100.0;
+				if (V.Z < 2) continue;
+				const double H = A->LandHeightM(V.X, V.Y);
+				D.Add(float(FMath::Abs(H - V.Z))); TopSee = FMath::Max(TopSee, V.Z); TopRead = FMath::Max(TopRead, H); B += V;
+			}
+		}
+		if (D.Num() == 0) { UE_LOG(LogAzrIsland, Error, TEXT("[島核對] %s：沒有岩面頂點"), *M->GetName()); continue; }
+		D.Sort();
+		UE_LOG(LogAzrIsland, Log, TEXT("[島核對] 中心 北 %.0f 東 %.0f：%d 點，差 中位 %.2f、九成 %.2f、99%% %.2f、最大 %.1f m；最高 看到 %.1f、讀到 %.1f m"), B.GetCenter().X, B.GetCenter().Y, D.Num(), D[D.Num() / 2], D[D.Num() * 9 / 10], D[int64(D.Num()) * 99 / 100], D.Last(), TopSee, TopRead);
+	}
+}));
+// azr.IslandUse 1／2／0：飛行中直接換關的島（測試用；正式換關在讀取畫面後面叫 UseMap）
+static FAutoConsoleCommandWithWorldAndArgs GAzrIslandUse(TEXT("azr.IslandUse"), TEXT("換成第幾關的島"), FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* W)
+{
+	if (AAzrIslandActor* A = AAzrIslandActor::Find(W)) { const double T0 = FPlatformTime::Seconds(); const bool bOk = Args.Num() > 0 && A->UseMap(FCString::Atoi(*Args[0])); UE_LOG(LogAzrIsland, Log, TEXT("換關的島：%s，%d 座，%.1f 秒"), bOk ? TEXT("成功") : TEXT("失敗"), A->AllIsles().Num(), FPlatformTime::Seconds() - T0); }
+}));
+#endif
