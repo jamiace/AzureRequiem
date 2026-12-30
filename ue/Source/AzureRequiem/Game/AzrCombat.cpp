@@ -179,12 +179,12 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 }
 
 double FAzrCombat::White() const { AAzrWeatherDirector* W = AAzrWeatherDirector::Find(World); return W ? W->DisplayWhite() : 1.0; }
-static TAutoConsoleVariable<FString> CVarAnzuStage(TEXT("azr.AnzuStage"), TEXT(""), TEXT("測試用：第二關開始 1 秒後跳到哪一段：search、reveal、1～4、end"));
+static TAutoConsoleVariable<FString> CVarAnzuStage(TEXT("azr.AnzuStage"), TEXT(""), TEXT("測試用：第二關開始 6 秒後跳到哪一段：search、reveal、1～4、end；nocine+3＝不看現身演出，nocine+4+end＝第四階段打下來"));
 static TAutoConsoleVariable<FString> CVarAnzuKill(TEXT("azr.AnzuKill"), TEXT(""), TEXT("測試用：這幾個部件當作已經打掉，例：3+7"));
 void FAzrCombat::AnzuTest()
 {
 	if (!Sim->s2) return; StingrayDirector& S = *Sim->s2; const FString Go = CVarAnzuStage.GetValueOnGameThread(), Kill = CVarAnzuKill.GetValueOnGameThread();
-	if (!bAnzuJump && Sim->time > 1) { bAnzuJump = true; if (Go.Len()) S.debugStage(TCHAR_TO_UTF8(*Go)); TArray<FString> K; Kill.ParseIntoArray(K, TEXT("+")); for (const FString& Q : K) { const int32 N = FCString::Atoi(*Q); if (N > 0 && N < int32(S.parts.size())) { S.parts[N]->alive = false; S.parts[N]->hp = 0; } } }
+	if (!bAnzuJump && Sim->time > 6) { bAnzuJump = true; TArray<FString> To; Go.ParseIntoArray(To, TEXT("+")); if (To.Num() && To[0] == TEXT("nocine")) { S.decloaks = 1; To.RemoveAt(0); } for (const FString& Q : To) S.debugStage(TCHAR_TO_UTF8(*Q)); TArray<FString> K; Kill.ParseIntoArray(K, TEXT("+")); for (const FString& Q : K) { const int32 N = FCString::Atoi(*Q); if (N > 0 && N < int32(S.parts.size())) { S.parts[N]->alive = false; S.parts[N]->hp = 0; } } }
 	if (Go.Len() && FMath::Fmod(Sim->time, 2) < 1 / 60.) UE_LOG(LogTemp, Display, TEXT("ANZU %.1f 秒：%s %s，北 %.0f 東 %.0f 高 %.0f，匿蹤 %.2f，充能 %.2f，開火 %d，墜落 %.1f"), Sim->time, UTF8_TO_TCHAR(S.stage.c_str()), UTF8_TO_TCHAR(S.sub.c_str()), -S.pos.z, S.pos.x, S.pos.y, S.cloakK, S.beam.charge, int32(S.beam.firing), S.crashT);
 }
 
