@@ -21,7 +21,10 @@ public:
 	void Fall(int32 Slot, const FVector& AtM);
 	/** 玩家這一步的撞地：Floor＝腳下撞得到的最高面（含建築、橋、隧道的路面）；穿過建築時把飛機拉回撞到的那一點。傳回 true＝在隧道裡撞牆，已經彈回去了 */
 	bool Hit(azr::sim::Sim& Sim, azr::AircraftState& Air, double Dt, double& Floor);
+	/** 測試（-AzrStage3Test）：第 2 秒打一棟、一段橋、情人橋，第 6 秒看有沒有倒；順便驗穿過建築、隧道撞牆 */
+	void Test(azr::sim::Sim& Sim, double Dt);
 
 private:
+	int32 Aim[3] = {-1, -1, -1};
 	TWeakObjectPtr<AAzrStage3Actor> Map; TMap<int32, int32> Region; int32 Center = -1, Lovers = -1; class AAzrStage3Detail* Detail() const; TFunction<double(double, double)> Was; bool bTook = false;
 };

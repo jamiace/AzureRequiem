@@ -11,6 +11,7 @@
 #endif
 #include "Sim/AzrDestruct.h"
 #include "Sim/AzrHastur.h"
+#include "Sim/AzrM3Geo.h"
 #include "Sim/AzrSim.h"
 #include "Sim/AzrTerrain.h"
 
@@ -86,4 +87,21 @@ bool FAzrStage3World::Hit(Sim& Sim, azr::AircraftState& Air, double Dt, double& 
 	if (Sim.sweepSolid(From, Me.pos(), At) >= 0) { Me.pos().copy(At); Air.pos = azr::V3(At.x, At.y, At.z); }      // 這一步之間穿過的建築、橋墩也算撞到
 	const Vector3& P = Me.pos(); Floor = Sim.solidTop(P.x, P.y, P.z); Sim.tunnelNote(Me); if (P.y > Floor + 2 || !Sim.tunnelBounce(Me)) return false;
 	Me.state.toCore(Air); return true;
+}
+
+void FAzrStage3World::Test(Sim& Sim, double Dt)
+{
+	const double T = Sim.time; DestructState& D = DESTRUCT(); const DestructState& Read = D; if (!IsOpen()) return;
+	if (T >= 2 && T - Dt < 2)
+	{
+		// 一棟夠高的建築：從外面 300 m 一步穿過去，要在牆上被擋下來
+		FAzrS3Building B; int32 Best = -1; double Tall = 0; for (int32 I = 0; I < Map->NumBuildings(); I++) if (Map->GetBuilding(I, B) && B.Outline.Num() > 3 && B.TopM - B.BaseM > Tall) { Tall = B.TopM - B.BaseM; Best = I; }
+		Map->GetBuilding(Best, B); const FBox2D X(B.Outline); const FVector2D C = X.GetCenter(); const double Y = B.BaseM + Tall * .5; Vector3 At; const double Hit = Sim.sweepSolid(Vector3(C.Y - 300, Y, -C.X), Vector3(C.Y + 300, Y, -C.X), At);
+		UE_LOG(LogTemp, Display, TEXT("第三關測試：最高的一棟是第 %d 棟（網頁版 %d），高 %.1f m，南北 %.0f 東西 %.0f m；屋頂 %.1f m；穿過去%s，停在離中心 %.1f m"), Best, B.WebIndex, Tall, X.GetSize().X, X.GetSize().Y, Sim.solidTop(C.Y, 1e4, -C.X), Hit >= 0 ? TEXT("被擋下") : TEXT("沒有被擋"), FMath::Abs(At.x - C.Y));
+		const auto Slot = [&](const char* Name) { for (const DesRegion& R : D.regions) if (R.name.rfind(Name, 0) == 0) return R.slot; return -1; };
+		Aim[0] = D.citySlot(Best); Aim[1] = Slot("danjiang"); Aim[2] = Lovers; for (const int32 S : Aim) if (const auto* Q = S >= 0 ? Read.slotAt(S) : nullptr) D.damage(S, 1e5, Q->x, Q->y, Q->z, 1.5);
+		// 隧道中段：山在頭上，但是撞得到的面要是隧道的路面
+		const auto& P = M3_TUNNEL(); const Vector3 &A0 = P[P.size() / 2 - 1], &A1 = P[P.size() / 2]; Vector3 Mid; Mid.addVectors(A0, A1).multiplyScalar(.5); UE_LOG(LogTemp, Display, TEXT("第三關測試：隧道中段地面 %.1f m、隧道 %.1f m、撞得到的面 %.1f m，%s"), terrainHeight(Mid.x, Mid.z), Mid.y, Sim.solidTop(Mid.x, Mid.y, Mid.z), m3TunnelInside(Mid) ? TEXT("算在隧道裡") : TEXT("不算在隧道裡"));
+	}
+	if (T >= 6 && T - Dt < 6) for (const int32 S : Aim) { const auto* Q = S >= 0 ? Read.slotAt(S) : nullptr; UE_LOG(LogTemp, Display, TEXT("第三關測試：槽 %d%s"), S, Q ? *FString::Printf(TEXT(" 倒了 %.0f%%、燒黑 %d、撞得到的面 %.1f m"), Q->k * 100, Q->scorch, Sim.solidTop(Q->x, 1e4, Q->z)) : TEXT(" 找不到")); }
 }
