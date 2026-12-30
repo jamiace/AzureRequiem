@@ -516,6 +516,7 @@ void Sim::step(double dt) {
   // ---- 飛行、武器、反制
   for (Aircraft* ac : aircraft) {
     if (!ac->active()) continue;
+    if (m3 && ac == m3->hastur) m3->ownVel();
     if (frozen(*ac)) {      // 凍結期間速度當作 0，前置量才不會照「還在飛」去算
       if (!ac->frozenVel) { ac->frozenVel = ac->vel(); ac->frozenSpeed = ac->state.speed; }
       ac->vel().set(0, 0, 0); ac->prevVel.set(0, 0, 0); ac->accel.set(0, 0, 0);

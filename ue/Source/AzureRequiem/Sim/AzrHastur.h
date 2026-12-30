@@ -36,6 +36,10 @@ public:
   bool story = true;
   /** 遊戲裡開、和網頁版比對時關【我們訂的，和網頁版不同】：Mach 6 脈衝不往地底衝，位置不低於地面 120 m。網頁版沒有擋，會鑽到地下一萬多公尺 */
   bool keepAbove = false;
+  /** 【試驗，預設關】移動照網頁版（每一步走兩次，實際約設定的兩倍快）一公分都不改，只把別人讀到的速度（飛彈和機砲的前置量）換成他真的在走的速度 */
+  bool realVel = false;
+  /** 輪到他自己飛之前，把他自己的速度放回去 */
+  void ownVel() { if (velSwap && hastur) hastur->state.vel.copy(velOwn); velSwap = false; }
   int music = 0;
   std::set<int> muteKill;
   /** 'contact' | 'ys1' | 'chase' | 'tunnel' | 'ambush' | 'city' | 'down' | 'end' */
@@ -88,6 +92,7 @@ public:
 
 private:
   Sim* sim;
+  Vector3 velOwn, posWas; bool velSwap = false, posSeen = false;
   FlagMap f; TimeMap t0;
   struct Ctl { std::string mode = "goto"; Vector3 p; double spd = 255, g = 6.5; Vector3 anchor; double r = 3500, ang = 0, dir = 1; std::vector<Vector3> path; int pi = 0; double breakT = 0; Vector3 breakP; } ctl;
   std::vector<GroundUnit*> estuary, city;

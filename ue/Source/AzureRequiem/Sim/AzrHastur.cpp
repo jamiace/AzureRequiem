@@ -190,7 +190,8 @@ void HasturDirector::update(double dt) {
 }
 void HasturDirector::afterFlight(double dt) {
   if (!hastur || !hastur->active() || dt <= 0) return;
-  pilot(dt);
+  ownVel(); pilot(dt);
+  if (realVel) { Vector3 v; v.subVectors(hastur->pos(), posWas).multiplyScalar(1 / dt); const bool near = posSeen && v.length() < 5000; posWas.copy(hastur->pos()); posSeen = true; if (near) { velOwn.copy(hastur->state.vel); velSwap = true; hastur->state.vel.copy(v); } }      // 被劇情直接搬走的那一步不算
   checkTunnel();
 }
 
