@@ -22,7 +22,7 @@ FString Label(const FString& Id) { const WeaponDefinition* W = Weapon(Id); retur
 template <int32 N> int32 At1(const TCHAR* const (&L)[N], const FString& V) { for (int32 I = 0; I < N; I++) if (V == L[I]) return I; return 0; }
 FString Knots(double Ms) { FString S = FString::FromInt(int32(FMath::FloorToDouble(Ms * 1.94384 + .5))); if (S.Len() > 3) S.InsertAt(S.Len() - 3, ','); return S + TEXT(" kt"); }
 FString Num(double V) { return FString::SanitizeFloat(V, 0); }
-constexpr FColor Deep(16, 34, 60), Text1(0xc5, 0xd3, 0xdf), Blue(0x3b, 0x9c, 0xff);
+constexpr FColor Amber(0xff, 0xc9, 0x4a), Deep(16, 34, 60), Text1(0xc5, 0xd3, 0xdf), Blue(0x3b, 0x9c, 0xff);
 const FStop OnRow[] = {{0, FColor(0x1a, 0x62, 0xd6), 1}, {.55f, FColor(0x37, 0x97, 0xff), 1}, {1, FColor(70, 160, 255), .3f}};
 }
 
@@ -32,7 +32,7 @@ void SAzrMenu::SortieReset() { SStep = SRow = STool = 0; bPick = false; for (boo
 // ================================================================= 操作
 void SAzrMenu::SortieStep(int32 To, int32 ToRow)
 {
-	if (To > 0 && !FAzrSortie::CanFly(Opt->aircraft)) { Host.Click(); SStep = 0; SRow = 0; Say(FString::Printf(TEXT("%s 現在還不能開，請先換回 F-14"), *Opt->aircraft), true); return; }
+	if (To > 0 && !FAzrSortie::CanFly(Opt->aircraft)) { Host.Click(); SStep = 0; SRow = 0; Say(FString::Printf(TEXT("%s 尚未開放，請選 F-14"), *Opt->aircraft), true); return; }
 	SStep = To; SRow = ToRow; Host.Click(); Say(FString());
 }
 void SAzrMenu::SortieChange(int32 D)
@@ -76,7 +76,7 @@ void SAzrMenu::SortieBack()
 }
 void SAzrMenu::SortieGo(bool bFree)
 {
-	Host.Click(); if (!FAzrSortie::CanFly(Opt->aircraft)) { SStep = 0; SRow = 0; Say(FString::Printf(TEXT("%s 現在還不能開，請先換回 F-14"), *Opt->aircraft), true); return; }
+	Host.Click(); if (!FAzrSortie::CanFly(Opt->aircraft)) { SStep = 0; SRow = 0; Say(FString::Printf(TEXT("%s 尚未開放，請選 F-14"), *Opt->aircraft), true); return; }
 	if (!bFree && !FAzrSortie::Ready(Opt->mission)) { Say(TEXT("這一關還在做，現在不能出擊。先選 D01，或按自由飛行"), true); return; }
 	Host.Go(bFree);
 }
@@ -131,7 +131,7 @@ void SAzrMenu::Sortie(FPainter& P, TArray<FItem>& Items) const
 	{
 		const bool bOn = I == SStep, bDone = I < SStep; const FColor C = bOn ? White : bDone ? Ac::Cyan : Ac::Dim; const float Al = bOn || bDone ? 1 : .6f;
 		if (bOn) { const FStop S[] = {{0, FColor(0x16, 0x58, 0xc8), 1}, {.55f, FColor(0x2f, 0x8c, 0xff), 1}, {1, FColor(80, 170, 255), .55f}}; P.Skew(Tx, 16, Tw[I], 42, 14, 14, S); P.Halo(Tab1[I], Tx + 52, 37, 15, Semi, 1.8f, FColor(160, 220, 255), .9f, 4); } else Flat(Tx, 16, Tw[I], 42, 14, 14, bDone ? FColor(20, 52, 90) : FColor(12, 26, 46), bDone ? .7f : .72f);
-		P.Round(Tx + 22, 26, 22, 22, 11, Black, 0, C, Al); P.Text(FString::FromInt(I + 1), Tx + 33.6f, 37, 12, Bold, C, Al, 0, 0); P.Text(Tab1[I], Tx + 52, 37, 15, Semi, C, Al, 1.8f); Hit(TEXT("step"), Tx, 16, Tw[I], 42, [this, I]() { M->SortieStep(I, 0); }); Tx += Tw[I] + 4;
+		P.Round(Tx + 22, 26, 22, 22, 11, Black, 0, C, Al); P.Text(FString::FromInt(I + 1), Tx + 32.1f, 37, 12, Bold, C, Al, 0, 0); P.Text(Tab1[I], Tx + 52, 37, 15, Semi, C, Al, 1.8f); Hit(TEXT("step"), Tx, 16, Tw[I], 42, [this, I]() { M->SortieStep(I, 0); }); Tx += Tw[I] + 4;
 	}
 	const FStop Ln[] = {{0, FColor(120, 190, 255), .75f}, {.6f, FColor(120, 190, 255), .15f}, {1, FColor(120, 190, 255), 0}}; P.Gradient(28, 69, W - 56, 1, Ln);
 
@@ -141,8 +141,14 @@ void SAzrMenu::Sortie(FPainter& P, TArray<FItem>& Items) const
 	if (P.Out)
 	{
 		P.Image(Face->Big(TEXT("sortie_stage"), 1122, 783), 28, Vy, C1, Vh); P.Clip(28, Vy, C1, Vh); const float Ww = P.Width(Short, 260, Serif, 10.4f); P.Hollow(Short, 28 + (C1 - Ww) / 2, 539.2f, 260, Serif, 10.4f, FColor(140, 200, 255), .13f);
-		const FString File = TEXT("plane_") + U(Def.gltf) + (P.K > 1.05f ? TEXT("_4k") : TEXT("")); const float Iw1 = 1122 * Vh / 789; const TSharedPtr<FSlateDynamicImageBrush>& Pic = Face->Big(File, 1122, 789); P.Image(Pic, 28 + (C1 - Iw1) / 2, Vy, Iw1, Vh, bFly ? 1 : .55f); P.Unclip();
+		const FString File = TEXT("plane_") + U(Def.gltf) + (P.K > 1.05f ? TEXT("_4k") : TEXT("")); const float Iw1 = 1122 * Vh / 789; const TSharedPtr<FSlateDynamicImageBrush>& Pic = Face->Big(File, 1122, 789); P.Image(Pic, 28 + (C1 - Iw1) / 2, Vy, Iw1, Vh, 1, bFly ? 1 : .38f); P.Unclip();
 		for (int32 I = 0; I < 4; I++) { const float X = I & 1 ? 28 + C1 - 26 : 28, Y = I & 2 ? Vy + Vh - 26 : Vy; const FColor C(150, 210, 255); P.Box(X, I & 2 ? Y + 24 : Y, 26, 2, C, .85f); P.Box(I & 1 ? X + 24 : X, I & 2 ? Y : Y + 2, 2, 24, C, .85f); }
+	}
+	if (!bFly)      // 還不能選的機體【提案】：飛機壓暗，中間一條寫明，才不會以為是壞掉
+	{
+		const float By = Vy + Vh - 150; const FString T = Short + TEXT(" 尚未開放"); const FStop S[] = {{0, FColor(5, 12, 24), 0}, {.25f, FColor(5, 12, 24), .82f}, {.75f, FColor(5, 12, 24), .82f}, {1, FColor(5, 12, 24), 0}}, E[] = {{0, Amber, 0}, {.5f, Amber, .7f}, {1, Amber, 0}};
+		P.Gradient(28, By, C1, 78, S); P.Gradient(28, By, C1, 1, E); P.Gradient(28, By + 77, C1, 1, E); const float Wt = P.Width(T, 24, Bold, 2.4f), X = 28 + (C1 - Wt - 32) / 2;
+		P.Lock(X + 10, By + 27, 24, Amber); P.Text(T, X + 32, By + 28, 24, Bold, Ac::Silver, 1, 2.4f); P.Text(TEXT("可以先看性能，出擊請選 F-14"), 28 + C1 / 2, By + 57, 14, Regular, Ac::Silver, .8f, 0, 0);
 	}
 	static const MissionRoster Team = defaultRoster(); float Cx = 28;
 	for (size_t I = 0; I < Team.allies.size(); I++) { const FString B = I ? U(Team.allies[I].callsign) : FString(TEXT("LEAD")), N = I ? U(AircraftRegistry::get(Team.allies[I].aircraft).shortName) : Short; const float Bw = P.Width(B, 13, Semi, .78f), Wd = 28.7f + Bw + P.Width(N, 13); Flat(Cx, 969.2f, Wd, 26.8f, 8, 8, FColor(12, 28, 50), .7f); P.Text(B, Cx + 12, 981.7f, 13, Semi, Ac::Cyan, 1, .78f); P.Text(N, Cx + 14.7f + Bw, 981.7f, 13, Regular, Ac::Dim, .6f); Cx += Wd + 6; }
@@ -152,29 +158,28 @@ void SAzrMenu::Sortie(FPainter& P, TArray<FItem>& Items) const
 	P.Box(Px, 100, Pw - 22, 1, Ac::Edge, .26f); P.Box(Px + Pw - 1, 122, 1, 874, Ac::Edge, .26f); P.Box(Px + 22, 995, Pw - 22, 1, Ac::Edge, .26f); P.Box(Px, 100, 1, 874, Ac::Edge, .26f); const FStop Top[] = {{0, Blue, 1}, {1, Blue, 0}}; P.Gradient(Px, 100, Pw * .6f, 2, Top);
 	const auto Head = [&](const TCHAR* S, float Yc)
 	{
-		const float Dx[] = {Ix - 1.45f, Ix + 3.5f, Ix + 8.45f}; P.Round(Ix - 4, Yc - 7.5f, 15, 15, 7.5f, FColor(70, 160, 255), .28f, Blue, 0, 0); P.Strip(Dx, [&](float X) { const float T = 4.95f - FMath::Abs(X - Dx[1]); return FVector2f(Yc - T, Yc + T); }, [](float) { return Blue; });
+		const float Dx[] = {Ix - 1.45f, Ix + 3.5f, Ix + 8.45f}; P.Glow(Ix, Yc - 3.5f, 7, 7, FColor(70, 160, 255), .55f, 9); P.Strip(Dx, [&](float X) { const float T = 4.95f - FMath::Abs(X - Dx[1]); return FVector2f(Yc - T, Yc + T); }, [](float) { return Blue; });
 		const float Wd = P.Text(S, Ix + 17, Yc, 11.5f, Semi, Ac::Cyan, 1, 3.91f); const FStop L[] = {{0, Ac::Edge, .26f}, {1, Ac::Edge, 0}}; P.Gradient(Ix + 27 + Wd, Yc, Iw - 27 - Wd, 1, L);
 	};
-	const auto Cell = [&](float X, float Y, float Wd, float H, const FString& K, const FString& V, float Kp, float Vp, float Dx, EWeight Vw, float Sp) { P.Box(X, Y, Wd, H, FColor(14, 30, 54), .6f); P.Box(X, Y, Wd, 1, Ac::Edge, .26f); P.Text(K, X + Dx, Y + (Kp > 10.6f ? 13.5f : 11.5f), Kp, Regular, Ac::Dim, .6f); P.Text(V, X + Dx, Y + (Kp > 10.6f ? 33.4f : 27.7f), Vp, Vw, Ac::Silver, 1, Sp); };
+	const auto Cell = [&](float X, float Y, float Wd, float H, const FString& K, const FString& V, float Kp, float Vp, float Dx, EWeight Vw, float Sp, const FColor& Vc) { P.Box(X, Y, Wd, H, FColor(14, 30, 54), .6f); P.Box(X, Y, Wd, 1, Ac::Edge, .26f); P.Text(K, X + Dx, Y + (Kp > 10.6f ? 13.5f : 11.5f), Kp, Regular, Ac::Dim, .6f); P.Text(V, X + Dx, Y + (Kp > 10.6f ? 33.4f : 27.7f), Vp, Vw, Vc, 1, Sp); };
 	float Note = 690;
 	if (SStep == 0)
 	{
 		Head(TEXT("選擇機體"), 124); const float Bw = (Iw - 8) / 2;
 		for (size_t I = 0; I < Planes().size(); I++)
 		{
-			const AircraftDefinition& D = *Planes()[I]; const FString Pid = U(D.id); const bool bOn = Pid == Id; const float X = Ix + (I & 1) * (Bw + 8), Y = 143.7f + 62 * (I / 2);
-			if (bOn) { const FStop S[] = {{0, FColor(0x1a, 0x62, 0xd6), 1}, {.5f, FColor(0x37, 0x97, 0xff), 1}, {1, FColor(70, 160, 255), .35f}}; P.Skew(X, Y, Bw, 57, .01f, 12, S); } else { const bool bHi = Over(X, Y, Bw, 57); Flat(X, Y, Bw, 57, .01f, 12, bHi ? FColor(30, 64, 110) : Deep, bHi ? .75f : .6f); }
-			P.Text(U(D.shortName), X + 14, Y + 18, 18, Serif, Ac::Silver, 1, 1.44f); P.Text(U(D.role), X + 14, Y + 39.5f, 12, Regular, bOn ? FColor(235, 245, 255) : Ac::Dim, bOn ? .85f : .6f);
-			if (!FAzrSortie::CanFly(Pid)) P.Text(TEXT("還不能飛"), X + Bw - 22, Y + 18, 12, Regular, FColor(0xff, 0xc9, 0x4a), .9f, 0, 1);
+			const AircraftDefinition& D = *Planes()[I]; const FString Pid = U(D.id); const bool bOn = Pid == Id, bOpen = FAzrSortie::CanFly(Pid); const float X = Ix + (I & 1) * (Bw + 8), Y = 143.7f + 62 * (I / 2);
+			if (bOn && bOpen) { const FStop S[] = {{0, FColor(0x1a, 0x62, 0xd6), 1}, {.5f, FColor(0x37, 0x97, 0xff), 1}, {1, FColor(70, 160, 255), .35f}}; P.Skew(X, Y, Bw, 57, .01f, 12, S); } else if (bOn) { const FStop S[] = {{0, FColor(58, 68, 82), 1}, {.5f, FColor(74, 86, 102), 1}, {1, FColor(74, 86, 102), .35f}}; P.Skew(X, Y, Bw, 57, .01f, 12, S); P.Box(X, Y, 3, 57, Amber); } else if (!bOpen) Flat(X, Y, Bw, 57, .01f, 12, FColor(16, 24, 36), Over(X, Y, Bw, 57) ? .85f : .5f); else { const bool bHi = Over(X, Y, Bw, 57); Flat(X, Y, Bw, 57, .01f, 12, bHi ? FColor(30, 64, 110) : Deep, bHi ? .75f : .6f); }
+			P.Text(U(D.shortName), X + 14, Y + 18, 18, Serif, Ac::Silver, bOpen || bOn ? 1 : .55f, 1.44f); P.Text(U(D.role), X + 14, Y + 39.5f, 12, Regular, bOn ? FColor(235, 245, 255) : Ac::Dim, bOn ? .85f : .6f);
+			if (!bOpen) { P.Text(TEXT("尚未開放"), X + Bw - 24, Y + 18, 13, Semi, Amber, 1, 0, 1); P.Lock(X + Bw - 34 - P.Width(TEXT("尚未開放"), 13, Semi), Y + 17, 15, Amber); }
 			Hit(TEXT("plane"), X, Y, Bw, 57, [this, Pid]() { Opt->aircraft = Pid; Host.Click(); Say(FString()); });
 		}
 		Head(TEXT("PERFORMANCE"), 279.7f); float Y = 299.3f;
-		for (const RelativeStat& S : relativeStats(Def)) { P.Text(U(S.key), Ix, Y + 8.5f, 13, Regular, Ac::Dim, .6f); const float Bx = Ix + 58, Wd = Iw - 58, F = Wd * FMath::RoundToFloat(float(S.v) * 100) / 100; P.Cells(Bx, Y + 5.5f, Wd, 8, 12, 9, Ac::Edge, .13f); P.Round(Bx - 4, Y + 1.5f, F + 8, 16, 8, FColor(90, 180, 255), .16f, Blue, 0, 0); P.Cells(Bx, Y + 5.5f, F, 8, 12, 9, FColor(0xa6, 0xe1, 0xff), 1); Y += 24.85f; }
+		for (const RelativeStat& S : relativeStats(Def)) { P.Text(U(S.key), Ix, Y + 8.5f, 13, Regular, Ac::Dim, .6f); const float Bx = Ix + 58, Wd = Iw - 58, F = Wd * FMath::RoundToFloat(float(S.v) * 100) / 100; P.Cells(Bx, Y + 5.5f, Wd, 8, 12, 9, Ac::Edge, .13f); P.Glow(Bx, Y + 5.5f, F, 8, FColor(90, 180, 255), .85f, 4, .75f); P.Cells(Bx, Y + 5.5f, F, 8, 12, 9, FColor(0xa6, 0xe1, 0xff), 1); Y += 24.85f; }
 		const FString Psm = !Def.supportsPSM ? TEXT("—") : Def.psm && Def.psm->type == "kulbit" ? TEXT("Kulbit") : TEXT("Cobra");
 		const FString Facts[][2] = {{TEXT("極速（高空）"), Knots(Def.maxSpeed)}, {TEXT("極速（海平面）"), Knots(Def.maxSpeedSL.value_or(Def.maxSpeed))}, {TEXT("巡航"), Knots(Def.cruiseSpeed)}, {TEXT("最低可控"), Knots(Def.minControllableSpeed)}, {TEXT("最大過載"), Num(Def.maxG) + TEXT(" G")}, {TEXT("耐久"), Num(Def.maxHP)},
 			{TEXT("機砲"), Num(Def.gunAmmo) + TEXT(" 發")}, {TEXT("熱焰彈"), Num(Def.flareCount)}, {TEXT("發動機"), Def.engineCount == 1 ? TEXT("單發") : TEXT("雙發")}, {TEXT("過失速機動"), Psm}};
-		const float Fw = (Iw - 18) / 4; for (int32 I = 0; I < 10; I++) Cell(Ix + (I % 4) * (Fw + 6), 501.1f + 56.1f * (I / 4), Fw, 50.1f, Facts[I][0], Facts[I][1], 11, 16, 7, Bold, .64f);
-		if (!bFly && Status.IsEmpty()) P.Para(FString::Printf(TEXT("%s 可以先看性能，還不能開：Unreal 版現在只有 F-14 做好可動模型和飛行手感。"), *Short), Ix, 678, Iw, 14, 22, FColor(0xff, 0xc9, 0x4a));
+		const float Fw = (Iw - 18) / 4; for (int32 I = 0; I < 10; I++) Cell(Ix + (I % 4) * (Fw + 6), 501.1f + 56.1f * (I / 4), Fw, 50.1f, Facts[I][0], Facts[I][1], 11, 16, 7, Bold, .64f, Ac::Silver);
 	}
 	const auto Row = [&](int32 I, float Y, float H, const FString& Lab, const FString& Val, const FString& Sub, bool bStd, TFunction<void()> Open)
 	{
@@ -193,7 +198,7 @@ void SAzrMenu::Sortie(FPainter& P, TArray<FItem>& Items) const
 		{
 			const FString Chips[][2] = {{TEXT("鎖定距離"), FString::Printf(TEXT("%.1f km"), D->lockRange / 1000)}, {TEXT("鎖定時間"), Num(D->lockTime) + TEXT(" s")}, {TEXT("同時鎖定"), Num(D->multiLock)}, {TEXT("速度"), D->kind == "laser" ? FString(TEXT("光速")) : FString::Printf(TEXT("%d kt"), int32(FMath::FloorToDouble(D->speed * 1.94384 + .5)))},
 				{TEXT("轉向"), Num(D->turnRate) + TEXT("°/s")}, {TEXT("威力"), Num(D->damage)}, {TEXT("彈數"), Num(D->ammo)}, {TEXT("抗熱焰"), FString::Printf(TEXT("%d%%"), int32(FMath::FloorToDouble(D->flareResist * 100 + .5)))}};
-			const float Fw = (Iw - 12) / 4; for (int32 I = 0; I < 8; I++) Cell(Ix + (I % 4) * (Fw + 4), Y + 45.1f * (I / 4), Fw, 41.1f, Chips[I][0], Chips[I][1], 10.5f, 13, 6, Semi, 0); Y += 90;
+			const float Fw = (Iw - 12) / 4; for (int32 I = 0; I < 8; I++) Cell(Ix + (I % 4) * (Fw + 4), Y + 45.1f * (I / 4), Fw, 41.1f, Chips[I][0], Chips[I][1], 10.5f, 13, 6, Semi, 0, Ink); Y += 90;
 		}
 		Note = Y + 20;
 	}
@@ -228,12 +233,13 @@ void SAzrMenu::Sortie(FPainter& P, TArray<FItem>& Items) const
 
 	// ---- 最下面：上一步、說明、下一步
 	const FStop Ft[] = {{0, Ac::Edge, 0}, {.5f, Ac::Edge, .26f}, {1, Ac::Edge, 0}}; P.Gradient(28 + (W - 56) * .1f, 1022, (W - 56) * .8f, 1, Ft);
-	const auto Nav = [&](float X, const TCHAR* S, int32 Dir, const FColor& C, TFunction<void()> F)
+	const auto Nav = [&](float X, const TCHAR* S, int32 Dir, const FColor& C, TFunction<void()> F, float Fade = 1)
 	{
+		const float Was = P.A; P.A *= Fade;
 		const FString T(S); const float Tx1 = P.Width(T, 14, Semi, 1.12f), X0 = X + (104 - Tx1 - 14) / 2; const bool bHi = Over(X, 1030, 104, 38); Flat(X, 1030, 104, 38, 10, 10, bHi ? FColor(30, 64, 110) : FColor(12, 26, 46), .8f); P.Box(X + 10, 1030, 94, 1, FColor(120, 190, 255), .45f); P.Box(X, 1067, 94, 1, FColor(120, 190, 255), .45f);
-		P.Text(T, Dir < 0 ? X0 + 14 : X0, 1049, 14, Semi, C, 1, 1.12f); P.Tri(Dir < 0 ? X0 + 5 : X0 + Tx1 + 9, 1049.5f, 8, 10, Dir, C); Hit(TEXT("nav"), X, 1030, 104, 38, MoveTemp(F));
+		P.Text(T, Dir < 0 ? X0 + 14 : X0, 1049, 14, Semi, C, 1, 1.12f); P.Tri(Dir < 0 ? X0 + 5 : X0 + Tx1 + 9, 1049.5f, 8, 10, Dir, C); P.A = Was; Hit(TEXT("nav"), X, 1030, 104, 38, MoveTemp(F));
 	};
-	Nav(28, SStep ? TEXT("上一步") : TEXT("主選單"), -1, FColor(0xdb, 0xe9, 0xf7), [this]() { M->SortieBack(); }); if (SStep < 2) Nav(W - 132, TEXT("下一步"), 1, White, [this]() { M->SortieOk(); });
+	Nav(28, SStep ? TEXT("上一步") : TEXT("主選單"), -1, FColor(0xdb, 0xe9, 0xf7), [this]() { M->SortieBack(); }); if (SStep < 2) Nav(W - 132, TEXT("下一步"), 1, White, [this]() { M->SortieOk(); }, bFly ? 1.f : .45f);
 	P.Text(SStep == 0 ? TEXT("↑↓ ←→ 換機體　Enter／× 下一步　Esc／○ 主選單") : SStep == 1 ? TEXT("↑↓ 選槽位　←→ 換兵裝　△／Tab 或點兵裝名稱：兵裝清單　Enter／× 下一步　Esc／○ 上一步") : TEXT("↑↓ 選項目　←→ 改設定／選工具　Enter／× 確定　Esc／○ 上一步"), W / 2, 1048.7f, 13.5f, Regular, Ac::Dim, .6f, 1.62f, 0);
 	if (bPick) PickList(P, Items);
 }
@@ -245,7 +251,8 @@ void SAzrMenu::Supply(FPainter& P, TArray<FItem>& Items) const
 {
 	const float X0 = (Wide - 380) / 2, X = X0 + 25; TArray<FItem> Mine; P.Box(0, 0, Wide, 1080, FColor(8, 14, 22), .72f); P.Round(X0, 353.9f, 380, 372.3f, 3, Panel, 1, Line); P.Box(X0, 353.9f, 380, 4, Signal);
 	P.Text(TEXT("補給｜RESUPPLY"), X, 401.4f, 30, Bold, Ink, 1, .3f); P.Para(TEXT("已離開戰場。彈藥、機砲、熱焰彈、機體耐久全部補滿，可以更換特殊兵裝。補給不花時間：回到戰場時，ANZU 與所有單位都在離開時的位置。"), X, 439.4f, 330, 16, 23.2f, Muted);
-	for (int32 I = 0; I < 2; I++) Button(P, Mine, FString::Printf(TEXT("su%d"), I + 1), X, 548.1f + 55 * I, 330, 45, FString::Printf(TEXT("SP%d 特殊兵裝：%s　≡"), I + 1, *Label(Supplies.Sp[I])), 16, LookNormal, I < Supplies.Slots ? TFunction<void()>([this, I]() { M->PickOpen(I + 1); }) : TFunction<void()>());
+	for (int32 I = 0; I < 2; I++) Button(P, Mine, FString::Printf(TEXT("su%d"), I + 1), X, 548.1f + 55 * I, 330, 45, FString::Printf(TEXT("SP%d 特殊兵裝：%s　　"), I + 1, *Label(Supplies.Sp[I])), 16, LookNormal, I < Supplies.Slots ? TFunction<void()>([this, I]() { M->PickOpen(I + 1); }) : TFunction<void()>());
+	for (int32 I = 0; I < 2; I++) { const float Tw = P.Width(FString::Printf(TEXT("SP%d 特殊兵裝：%s　　"), I + 1, *Label(Supplies.Sp[I])), 16, Semi); for (int32 Bar = -1; Bar <= 1; Bar++) P.Box(X + 165 + Tw / 2 - 14.5f, 569.6f + 55 * I + Bar * 5, 13, 2, Ink, I < Supplies.Slots ? 1 : .45f); }      // ☰
 	Button(P, Mine, TEXT("su:go"), X, 658.1f, 330, 45, TEXT("補給完成，返回戰場"), 16, LookPrimary, [this]() { Host.SupplyDone(); }, true);
 	if (bPick) PickList(P, Items); else Items.Append(MoveTemp(Mine));
 }
@@ -272,7 +279,8 @@ void SAzrMenu::PickList(FPainter& P, TArray<FItem>& Items) const
 	for (int32 I = 0; I < L.Num(); I++)
 	{
 		const FPickItem& Q = L[I]; const FVector2f A = Q.R.Min, Z = Q.R.GetSize(); const bool bOn = I == PickAt, bCur = Q.Id == Arm(SRow); if (!I || Q.Group != L[I - 1].Group) P.Text(Q.Group, X, A.Y - 12.9f, 12, Bold, Muted, 1, .72f);
-		P.Round(A.X, A.Y, Z.X, Z.Y, 3, Panel2, 1, Line); if (bOn) { P.Box(A.X, A.Y, Z.X, Z.Y, Signal, .14f); P.Frame(A.X - 2, A.Y - 2, Z.X + 4, Z.Y + 4, 3, Signal); } if (bCur) P.Box(A.X, A.Y, 4, Z.Y, Ok); const float Tx = A.X + (bCur ? 14 : 11);
+		P.Round(A.X, A.Y, Z.X, Z.Y, 3, Panel2, 1, Line); if (bOn) { P.Box(A.X, A.Y, Z.X, Z.Y, Signal, .14f); P.Frame(A.X - 2, A.Y - 2, Z.X + 4, Z.Y + 4, 3, Signal); } if (bCur) P.Box(A.X, A.Y, 4, Z.Y, bOn ? Signal : Ok);      // 網頁的 .on 寫在 .cur 後面，選到時左邊線也是黃的
+		const float Tx = A.X + (bCur ? 14 : 11);
 		P.Text(Q.Label, Tx, A.Y + 18, 14, Bold, Ink); if (!Q.Sub.IsEmpty()) P.Text(Q.Sub, Tx, A.Y + 38.5f, 11, Regular, Muted); Items.Add({TEXT("pick"), Q.R, [this, I]() { M->PickTake(I); }});
 	}
 	const float Dy = Y0 + H - 94; P.Box(X, Dy, 3, 41.6f, Signal); if (L.IsValidIndex(PickAt)) P.Para(L[PickAt].Desc, X + 13, Dy, Ih - 13, 13, 19.5f, Ink);
