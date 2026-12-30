@@ -231,4 +231,6 @@ export function onDeck(lines: L[]) {
   return (x: number, y: number, z: number) => { for (const s of cells.get(Math.floor(x / 32) + ',' + Math.floor(z / 32)) || []) { const dx = s[3] - s[0], dz = s[4] - s[1], t = Math.max(0, Math.min(1, ((x - s[0]) * dx + (z - s[1]) * dz) / (dx * dx + dz * dz || 1))); const u = ((x - s[0]) * dx + (z - s[1]) * dz) / (dx * dx + dz * dz || 1); if (u >= 0 && u <= 1 && Math.hypot(x - s[0] - dx * t, z - s[1] - dz * t) < s[6] - 0.3 && Math.abs(s[2] + (s[5] - s[2]) * t - y) < 1.8) return s[2] + (s[5] - s[2]) * t; } return null; };
 }
 /** 台64 兩個方向的中心線現在的路面高（t64_check.py 用） */
+/** 台64 主線和匝道的橋面（房子照這個讓開） */
+export function t64Decks(lines: L[]): { pts: number[]; w: number }[] { return [...ways().map((w) => ({ w: 25, pts: w.x.flatMap((x, i) => [x, w.z[i], w.y[i], 0]) })), ...lines.filter((l) => RAMP.has(l)).map((l) => ({ w: l.w, pts: Array.from(l.pts) }))]; }
 export function saveDesign(file: string) { const PL = portalLines(); fs.writeFileSync(file, JSON.stringify(ways().map((w, d) => w.x.map((x, i) => { let y = w.y[i]; for (const l of PL) if (l.p.bi === d) { const a = portalAt(l, x, w.z[i]); if (a && Math.abs(a[1]) < 8 && a[0] > 0) y = a[2]; } return [+x.toFixed(2), +y.toFixed(3), +w.z[i].toFixed(2)]; })))); }
