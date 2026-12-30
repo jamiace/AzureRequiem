@@ -1734,7 +1734,7 @@ void AAzrWeatherDirector::PushCloudPass()
 			LowCloudUpM = Info ? Info->LowUpM : 0.0; UE_LOG(LogAzrWeather, Display, TEXT("第 %d 份天空：低雲移高 %.0f m（%s）"), SkySet, LowCloudUpM, Info ? TEXT("雲圖寫的") : TEXT("雲圖沒寫，照原本高度"));
 		}
 		In.LookUp = float(LowCloudUpM);
-		In.SkySerial = SkySerial; In.Redone = SkySet == 0 ? 1.f : SkySet >= azrw::kOldGreySky ? -1.f : 0.f; if (In.Redone < 0.f) { const FLinearColor E = Lin(azrw::WebSkyIrradianceLux(Target()[P::SunIntensity], 1.2, SunState.elevationDeg)); const float K = F(azrw::ComputeTrueSun(SunState.azimuthDeg, SunState.elevationDeg, MoonState.azimuthDeg, MoonState.elevationDeg).sunLux / OldSunLux()); In.KitSky = FVector3f(E.R, E.G, E.B) * K; const auto& Kp = AppliedParams; In.KitRain = FVector3f(F(Kp[P::CloudRealKitRain] * FMath::SmoothStep(.5, .95, double(Kp[P::CloudRealKitACov]))), F(FMath::Max(double(Kp[P::CloudRealKitABaseM]), 1.0)), F(FMath::Min(double(Kp[P::CloudRealKitShade]), 2.0))); } In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
+		In.SkySerial = SkySerial; In.Redone = SkySet == 0 ? 1.f : SkySet >= azrw::kOldGreySky ? -1.f : 0.f; if (In.Redone < 0.f) { const FLinearColor E = Lin(azrw::WebSkyIrradianceLux(Target()[P::SunIntensity], 1.2, SunState.elevationDeg)); const float K = F(azrw::ComputeTrueSun(SunState.azimuthDeg, SunState.elevationDeg, MoonState.azimuthDeg, MoonState.elevationDeg).sunLux / OldSunLux()); In.KitSky = FVector3f(E.R, E.G, E.B) * K; const auto& Kp = AppliedParams; const float Lum = In.KitSky.X * .2126f + In.KitSky.Y * .7152f + In.KitSky.Z * .0722f; In.KitTint = FMath::Lerp(In.KitSky, FVector3f(1.04f, .99f, .98f) * Lum, F(Kp[P::CloudRealKitGray])); In.KitRain = FVector3f(F(Kp[P::CloudRealKitRain] * FMath::SmoothStep(.5, .95, double(Kp[P::CloudRealKitACov]))), F(FMath::Max(double(Kp[P::CloudRealKitABaseM]), 1.0)), F(FMath::Min(double(Kp[P::CloudRealKitShade]), 2.0))); } In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
 		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }
 		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
 		const FVector4f L = V(TEXT("LimbDir")); In.SunDir = FVector3f(L.X, L.Y, L.Z); In.High = L.W; In.FarNight = F(FMath::SmoothStep(4.0, 9.0, -double(SunState.elevationDeg))); In.SunEl = F(double(SunState.elevationDeg));
@@ -1933,7 +1933,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 			for (int32 I = 0; I < 6; I++) Inst->SetVectorParameterValue(Names[I], FLinearColor(F(T.sky[I][0]), F(T.sky[I][1]), F(T.sky[I][2]), 1.f));
 		}
 
-	if (const float Air = FMath::Clamp(CVarAirShadow.GetValueOnGameThread(), 0.f, 1.f); bFirst || Air != LastAirShadow)
+	if (const float Air = bOldGrey ? F(AppliedParams[P::SunCloudShadowOnAtmosphere]) : FMath::Clamp(CVarAirShadow.GetValueOnGameThread(), 0.f, 1.f); bFirst || Air != LastAirShadow)
 	{
 		LastAirShadow = Air;
 		SetFloatByName(SunLight, TEXT("CloudShadowOnAtmosphereStrength"), Air);

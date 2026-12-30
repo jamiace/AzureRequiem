@@ -2,7 +2,7 @@
 """舊陰雨天雲底、雲頂的細紋理：立體雲圖一格 85×144 m，存不下當時那種幾十公尺的深淺，所以另外沿著雲底、雲頂各算一張平面圖（一格 21 m）。
 存進第 3 份天空本來全空的 T_AzrVolHi（沒有上層雲，azr.CloudHigh 要是 0），不多佔顯存。
 用法：python3 kit_look2d.py <params.json> <雲的資料夾（S.u8、A.u8）> <輸出 T_AzrVolHi.png> [n=4096]
-R＝雲底、G＝雲頂的天光是立體圖那格的幾倍（log2，±1.5 → 0～1）、B＝雲頂多高（同 VolS 的高度）、A＝雲底多高。沒有雲、貼圖接縫附近＝1 倍。
+R＝雲底、G＝雲頂的天光（同 VolV 的 a：除以 .64 再開根號，直接就是那個數，不是倍數——立體圖上下 144 m 才一格，雲底會混到上面亮的那格，倍數修不回來）、B＝雲頂多高（同 VolS 的高度）、A＝雲底多高。沒有雲的抄最近有雲的，貼圖接縫附近慢慢換成立體圖的。
 算式是 AzrSkyKit.ush 原文（同 kit_volume.py），取雲面往裡 25、60 m 兩點。讀的地方：AzrCloudPass.usf 的 AzrP_LitAt。"""
 import json, os, sys, time
 import numpy as np
@@ -36,7 +36,7 @@ if __name__ == "__main__":
     s = s.replace("RWStructuredBuffer<float> OutV;", "RWStructuredBuffer<float> OutV; StructuredBuffer<float> Pz;").replace("E[1] + (float(id.y) + 0.5) * E[2]", "Pz[id.x]"); assert "Pz[id.x]" in s
     s = s.replace("OutV[q] = e; OutV[q + 1] = e > 0.0 ? a : 0.0;", "OutV[q] = a; OutV[q + 1] = e;"); open(d + "/p.slang", "w", encoding="utf-8").write(s)
     E = np.zeros(260, "f4"); a, e = np.radians(o["sunaz"]), np.radians(o["sunel"]); E[:11] = [1, 0, 0, o["camz"], o["far"], np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e), o["camhi"], o["zlo"], o["zhi"]]; E[140:140 + len(names)] = [p.get("CloudRealKit" + k, kr.KIT.get(k, 0.)) for k in names]
-    cu, cv = uv_of(o["ce"], o["cn"]); g = (np.arange(n) + .5) / n; A = (np.fromfile(d3 + "/A.u8", "u1").reshape(32, 1024, 1024) / 255.) ** 2 * .64; A = A.astype("f4"); jobs = []; t0 = time.time(); R = np.full((2, n, n), .5, "f4")
+    cu, cv = uv_of(o["ce"], o["cn"]); g = (np.arange(n) + .5) / n; A = (np.fromfile(d3 + "/A.u8", "u1").reshape(32, 1024, 1024) / 255.) ** 2 * .64; A = A.astype("f4"); jobs = []; t0 = time.time(); R = np.zeros((2, n, n), "f4"); C = R.copy()
     for j in range(n):
         x = np.nonzero(H[j])[0]
         if len(x): q = np.stack(world(g[x], np.full(len(x), g[j]), cu, cv), -1); jobs.append((j, x, np.concatenate([np.c_[q, z] for z in (ZB[j, x] + 25, ZB[j, x] + 60, ZT[j, x] - 25, ZT[j, x] - 60)])))
@@ -44,6 +44,6 @@ if __name__ == "__main__":
         for (j, x, q), r in zip(jobs, P.imap(work, [(d, E, q) for _, _, q in jobs], chunksize=8)):
             k = len(x); cz = np.clip((q[:, 2] - 700.) / 144. - .5, 0, 31); cy = np.full(len(q), g[j] * 1024 - .5) % 1024; cx = np.tile(g[x] * 1024 - .5, 4) % 1024
             c = nd.map_coordinates(A, [cz, cy, cx], order=1, mode="grid-wrap"); v, w = r[:, 0].reshape(4, k), (r[:, 1] > .002).reshape(4, k); c = c.reshape(4, k)
-            for b in (0, 1): i = slice(2 * b, 2 * b + 2); W = w[i].sum(0); y = np.where(W > 0, np.log2(np.maximum((v[i] * w[i]).sum(0), 1e-4) / np.maximum((c[i] * w[i]).sum(0), 1e-4)), 0.); R[b, j, x] = np.clip(y / 3 + .5, 0, 1)
-    pos = lambda x, c: (x - c + .5) % 1; fd = lambda c: np.clip(np.minimum(pos(g, c), 1 - pos(g, c)) / (o["band"] / L), 0, 1); R = .5 + (R - .5) * (fd(cv)[:, None] * fd(cu)[None])
-    q8 = lambda a: np.round(np.clip(a, 0, 1) * 255).astype("u1"); Image.fromarray(np.dstack([q8(R[0]), q8(R[1]), q8((ZT - 700) / 4608), q8((ZB - 700) / 4608)])).save(out, compress_level=3); print("秒", round(time.time() - t0, 1), "倍數 log2", [np.percentile((r[H] - .5) * 3, [5, 50, 95]).round(2) for r in R])
+            for b in (0, 1): i = slice(2 * b, 2 * b + 2); q0 = w[i].sum(0); R[b, j, x] = np.where(q0 > 0, (v[i] * w[i]).sum(0) / np.maximum(q0, 1), c[i].mean(0)); C[b, j, x] = c[i].mean(0)
+    pos = lambda x, c: (x - c + .5) % 1; fd = lambda c: np.clip(np.minimum(pos(g, c), 1 - pos(g, c)) / (o["band"] / L), 0, 1); R = C + (R - C) * (fd(cv)[:, None] * fd(cu)[None]); del C; near = nd.distance_transform_edt(~H, return_distances=False, return_indices=True); R = np.sqrt(np.clip(R[:, near[0], near[1]] / .64, 0, 1))
+    q8 = lambda a: np.round(np.clip(a, 0, 1) * 255).astype("u1"); Image.fromarray(np.dstack([q8(R[0]), q8(R[1]), q8((ZT - 700) / 4608), q8((ZB - 700) / 4608)])).save(out, compress_level=3); print("秒", round(time.time() - t0, 1), "天光", [np.percentile(r[H] ** 2 * .64, [5, 50, 95]).round(3) for r in R])
