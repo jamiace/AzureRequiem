@@ -164,7 +164,7 @@ AzrIslandOut AzrCanopy_Apply(AzrIslandOut O, Texture2D Cells, Texture2D Cov, Sam
 	// 太遠看不出一棵棵，或圖片已經不畫、又貼著坡面看（平貼的樹冠會被壓扁）：改用「蓋住幾成」
 	float px = min(length(Dx), length(Dy)), far = max(smoothstep(AZR_CAN_FAR.x, AZR_CAN_FAR.y, px), smoothstep(0.5, 0.8, graze) * smoothstep(AZR_CARD_DIST.x, AZR_CARD_DIST.y, length(Wcm - Cam) * 0.01));
 	float up = saturate(dot(nn, S) * 6.0) * smoothstep(-0.02, 0.05, S.z) * (1.0 - Shut);      // 大地形本身就背著太陽、被別的山擋住、太陽下山：沒有樹影可言
-	float3 c = O.Base, N = O.N; float a = 0.0, sh = 0.0, op = 1.0, lump = 1.0, v = 0.6, t = 0.5; float3 tn = nn;
+	float3 c = O.Base, N = O.N; float a = 0.0, sh = 0.0, lg = 0.0, op = 1.0, lump = 1.0, v = 0.6, t = 0.5; float3 tn = nn;
 	float lk = max(far, smoothstep(1.5, 5.0, px)); lump = lerp(1.0, lerp(1.0 - AZR_CAN_LUMP, 1.0 + AZR_CAN_LUMP, cv.z), lk);
 	if (lk > 0.0)
 	{
@@ -177,7 +177,7 @@ AzrIslandOut AzrCanopy_Apply(AzrIslandOut O, Texture2D Cells, Texture2D Cov, Sam
 	{
 		AzrCanopyHit C = AzrCanopy_At(Cells, TA, SA, TN, SN, TH, SH, G, m, mx * AzrCanopy_Soft(px), my * AzrCanopy_Soft(px), Sn);
 		C.shade *= lerp(1.0, C.cov, AzrTree_Near(px));      // 只剩四個方向的那張圖在草地上會多出一塊方的假影子：近處只拿它算樹冠自己身上的影子，地上的影子由下一行算
-		if (up > 0.0) C.shade = max(C.shade, AzrTree_Long(Cells, TN, SN, G, m, Sn, px));
+		if (up > 0.0) lg = AzrTree_Long(Cells, TN, SN, G, m, Sn, px) * (1.0 - far);      // 落在地上的長影子
 		a = C.cov; sh = C.shade; op = C.open; v = C.v; t = C.t; tn = float3(C.n.x, C.n.y, sqrt(saturate(1.0 - dot(C.n, C.n))));
 	}
 	if (far > 0.0)
@@ -190,6 +190,7 @@ AzrIslandOut AzrCanopy_Apply(AzrIslandOut O, Texture2D Cells, Texture2D Cov, Sam
 #if !LUMEN_CARD_CAPTURE
 	a *= 1.0 - AZR_CARD_ON * AzrCanopy_CardK(Wcm * 0.01, Cam * 0.01, nn, 0.0);      // 這裡已經有樹的圖片：地面只留影子
 #endif
+	sh = max(sh, lg * (1.0 - a));      // 長影子是從地面往上找的，樹的正下方一定在影子裡：這裡畫的是樹冠頂就不能算進去，不然正對著坡看，整棵樹是一塊黑（12-30）
 	float3 tb = AzrGrove_Tint(AzrGrove_Ground(Map, MS, m, Wcm.z * 0.01), t, AzrGrove_FarV(v, Wcm, Cam)) * (AZR_CAN_GAIN * lump);
 #if !LUMEN_CARD_CAPTURE
 	// 斜著看樹林，看到的是樹冠朝著鏡頭的那一面，不是頂面；太陽在背後時影子大半藏在樹後面【提案】
