@@ -8,6 +8,7 @@
 namespace azrw {
 
 inline constexpr int kStormSky = 2;      // 第二關的陰雨是第幾份天空（ue/docs/storm-sky.md）
+inline constexpr int kOldGreySky = 3;    // 3 起＝導演 12-30 選的舊陰雨天，照原樣轉存（tools/ue/cloud_vol/kit_to_vol.py）：3＝5 號雷雨
 
 enum class TakeoffSky { Auto, Fair, Super, Sea, Storm };      // 自動、晴天、超級好天氣、雲海、陰雨
 
