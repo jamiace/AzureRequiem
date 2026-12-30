@@ -321,26 +321,22 @@ struct AzrV2Shore
 	float2 dir;     // 離岸方向（世界 X、Y 的單位向量；往外海）
 	float on;
 };
-// 好幾座島拼一張（Box.w＝幾座，大於 1）：排法同 AzrGroundCore.h 的 IsleTile；最下面 64 列左邊是「這一格歸哪座島」，右邊是每座島的範圍和圓
+// 好幾座島拼一張（Box.w＝幾座，大於 1）：最下面 64 列左邊是「這一格歸哪座島」，右邊每座島四格：範圍、圓、在這張圖裡的位置、在山高表裡的位置（AzrGroundCore.h 的 PackShore 寫的）
 static float4 AZR_ISLE_DISC = float4(0.0, 0.0, 1e9, 1e9);      // 材質節點寫入：包住整座島的圓（中心 X、Y、半徑，m）和最高點（m）；好幾座時是現在看的那一座
 static float3 AZR_SHORE_TILE = float3(0.0, 0.0, 0.0);          // 現在看的那座島在拼圖裡的左上角和邊長（像素）；0＝沒有拼
 static float2 AZR_SHORE_DIM = float2(1.0, 1.0);
-static float AZR_SHORE_SLOT = 0.0;
+static float3 AZR_TAB_TILE = float3(0.0, 0.0, 0.0);            // 現在看的那座島在山高表裡的左上角和邊長（像素）；0＝沒有拼
 static float4 AZR_ISLE_BOX = float4(0.0, 0.0, 0.0, 0.0);        // 現在看的那座島的範圍（公分）
-float3 AzrV2_Tile(float K, float N)
-{
-	float H = N * 0.5, Q = K - 1.0, R = floor(Q * 0.5);
-	if (K < 0.5) return float3(0.0, 0.0, N);
-	return float3((Q - 2.0 * R) * H, N + R * H, H);
-}
+/** 第 K 座島的第 I 格資料 */
+float4 AzrV2_IsleInfo(Texture2D ST, float K, int I) { uint W, H; ST.GetDimensions(W, H); return ST.Load(int3(64 + int(K) * 4 + I, int(H) - 64, 0)); }
 /** 接下來都看第 K 座島：換掉範圍、圓、拼圖位置（呼叫後把 Box 換成 AZR_ISLE_BOX） */
 void AzrV2_PickIsle(Texture2D ST, float K)
 {
 	uint W, H; ST.GetDimensions(W, H); AZR_SHORE_DIM = float2(W, H);
-	float4 a = ST.Load(int3(64 + int(K) * 3, int(H) - 64, 0));
-	AZR_ISLE_DISC = ST.Load(int3(65 + int(K) * 3, int(H) - 64, 0));
+	float4 a = ST.Load(int3(64 + int(K) * 4, int(H) - 64, 0));
+	AZR_ISLE_DISC = ST.Load(int3(65 + int(K) * 4, int(H) - 64, 0));
 	AZR_ISLE_BOX = float4(a.x * 3200.0, a.y * 3200.0, a.z * 3200.0, 1.0);
-	AZR_SHORE_TILE = AzrV2_Tile(K, AZR_SHORE_DIM.x); AZR_SHORE_SLOT = K;
+	AZR_SHORE_TILE = ST.Load(int3(66 + int(K) * 4, int(H) - 64, 0)).xyz;
 }
 /** 這一點歸哪座島（−1＝附近沒有） */
 float AzrV2_IsleOf(Texture2D ST, float2 PM)
@@ -1252,16 +1248,13 @@ static float AZR_ISLE_NEAR = 900.0;      // m；四格多一點（isle_tab_check
  */
 float3 AzrV2_IslandTab(Texture3D IT, SamplerState ITS, float2 PM, float2 d)
 {
-	float size = 2.0 * (AZR_ISLE_DISC.z + 8450.0), hp = AZR_SHORE_SLOT < 0.5 ? 0.5 / 256.0 : 0.5 / 128.0, rim = size * (0.5 - 2.0 * hp);      // 同 AzrGroundCore.h 的 IsleTabSizeM；差一格不碰到邊（取樣是繞圈的）
+	uint W, H, A; IT.GetDimensions(W, H, A);
+	float size = 2.0 * (AZR_ISLE_DISC.z + 8450.0), hp = 0.5 / (AZR_TAB_TILE.z > 0.5 ? AZR_TAB_TILE.z : float(W)), rim = size * (0.5 - 2.0 * hp);      // 同 AzrGroundCore.h 的 IsleTabSizeM；差一格不碰到邊（取樣是繞圈的）
 	float2 id = float2(1.0 / (abs(d.x) > 1e-5 ? d.x : 1e-5), 1.0 / (abs(d.y) > 1e-5 ? d.y : 1e-5)), g = AZR_ISLE_DISC.xy - PM;
 	float s0 = max(max(g.x * id.x - rim * abs(id.x), g.y * id.y - rim * abs(id.y)), 0.0);
 	float2 q = (PM + d * s0 - AZR_ISLE_DISC.xy) * (1.0 / size);
 	q = float2(clamp(q.x, hp - 0.5, 0.5 - hp) + 0.5, clamp(q.y, hp - 0.5, 0.5 - hp) + 0.5);
-	if (AZR_SHORE_TILE.z > 0.5)
-	{
-		uint W, H, A; IT.GetDimensions(W, H, A);
-		float3 u = AzrV2_Tile(AZR_SHORE_SLOT, 256.0); q = float2((u.x + q.x * u.z) / W, (u.y + q.y * u.z) / H);
-	}
+	if (AZR_TAB_TILE.z > 0.5) q = float2((AZR_TAB_TILE.x + q.x * AZR_TAB_TILE.z) / W, (AZR_TAB_TILE.y + q.y * AZR_TAB_TILE.z) / H);
 	float3 m = IT.SampleLevel(ITS, float3(q.x, q.y, atan2(d.y, d.x) / AZR_TWO_PI), 0.0).xyz;
 	if (m.x < 1e-6) return float3(0.0, 0.0, 0.0);
 	m.y /= m.x; m.z /= m.x;      // 表裡的距離乘過正切
@@ -1304,17 +1297,17 @@ float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, Texture3D IT, SamplerS
 		float best = -1.0, score = 0.0; float3 bm = mt;
 		for (int n = 0; n < int(Box.w); n++)
 		{
-			AzrV2_PickIsle(ST, float(n));
+			AZR_ISLE_DISC = AzrV2_IsleInfo(ST, float(n), 1);
 			float2 e = AZR_ISLE_DISC.xy - PM; float u = dot(e, d), v = e.x * d.y - e.y * d.x, w = AZR_ISLE_DISC.z * AZR_ISLE_DISC.z - v * v;
 			if (w <= 0.0) continue;
 			w = sqrt(w);
 			if (u + w <= 0.0 || (k - Width) * max(u - w, 1.0) >= AZR_ISLE_DISC.w) continue;
 			float3 m = float3(1.0 / max(u - w, 1.0), 0.0, 0.0);
-			[branch] if (AZR_OC_ISLETAB > 0.5) m = AzrV2_IslandTab(IT, ITS, PM, d);
+			[branch] if (AZR_OC_ISLETAB > 0.5) { AZR_TAB_TILE = AzrV2_IsleInfo(ST, float(n), 3).xyz; m = AzrV2_IslandTab(IT, ITS, PM, d); }
 			if (m.x > score) { score = m.x; best = float(n); bm = m; }
 		}
 		if (best < 0.0) return Miss;
-		AzrV2_PickIsle(ST, best); Box = AZR_ISLE_BOX; mt = bm;
+		AzrV2_PickIsle(ST, best); AZR_TAB_TILE = AzrV2_IsleInfo(ST, best, 3).xyz; Box = AZR_ISLE_BOX; mt = bm;
 	}
 	else if (AZR_OC_SKIP > 0.5)
 	{

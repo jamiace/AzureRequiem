@@ -624,14 +624,18 @@ std::vector<float> SignedDistance(const std::vector<uint8_t>& land, int n, doubl
   return out;
 }
 
+double ShoreSizeM(const IslandInfo& I, const ShoreParams& p) {
+  const double halfM = I.r * kIslandExtent + std::max(0.0, p.marginM);
+  return 2 * (p.snap ? std::ceil(halfM / kShoreSnapM) * kShoreSnapM : halfM);
+}
+
 ShoreField BuildShoreField(const Heightfield& hf, int island, int onlyIsland, const ShoreParams& p, double offX, double offY) {
   ShoreField S;
   const auto& L = hf.List();
   if (!hf.Loaded() || island < 0 || size_t(island) >= L.size() || p.res < 8) return S;
   const IslandInfo& I = L[size_t(island)];
   const int n = p.res;
-  double halfM = I.r * kIslandExtent + std::max(0.0, p.marginM);
-  if (p.snap) halfM = std::ceil(halfM / kShoreSnapM) * kShoreSnapM;
+  const double halfM = 0.5 * ShoreSizeM(I, p);
   S.n = n; S.sizeCm = 2 * halfM * kMToCm;
   S.x0Cm = -I.z * kMToCm - halfM * kMToCm + offX;      // 網頁 (x, z) → UE (X＝−z, Y＝x)
   S.y0Cm = I.x * kMToCm - halfM * kMToCm + offY;
@@ -691,19 +695,48 @@ ShoreField BuildShoreField(const Heightfield& hf, int island, int onlyIsland, co
   return S;
 }
 
-ShoreAtlas PackShore(const std::vector<ShoreField>& fields) {
+int IsleTileN(int slot, int N, double sizeM, double cellM, int step) {
+  if (slot <= 0) return N;
+  return std::min(N, std::max(N / 2, int(std::ceil(sizeM / cellM / step)) * step));
+}
+
+IslePack PackIsles(const std::vector<int>& sizes, int step, int maxDim) {
+  IslePack best; const int count = int(sizes.size());
+  if (count == 0) return best;
+  std::vector<int> ord; for (int k = 1; k < count; k++) ord.push_back(k);
+  std::stable_sort(ord.begin(), ord.end(), [&](int a, int b) { return sizes[size_t(a)] > sizes[size_t(b)]; });
+  ord.insert(ord.begin(), 0);
+  int widest = 0; for (int s : sizes) widest = std::max(widest, s);
+  for (int w = widest; w <= std::min(maxDim, widest * 3); w += step) {
+    IslePack P; P.w = w; P.t.resize(size_t(count)); std::vector<int> top(size_t(w / step), 0);      // 每一直條已經放到多低
+    for (int k : ord) {
+      const int n = sizes[size_t(k)], c = (n + step - 1) / step; int by = 1 << 30, bx = 0;
+      for (int x = 0; x + c <= int(top.size()); x++) { int y = 0; for (int i = 0; i < c; i++) y = std::max(y, top[size_t(x + i)]); if (y < by) { by = y; bx = x; } }
+      for (int i = 0; i < c; i++) top[size_t(bx + i)] = by + n;
+      P.t[size_t(k)] = AtlasTile{bx * step, by, n}; P.h = std::max(P.h, by + n);
+    }
+    if (P.h <= maxDim && (best.w == 0 || int64_t(P.w) * P.h < int64_t(best.w) * best.h)) best = P;
+  }
+  return best;
+}
+
+ShoreAtlas PackShore(const std::vector<ShoreField>& fields, int tabN) {
   ShoreAtlas A; const int count = int(fields.size());
   if (count == 0 || fields[0].n <= 0) return A;
-  const int N = fields[0].n, rows = IsleAtlasRows(count, N);
-  A.w = N; A.h = count > 1 ? rows + kShoreTable : rows; A.rgba.assign(size_t(A.w) * A.h * 4, 0.f);
+  std::vector<int> sz, tz;
+  for (int k = 0; k < count; k++) { sz.push_back(fields[size_t(k)].n); tz.push_back(IsleTileN(k, tabN, IsleTabSizeM(fields[size_t(k)].discR), kIsleTabCellM, 8)); }
+  const IslePack P = PackIsles(sz, 8); A.tab = PackIsles(tz, 8, 2048); const int rows = P.h;
+  A.w = P.w; A.h = count > 1 ? rows + kShoreTable : rows; A.rgba.assign(size_t(A.w) * A.h * 4, 0.f);
   auto put = [&](int x, int y, double r, double g, double b, double a) { float* o = &A.rgba[(size_t(y) * A.w + x) * 4]; o[0] = float(r); o[1] = float(g); o[2] = float(b); o[3] = float(a); };
   for (int k = 0; k < count; k++) {
-    const ShoreField& f = fields[size_t(k)]; const AtlasTile t = IsleTile(k, N);
+    const ShoreField& f = fields[size_t(k)]; const AtlasTile t = P.t[size_t(k)], u = A.tab.t[size_t(k)];
     for (int j = 0; j < f.n; j++) std::copy(f.rgba.begin() + size_t(j) * f.n * 4, f.rgba.begin() + size_t(j + 1) * f.n * 4, A.rgba.begin() + (size_t(t.y + j) * A.w + t.x) * 4);
     if (count == 1) return A;
     const double s = kShoreSnapM * kMToCm;
-    put(kShoreTable + k * 3, rows, f.x0Cm / s, f.y0Cm / s, f.sizeCm / s, 1);
-    put(kShoreTable + k * 3 + 1, rows, f.discX, f.discY, f.discR, f.discH);
+    put(kShoreTable + k * 4, rows, f.x0Cm / s, f.y0Cm / s, f.sizeCm / s, 1);
+    put(kShoreTable + k * 4 + 1, rows, f.discX, f.discY, f.discR, f.discH);
+    put(kShoreTable + k * 4 + 2, rows, t.x, t.y, t.n, 0);
+    put(kShoreTable + k * 4 + 3, rows, u.x, u.y, u.n, 0);
   }
   for (int j = 0; j < kShoreTable; j++) for (int i = 0; i < kShoreTable; i++) {
     const double lx = (i - kShoreTable / 2) * kShoreOwnerM, ly = (j - kShoreTable / 2) * kShoreOwnerM; int own = 0; double best = 1e12;

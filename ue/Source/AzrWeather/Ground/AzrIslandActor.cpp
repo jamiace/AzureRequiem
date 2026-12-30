@@ -489,7 +489,7 @@ double AAzrIslandActor::RockHeight(double Xm, double Ym) const
 
 void AAzrIslandActor::BuildShoreTexture()
 {
-	// 新海面（OceanV2）的岸邊距離場：讀取時建一次，遊戲中不再建。好幾座島拼成一張（排法 azr::ground::IsleTile），著色器先查「這一格歸哪座島」
+	// 新海面（OceanV2）的岸邊距離場：讀取時建一次，遊戲中不再建。好幾座島拼成一張（排法 azr::ground::PackIsles），著色器先查「這一格歸哪座島」
 	ShoreTexture = nullptr; IsleTab = nullptr; ShoreBoxCm = FVector4(0, 0, 0, 0); AtlasCount = 0;
 	if (!Heights.IsValid() || BuiltIsland < 0) return;
 	using namespace azr::ground;
@@ -503,13 +503,13 @@ void AAzrIslandActor::BuildShoreTexture()
 	std::vector<ShoreField> Fields((size_t(Count)));
 	ParallelFor(Count, [&](int32 K)
 	{
-		ShoreParams SP; SP.res = IsleTile(K, Big).n; SP.snap = SP.all = bAtlas;
+		ShoreParams SP; SP.snap = SP.all = bAtlas; SP.res = IsleTileN(K, Big, ShoreSizeM(Heights->List()[size_t(Isles[K])], SP), kIsleShoreCellM * 1024.0 / Big, 8);
 		Fields[size_t(K)] = BuildShoreField(*Heights, Isles[K], bAtlas ? Isles[K] : SampleOnly, SP, Off.X, Off.Y);
 	});
 	for (const ShoreField& F : Fields) if (F.n <= 0) return;
 	const ShoreField& F0 = Fields[0];
-	const ShoreAtlas Atlas = PackShore(Fields); const int32 H = Atlas.h;
-	UTexture2D* T = UTexture2D::CreateTransient(Big, H, PF_FloatRGBA, TEXT("AzrShoreField"));
+	const ShoreAtlas Atlas = PackShore(Fields); const int32 W = Atlas.w, H = Atlas.h;
+	UTexture2D* T = UTexture2D::CreateTransient(W, H, PF_FloatRGBA, TEXT("AzrShoreField"));
 	if (!T || !T->GetPlatformData() || T->GetPlatformData()->Mips.Num() == 0) { UE_LOG(LogAzrIsland, Warning, TEXT("建不出岸邊距離場貼圖：新海面沒有岸邊效果")); return; }
 	T->SRGB = false;
 	T->Filter = TF_Bilinear;
@@ -518,32 +518,32 @@ void AAzrIslandActor::BuildShoreTexture()
 	T->NeverStream = true;
 	FTexture2DMipMap& Mip = T->GetPlatformData()->Mips[0];
 	FFloat16Color* Px = static_cast<FFloat16Color*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
-	for (int32 k = 0; k < Big * H; k++) Px[k] = FFloat16Color(FLinearColor(Atlas.rgba[size_t(k) * 4], Atlas.rgba[size_t(k) * 4 + 1], Atlas.rgba[size_t(k) * 4 + 2], Atlas.rgba[size_t(k) * 4 + 3]));      // 第 k 格 = (i = k % 寬 沿 UE X ＝ 貼圖 u, j = k / 寬 沿 UE Y ＝ 貼圖 v)
+	for (int32 k = 0; k < W * H; k++) Px[k] = FFloat16Color(FLinearColor(Atlas.rgba[size_t(k) * 4], Atlas.rgba[size_t(k) * 4 + 1], Atlas.rgba[size_t(k) * 4 + 2], Atlas.rgba[size_t(k) * 4 + 3]));      // 第 k 格 = (i = k % 寬 沿 UE X ＝ 貼圖 u, j = k / 寬 沿 UE Y ＝ 貼圖 v)
 	Mip.BulkData.Unlock();
 	T->UpdateResource();
 	ShoreTexture = T; AtlasCount = Count;
 	ShoreBoxCm = FVector4(F0.x0Cm, F0.y0Cm, F0.sizeCm, double(Count)); IsleDiscM = FVector4(F0.discX, F0.discY, F0.discR, F0.discH);
-	UE_LOG(LogAzrIsland, Log, TEXT("岸邊距離場：%d 座島、%d×%d、主島一格 %.1f m；主島在半徑 %.0f m 的圓裡、最高 %.0f m"), Count, Big, H, F0.sizeCm / 100.0 / F0.n, F0.discR, F0.discH);
+	UE_LOG(LogAzrIsland, Log, TEXT("岸邊距離場：%d 座島、%d×%d、主島一格 %.1f m；主島在半徑 %.0f m 的圓裡、最高 %.0f m"), Count, W, H, F0.sizeCm / 100.0 / F0.n, F0.discR, F0.discH);
 	// 島倒影的山高表：載入時烤一次，分給所有執行緒
 	const double T0 = FPlatformTime::Seconds();
-	const int32 TabH = IsleAtlasRows(Count, kIsleTabN);
-	UVolumeTexture* V = UVolumeTexture::CreateTransient(kIsleTabN, TabH, kIsleTabA, PF_FloatR11G11B10, TEXT("AzrIsleTab"));
+	const int32 TabW = Atlas.tab.w, TabH = Atlas.tab.h;
+	UVolumeTexture* V = UVolumeTexture::CreateTransient(TabW, TabH, kIsleTabA, PF_FloatR11G11B10, TEXT("AzrIsleTab"));
 	if (!V || !V->GetPlatformData() || V->GetPlatformData()->Mips.Num() == 0) { UE_LOG(LogAzrIsland, Warning, TEXT("建不出島倒影的山高表：azr.OceanIsleTab 1 沒有作用")); return; }
 	V->SRGB = false; V->Filter = TF_Bilinear; V->AddressMode = TA_Wrap; V->CompressionSettings = TC_HDR; V->NeverStream = true;
 	FTexture2DMipMap& VMip = V->GetPlatformData()->Mips[0];
 	FFloat3Packed* Out = static_cast<FFloat3Packed*>(VMip.BulkData.Lock(LOCK_READ_WRITE));
-	FMemory::Memzero(Out, SIZE_T(kIsleTabN) * TabH * kIsleTabA * sizeof(FFloat3Packed));
-	ParallelFor(kIsleTabA * Count, [&Fields, Out, TabH](int32 Q)
+	FMemory::Memzero(Out, SIZE_T(TabW) * TabH * kIsleTabA * sizeof(FFloat3Packed));
+	ParallelFor(kIsleTabA * Count, [&Fields, &Atlas, Out, TabW, TabH](int32 Q)
 	{
-		const int32 A = Q % kIsleTabA, K = Q / kIsleTabA; const AtlasTile B = IsleTile(K, kIsleTabN);
+		const int32 A = Q % kIsleTabA, K = Q / kIsleTabA; const AtlasTile B = Atlas.tab.t[size_t(K)];
 		std::vector<float> D(size_t(B.n) * B.n * 3);
 		BuildIsleTabDir(Fields[size_t(K)], A, D.data(), B.n);
-		for (int32 J = 0; J < B.n; J++) for (int32 I = 0; I < B.n; I++) { const float* P = &D[(size_t(J) * B.n + I) * 3]; Out[(size_t(A) * TabH + B.y + J) * kIsleTabN + B.x + I] = FFloat3Packed(FLinearColor(P[0], P[1], P[2])); }
+		for (int32 J = 0; J < B.n; J++) for (int32 I = 0; I < B.n; I++) { const float* P = &D[(size_t(J) * B.n + I) * 3]; Out[(size_t(A) * TabH + B.y + J) * TabW + B.x + I] = FFloat3Packed(FLinearColor(P[0], P[1], P[2])); }
 	});
 	VMip.BulkData.Unlock();
 	V->UpdateResource();
 	IsleTab = V;
-	UE_LOG(LogAzrIsland, Log, TEXT("島倒影的山高表：%d×%d×%d，烤了 %.2f 秒"), kIsleTabN, TabH, kIsleTabA, FPlatformTime::Seconds() - T0);
+	UE_LOG(LogAzrIsland, Log, TEXT("島倒影的山高表：%d×%d×%d，烤了 %.2f 秒"), TabW, TabH, kIsleTabA, FPlatformTime::Seconds() - T0);
 }
 
 void AAzrIslandActor::UpdateLook()

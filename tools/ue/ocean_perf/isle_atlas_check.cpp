@@ -27,21 +27,23 @@ int main(int argc, char** argv) {
   std::ifstream f(argc > 1 ? argv[1] : "", std::ios::binary); std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), {}); Heightfield hf(map); std::string err;
   if (!hf.Load(b.data(), b.size(), &err)) { std::printf("讀不到島：%s\n", err.c_str()); return 2; }
   const int C = hf.Count(); std::vector<ShoreField> F(static_cast<size_t>(C)); std::vector<std::thread> th;
-  for (int k = 0; k < C; k++) th.emplace_back([&, k] { ShoreParams p; p.res = IsleTile(k, 1024).n; p.snap = p.all = true; F[size_t(k)] = BuildShoreField(hf, k, k, p); });
+  for (int k = 0; k < C; k++) th.emplace_back([&, k] { ShoreParams p; p.snap = p.all = true; p.res = IsleTileN(k, 1024, ShoreSizeM(hf.List()[size_t(k)], p), kIsleShoreCellM, 8); F[size_t(k)] = BuildShoreField(hf, k, k, p); });
   for (auto& t : th) t.join();
   th.clear();
   const ShoreAtlas A = PackShore(F); const Texture2D atlas = Tex(A.w, A.rgba); std::vector<Texture2D> one; for (const auto& q : F) one.push_back(Tex(q.n, q.rgba));
+  for (int k = 0; k < C; k++) std::printf("第 %d 座：岸邊 %d 格、一格 %.1f m；山高表 %d 格、一格 %.0f m\n", k, F[k].n, F[k].sizeCm / 100 / F[k].n, A.tab.t[k].n, IsleTabSizeM(F[k].discR) / A.tab.t[k].n);
+  std::printf("岸邊 %d×%d（%.0f MB）、山高表 %d×%d×%d（%.0f MB）\n", A.w, A.h, A.w * double(A.h) * 8 / 1048576, A.tab.w, A.tab.h, kIsleTabA, A.tab.w * double(A.tab.h) * kIsleTabA * 4 / 1048576);
   // 山高表：拼圖和單張
-  const int N = kIsleTabN, D = kIsleTabA, H = IsleAtlasRows(C, N); Texture3D big; std::vector<Texture3D> tab(static_cast<size_t>(C)); std::vector<float4> bv(size_t(N) * H * D);
+  const int N = A.tab.w, D = kIsleTabA, H = A.tab.h; Texture3D big; std::vector<Texture3D> tab(static_cast<size_t>(C)); std::vector<float4> bv(size_t(N) * H * D);
   for (int k = 0; k < C; k++) {
-    const AtlasTile t = IsleTile(k, N); std::vector<float4> v(size_t(t.n) * t.n * D); std::vector<std::thread> tt;
+    const AtlasTile t = A.tab.t[size_t(k)]; std::vector<float4> v(size_t(t.n) * t.n * D); std::vector<std::thread> tt;
     for (int w = 0; w < 4; w++) tt.emplace_back([&, w] { std::vector<float> o(size_t(t.n) * t.n * 3); for (int a = w; a < D; a += 4) { BuildIsleTabDir(F[size_t(k)], a, o.data(), t.n); for (int i = 0; i < t.n * t.n; i++) { const float4 q(o[i * 3], o[i * 3 + 1], o[i * 3 + 2], 0); v[size_t(a) * t.n * t.n + i] = q; bv[(size_t(a) * H + t.y + i / t.n) * N + t.x + i % t.n] = q; } } });
     for (auto& q : tt) q.join();
     Texture3D::Level L; L.nx = L.ny = t.n; L.nz = D; L.v = std::move(v); tab[size_t(k)].pv->push_back(std::move(L));
   }
   { Texture3D::Level L; L.nx = N; L.ny = H; L.nz = D; L.v = std::move(bv); big.pv->push_back(std::move(L)); }
   std::mt19937 g(5); std::uniform_real_distribution<float> U(0, 1); const float4 Many(float(F[0].x0Cm), float(F[0].y0Cm), float(F[0].sizeCm), float(C));
-  auto single = [&](int k) { AZR_SHORE_TILE = float3(0, 0, 0); AZR_SHORE_SLOT = float(k); AZR_ISLE_DISC = float4(float(F[k].discX), float(F[k].discY), float(F[k].discR), float(F[k].discH)); return float4(float(F[k].x0Cm), float(F[k].y0Cm), float(F[k].sizeCm), 1); };
+  auto single = [&](int k) { AZR_SHORE_TILE = AZR_TAB_TILE = float3(0, 0, 0); AZR_ISLE_DISC = float4(float(F[k].discX), float(F[k].discY), float(F[k].discR), float(F[k].discH)); return float4(float(F[k].x0Cm), float(F[k].y0Cm), float(F[k].sizeCm), 1); };
   AZR_OC_SKIP = 1;
   for (int k = 0; k < C; k++) {
     const ShoreField& q = F[size_t(k)]; double e = 0; int off = 0, m = 0;
@@ -68,16 +70,20 @@ int main(int argc, char** argv) {
   std::printf("外海查到島的點：%d\n", sea); bad += sea > 0;
   // 4. 影子圖：拼圖（著色器）和每座島各算一張取最暗的（C++）比
   for (float el : {4.f, 15.f, 50.f}) for (float az : {35.f, 200.f}) {
-    std::vector<azrw::IsleHeights> Hs(static_cast<size_t>(C)); std::vector<azrw::IsleShadowArea> Ar(static_cast<size_t>(C)); std::vector<azrw::IsleShadowMap> M[2]; const int W = 512, R = IsleAtlasRows(C, W); Texture2D t[2]; float most = 0;
-    for (auto& q : t) { q.n = W; q.v.assign(size_t(W) * (R + 1), float4(0, 0, 0, 0)); }
-    for (int k = 0; k < C; k++) {
+    std::vector<azrw::IsleHeights> Hs(static_cast<size_t>(C)); std::vector<azrw::IsleShadowArea> Ar(static_cast<size_t>(C)); std::vector<azrw::IsleShadowMap> M[2]; Texture2D t[2]; float most = 0; std::vector<int> Z;
+    for (int k = 0; k < C; k++) {      // 圖縮成四分之一，每格的公尺數放大四倍
       const IslandInfo& I = hf.List()[size_t(k)]; azrw::IsleHeights& h = Hs[size_t(k)]; h.n = 300; h.cell = 2 * I.b / 299; h.x0 = -I.z - I.b; h.y0 = I.x - I.b; h.h.resize(90000);
       for (int i = 0; i < 300; i++) for (int j = 0; j < 300; j++) h.h[size_t(i) * 300 + j] = float(Heightfield::VisualHeight(hf.SignedHeight(h.y0 + j * h.cell, -(h.x0 + i * h.cell), k)));
-      Ar[size_t(k)] = azrw::FitIsleShadow(h, true); most = std::max(most, float(Ar[size_t(k)].sizeM)); const AtlasTile T = IsleTile(k, W);
+      Ar[size_t(k)] = azrw::FitIsleShadow(h, true); most = std::max(most, float(Ar[size_t(k)].sizeM)); Z.push_back(IsleTileN(k, 512, Ar[size_t(k)].sizeM, kIsleShadowCellM * 4, 16));
+    }
+    const IslePack K = PackIsles(Z, 16); const int W = K.w, R = K.h;
+    for (auto& q : t) { q.n = W; q.v.assign(size_t(W) * (R + 1), float4(0, 0, 0, 0)); }
+    for (int k = 0; k < C; k++) {
+      const azrw::IsleHeights& h = Hs[size_t(k)]; const AtlasTile T = K.t[size_t(k)];
       for (int o = 0; o < 2; o++) {
         M[o].emplace_back(); azrw::BuildIsleShadow(h, Ar[size_t(k)], T.n, az + o * .3, el + o * .1, M[o].back());
         for (int i = 0; i < T.n * T.n; i++) t[o].v[size_t(T.y + i / T.n) * W + T.x + i % T.n] = float4(M[o].back().px[i * 2] / 65535.f, M[o].back().px[i * 2 + 1] / 65535.f, 0, 0);
-        t[o].v[size_t(R) * W + k * 2] = float4(float((Ar[k].cx + 65536) / 2 / 65535), float((Ar[k].cy + 65536) / 2 / 65535), 0, 0); t[o].v[size_t(R) * W + k * 2 + 1] = float4(float(Ar[k].sizeM / 2 / 65535), 0, 0, 0);
+        t[o].v[size_t(R) * W + k * 3] = float4(float((Ar[k].cx + 65536) / 2 / 65535), float((Ar[k].cy + 65536) / 2 / 65535), 0, 0); t[o].v[size_t(R) * W + k * 3 + 1] = float4(float(Ar[k].sizeM / 2 / 65535), T.n / 65535.f, 0, 0); t[o].v[size_t(R) * W + k * 3 + 2] = float4(T.x / 65535.f, T.y / 65535.f, 0, 0);
       }
     }
     auto Ax = [](const azrw::IsleShadowMap& m) { return float4(float(m.ux), float(m.uy), float(m.tanDark), float(m.tanLit)); }; double e = 0; int off = 0, dark = 0;
