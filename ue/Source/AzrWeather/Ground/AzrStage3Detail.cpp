@@ -117,10 +117,17 @@ void AAzrStage3Detail::SetConference(double K, double Scorch, double Lost, bool 
 
 void AAzrStage3Detail::SetLovers(double K, double Scorch, bool bGone)
 {
-	if (!Data || !Lovers) return;
+	if (!Data || !Lovers) return; LoversK = bGone ? 1 : K;
 	// Port03.ts：以橋的中點為支點往一側翻倒、掉進水裡，桅杆跟著倒；燈一開始倒就熄
 	Lovers->SetVisibility(!bGone); Lovers->SetWorldLocationAndRotation(Data->LoversCm - FVector(0, 0, (Data->LoversCm.Z + 300) * K), FQuat(Data->LoversAxis.GetSafeNormal(), .5 * K));
 	if (LoversMat) LoversMat->SetVectorParameterValue(TEXT("Dmg"), FLinearColor(float(FMath::Max(Scorch, K)), 1, float(1 - FMath::Min(1.0, K * 3)), 0));
+}
+
+double AAzrStage3Detail::LoversTopM(double NorthM, double UpM, double EastM) const
+{
+	double Top = 0; if (!Data || LoversK > .35 || FMath::Abs(NorthM - Data->LoversCm.X * .01) > 170 || FMath::Abs(EastM - Data->LoversCm.Y * .01) > 60) return 0;      // 照 Port03.ts top()：倒過三成五就不擋
+	for (int32 I = 0; I < Data->LoversBoxes.Num(); I++) { const FVector4& B = Data->LoversBoxes[I]; if (FMath::Abs(NorthM - B.X) < B.Z && FMath::Abs(EastM - B.Y) < B.Z && Data->LoversBottom.IsValidIndex(I) && UpM >= Data->LoversBottom[I]) Top = FMath::Max(Top, B.W); }
+	return Top;
 }
 
 void AAzrStage3Detail::StartCollapse(const azrw::fx::Foot& Foot, const FVector& PosM, double Size, bool bBlast)

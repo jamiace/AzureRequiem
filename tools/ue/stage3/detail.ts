@@ -63,6 +63,20 @@ function conference() {
   return { x: M3_CENTER.x, y: gy, z: M3_CENTER.z, mats, fires: v.fires.map((f: any) => ({ p: [f.p.x, f.p.y * BLD_HK, f.p.z], at: f.at, size: f.size })) };
 }
 
+/** 撞得到的外形：2 m 一格，每一格裡三角形佔的高度（中間空 3 m 以上就分開，底下可以穿過）→ [x, z, 半寬, 頂, 底] */
+function columns(g: THREE.BufferGeometry, W: THREE.Matrix4) {
+  const C = 2, H = new Map<string, number[][]>(), P = g.getAttribute('position'), ix = g.index, n = ix ? ix.count : P.count, v = [0, 1, 2].map(() => new THREE.Vector3());
+  for (let t = 0; t < n; t += 3) {
+    v.forEach((q, k) => q.fromBufferAttribute(P, ix ? ix.getX(t + k) : t + k).applyMatrix4(W));
+    const m = Math.max(1, Math.ceil(Math.max(v[0].distanceTo(v[1]), v[0].distanceTo(v[2]), v[1].distanceTo(v[2])) / 0.8));
+    for (let a = 0; a <= m; a++) for (let b = 0; b <= m - a; b++) {
+      const u = a / m, w = b / m, x = v[0].x + (v[1].x - v[0].x) * u + (v[2].x - v[0].x) * w, y = v[0].y + (v[1].y - v[0].y) * u + (v[2].y - v[0].y) * w, z = v[0].z + (v[1].z - v[0].z) * u + (v[2].z - v[0].z) * w;
+      const key = Math.floor(x / C) + ',' + Math.floor(z / C), L = H.get(key) || []; if (!L.length) H.set(key, L); const o = L.find((e) => y > e[0] - 3 && y < e[1] + 3); if (o) { o[0] = Math.min(o[0], y); o[1] = Math.max(o[1], y); } else L.push([y, y]);
+    }
+  }
+  return [...H].flatMap(([k, L]) => { const [i, j] = k.split(',').map(Number); return L.map((e) => [(i + 0.5) * C, (j + 0.5) * C, C / 2, +e[1].toFixed(2), +e[0].toFixed(2)]); });
+}
+
 function port() {
   const p = new Port03(() => undefined); let lovers: any, wharf: any, light: any;
   eachMesh(p.group, (m, W) => {
@@ -70,7 +84,7 @@ function port() {
     if (m.name === 'loversBridge') {
       const R = (DESTRUCT.regions as any[]).find((r) => r.name === 'lovers'), y = R.top - 60, M = new Mesh(R.cx, R.cz), c = g.getAttribute('color');
       put(M, m, W, y, -1, () => [0, 0, 0, 0], (i) => [c.getX(i), c.getY(i), c.getZ(i), 1]); save('Lovers', 'Lovers', M, y);
-      const S = [136, -984.5], N = [187.5, -1289], L = Math.hypot(N[0] - S[0], N[1] - S[1]); lovers = { x: R.cx, y, z: R.cz, r: R.r, ax: [(N[0] - S[0]) / L, 0, (N[1] - S[1]) / L] };
+      const S = [136, -984.5], N = [187.5, -1289], L = Math.hypot(N[0] - S[0], N[1] - S[1]); lovers = { x: R.cx, y, z: R.cz, r: R.r, ax: [(N[0] - S[0]) / L, 0, (N[1] - S[1]) / L], boxes: columns(g, W) };
     }
     if (m.name === 'wharfLight') wharf = [(b.min.x + b.max.x) / 2, b.max.y - 2.9, (b.min.z + b.max.z) / 2];      // 燈室中心
     if (!m.name && b.max.y - b.min.y > 18 && b.max.y - b.min.y < 21 && b.max.x - b.min.x < 8) light = [(b.min.x + b.max.x) / 2, b.max.y - 3.5, (b.min.z + b.max.z) / 2];

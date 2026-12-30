@@ -111,7 +111,7 @@ for i in d["items"]:
 c, l = d["conference"], d["lovers"]
 for k, v in (("conference", conf_m), ("lovers", lov), ("pole", mesh("Lamp_Pole", M["Pole"])), ("glow", mesh("Lamp_Glow", M["Glow"], False)), ("chunk", mesh("Chunk", M["Chunk"], False)), ("conference_cm", ue(c["x"], c["y"], c["z"])),
              ("fires", [U.Vector4(-q["p"][2], q["p"][0], q["p"][1], q["at"]) for q in c["fires"]]), ("fire_size", [q["size"] for q in c["fires"]]),
-             ("lovers_cm", ue(l["x"], l["y"], l["z"])), ("lovers_axis", U.Vector(-l["ax"][2], l["ax"][0], 0.0)), ("params", mpc)):
+             ("lovers_cm", ue(l["x"], l["y"], l["z"])), ("lovers_boxes", [U.Vector4(-b[1], b[0], b[2], b[3]) for b in l["boxes"]]), ("lovers_bottom", [b[4] for b in l["boxes"]]), ("lovers_axis", U.Vector(-l["ax"][2], l["ax"][0], 0.0)), ("params", mpc)):
     A.set_editor_property(k, v)
 EAL.save_loaded_asset(A, False)
 dst = U.Paths.convert_relative_path_to_full(U.Paths.project_content_dir()) + "AzrWeather/Stage3"; os.makedirs(dst, exist_ok=True); shutil.copy(SRC + "/stage3_lamps.bin", dst)

@@ -33,6 +33,9 @@ public:
 	/** 情人橋的中點、橋的方向（倒的時候繞著它翻） */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") FVector LoversCm = FVector::ZeroVector;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") FVector LoversAxis = FVector::ForwardVector;
+	/** 情人橋撞得到的方塊（橋面、桅杆；公尺）：北、東、半寬、頂；另一列是底，從底下可以穿過 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TArray<FVector4> LoversBoxes;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TArray<float> LoversBottom;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Azr") TObjectPtr<UMaterialParameterCollection> Params;
 };
 
@@ -55,6 +58,8 @@ public:
 	/** 那一棟、那一段開始倒的那一下：碎片和煙塵。AtM＝爆點；大小照網頁版自己算。bBlast＝連爆炸和 14 秒灰煙一起放（任務那邊沒有放的時候才要）。核爆不要叫 */
 	void FallBuilding(int32 Building, const FVector& AtM, bool bBlast = false);
 	void FallNamed(const FString& Name, const FVector& AtM, bool bBlast = false);
+	/** 情人橋：UpM 這個高度會撞到的頂（公尺海拔；沒有、已經倒了回傳 0；橋下、鋼索之間穿得過） */
+	double LoversTopM(double NorthM, double UpM, double EastM) const;
 	virtual void Tick(float DeltaSeconds) override;
 private:
 	void DrawChunks();
@@ -72,7 +77,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Chunk;
 	UPROPERTY(Transient) TObjectPtr<class AAzrBoom> OwnBoom;      // 只有測試錄影用
 	azrw::fx::Collapse Fall;
-	double ConfK = 0, ConfDmg = 0; bool bConfGone = false;
+	double LoversK = 0, ConfK = 0, ConfDmg = 0; bool bConfGone = false;
 	friend struct FAzrS3BreakTest;
 	/** 測試用（azr.S3Fall）：假裝被打垮，自己跑 2.5 秒的倒塌進度 */
 	struct FTest { FString What; double T = 0; int32 Building = -1; }; TArray<FTest> Tests;
