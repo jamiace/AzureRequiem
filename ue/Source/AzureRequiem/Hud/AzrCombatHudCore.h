@@ -39,6 +39,9 @@ public:
   void Story(HudList& out, sim::Sim& sim, sim::Radio* radio, const HudView& view, double emp);
   /** 演出中的畫面：上下黑邊、字幕、隊徽和隊名。別的都不畫 */
   void Cine(HudList& out, sim::Sim& sim, sim::Radio* radio, const HudView& view, double emp, double dt);
+  // ---- AzrStage2Hud.cpp
+  /** 第二關：ANZU 的距離、耐久、分析圈、震盪束倒數、被打中後的黑屏和恢復。接在 Story 後面 */
+  void Stage2(HudList& out, sim::Sim& sim, const HudView& view, double dt);
   void Objective(const std::string& en, const std::string& zh, double now);
 private:
   double clock = 0, bandT = 0, toastT = 0, nextAt = -9; std::string band, toast; bool bandOk = false; sim::Aircraft* next = nullptr;
@@ -57,6 +60,13 @@ private:
   void Radar(hud::Painter& p, sim::Sim& sim, sim::Aircraft& pl, const AircraftState& now);
   void Status(hud::Painter& p, sim::Sim& sim, sim::Aircraft& pl);
   void End(hud::Painter& p, sim::Sim& sim);
+  // ---- AzrStage2Hud.cpp
+  double flickT = 0, flick = 0;
+  struct RadarView { double x0, y0, S, sc; std::function<std::pair<double, double>(double, double)> at; };
+  void Ghosts(hud::Painter& p, sim::Sim& sim);
+  void Radar2(hud::Painter& c, sim::Sim& sim, const RadarView& r, double rx, double rz, double fx, double fz);
+  /** 干擾中、或是 ANZU 自己：照第二關的畫法。傳回真的＝畫完了，一般的箭頭不用再畫 */
+  bool Contact2(hud::Painter& c, sim::Sim& sim, sim::Aircraft& ac, const RadarView& r, double rx, double rz, double fx, double fz, bool& offEdge);
 };
 
 } // namespace azr
