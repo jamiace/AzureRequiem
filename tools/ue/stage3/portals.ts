@@ -62,6 +62,8 @@ export function clipTube(bi: number, len: number, lc: number[][], whole: boolean
 }
 /** 顏色編號（材質 M_S3Tunnel 的零件 50）：0 白漆、1 黃漆、2 鍍鋅鋼、3 白色混凝土、4 混凝土、5 牌子背面、6 淺色鋼管、7 紅漆、8 擋土牆、9 路燈燈頭；零件 51＝牌子的圖（UV0） */
 export const PAINT = 50, SIGN = 51;
+/** 洞口外引道的燈桿（buildPortals 跑完才有）：燈頭中心 x y z、桿腳 x y z（網頁座標，公尺）。光暈由路燈那邊（detail.ts）加 */
+export const LAMP_HEADS: number[][] = [];
 const GIRDER = 3.8;
 /** deck：洞口外的路面放進高架那一種網格，標線、路燈和外面的高架同一套（零件 0，寬 25 m） */
 export function buildPortals(at: (x: number, z: number) => Mesh | null, solid: Solid, deck: (x: number, z: number) => Mesh | null) {
@@ -135,7 +137,7 @@ export function buildPortals(at: (x: number, z: number) => Mesh | null, solid: S
     for (const sg of [1, -1]) for (let s = -Math.ceil(F / 64) - 1; s <= F / 64 + 1; s++) {
       const d = (s * 64 + (sg * sgn > 0 ? 32 : 0)) * (p.e ? -1 : 1); if (d < 4 || d > F - 6) continue; const e = sg > 0 ? right(d) + 1.3 : left(d) - 1.3, y = 17.9;      // 立在護欄外側
      
-      box(d - 0.18, d + 0.18, e - 0.18, e + 0.18, -1.4, y, 5, PAINT, true); box(d - 0.08, d + 0.08, Math.min(e, e - sg * 2.8), Math.max(e, e - sg * 2.8), y - 0.1, y + 0.06, 5); box(d - 0.35, d + 0.35, e - sg * 2.7 - 0.65, e - sg * 2.7 + 0.65, y - 0.12, y + 0.12, 9);
+      box(d - 0.18, d + 0.18, e - 0.18, e + 0.18, -1.4, y, 5, PAINT, true); box(d - 0.08, d + 0.08, Math.min(e, e - sg * 2.8), Math.max(e, e - sg * 2.8), y - 0.1, y + 0.06, 5); box(d - 0.35, d + 0.35, e - sg * 2.7 - 0.65, e - sg * 2.7 + 0.65, y - 0.12, y + 0.12, 9); LAMP_HEADS.push([...W(d, e - sg * 2.7, y), ...W(d, e, -1.4)]);
     }
     // ---- 北側右邊半坡上的擋土牆（北側照片）：牆面、牆頂壓邊
     if (p.north && p.bi === 0) for (let v = -236; v < -4; v += 4) {
