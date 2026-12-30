@@ -430,7 +430,9 @@ int32 AAzrIslandActor::SaveRockTiles(const FString& Folder)
 		UPackage* Pkg = CreatePackage(*Path); Pkg->FullyLoad();
 		UStaticMesh* SM = NewObject<UStaticMesh>(Pkg, *Name, RF_Public | RF_Standalone);
 		SM->GetStaticMaterials().Add(FStaticMaterial(Mat ? Mat : UMaterial::GetDefaultMaterial(MD_Surface)));
-		FMeshNaniteSettings NS = SM->GetNaniteSettings(); NS.bEnabled = FPlatformMisc::GetEnvironmentVariable(TEXT("AZR_ROCK_PLAIN")).IsEmpty() /* 雲端沒有 Nanite：存成一般網格，只給雲端拍圖，不可拿回去打包 */; NS.FallbackPercentTriangles = 0.01f; SM->SetNaniteSettings(NS);
+		FMeshNaniteSettings NS = SM->GetNaniteSettings(); NS.bEnabled = true; NS.FallbackPercentTriangles = 0.01f;
+		// 雲端沒有 Nanite，畫的是替代網格：AZR_ROCK_FB＝留幾成三角形（例如 0.1）。只給雲端拍圖，不可拿去打包
+		if (const float Fb = FCString::Atof(*FPlatformMisc::GetEnvironmentVariable(TEXT("AZR_ROCK_FB"))); Fb > 0) { NS.FallbackTarget = ENaniteFallbackTarget::PercentTriangles; NS.FallbackPercentTriangles = Fb; NS.FallbackRelativeError = 0; } SM->SetNaniteSettings(NS);
 		SM->AddSourceModel(); FMeshBuildSettings& B = SM->GetSourceModel(0).BuildSettings; B.bRecomputeNormals = false; B.bRecomputeTangents = false; B.bGenerateLightmapUVs = false;
 		UStaticMesh::FBuildMeshDescriptionsParams BP; BP.bBuildSimpleCollision = false; BP.bMarkPackageDirty = false; BP.bFastBuild = false; BP.bCommitMeshDescription = true;
 		SM->BuildFromMeshDescriptions({&MD}, BP);
@@ -690,7 +692,7 @@ void AAzrIslandActor::PlantGroves()
 	int32 Total = 0;
 	if (bPaint)
 	{
-		const double T0 = FPlatformTime::Seconds(); std::vector<uint8_t> Cover; const int32 M = AzrCanopyMaps(Cells4, N, Cover);
+		const double T0 = FPlatformTime::Seconds(); std::vector<uint8_t> Cover; const int32 M = AzrCanopyMaps(Cells4, N, Cover, Lead.IsValid() ? FMath::Clamp(FMath::DivideAndRoundUp(N * 1293, 64000) * 64, 256, 2048) : 2048);      // 別的島：一格和主島一樣約 16 m，看起來才一樣，也省約 70 MB
 		CanopyCells = MakeTexture(TEXT("AzrCanopyCells"), Cells4, N, false); CanopyCover = MakeTexture(TEXT("AzrCanopyCover"), Cover, M, true);
 		if (!CanopyCells || !CanopyCover) { UE_LOG(LogAzrIsland, Error, TEXT("建不出樹冠分布圖：島上不種樹")); return; }
 		CanopyGrid = FLinearColor(float(C0.X - IslandHalfM), float(C0.Y - IslandHalfM), float(Step), float(N)); bPainted = true;
@@ -824,7 +826,7 @@ static FAutoConsoleCommandWithWorld GAzrIslandCheck(TEXT("azr.IslandCheck"), TEX
 	if (!A) { UE_LOG(LogAzrIsland, Error, TEXT("[島核對] 沒有島")); return; }
 	for (const AAzrIslandActor* M : A->AllIsles())
 	{
-		TInlineComponentArray<UStaticMeshComponent*> Cs(M); TArray<float> D; double TopSee = 0, TopRead = 0; FBox B(ForceInit);
+		TInlineComponentArray<UStaticMeshComponent*> Cs(M); TArray<float> D; double TopSee = 0, TopRead = 0; FBox B(ForceInit); int32 Under = 0;      // Under＝埋在別座島底下、看不到的點
 		for (const UStaticMeshComponent* C : Cs)
 		{
 			const UStaticMesh* S = C->GetStaticMesh();
@@ -835,12 +837,13 @@ static FAutoConsoleCommandWithWorld GAzrIslandCheck(TEXT("azr.IslandCheck"), TEX
 				const FVector V = T.TransformPosition(FVector(P.VertexPosition(I))) / 100.0;
 				if (V.Z < 2) continue;
 				const double H = A->LandHeightM(V.X, V.Y);
+				if (H > M->OwnHeightM(V.X, V.Y) + .01) { Under++; continue; }
 				D.Add(float(FMath::Abs(H - V.Z))); TopSee = FMath::Max(TopSee, V.Z); TopRead = FMath::Max(TopRead, H); B += V;
 			}
 		}
 		if (D.Num() == 0) { UE_LOG(LogAzrIsland, Error, TEXT("[島核對] %s：沒有岩面頂點"), *M->GetName()); continue; }
 		D.Sort();
-		UE_LOG(LogAzrIsland, Log, TEXT("[島核對] 中心 北 %.0f 東 %.0f：%d 點，差 中位 %.2f、九成 %.2f、99%% %.2f、最大 %.1f m；最高 看到 %.1f、讀到 %.1f m"), B.GetCenter().X, B.GetCenter().Y, D.Num(), D[D.Num() / 2], D[D.Num() * 9 / 10], D[int64(D.Num()) * 99 / 100], D.Last(), TopSee, TopRead);
+		UE_LOG(LogAzrIsland, Log, TEXT("[島核對] 中心 北 %.0f 東 %.0f：%d 點（另有 %d 點埋在別座島裡），差 中位 %.2f、九成 %.2f、99%% %.2f、最大 %.1f m；最高 看到 %.1f、讀到 %.1f m"), B.GetCenter().X, B.GetCenter().Y, D.Num(), Under, D[D.Num() / 2], D[D.Num() * 9 / 10], D[int64(D.Num()) * 99 / 100], D.Last(), TopSee, TopRead);
 	}
 }));
 // azr.IslandUse 1／2／0：飛行中直接換關的島（測試用；正式換關在讀取畫面後面叫 UseMap）
