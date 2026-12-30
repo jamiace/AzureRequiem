@@ -8,6 +8,8 @@ import * as path from 'path';
 import { createRequire } from 'module';
 import { Mesh } from './out';
 import { RANGE } from './range';
+import { levelT64 } from './t64_level';
+import { d03Struct } from '../../../src/world/d03Geo';
 import { DESTRUCT } from '../../../src/world/destruct';
 import { groundHeight } from '../../../src/world/terrain';
 import { Viaducts } from '../../../src/render/Viaducts';
@@ -162,6 +164,7 @@ function parts() {
   g0.computeVertexNormals(); const K = new Mesh(0, 0); put(K, new THREE.Mesh(g0), I, 0, -1, () => [0, 0, 0, 0], () => [1, 1, 1, 0]); save('Chunk', 'Chunk', K, 0);
 }
 
+console.log(levelT64(d03Struct().lines));      // 台64 的高度和 export.ts 同一套，路燈才站在路面上
 const ground = buildGround(); for (const g of ground) g.geometry.dispose();
 const conf = conference(), pt = port(); lamps(); parts();
 fs.writeFileSync(path.join(OUT, 'detail.json'), JSON.stringify({ conference: conf, ...pt, items }, null, 1));
