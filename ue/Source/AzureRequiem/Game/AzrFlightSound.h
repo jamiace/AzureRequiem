@@ -28,7 +28,7 @@ public:
 	void Click() { Now.clicks++; }
 	void Cut() { Now.cuts++; }
 	/** 戰鬥音效：發生的那一刻叫（FAzrCombat），距離、左右照鏡頭；Loops 每格把機砲、鎖定、警報、別架飛機的狀態放進來 */
-	void Play(azrsnd::Play What, double DistM = 0, double Pan = 0, double K = 1) { Cues.push_back({What, DistM, Pan, K}); }
+	void Play(azrsnd::Play What, double DistM = 0, double Pan = 0, double K = 1, double Sec = 3.5, bool bFade = false) { Cues.push_back({What, DistM, Pan, K, Sec, bFade}); }
 	azrsnd::State& Loops() { return Now; }
 	/** 換到第幾號配樂（0＝停），編號同網頁版 Music.ts；Fade 0＝照規則的淡換秒數；Level＝這一首的音量倍率 */
 	void Music(int Cue, double Fade = 0, double Level = 1);
@@ -36,6 +36,9 @@ public:
 	void Duck(bool b) { Song.duck = b; }
 	/** 第三關 Hastur 的聲音干擾：Level＝全部（含配樂、無線電）的音量 0～1；Muffle＝音效變悶幾成。只在飛行中有效，暫停時正常 */
 	void Deafen(double Level, double Muffle) { DeafLevel = Level; DampLevel = Muffle; }
+	/** 墜機演出：配樂開到最大；HoldMusic：這首播完就停，不再循環（網頁版 fullTarget、holdLoop） */
+	void FullMusic(bool b) { Song.full = b; }
+	void HoldMusic() { Song.hold++; }
 	/** 無線電的人聲（FAzrRadioVoice） */
 	void Say(const azrsnd::VoiceWant& W) { Talk = W; }
 	void PauseMusic(bool b) { Song.paused = b; }

@@ -148,7 +148,7 @@ void AAzrOceanActor::RebuildOcean()
 	if (!Mat2) Mat2 = LoadObject<UMaterialInterface>(nullptr, DefaultOceanMaterialV2);
 	MaterialV2 = Mat2 ? UMaterialInstanceDynamic::Create(Mat2, this) : nullptr;
 	if (!MaterialV2) UE_LOG(LogAzrOcean, Warning, TEXT("找不到新海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；OceanV2 開著也只會用舊海面"), DefaultOceanMaterialV2);
-	SkyTabRT = nullptr; NoiseTab = nullptr; WaveRT.Reset(); bShoreBound = bIsleTab = false; ShoreRetry = 0; AppliedV2 = -1; SkyBound = -1; bSunVisOn = false;      // 新的材質還接著白圖（＝太陽沒被擋），下一格要重接，不然重建以後倒影不看雲（ROG 12-27 查到）
+	SkyTabRT = nullptr; NoiseTab = nullptr; WaveRT.Reset(); bShoreBound = bIsleTab = false; ShoreRetry = 0; BlastBox = FLinearColor(0, 0, 0, 0); AppliedV2 = -1; SkyBound = -1; bSunVisOn = false;      // 新的材質還接著白圖（＝太陽沒被擋），下一格要重接，不然重建以後倒影不看雲（ROG 12-27 查到）
 	for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Mat);
 	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：%s、%d 頂點、%d 三角形，分 %d 塊"), M.nx > 0 ? TEXT("格線拉直") : TEXT("外圈一圈圈減半"), NV, NT, Tiles.Num());
 }
@@ -334,19 +334,19 @@ void AAzrOceanActor::UpdateV2()
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcOff"), float(FMath::Clamp(CVarOceanOff.GetValueOnGameThread(), 0, 127)));
 	}
 	// 2. 參考島的岸邊距離場（島在自己的 BeginPlay 建；先後順序不一定，沒找到就每 30 格再找一次）
+	if (const AAzrIslandActor* Isle = bShoreBound ? AAzrIslandActor::Find(GetWorld()) : nullptr; Isle && Isle->GetSerial() != ShoreSerial) { bShoreBound = bIsleTab = false; ShoreRetry = 0; IsleDisc = FVector4(0, 0, 1e9, 1e9); }      // 換關：島重建過
 	if (MaterialV2 && !bShoreBound && (ShoreRetry++ % 30) == 0)
 	{
-		for (TActorIterator<AAzrIslandActor> It(GetWorld()); It; ++It)
+		if (const AAzrIslandActor* It = AAzrIslandActor::Find(GetWorld()))
 		{
 			if (UTexture2D* Tex = It->GetShoreTexture())
 			{
 				MaterialV2->SetTextureParameterValue(NShoreTex, Tex);
 				ShoreBox = It->GetShoreBoxCm(); IsleDisc = It->GetIsleDiscM();
-				bShoreBound = true;
+				bShoreBound = true; ShoreSerial = It->GetSerial();
 				bIsleTab = It->GetIsleTab() != nullptr;
 				if (bIsleTab) MaterialV2->SetTextureParameterValue(TEXT("OceanIsleTab"), It->GetIsleTab());
 				UE_LOG(LogAzrOcean, Log, TEXT("新海面：用 %s 的岸邊距離場"), *It->GetName());
-				break;
 			}
 		}
 		if (const AAzrStage3Actor* S3 = AAzrStage3Actor::Find(GetWorld()); !bShoreBound && S3 && S3->GetShoreTexture())      // 第三關：陸地不是一座島，沒有島的倒影表
@@ -357,7 +357,7 @@ void AAzrOceanActor::UpdateV2()
 		}
 	}
 	SetVector(NIsleDisc, FLinearColor(float(IsleDisc.X), float(IsleDisc.Y), float(IsleDisc.Z), float(IsleDisc.W)));
-	SetVector(NShoreBox, bShoreBound ? FLinearColor(float(ShoreBox.X), float(ShoreBox.Y), float(ShoreBox.Z), 1.f) : FLinearColor(0.f, 0.f, 0.f, 0.f));
+	SetVector(NShoreBox, bShoreBound ? FLinearColor(float(ShoreBox.X), float(ShoreBox.Y), float(ShoreBox.Z), float(ShoreBox.W)) : FLinearColor(0.f, 0.f, 0.f, 0.f));      // 第四個數＝拼了幾座島
 	if (!Want) return;
 	// 雲影：固定立體雲開著時，海面自己沿太陽方向穿過那片雲算影子（AzrSeaShadow.ush）；舊的雲讀引擎的雲影圖。上層雲只在 azr.TrueSun 開著時才有
 	const auto CVarOn = [](const TCHAR* Name) { const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name); return V && V->GetInt() > 0; };
@@ -371,7 +371,7 @@ void AAzrOceanActor::UpdateV2()
 		// 爆炸、飛彈尾焰、曳光彈照在海上（SeaLights.ts）：海的水沒有漫射，引擎的燈只照得出正下方一條，漫射那份自己算
 		static const FName NAt[2] = {TEXT("AzrOcPl0"), TEXT("AzrOcPl1")}, NRgb[2] = {TEXT("AzrOcPl0c"), TEXT("AzrOcPl1c")};
 		for (int32 I = 0; I < 2; I++) { FLinearColor At, Rgb; D->SeaLamp(CVarSeaLamps.GetValueOnGameThread() > 0 ? I : -1, At, Rgb); MaterialV2->SetVectorParameterValue(NAt[I], At); MaterialV2->SetVectorParameterValue(NRgb[I], FLinearColor(FMath::Pow(Rgb.R, 1.f / 3.f), FMath::Pow(Rgb.G, 1.f / 3.f), FMath::Pow(Rgb.B, 1.f / 3.f), Rgb.A)); }      // 開立方再傳：材質的參數到了著色器是半精度，超過 65,504 變無限大，整片海一起死白（ROG 12-29，爆後 1.95 秒以前）。一般爆炸的數字更大，一樣會超過。AzrV2_PointLight 裡乘回來
-		if (!bBlastShade) { UTexture2D* H = nullptr; FLinearColor Box; if (D->IsleHeightMap(H, Box)) { bBlastShade = true; MaterialV2->SetTextureParameterValue(TEXT("AzrIcH"), H); MaterialV2->SetVectorParameterValue(TEXT("AzrIcBox"), Box); } }      // 核爆的光照在海上時，山後面的海是暗的
+		{ UTexture2D* H = nullptr; FLinearColor Box; if (D->IsleHeightMap(H, Box) && Box != BlastBox) { BlastBox = Box; MaterialV2->SetTextureParameterValue(TEXT("AzrIcH"), H); MaterialV2->SetVectorParameterValue(TEXT("AzrIcBox"), Box); } }      // 核爆的光照在海上時，山後面的海是暗的
 		MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadowK"), Moon.A > 0.5f ? D->MoonCloudShadowK() : D->SunCloudShadowK());
 		D->ApplyCloudShadowMap(MaterialV2);
 		D->ApplyIsleShadow(MaterialV2, true);

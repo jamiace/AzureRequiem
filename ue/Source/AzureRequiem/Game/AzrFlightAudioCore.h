@@ -13,11 +13,11 @@ namespace azrsnd
 {
 enum Slot { Engine, Wind, Ab, AbKick, Boom, PullUp, Stall, Crash, Explosion, HitMissile, Click,
 	GunLoop, LockBeep, LockTone, Alarm1, Alarm2, Alarm3, Jet, TlsLoop, GunTail, GunBurst, Launch, ExplBig, ExplHit, Hit, Spark, Flare, Radio, Select, Select2, SelectSp, Empty, Deny, Defeat, PassMissile, TlsStart, TlsEnd, Cloak, FileCount,
-	Eml = FileCount, Ding, Static, SlotCount };      // 最後三種是程式算的，不在檔案裡
-inline constexpr const char* SlotName[SlotCount] = {"引擎", "風", "後燃器", "點火", "音爆", "拉起", "失速", "墜毀", "爆炸", "被飛彈打中", "點擊", "機砲", "鎖定中", "鎖定", "警報1", "警報2", "警報3", "別架飛機", "雷射", "機砲收尾", "遠處機砲", "發射", "大爆炸", "命中", "被機砲打中", "火花", "熱焰彈", "無線電", "換目標", "換兵裝", "換特殊", "沒彈", "不行", "失敗", "飛彈掠過", "雷射開", "雷射關", "匿蹤", "電磁砲", "成功", "干擾"};      // 測試記錄用
+	Eml = FileCount, Ding, Static, BeamBeep, SlotCount };      // 最後四種是程式算的，不在檔案裡
+inline constexpr const char* SlotName[SlotCount] = {"引擎", "風", "後燃器", "點火", "音爆", "拉起", "失速", "墜毀", "爆炸", "被飛彈打中", "點擊", "機砲", "鎖定中", "鎖定", "警報1", "警報2", "警報3", "別架飛機", "雷射", "機砲收尾", "遠處機砲", "發射", "大爆炸", "命中", "被機砲打中", "火花", "熱焰彈", "無線電", "換目標", "換兵裝", "換特殊", "沒彈", "不行", "失敗", "飛彈掠過", "雷射開", "雷射關", "匿蹤", "電磁砲", "成功", "干擾", "震盪束鎖定"};      // 測試記錄用
 /** 一聲戰鬥音效：網頁 Audio.ts play() 的名字。dist＝離鏡頭幾公尺（自己的填 0）、pan＝左右（−1～1）、k＝核爆多近、雜訊多大 */
-enum class Play : uint8_t { GunFar, Launch, Eml, TlsStart, TlsEnd, Explosion, ExplBig, Hit, HitMissile, Spark, Flare, Radio, Select, Select2, SelectSp, Empty, Deny, ExplHit, Crash, PassMissile, Boom, Victory, Defeat, Cloak, Nuke, NukeRumble, Static };
-struct Cue { Play what; double dist = 0, pan = 0, k = 1; };
+enum class Play : uint8_t { GunFar, Launch, Eml, TlsStart, TlsEnd, Explosion, ExplBig, Hit, HitMissile, Spark, Flare, Radio, Select, Select2, SelectSp, Empty, Deny, ExplHit, Crash, PassMissile, Boom, Victory, Defeat, Cloak, Nuke, NukeRumble, Static, BeamLock, BeamFire };
+struct Cue { Play what; double dist = 0, pan = 0, k = 1, sec = 3.5; bool fade = false; };      // sec、fade：無線電雜訊放幾秒、越來越弱
 struct Clip { int rate = 44100, ch = 1; std::vector<int16_t> d; int Frames() const { return ch > 0 ? int(d.size()) / ch : 0; } };
 struct Bank
 {
@@ -92,7 +92,7 @@ public:
 	/** 這一刻發生的事，照先後播（網頁 play()） */
 	void Queue(const std::vector<Cue>& q, const State& s) { for (const Cue& c : q) One(c, s); }
 private:
-	struct Voice { int slot; double gain, pos, rate, pan = 0; bool panned = false, low = false, swell = false; double b0 = 1, a1 = 0, a2 = 0, z[2][2] = {}; };
+	struct Voice { int slot; double gain, pos, rate, pan = 0; bool panned = false, low = false, swell = false; double len = 0; bool fade = false; double b0 = 1, a1 = 0, a2 = 0, z[2][2] = {}; };
 	static double Cl(double x, double a, double b) { return std::min(b, std::max(a, x)); }
 	void Shot(int slot, double g, double rate = 1) { if (!bank.c[slot].Frames()) return; v.push_back({slot, g, 0, rate}); shots[slot]++; }
 	double Rnd(double a, double b) { if (fixed) return (a + b) / 2; seed = seed * 1664525u + 1013904223u; return a + (b - a) * (seed >> 16) / 65535.0; }
@@ -142,7 +142,9 @@ private:
 			for (const auto& r : R) { Voice q{ExplBig, r[2] * c.k * x, 0, r[1]}; q.pos = -r[0] * r[1] * bank.c[ExplBig].rate; q.swell = q.low = true; const double w = 2 * 3.141592653589793 * 170 / SR, cs = std::cos(w), al = std::sin(w) / 1.4142, a0 = 1 + al; q.b0 = (1 - cs) / 2 / a0; q.a1 = -2 * cs / a0; q.a2 = (1 - al) / a0; v.push_back(q); }
 			break;
 		}
-		case Play::Static: Sample(Static, c.k * .55, 1, 0, 0, 220); break;
+		case Play::Static: Sample(Static, c.k * .55, 1, 0, 0, 220); if (!v.empty() && v.back().slot == Static) { v.back().len = c.sec * SR; v.back().fade = c.fade; } break;
+		case Play::BeamLock: Sample(BeamBeep, .09, 1, 0, 0, 220); break;      // lockTone()
+		case Play::BeamFire: { const double q = Cl(p, -.6, .6); Sample(Eml, x, .62, 0, q, 480); Sample(ExplBig, 1.2 * x, .4, 0, q, 520); Sample(Boom, .8 * s.flight, .7, 0, q, 1200); Sample(ExplBig, .8 * x, .28, 0, q, 520); break; }      // playShockwave()
 		}
 	}
 	/** 網頁用程式算的三種：電磁砲 emlBuffer()、任務成功 dingBuffer()、核爆干擾 radioStatic(3.5) */
@@ -164,10 +166,11 @@ private:
 		}
 		{ const int n = sr * 2; std::vector<double> L(n); for (int i = 0; i < n; i++) { const double x = double(i) / sr; L[i] = (std::sin(2 * 3.141592653589793 * 740.0 * x) * std::exp(-x / 0.55) + 0.22 * std::sin(2 * 3.141592653589793 * 740.0 * 2 * x) * std::exp(-x / 0.25) + 0.08 * std::sin(2 * 3.141592653589793 * 740.0 * 2.76 * x) * std::exp(-x / 0.12) + 0.12 * std::sin(2 * 3.141592653589793 * 740.0 * 0.5 * x) * std::exp(-x / 0.4)) * std::min(1.0, x / .006) * 0.6; } Put(bank.c[Ding], L, L); }
 		{
-			const int n = int(sr * 3.5); std::vector<double> L(n); double lp = 0, cr = 0, x1 = 0, x2 = 0, y1 = 0, y2 = 0; const double w0 = Pi2 * 1800 / sr, al = std::sin(w0) / 1.4, a0 = 1 + al, cs = std::cos(w0);
+			const int n = int(sr * 6); std::vector<double> L(n); double lp = 0, cr = 0, x1 = 0, x2 = 0, y1 = 0, y2 = 0; const double w0 = Pi2 * 1800 / sr, al = std::sin(w0) / 1.4, a0 = 1 + al, cs = std::cos(w0);
 			for (int i = 0; i < n; i++) { const double w = W(); lp += .35 * (w - lp); if ((W() + 1) / 2 < .0009) cr = 1; cr *= .995; const double x = double(i) / sr, in = (lp * .5 * (.55 + .45 * std::sin(x * 7.3) * std::sin(x * 2.1 + 1)) + w * cr * .9) * .6, y = (al * in - al * x2 + 2 * cs * y1 - (1 - al) * y2) / a0; x2 = x1; x1 = in; y2 = y1; y1 = y; L[i] = y; }
 			Put(bank.c[Static], L, L);
 		}
+		{ const int n = int(sr * .3); std::vector<double> L(n); for (const double at : {0.0, .16}) for (int i = 0; i < int(sr * .14); i++) { const double x = double(i) / sr, g = x < .012 ? x / .012 : std::pow(.0008 / .09, std::min(1.0, (x - .012) / .108)); if (const int o = i + int(sr * at); o < n) L[o] += std::sin(Pi2 * 1850 * x) * g; } Put(bank.c[BeamBeep], L, L); }      // 1,850 Hz 短促兩聲
 	}
 	/** 戰鬥的循環：機砲、鎖定、警報、別架飛機、雷射（網頁 update()） */
 	void Fight(const State& s, double dt)
@@ -234,6 +237,7 @@ private:
 				double a = At(c, q.pos, 0, false), b = At(c, q.pos, 1, false); q.pos += q.rate * c.rate / SR;
 				if (q.low) for (int k = 0; k < 2; k++) { double& y = k ? b : a; const double in = y, o = q.b0 * in + q.z[k][0]; q.z[k][0] = 2 * q.b0 * in - q.a1 * o + q.z[k][1]; q.z[k][1] = q.b0 * in - q.a2 * o; y = o; }
 				if (q.swell) { const double u = q.pos / c.Frames(), g = std::min(1.0, u / .06) * std::min(1.0, (1 - u) / .5); a *= g; b *= g; }
+				if (q.len > 0) { const double u = q.pos / q.len, g = u >= 1 ? 0 : q.fade ? std::pow(1 - u, 1.6) : 1; if (u >= 1) q.pos = c.Frames(); a *= g; b *= g; }
 				a *= q.gain; b *= q.gain; if (q.panned) Pan(a, b, q.pan, c.ch); x[0] += a; x[1] += b;
 			}
 			if (f % 32 == 0) Dampen(s.damp);

@@ -46,6 +46,10 @@ bool FAzrStage3World::Open(UWorld* World)
 
 void FAzrStage3World::Close()
 {
+#if AZR_S3_DETAIL
+	if (AAzrStage3Detail* V = Detail()) V->Destroy();
+#endif
+	if (AAzrStage3Actor* A = Map.Get()) A->Destroy();      // 別的關不能看到這座城市，也不佔顯示卡記憶體
 	if (!bTook) return; bTook = false; Map.Reset(); Region.Reset(); Center = Lovers = -1; TERRAIN_EXTRA() = TerrainExtra(); TERRAIN().height = [F = Was](double X, double Z) { return F(X, Z); }; DESTRUCT().clearCity(); structClear();
 }
 

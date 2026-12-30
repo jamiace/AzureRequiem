@@ -110,7 +110,7 @@ AAzrStage3Actor* AAzrStage3Actor::Open(UWorld* World)
 	if (AAzrStage3Actor* A = Find(World)) return A;
 	AAzrStage3Actor* A = World->SpawnActor<AAzrStage3Actor>();
 	if (!A || !A->Build()) { if (A) A->Destroy(); return nullptr; }
-	for (TActorIterator<AAzrIslandActor> It(World); It; ++It) It->Destroy();
+	if (AAzrIslandActor* Isle = AAzrIslandActor::Find(World)) Isle->UseMap(3);      // 島換成空的（第三關沒有島）；不拿掉，回第一、二關還要用
 	return A;
 }
 
