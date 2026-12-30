@@ -97,10 +97,24 @@ float AzrS3_LampSide(float Al, float Ac, float Sp, float H, float Fw)
 	const float q = 1.0 + Ac * Ac / (2.0 * H * H), b = Sp - abs(Al), x = 1.0 / (q + Al * Al / (H * H)), y = 1.0 / (q + b * b / (H * H));
 	return lerp(x * x + y * y, 1.5708 * H / (Sp * q * sqrt(q)), smoothstep(Sp * 0.4, Sp * 1.25, Fw));
 }
+/** 遠處（燈頭的小光點已經收掉的地方）在路上補一點一點的燈，夜裡從高空看才是一盞一盞，不是一條橘線 */
+float AzrS3_FarHead(float Al, float Ac, float Fa, float Fc, float Dist)
+{
+	const float2 p = float2(Al / max(Fa, 0.5), Ac / max(Fc, 0.5)); return saturate(1.3 - length(p)) * smoothstep(3200.0, 4300.0, Dist) * (1.0 - smoothstep(14.0, 26.0, Fa));
+}
+static const float2 AZR_S3_LM0 = float2(-16384.0, -12288.0);      // 光圖（street_lamps.py 的 light_map）起點；一格 5 公尺
+static const float2 AZR_S3_LMN = float2(560.0, 712.0);
+/** 路疊在一起的地方，地上的光照真的有的燈加起來；沒有這張圖的地方回 −1 */
+float AzrS3_LampMap(Texture2D Idx, Texture2DArray Map, SamplerState S, float2 XZ)
+{
+	const float2 g = (XZ - AZR_S3_LM0) / 5.0, t = floor(g / 16.0), Loc = g - t * 16.0; if (any(t < 0.0) || any(t >= AZR_S3_LMN)) return -1.0;
+	const float2 b = floor(Idx.Load(int3(int2(t), 0)).rg * 255.0 + 0.5); const float id = b.x + b.y * 256.0; if (id > 65534.5) return -1.0;
+	const float L = floor(id / 3136.0), q = id - L * 3136.0, sy = floor(q / 56.0); return Map.SampleLevel(S, float3((float2(q - sy * 56.0, sy) * 18.0 + 1.0 + Loc) / 1008.0, L), 0).r * 2.55;
+}
 float3 AzrS3_LampLit(float3 C, float Pool, float Lamp) { return AzrS3_ToneInv(C * float3(1.0, 0.6, 0.28) * Pool * 0.6 * AZR_S3_STREETK) * Lamp; }
 float AzrS3_Phase(float a, float b) { return b - floor(b - a + 0.5); }
 /** C＝地面的底色；Glow＝路燈照在路面上的光圈＋燈頭。柏油、路緣、標線、路燈照網頁版；標線的白用街道那個（0.56），網頁版 1.55 超過白紙的反射率 */
-float3 AzrS3_MainRoad(float3 C, float3 WCm, float Lamp, Texture2D Idx, Texture2D Far, SamplerState FarS, Texture2DArray Rd, SamplerState RdS, Texture2DArray Mk, SamplerState MkS, out float3 Glow)
+float3 AzrS3_MainRoad(float3 C, float3 WCm, float Lamp, Texture2D Idx, Texture2D Far, SamplerState FarS, Texture2DArray Rd, SamplerState RdS, Texture2DArray Mk, SamplerState MkS, float Dist, out float3 Glow)
 {
 	float2 xz = AzrS3_Web(WCm).xz, g = (xz - AZR_S3_ROAD0) / 8.0, jx = ddx(xz), jy = ddy(xz); Glow = 0.0;
 	float fp = sqrt(length(jx) * length(jy)), kF = smoothstep(10.0, 16.0, fp), rd = Far.Sample(FarS, g / float2(4536.0, 5288.0)).r, lin0 = 0.0; float4 md = 0.0; float hwMax = 0.0;
@@ -137,13 +151,13 @@ float3 AzrS3_MainRoad(float3 C, float3 WCm, float Lamp, Texture2D Idx, Texture2D
 	{
 		float mk = lin0 * (1.0 - smoothstep(0.0, 3.0, rd)) * max(step(13.9, hwMax), md.w), h2 = max(hw, hwMax), c2 = h2 >= 1.0 ? h2 - ao : -rd;
 		float al = (frac(md.y + 0.5) - 0.5) * 32.0, ac = c2 - 1.5, acO = h2 * 2.0 - c2 - 1.5;      // 同側 32 公尺一盞，兩側對著放：錯開的話 16 公尺就有一盞，又疊成一片
-		Glow = AzrS3_LampLit(Cr, AzrS3_LampSide(al, ac, 32.0, 10.0, dph) + AzrS3_LampSide(al, acO, 32.0, 10.0, dph), 1.0) * mk * Lamp;      // 照在柏油的顏色上：照草地的顏色算，路邊會冒出黃綠色的光。燈頭由燈桿那邊畫，不畫在地上
+		Glow = (AzrS3_LampLit(Cr, AzrS3_LampSide(al, ac, 32.0, 10.0, dph) + AzrS3_LampSide(al, acO, 32.0, 10.0, dph), 1.0) + float3(1.0, 0.86, 0.66) * 2.0 * max(AzrS3_FarHead(al, ac, dph, fc, Dist), AzrS3_FarHead(al, acO, dph, fc, Dist))) * mk * Lamp;      // 照在柏油的顏色上：照草地的顏色算，路邊會冒出黃綠色的光。燈頭由燈桿那邊畫，不畫在地上
 	}
 	return C;
 }
 
 /** 街道（UV0＝橫向、沿路；Info＝半寬、到路口的距離、單向） */
-float3 AzrS3_Road(float2 UV, float3 Info, float3 WCm, float Lamp, out float3 Glow)
+float3 AzrS3_Road(float2 UV, float3 Info, float3 WCm, float Lamp, Texture2D LIdx, Texture2DArray LMap, SamplerState LMapS, float Dist, out float3 Glow)
 {
 	float3 W = AzrS3_Web(WCm); float u = UV.x, v = UV.y, hw = Info.x, jd = Info.y;
 	float fwU = fwidth(u), fwV = fwidth(v), pxm = (fwidth(W.x) + fwidth(W.z)) * 0.6;
@@ -161,7 +175,9 @@ float3 AzrS3_Road(float2 UV, float3 Info, float3 WCm, float Lamp, out float3 Glo
 		// 位置照 OuterRoads.ts：半寬 13.9 公尺以上 48 公尺一盞、小路 36 公尺，兩側錯開
 		float big = step(13.9, hw), sp = lerp(36.0, 48.0, big), h = lerp(7.0, 10.6, big), sd = u >= 0.0 ? 1.0 : 0.0;
 		float al = (frac(v / sp - sd * 0.5 + 0.5) - 0.5) * sp, alO = (frac(v / sp + sd * 0.5) - 0.5) * sp;
-		Glow = AzrS3_LampLit(c, (AzrS3_LampSide(al, hw - abs(u) - 1.5, sp, h, fwV) + AzrS3_LampSide(alO, hw + abs(u) - 1.5, sp, h, fwV)) * lerp(0.7, 1.0, big), Lamp);
+		float ac = hw - abs(u) - 1.5, acO = hw + abs(u) - 1.5, pool = (AzrS3_LampSide(al, ac, sp, h, fwV) + AzrS3_LampSide(alO, acO, sp, h, fwV)) * lerp(0.7, 1.0, big), m = AzrS3_LampMap(LIdx, LMap, LMapS, W.xz);
+		if (m >= 0.0) pool = lerp(m, pool, smoothstep(sp * 0.4, sp * 1.25, fwV));      // 兩條路疊在一起：各畫各的光圈會像拼磚
+		Glow = AzrS3_LampLit(c, pool, Lamp) + float3(1.0, 0.86, 0.66) * 2.0 * big * Lamp * max(AzrS3_FarHead(al, ac, fwV, fwU, Dist), AzrS3_FarHead(alO, acO, fwV, fwU, Dist));
 	}
 	return c;
 }

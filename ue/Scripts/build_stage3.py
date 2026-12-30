@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 """第三關地圖：匯入航照、建材質、匯入網格，存成 /Game/AzrWeather/Stage3/DA_AzrStage3。先跑 tools/ue/stage3/export.ts、textures.mjs。
   環境變數：AZR_S3_MESH＝.s3m 和 manifest.json 的資料夾；AZR_S3_PHOTO＝航照 PNG；AZR_S3_ASSETS＝facades.png 等；
-           AZR_S3_STEP＝要做哪幾步（T 航照、R 主要道路和樹色、M 材質、G 網格、D 資料表，預設全部）；AZR_S3_PART＝k/n 只做第 k 份（分幾個程式跑，省記憶體）；AZR_S3_FALLBACK＝備用網格留幾成（雲端拍圖用 1，出貨用小的）"""
+           AZR_S3_STEP＝要做哪幾步（T 航照、R 主要道路和樹色、L 路疊在一起處的路燈光圖（street_lamps.py）、M 材質、G 網格、D 資料表，預設全部）；AZR_S3_PART＝k/n 只做第 k 份（分幾個程式跑，省記憶體）；AZR_S3_FALLBACK＝備用網格留幾成（雲端拍圖用 1，出貨用小的）"""
 import filecmp, json, os, shutil, struct, sys, zlib
 import unreal as U
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_weather_content as bw
 
 E = os.environ.get
-MESH, PHOTO, ASSETS, STEP = E("AZR_S3_MESH", ""), E("AZR_S3_PHOTO", ""), E("AZR_S3_ASSETS", ""), E("AZR_S3_STEP", "TRMGD")
+MESH, PHOTO, ASSETS, STEP = E("AZR_S3_MESH", ""), E("AZR_S3_PHOTO", ""), E("AZR_S3_ASSETS", ""), E("AZR_S3_STEP", "TRLMGD")
 PK, PN = [int(x) for x in E("AZR_S3_PART", "0/1").split("/")]
 FALL = float(E("AZR_S3_FALLBACK", "0.02"))
 ROOT = bw.ROOT + "/Stage3"
@@ -75,19 +75,28 @@ def flat_tex(name, path, comp, mips=False, srgb=False, dest="/City"):
     EAL.save_loaded_asset(x); return x
 
 
+def tex_array(name, comp, folder):
+    """<folder>/<name>_0.png、_1.png… 合成一個貼圖陣列 TA_<name>"""
+    src = []
+    while os.path.exists("%s/%s_%d.png" % (folder, name, len(src))):
+        x = flat_tex("T_%s_%d" % (name, len(src)), "%s/%s_%d.png" % (folder, name, len(src)), comp, dest="/City/Src")
+        if x is None: return
+        src.append(x)
+    a = bw.load_or_create(ROOT + "/City/TA_" + name, U.Texture2DArray, U.Texture2DArrayFactory())
+    for p, v in (("source_textures", src), ("srgb", False), ("compression_settings", comp), ("mip_gen_settings", U.TextureMipGenSettings.TMGS_NO_MIPMAPS), ("address_x", U.TextureAddress.TA_CLAMP), ("address_y", U.TextureAddress.TA_CLAMP), ("never_stream", True)): bw.setp(a, p, v)
+    EAL.save_loaded_asset(a); bw.log("%s：%d 層" % (name, len(src)))
+    if len(src) < 2: bw.fail("道路貼圖沒有讀到：" + name)
+
+
+def step_lampmap():
+    """兩條路疊在一起的地方，路燈照在地上的光（tools/ue/stage3/street_lamps.py 和燈位一起算出來）"""
+    D = E("AZR_S3_DETAIL", MESH); tex_array("S3_LampMap", U.TextureCompressionSettings.TC_ALPHA, D); flat_tex("T_S3_LampIdx", D + "/S3_LampIdx.png", U.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP)
+
+
 def step_roads():
     """畫在地面上的主要道路（tools/ue/stage3/roads.py）：距離、標線各一個貼圖陣列（數值不能壓縮），加索引和遠處的縮小版；樹的底色圖"""
     C = U.TextureCompressionSettings
-    for name, comp in (("S3_Road", C.TC_GRAYSCALE), ("S3_Mark", C.TC_VECTOR_DISPLACEMENTMAP)):
-        src = []
-        while os.path.exists("%s/%s_%d.png" % (MESH, name, len(src))):
-            x = flat_tex("T_%s_%d" % (name, len(src)), "%s/%s_%d.png" % (MESH, name, len(src)), comp, dest="/City/Src")
-            if x is None: return
-            src.append(x)
-        a = bw.load_or_create(ROOT + "/City/TA_" + name, U.Texture2DArray, U.Texture2DArrayFactory())
-        for p, v in (("source_textures", src), ("srgb", False), ("compression_settings", comp), ("mip_gen_settings", U.TextureMipGenSettings.TMGS_NO_MIPMAPS), ("address_x", U.TextureAddress.TA_CLAMP), ("address_y", U.TextureAddress.TA_CLAMP), ("never_stream", True)): bw.setp(a, p, v)
-        EAL.save_loaded_asset(a); bw.log("%s：%d 層" % (name, len(src)))
-        if len(src) < 2: bw.fail("道路貼圖沒有讀到：" + name)
+    tex_array("S3_Road", C.TC_GRAYSCALE, MESH); tex_array("S3_Mark", C.TC_VECTOR_DISPLACEMENTMAP, MESH)
     flat_tex("T_S3_RoadIdx", MESH + "/S3_RoadIdx.png", C.TC_VECTOR_DISPLACEMENTMAP); flat_tex("T_S3_RoadFar", MESH + "/S3_RoadFar.png", C.TC_ALPHA, True); flat_tex("T_S3_Port", MESH + "/S3_Port.png", C.TC_VECTOR_DISPLACEMENTMAP); flat_tex("T_S3_Containers", MESH + "/S3_Containers.png", C.TC_VECTOR_DISPLACEMENTMAP, True); flat_tex("T_S3_Signs", MESH + "/S3_Signs.png", C.TC_DEFAULT, True, True); flat_tex("T_S3_River", ASSETS + "/river_tint.png", C.TC_GRAYSCALE); flat_tex("T_S3_TreeColor", MESH + "/S3_TreeColor.png", C.TC_DEFAULT, True, True)
 
 
@@ -118,6 +127,10 @@ def finish(g, base, rough=0.9, spec=0.2, glow=None, n=None, keep=None, screen=No
     g.prop(base, MP.MP_BASE_COLOR); g.prop(n, MP.MP_NORMAL); g.prop(nl, MP.MP_EMISSIVE_COLOR)
     for v, p in ((rough, MP.MP_ROUGHNESS), (spec, MP.MP_SPECULAR)):
         g.prop(g.custom("數值", "return %.3f;" % v, [], F1) if isinstance(v, float) else v, p)
+
+
+def DP(g):      # 這一點離鏡頭幾公尺
+    return ("Dp", g.custom("離鏡頭幾公尺", "return D * 0.01;", [("D", g.node(U.MaterialExpressionPixelDepth, -1900))], F1))
 
 
 def pick(g, c, name, t): return g.custom("取" + name, "return X;", [("X", (c, name))], t)
@@ -172,8 +185,8 @@ def step_materials():
     def ground(g):
         t = g.node(U.MaterialExpressionTextureSampleParameter2D, -1500); bw.setp(t, "parameter_name", "Photo"); bw.setp(t, "texture", white); bw.setp(t, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_COLOR); g.connect(uv(g, 0), "", t, ["UVs", "Coordinates", ""])
         tx = lambda n: g.texobj(EAL.load_asset(ROOT + "/City/" + n))
-        c = g.custom("地面", "float3 Gl; float3 C = AzrS3_Ground(P, float4(AzrS3_Lin(VC.rgb), VA), W); C = AzrS3_MainRoad(C, W, S3L.z, Idx, Far, FarSampler, Rd, RdSampler, Mk, MkSampler, Gl); C = AzrA3_PortGround(C, W, %s, Pt, PtSampler, S3L.z, Gl); Glow = Gl; return C;" % PORTBOX,
-                     [("P", (t, "RGB")), ("W", wp(g)), vc(g)[0], vc(g)[1], ("S3L", (lights(g, mpc3), "")), ("Idx", tx("T_S3_RoadIdx")), ("Far", tx("T_S3_RoadFar")), ("Rd", tx("TA_S3_Road")), ("Mk", tx("TA_S3_Mark")), ("Pt", tx("T_S3_Port"))], F3, include=[S3, A3], outputs=[("Glow", F3)])
+        c = g.custom("地面", "float3 Gl; float3 C = AzrS3_Ground(P, float4(AzrS3_Lin(VC.rgb), VA), W); C = AzrS3_MainRoad(C, W, S3L.z, Idx, Far, FarSampler, Rd, RdSampler, Mk, MkSampler, Dp, Gl); C = AzrA3_PortGround(C, W, %s, Pt, PtSampler, S3L.z, Gl); Glow = Gl; return C;" % PORTBOX,
+                     [("P", (t, "RGB")), ("W", wp(g)), vc(g)[0], vc(g)[1], ("S3L", (lights(g, mpc3), "")), ("Idx", tx("T_S3_RoadIdx")), ("Far", tx("T_S3_RoadFar")), ("Rd", tx("TA_S3_Road")), ("Mk", tx("TA_S3_Mark")), ("Pt", tx("T_S3_Port")), DP(g)], F3, include=[S3, A3], outputs=[("Glow", F3)])
         finish(g, c, spec=0.1, glow=pick(g, c, "Glow", F3))      # 逆光斜看時遠處的山不要發白
 
     # 建築、高架各兩份：完好的那份不讀狀態（和原本一樣快）；打壞的那一塊才換成 …Broken（燒黑、瓦礫色、熄燈、往下倒）
@@ -207,8 +220,9 @@ def step_materials():
         finish(g, c, 0.8, 0.25, pick(g, c, "Glow", F3))
 
     def road(g):
+        tx = lambda n: g.texobj(EAL.load_asset(ROOT + "/City/" + n))
         L = lights(g, mpc3)
-        c = g.custom("街道", "float3 Gl; float3 C = AzrS3_Road(A, float3(B, D.x), W, S3L.z, Gl); Glow = Gl; return C;", [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("W", wp(g)), ("S3L", (L, ""))], F3, include=S3, outputs=[("Glow", F3)])
+        c = g.custom("街道", "float3 Gl; float3 C = AzrS3_Road(A, float3(B, D.x), W, S3L.z, LI, LM, LMSampler, Dp, Gl); Glow = Gl; return C;", [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("W", wp(g)), ("S3L", (L, "")), ("LI", tx("T_S3_LampIdx")), ("LM", tx("TA_S3_LampMap")), DP(g)], F3, include=S3, outputs=[("Glow", F3)])
         finish(g, c, 0.85, 0.2, pick(g, c, "Glow", F3))
 
     def water(g):      # 河的上游段、埤塘：深濁綠（導演：河水深濁綠）
@@ -258,7 +272,7 @@ def step_data():
     bw.log("第三關資料表：%d 塊" % len(out))
 
 
-for c, fn in (("T", step_photos), ("R", step_roads), ("M", step_materials), ("G", step_meshes), ("D", step_data)):
+for c, fn in (("T", step_photos), ("R", step_roads), ("L", step_lampmap), ("M", step_materials), ("G", step_meshes), ("D", step_data)):
     if c in STEP: fn()
 F = getattr(bw, "FAILS", [])
 bw.log("第三關 %s（%d/%d）完成，失敗 %d 項：%s" % (STEP, PK, PN, len(F), F))
