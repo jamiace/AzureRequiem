@@ -1937,11 +1937,11 @@ float4 AzrP_GreyLid(float3 dir, float far, out float t)
 	const float under = (1.0 + GreyLidK.x) / (1.0 + GreyLidK.x * max(m, 0.30) / 0.68);
 	return float4(GreyLid.rgb * lerp(under, GreyLidK.y, smoothstep(AZRG_Z0 + 60.0, AZRG_Z1 - 20.0, z)), A);
 }
-// 雲海頂和灰雲之間（1,300～7,620 m）的空氣：遠的雲、天慢慢化進同一片灰，25 公里開始、160 公里全灰（網頁版穿出雲層以後的能見度）。照視線在這段高度裡走了多遠算
+// 雲海頂和灰雲之間（1,300～7,620 m）的空氣：遠的雲、天慢慢化進同一片灰，12 公里開始、90 公里全灰（25～160 公里時，灰雲的條紋一路亮到海平線、跟下面的灰切成一條直線）【提案】。照視線在這段高度裡走了多遠算
 float AzrP_GreyFog(float dz, float t)
 {
 	const float iz = 1.0 / (abs(dz) < 1e-6 ? 1e-6 : dz), a = (1300.0 - CamZ) * iz, b = (AZRG_Z0 - CamZ) * iz;
-	return smoothstep(25000.0, 160000.0, max(min(max(a, b), t) - max(min(a, b), 0.0), 0.0));
+	return smoothstep(12000.0, 90000.0, max(min(max(a, b), t) - max(min(a, b), 0.0), 0.0));
 }
 float AirThin;      // 太陽低時，鏡頭和近處的島、海之間的空氣收薄成幾成（azr.AirLow；1＝不收）
 void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
