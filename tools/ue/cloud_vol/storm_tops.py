@@ -21,13 +21,18 @@ if sys.argv[1] == "big":
         for _ in range(ROT): x, y = -y, x
         e = N / 2 - np.abs(r); t = np.clip(1 - np.minimum(e[:, None], e[None]) / 70, 0, 1); return [((y + OV) % N) * n / N - .5, ((x + OU) % N) * n / N - .5], (t * t * 500).astype("f4")      # 放大後四邊接不起來，靠邊 3 公里慢慢沉下去
     (g, pen), (g2, _) = grid(N), grid(N // 2); used = np.zeros((64, N // 2, N // 2), "f4")
-    r = (np.arange(N) + .5) / N * 87100; dv, du = np.meshgrid(r - .8 * 87100, r - .5 * 87100, indexing="ij"); wrap = lambda q: (q + 43550) % 87100 - 43550; E, H = -13700 - 30000, 1500 - 14000      # 主島露出雲海的山頂（東、北，公尺）：四周的雲壓低，山腳還是有起伏，不然放大的雲群把島整個蓋掉。第二關的島最高 804 m，本來就在雲底下，不受影響
-    q = np.hypot(wrap(du - (-.907044 * E + .421036 * H)), wrap(dv - (.421036 * E + .907044 * H))); ss = lambda t: 1 - np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1)); pen += (230 * ss((q - 700) / 1500) + 65 * ss((q - 2500) / 2000)).astype("f4")
+    r = (np.arange(N) + .5) / N * 87100; dv, du = np.meshgrid(r - .8 * 87100, r - .5 * 87100, indexing="ij"); wrap = lambda q: (q + 43550) % 87100 - 43550; P = [(-15200, 3000), (-13900, 2350), (-12500, 1950), (-11000, 1750)]      # 主島露出雲海的稜線（東、北，公尺；照高度圖 1,300 m 以上）：旁邊的雲壓低，整條稜線都露出來，不然放大的雲群把島蓋掉、或切成一截一截。第二關的島最高 804 m，本來就在雲底下，不受影響
+    P = [(-.907044 * (e - 30000) + .421036 * (n - 14000), .421036 * (e - 30000) + .907044 * (n - 14000)) for e, n in P]; q = np.full((N, N), 1e9)
+    for (a0, b0), (a1, b1) in zip(P, P[1:]): x, y, dx, dy = wrap(du - a0), wrap(dv - b0), a1 - a0, b1 - b0; t = np.clip((x * dx + y * dy) / (dx * dx + dy * dy), 0, 1); q = np.minimum(q, np.hypot(x - t * dx, y - t * dy))
+    ss = lambda t: 1 - np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1)); pen += (330 * ss((q - 1100) / 1650) + 62 * ss((q - 2800) / 1500)).astype("f4")
     def one(z):
         if Z[z] < 1150: return
         a = dec(S[z]); b = np.minimum(dec(nd.map_coordinates(S0[min(z + LOW, 63)].astype("f4"), g, order=1, mode="grid-wrap")) - pen, Z[z] - 1150); h = np.clip(.5 + (b - a) / 120, 0, 1)
         S[z] = np.clip(np.round((a + (b - a) * h + 60 * h * (1 - h) * min((Z[z] - 1150) / 150, 1) + 384) * 255 / 640), 0, 255); used[z] = h.reshape(N // 2, 2, N // 2, 2).mean((1, 3))
     with ThreadPoolExecutor(4) as p: list(p.map(one, range(64)))
+    # 暗谷正中央一根孤零零的小雲尖（東 −16,580、北 −800）壓平，不然像飛碟浮在坑裡（12-31 查證退件）
+    a0, b0 = -.907044 * (-16580 - 30000) + .421036 * (-800 - 14000), .421036 * (-16580 - 30000) + .907044 * (-800 - 14000); tip = ss((np.hypot(wrap(du - a0), wrap(dv - b0)) - 230) / 200)
+    for z in range(6, 14): c = np.minimum(np.asarray(S[z]).astype("f4"), np.clip((1258 - Z[z] + 384) / 640 * 255, 0, 255)); S[z] = np.round(S[z] + (c - S[z]) * tip)
     for z in range(32):
         w = min(max((700 + (z + .5) * 144 - 1170) / 90, 0), 1) * (used[2 * z] + used[2 * z + 1]) / 2
         if w.any(): d = nd.map_coordinates(D0[min(z + LOW // 2, 31)].astype("f4"), g2, order=1, mode="grid-wrap"); D[z] = np.round(D[z] + (np.maximum(d, 0) - D[z]) * w).astype("u1")

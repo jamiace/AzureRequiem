@@ -240,17 +240,17 @@ float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 	float up = AZRV_UP(m, pix);
 	float4 g = AZRV_N(q / 3700.0, 0.0); float rough = lerp(1.0, lerp(0.15, 1.15, smoothstep(0.40, 0.62, g.x)), up);
 	// 雷雨的雲海（導演 12-31 18:09「還是有明顯的重複綿球狀」）：平緩的雲面上，三百公尺一顆的小鼓包和一樣深的溝把它切成滿地同大小的圓球。照雲面是鼓的還是平的分（跟同高度、390 m 外三點的平均比；跟糊過的雲形比會判反，這層低雲 1,150 m 以下不連續，平的地方全被當成鼓的）：平緩處換成順著風拉長、兩倍多大的寬起伏，溝淺，而且一兩公里一區深淺不同；鼓起的邊緣和輪廓照舊【提案】
-	float2 calm = F2(1.0, 1.0);
+	float2 calm = F2(1.0, 1.0); float swell = 0.0;
 	if (AzrVolRedoneOn < 0.0)
 	{
 		const float3 cu = AzrVol_Uvw(m); const float eg = smoothstep(5.0, 45.0, s - ((AZRV_S(cu + F3(0.0045, 0.0, 0.0), 1.0) + AZRV_S(cu + F3(-0.00225, 0.0039, 0.0), 1.0) + AZRV_S(cu + F3(-0.00225, -0.0039, 0.0), 1.0)) * (640.0 / 3.0) - AZRV_OUT)), zn = smoothstep(0.42, 0.62, 0.5 * g.z + 0.5 * g.w), kp = max(eg, 0.3 * zn);
-		if (kp < 1.0) a = lerp(AZRV_N(F3(q.x / 3300.0 + 0.25 * g.y, q.y / 1350.0 + 0.35 * g.z, q.z / 1350.0 + 0.4), 0.0), a, kp);
-		calm = F2(lerp(0.2 + 0.5 * zn, 0.85, eg), lerp(0.35 + 0.45 * zn, 1.0, eg));
+		if (kp < 1.0) { const float4 lg = AZRV_N(F3(q.x / 3300.0 + 0.25 * g.y, q.y / 1350.0 + 0.35 * g.z, q.z / 1350.0 + 0.4), 0.0); a = F4(lerp(lg.x, a.x, kp), lerp(lg.y, a.y, kp), lerp(lg.z, a.z, kp), lerp(lg.w, a.w, kp)); swell = (1.0 - eg) * (1.0 - up) * (190.0 * (lg.y - 0.514) + 110.0 * (lg.z - 0.523)); }      // swell：遠處小鼓包收掉以後，寬起伏還在，中段才不會像蓋一層霧
+		calm = F2(lerp(0.4 + 0.4 * zn, 0.85, eg), lerp(0.35 + 0.45 * zn, 1.0, eg));
 	}
 	// 遠看（一個像素大於約 1 m）時小鼓包只留在部分雲面，其餘放平滑：整面一樣粗會像保麗龍；近看全開。哪裡碎、哪裡平滑固定在世界座標【提案】
 	rough *= lerp(1.0, lerp(0.05, 0.60, smoothstep(0.52, 0.62, 0.5 * g.y + 0.5 * g.w)), (1.0 - up) * smoothstep(0.5, 1.6, pf));
 	float fr = (1.0 + (rough - 1.0) * smoothstep(0.5, 1.6, pf)) * calm.y;
-	float d = rough * (95.0 * (a.y - 0.514) + 75.0 * (a.z - 0.523) * calm.y + 44.0 * (a.w - 0.520) * calm.y) + up * (120.0 * (g.y - 0.514) + 70.0 * (g.z - 0.523)), w2 = 1.0 - smoothstep(4.0, 16.0, pf);
+	float d = rough * (95.0 * (a.y - 0.514) + 75.0 * (a.z - 0.523) * calm.y + 44.0 * (a.w - 0.520) * calm.y) + up * (120.0 * (g.y - 0.514) + 70.0 * (g.z - 0.523)) + swell, w2 = 1.0 - smoothstep(4.0, 16.0, pf);
 	// 一個像素小於約 2 m 時，30～100 m 的鼓包和小捲邊再加深（下面的 2.6、1.6）；只加在雲面以內，外側不加，才不會冒出脫離的小圓球【提案】
 	// 雲塔的頂和側面：小鼓包加深才看得到捲邊，但有的地方碎、有的地方圓整，不然像一樣大的爆米花；雲底和薄層照舊【提案】
 	float deep = (1.0 - up) * smoothstep(0.3, 0.75, AZRV_DEN(m, pix)) * smoothstep(0.25, 0.60, a.x) * (1.0 - smoothstep(1.0, 2.0, pf)), d0 = d;      // 只在近處加深（一個像素 1～2 m 之間淡掉），遠一點就會變成碎石
