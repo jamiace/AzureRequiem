@@ -8,6 +8,7 @@
 - 當年雲底的橘色是寫死的，現在從陽光推（`AzrKit_SunAt`）。太陽照得到多少坡是估算，不是真的追光。
 - 素材：T_AzrSkyKit（4096，16 位元）、VT_AzrRealShape、VT_AzrRealDetail，都是以前就有的。雲海那六張在這片天空會放掉，所以顯存應該變少；ROG 還沒量。
 - ROG 要做：先解 `雲端素材_一二三關/Content_日落09_1231.tar`（正式那三張圖，拍並排用的就是它）到 `ue\Content` 的上一層，再跑一次 `build_kit09.py`（重建 M_AzrCloudKit）。這支材質和三張圖要進包，`AzrWeatherModule.cpp` 已經放行；`gate.py` 的 R23 還會擋（協調者同意了，自動權限擋下，等導演同意才改）。併之前要在 ROG 量顯存：第一關、換關、自由飛行到日落都在 6,144 MB 以下。
+- 省讀圖（12-31 夜，`azr.CloudKit.Skip` 1）：一定沒有雲的高度不讀圖，粗步一次跨到下一片雲，落在原本會踩到的同一格；雲層裡先讀最粗的那張，構不到就不讀後面三張。離線數讀圖：17:58 飛 6,500 呎 1,419→510、8,500 呎 1,542→754；17:50 飛 5,000 呎 3,350→2,073、400 呎 1,438→1,011，畫面平均差 .002／255 以下。毫秒沒在 ROG 量過。雲被推開時不跨。
 - 開關：`azr.CloudKit 0`＝引擎的走法（很慢，對照用）；`azr.CloudKit.In／Out／Light／Min` 步子；`azr.CloudKit.Fine 0` 一次退回加密之前的取樣（比毫秒用）；`azr.CloudKit.NightSea` 入夜的海；`azr.CloudKit.Sparse` 金邊差多少就真的算。離線數讀圖：`tools/ue/sky_lab/kit_fast.py`。 12-31 夜：飛高以後太陽正下方那一道倒影另外補（`AZR_SEA_KITGLOW`，400 呎不補）。
 - 拍：`-AzrSkySet=4`（日落09）、`-AzrSkySet=5`（日落08）。雲端每張要等 40 格，海和倒影才穩。試參數：指令列設 `azr.CloudKit.Try "OceanSea22Spark=0.3"`；拍照單的 cvars 只收數字，寫不進去。
 
