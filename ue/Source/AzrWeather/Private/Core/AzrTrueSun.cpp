@@ -71,7 +71,7 @@ void AddLid(double az, double el, double lux, TrueSunLight& o) {
 double gVivid = 0;      // 超級好天氣開幾成（SetTrueSunVivid）
 int gSky = 0;           // 第幾份天空（SetTrueSunSky）
 struct DuskSky { int set; TrueSunDuskAir air; const double (*sky)[kTrueSunRows][25]; const double (*band)[kTrueSunRows][34]; };
-const DuskSky kDuskSky[] = {{4, {{.0028, .0053, .00030}, {.0028, .0053, .00030}, {.0041, .0113, .0302}, .012, .45, -.19}, &kTrueDuskGold, &kTrueDuskGoldBand},
+const DuskSky kDuskSky[] = {{4, {{.0028, .0053, .00030}, {.0028, .0053, .00030}, {.0041, .0113, .0302}, .012, .75, -.19}, &kTrueDuskGold, &kTrueDuskGoldBand},
 	{5, {{.0050, .0033, .00080}, {.0050, .0033, .00080}, {.0052, .0143, .0310}, .036, .74, .60}, &kTrueDuskClear, &kTrueDuskClearBand}};      // 4＝滿天橘紫雲（基準_日落09）、5＝乾淨日落（基準_日落08）
 const DuskSky* FindDusk(int set) { for (const DuskSky& d : kDuskSky) if (d.set == set) return &d; return nullptr; }
 
