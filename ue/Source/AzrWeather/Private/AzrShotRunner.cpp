@@ -275,7 +275,8 @@ void AAzrShotRunner::RequestJpg(const FString& Path)
 			Async(EAsyncExecution::ThreadPool, [Copy = MoveTemp(Copy), W, H, File = CurrentPath]()
 			{
 				TArray64<uint8> Out;
-				if (FImageUtils::CompressImage(Out, TEXT("jpg"), FImageView(Copy.GetData(), W, H), 95)) FFileHelper::SaveArrayToFile(Out, *File);
+				static const bool bPng = FParse::Param(FCommandLine::Get(), TEXT("AzrShotPng"));      // 查細紋時用：jpg 自己會畫出 8 個像素一格的紋，會被當成遊戲的毛病
+				if (FImageUtils::CompressImage(Out, bPng ? TEXT("png") : TEXT("jpg"), FImageView(Copy.GetData(), W, H), bPng ? 0 : 95)) FFileHelper::SaveArrayToFile(Out, bPng ? *FPaths::ChangeExtension(File, TEXT("png")) : *File);
 				--GJpgPending;
 			});
 		});
