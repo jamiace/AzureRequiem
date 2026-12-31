@@ -159,7 +159,7 @@ void AAzrAnzu::Draw(const FAnzuLook& L, double White)
 		}
 		// 只有整片雲海的天空（第 0 份雲海、第 3 份雷雨）；掉到雲頂附近就漸漸沒有【提案】
 		const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); const int32 SkyN = Dir ? Dir->CurrentSky() : -1;
-		const float Bounce = SkyN == 0 || SkyN == 3 ? FMath::Max(CVarBounce.GetValueOnGameThread(), 0.f) * float(FMath::SmoothStep(2500.0, 4000.0, At.Z)) : 0.f;
+		const float Bounce = SkyN == 0 || SkyN == 3 ? FMath::Max(CVarBounce.GetValueOnGameThread(), 0.f) * float(FMath::SmoothStep(2500.0, 4000.0, At.Z)) * Dir->SunUnderGreyLid() : 0.f;      // 頭上有灰雲時，雲頂收到的陽光也只剩那幾成
 		static const FPartInfo* Core = Parts().FindByPredicate([](const FPartInfo& P) { return P.Kind == TEXT("core"); });
 		for (UMaterialInstanceDynamic* M : Skins)
 		{
