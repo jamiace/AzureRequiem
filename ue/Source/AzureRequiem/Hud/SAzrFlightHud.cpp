@@ -3,6 +3,7 @@
 #include "Fonts/CompositeFont.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/IConsoleManager.h"
 #include "ImageUtils.h"
 #include "Misc/Paths.h"
 #include "Rendering/DrawElements.h"
@@ -27,6 +28,7 @@ const FColor HaloColor[] = {FColor(50, 255, 140), FColor(255, 200, 60), FColor(2
 constexpr float HaloAlpha[] = {.24f, .24f, .26f, .22f, .26f, .34f, .24f, .14f, .24f, .24f, .26f, 0, 0, 0, 0, .24f, 0, 0, 0, .24f, .55f, .24f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, .24f};
 static_assert(UE_ARRAY_COUNT(CoreColor) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(HaloColor) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(CoreAlpha) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(HaloAlpha) == int32(azr::HudColor::Count));
 constexpr float HaloWidth = 4.5f;      // 光暈比線寬多少
+TAutoConsoleVariable<float> CVarHudWide(TEXT("azr.HudGlowWide"), .24f, TEXT("字外面那層寬而淡的柔光多濃；0 只留貼著筆畫的光"));
 constexpr float GlowBlur[] = {9, 4};      // 發光：抄網頁版 textGlow()，同色模糊兩層，寬 9 和 4
 FLinearColor Tint(const FColor& C, double A) { FLinearColor L = FLinearColor::FromSRGBColor(C); L.A = float(A); return L; }
 
@@ -188,11 +190,21 @@ void SAzrFlightHud::PaintText(const FGeometry& G, FSlateWindowElementList& Out, 
 	{
 		const float Side = Px / .75f, Base = (Run->GetMaxTextHeight() + Run->GetTextBaseline()) / Dpi; FColor Col = HaloColor[C]; Col.A = uint8(255 * FMath::Clamp(float(T.alpha) * CoreAlpha[C], 0.f, 1.f) + .5f); float Pen = 0; const FSlateRenderTransform Tr = G.GetAccumulatedRenderTransform();
 		const FVector2f Lo = T.clip ? FVector2f(float(T.cx0) * K, float(T.cy0) * K) : FVector2f(-1e9f), Hi = T.clip ? FVector2f(float(T.cx1) * K, float(T.cy1) * K) : FVector2f(1e9f);
-		const TArray<FShapedGlyphEntry>& All = Run->GetGlyphsToRender(); const auto Seen = [&](int32 I) { return All.IsValidIndex(I) && All[I].bIsVisible; }; const float Blend = .13f * Side;
+		const TArray<FShapedGlyphEntry>& All = Run->GetGlyphsToRender(); const auto Seen = [&](int32 I) { return All.IsValidIndex(I) && All[I].bIsVisible; }; const float Blend = .13f * Side, Wide = CVarHudWide.GetValueOnAnyThread() * FMath::Clamp((float(T.px) - 10) / 16, .4f, 1.f);      // 小字的柔光淡一點，僚機名字在白雲前才讀得出來
 		for (int32 N = 0; N < All.Num(); N++)
 		{
 			const FShapedGlyphEntry& E = All[N]; const float X0 = At.X + Pen / Dpi, X1 = X0 + E.XAdvance / Dpi; Pen += E.XAdvance; if (!E.bIsVisible || !S.IsValidIndex(E.SourceIndex)) continue;
 			const FAzrGlyphGlow::FCell Q = GlyphGlow->Find(S[E.SourceIndex]); if (!Q.bInk) continue;
+			if (Wide > 0)      // 寬的柔光先畫在底下；相鄰的字本來就該連成一片，不用接手
+			{
+				const FVector2f W0(X0 - FAzrGlyphGlow::WidePad * Side, At.Y + Base - (FAzrGlyphGlow::WidePad + FAzrGlyphGlow::Ascent) * Side), W1 = W0 + FVector2f(FAzrGlyphGlow::WideSpan * Side), A = FVector2f::Max(W0, Lo), B = FVector2f::Min(W1, Hi);
+				if (A.X < B.X && A.Y < B.Y)
+				{
+					FColor Dot = Col; Dot.A = uint8(Col.A * Wide + .5f); const int32 I0 = Glow.V.Num();
+					for (int32 J = 0; J < 4; J++) { const FVector2f P(J & 1 ? B.X : A.X, J & 2 ? B.Y : A.Y); Glow.V.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Tr, P, Q.Wide0 + (P - W0) / (W1 - W0) * (Q.Wide1 - Q.Wide0), FVector2f(1, 1), Dot)); }
+					for (const int32 J : {0, 1, 3, 0, 3, 2}) Glow.Ix.Add(SlateIndex(I0 + J));
+				}
+			}
 			// 隔壁有字的那一側，光在兩個字的交界互相接手，不會兩份疊在一起把字距填滿
 			const FVector2f P0(X0 - FAzrGlyphGlow::Pad * Side, At.Y + Base - (FAzrGlyphGlow::Pad + FAzrGlyphGlow::Ascent) * Side), P1 = P0 + FVector2f(FAzrGlyphGlow::Span * Side); const float Y0 = FMath::Max(P0.Y, Lo.Y), Y1 = FMath::Min(P1.Y, Hi.Y); if (Y0 >= Y1) continue;
 			TArray<FVector2f, TInlineAllocator<8>> Cut;      // X＝位置，Y＝幾成
@@ -208,7 +220,8 @@ void SAzrFlightHud::PaintText(const FGeometry& G, FSlateWindowElementList& Out, 
 			}
 		}
 	}
-	FSlateDrawElement::MakeShapedText(Out, Layer + 1, Geo, Run, ESlateDrawEffect::None, Tint(CoreColor[C], T.alpha * CoreAlpha[C]), FLinearColor::Transparent);
+	const int32 Fills = CVarHudWide.GetValueOnAnyThread() > 0 && HaloAlpha[C] > 0 && (!bZh || K >= 1) ? 2 : 1;      // 網頁版 textGlow() 也是同一行字填兩次：細筆畫的邊才夠實，字比光亮。小視窗的中文只填一次，筆畫才不會黏在一起
+	for (int32 N = 0; N < Fills; N++) FSlateDrawElement::MakeShapedText(Out, Layer + 1, Geo, Run, ESlateDrawEffect::None, Tint(CoreColor[C], T.alpha * CoreAlpha[C]), FLinearColor::Transparent);
 }
 
 void SAzrFlightHud::PaintGlow(FSlateWindowElementList& Out, int32 Layer, FGlowMesh& Glow) const

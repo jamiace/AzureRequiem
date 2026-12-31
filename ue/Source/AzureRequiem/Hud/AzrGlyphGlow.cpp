@@ -10,10 +10,10 @@ THIRD_PARTY_INCLUDES_END
 
 namespace
 {
-constexpr int32 Em = 32, Cell = 64, Over = 2, Cols = 16, Rows = 32, Fine = Cell * Over;      // 貼圖 1024×2048，放得下 512 個字
+constexpr int32 Em = 32, Cell = 64, Over = 2, Cols = 16, Rows = 48, Fine = Cell * Over;      // 貼圖 1024×3072；一個字兩格（貼著筆畫的光、外面的柔光），放得下 384 個字
 static_assert(Cell == int32(Em * FAzrGlyphGlow::Span));
 // 光的樣子（以字級為 1）【提案】：貼著筆畫的一圈細光，加上一層淡的柔光；窄縫裡只留幾成
-constexpr float NearAmp = .30f, NearWidth = .06f, SoftAmp = .24f, SoftWidth = .20f, GapWidth = .15f, GapKeep = .12f;
+constexpr float NearAmp = .30f, NearWidth = .06f, SoftAmp = .24f, SoftWidth = .20f, GapWidth = .15f, GapKeep = .12f, WideSigma = .36f;
 
 /** 每一點到最近的「有」有多遠（點）；Felzenszwalb 的兩趟做法 */
 void Distance(const TArray<uint8>& On, TArray<float>& D)
@@ -61,7 +61,7 @@ void FAzrGlyphGlow::AddFont(const FString& File)
 const FAzrGlyphGlow::FCell& FAzrGlyphGlow::Find(TCHAR C)
 {
 	if (const FCell* Have = Cells.Find(C)) return *Have;
-	if (Used >= Cols * Rows) { Cells.Reset(); Used = 0; }      // 滿了就從頭放。遊戲裡會用到的字遠不到 512 個
+	if (Used + 2 > Cols * Rows) { Cells.Reset(); Used = 0; }      // 滿了就從頭放。遊戲裡會用到的字遠不到 384 個
 	FCell New; if (Tex.IsValid()) Bake(C, New); return Cells.Add(C, New);
 }
 
@@ -85,8 +85,23 @@ void FAzrGlyphGlow::Bake(TCHAR C, FCell& Out)
 		const int32 Edge = FMath::Min(FMath::Min(X, Y), Cell - 1 - FMath::Max(X, Y));
 		uint8* P = &Pixels[((Py + Y) * Cols * Cell + Px + X) * 4]; P[0] = P[1] = P[2] = 255; P[3] = Edge < 1 ? 0 : uint8(255 * FMath::Clamp(Sum / (Over * Over), 0.f, 1.f) + .5f);
 	}
-	Out.Uv0 = FVector2f(float(Px) / (Cols * Cell), float(Py) / (Rows * Cell)); Out.Uv1 = Out.Uv0 + FVector2f(1.f / Cols, 1.f / Rows); Out.bInk = true; Dirty.Add(At);
+	Uv(At, Out.Uv0, Out.Uv1); Out.bInk = true; Dirty.Add(At);
+	// 外面的柔光：筆畫整個模糊開，沒有邊；筆畫多的字不會比較亮
+	constexpr int32 Ew = int32(Cell / WideSpan); TArray<float> W, H; W.SetNumZeroed(Cell * Cell); H.SetNumZeroed(Cell * Cell); const int32 Shift = int32((WidePad - Pad) * Ew);
+	for (int32 I = 0; I < Fine * Fine; I++) if (Ink[I]) W[(Shift + I / Fine * Ew / (Em * Over)) * Cell + Shift + I % Fine * Ew / (Em * Over)] += 1;
+	constexpr int32 Reach = 20; float Ker[Reach + 1]; for (int32 I = 0; I <= Reach; I++) Ker[I] = FMath::Exp(-.5f * FMath::Square(I / (WideSigma * Ew)));
+	const auto Blur = [&](const TArray<float>& A, TArray<float>& B, int32 Sx, int32 Sy) { for (int32 Y = 0; Y < Cell; Y++) for (int32 X = 0; X < Cell; X++) { float V = 0; for (int32 T = -Reach; T <= Reach; T++) { const int32 U = X + T * Sx, Z = Y + T * Sy; if (U >= 0 && Z >= 0 && U < Cell && Z < Cell) V += A[Z * Cell + U] * Ker[FMath::Abs(T)]; } B[Y * Cell + X] = V; } };
+	Blur(W, H, 1, 0); Blur(H, W, 0, 1); const float Top = FMath::Max(1e-6f, FMath::Max(W));
+	const int32 Aw = Used++, Qx = Aw % Cols * Cell, Qy = Aw / Cols * Cell;
+	for (int32 Y = 0; Y < Cell; Y++) for (int32 X = 0; X < Cell; X++)
+	{
+		const int32 Edge = FMath::Min(FMath::Min(X, Y), Cell - 1 - FMath::Max(X, Y)); uint8* P = &Pixels[((Qy + Y) * Cols * Cell + Qx + X) * 4]; P[0] = P[1] = P[2] = 255;
+		P[3] = uint8(255 * W[Y * Cell + X] / Top * FMath::SmoothStep(0.f, 8.f, float(Edge)) + .5f);
+	}
+	Uv(Aw, Out.Wide0, Out.Wide1); Dirty.Add(Aw);
 }
+
+void FAzrGlyphGlow::Uv(int32 At, FVector2f& A, FVector2f& B) const { A = FVector2f(float(At % Cols) / Cols, float(At / Cols) / Rows); B = A + FVector2f(1.f / Cols, 1.f / Rows); }
 
 void FAzrGlyphGlow::Flush()
 {

@@ -11,8 +11,9 @@
 class FAzrGlyphGlow
 {
 public:
-	struct FCell { FVector2f Uv0 = FVector2f::ZeroVector, Uv1 = FVector2f::ZeroVector; bool bInk = false; };
+	struct FCell { FVector2f Uv0 = FVector2f::ZeroVector, Uv1 = FVector2f::ZeroVector; bool bInk = false; FVector2f Wide0 = FVector2f::ZeroVector, Wide1 = FVector2f::ZeroVector; };      // Wide：外面那層寬而淡的柔光
 	static constexpr float Pad = .5f, Ascent = .9f, Span = 2;      // 以字級為 1：小圖邊長 2，筆的起點在左邊算起 .5、上面算起 .5 + .9
+	static constexpr float WidePad = 1.5f, WideSpan = 4;      // 柔光散得遠，小圖涵蓋四個字寬
 	FAzrGlyphGlow(); ~FAzrGlyphGlow();
 	/** 照順序加字型檔：前面的沒有這個字才用後面的（和畫字的順序一樣） */
 	void AddFont(const FString& File);
@@ -23,5 +24,5 @@ public:
 
 private:
 	void Bake(TCHAR C, FCell& Out);
-	struct FFaces; TUniquePtr<FFaces> Faces; TMap<TCHAR, FCell> Cells; TStrongObjectPtr<UTexture2D> Tex; FSlateBrush Brush; TArray<uint8> Pixels; int32 Used = 0; TArray<int32> Dirty;
+	struct FFaces; TUniquePtr<FFaces> Faces; TMap<TCHAR, FCell> Cells; TStrongObjectPtr<UTexture2D> Tex; FSlateBrush Brush; TArray<uint8> Pixels; int32 Used = 0; TArray<int32> Dirty; void Uv(int32 At, FVector2f& A, FVector2f& B) const;
 };
