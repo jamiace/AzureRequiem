@@ -1670,6 +1670,7 @@ void AAzrWeatherDirector::RebindHi2(bool bWant)
 }
 
 // 顯示記憶體只留這次起飛的那份天空。兩份都留著會頂到上限，飛行中一直搬進搬出：約 5 秒頓一下、18 秒大頓一下（12-29 ROG）
+static TAutoConsoleVariable<float> CVarDayHorizon(TEXT("azr.DayHorizon"), 1.f, TEXT("白天海平線不要黃：貼著海平線的天空改查高 5 度的，0＝關（比對用）、1＝開。太陽 11 度以下、陰雨天不作用【提案】"));
 static TAutoConsoleVariable<int32> CVarSkyFree(TEXT("azr.SkyFree"), 1, TEXT("1＝換到別份天空後，把上一份的雲圖從顯示卡拿掉；0＝兩份都留著（比對用）"));
 
 static TAutoConsoleVariable<int32> CVarSkyIdle(TEXT("azr.SkyIdle"), 1, TEXT("1＝換天空時，等顯示卡真的放掉舊的那份才載新的；0＝不等（比對用）"));
@@ -2129,6 +2130,13 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		LastAirShadow = Air;
 		SetFloatByName(SunLight, TEXT("CloudShadowOnAtmosphereStrength"), Air);
 		SunLight->MarkRenderStateDirty();
+	}
+
+	// ---- 白天的海平線：幾成寫在大氣厚度多出來的 .1 km 裡，著色器用 AzrFlatSky_Day 讀（60 km 高的空氣只剩萬分之五，多 .1 km 看不出來）
+	if (SkyComp)
+	{
+		const double Dy = bOldGrey ? 0.0 : FMath::RoundToDouble(azrw::TrueSunDayRamp(SunState.elevationDeg) * FMath::Clamp(double(CVarDayHorizon.GetValueOnGameThread()), 0.0, 1.0) * 64.0) / 64.0;
+		if (const float Km = (bOldGrey ? F(AppliedParams[P::SkyAtmosphereHeight]) : 60.f) + .1f * F(Dy); SkyComp->AtmosphereHeight != Km) SkyComp->SetAtmosphereHeight(Km);
 	}
 
 	// ---- 傍晚的薄霧氣：散射、吸收、顏色、厚度一起慢慢換
