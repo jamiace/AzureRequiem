@@ -136,6 +136,10 @@ public:
 	// ---- 這次起飛的天空（一整份雲：雲形、濃淡、天空光、32 份陽光、上層雲分布）。只在起飛前選，飛行途中不換
 	/** 0＝/Game/AzrWeather/Textures/CloudsReal，N＝/Game/AzrWeather/Skies/N（ue/Scripts/build_sky_set.py 建）。那一份缺檔就不換、回傳 false */
 	bool ChooseSky(int32 N);
+	/** 第 4 份＝導演 12-31 選的日落（日落09）：不是立體雲海，用 AzrCloudKit.usf 那片雲和認可圖當時的光。17:20～18:15 起飛用 */
+	static constexpr int32 kKitSky = 4, kKitSky8 = 5;      // 4＝日落09（17:50）、5＝日落08（17:58）：素材同一份，只差參數
+	static constexpr bool IsKit(int32 N) { return N == kKitSky || N == kKitSky8; }
+	bool KitSky() const { return IsKit(SkySet); }
 	static bool HasSky(int32 N);
 	/** 目前有的天空裡隨機一種 */
 	static int32 RandomSky();
@@ -332,6 +336,7 @@ private:
 	TSharedPtr<class FAzrSunRingFeeder> SunRingFeed;      // 雲的陽光 8 份的環（azr.SunRing）
 	bool bSunRingOn = false;      // 這一格雲讀環（不是整張）
 	FLinearColor SunRingHeld = FLinearColor::Black;      // 環裡要的兩份還沒進來時照用的上一格 SunVol
+	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> KitTex;      // 認可的那片日落雲：分布圖、大雜訊、細雜訊（azr.CloudKit）
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> CloudPassTex;      // 自己的雲繪製步驟（azr.CloudPass）要讀的六張貼圖：S、V、G0、G1、雜訊、上層雲
 	UPROPERTY(Transient) TObjectPtr<UTexture> CloudPassSun;
 	UPROPERTY(Transient) TObjectPtr<UTexture> GreyLidTex;      // 雷雨那份天空頭上的灰雲：厚薄圖，換進那份天空才載，離開就放掉
@@ -340,6 +345,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextureRenderTarget2D> CloudHideRT;      // 雲完全擋住海的地方（海的材質讀，AzrCloudPass.cpp 填）
 	bool bCloudFxTried = false, bCloudFxOn = false;
 	bool bCloudPassSunTried = false, bCloudPassSunCounted = false;
+	bool PushKit(struct FAzrCloudPassInput& In);
 	void PushCloudPass();
 	// 核彈推開雲（AzrCloudNuke.cpp）
 	struct FCloudNuke { double East, North, Alt, Age; };      // 世界座標（m）。洞和蕈狀雲都固定在爆心，雲從旁邊飄過去（同網頁版 cloudBlast.ts 的 worldXZ）
@@ -379,6 +385,9 @@ private:
 	bool bNukeShown = false;
 	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */
 	bool TrueSun() const;
+	void KitLook(azrw::Params& A) const;
+	void KitOn(bool bOn);
+	int32 KitCVar[3] = {-1, -1, -1};      // 進這片天空以前的開關
 	static bool OldCloudWanted();
 	void LoadOldClouds();
 	bool bOldClouds = false;      // 舊的雲載進來了（只有對照用）

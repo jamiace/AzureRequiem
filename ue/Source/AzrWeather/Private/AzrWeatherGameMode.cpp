@@ -93,6 +93,8 @@ void AAzrWeatherGameMode::PickSky(AAzrWeatherDirector& Director, double Hour, az
 	if (FString A; FParse::Value(FCommandLine::Get(), TEXT("AzrSkySet="), A)) return;
 	// 自動：白天（8～17 時）起飛一律晴天：第 1 份「認可白天05」（低雲蓋 28%）；第 0 份雲海蓋 79%，在雲下面像陰天（導演 12-27 23:54「我不是叫你做晴天」）。清晨、日落、夜裡照舊第 0 份。飛行途中不換
 	if (Sky == azrw::TakeoffSky::Storm && AAzrWeatherDirector::HasSky(azrw::kOldGreySky)) { Director.ChooseSky(azrw::kOldGreySky); return; }      // 導演 12-30 選的 5 號雷雨；沒裝這份素材就照舊用雲海
+	// 日落起飛：17:20～17:54 是導演 12-31 選的日落09，17:54～18:15 是日落08（他 12-25 認可的 17:58）。中間在 17:54 換是【提案】。指定晴天、雲海、超級好天氣時照指定的
+	if (Sky == azrw::TakeoffSky::Auto && Hour >= 17.33 && Hour < 18.25 && AAzrWeatherDirector::HasSky(AAzrWeatherDirector::kKitSky)) { Director.ChooseSky(Hour < 17.9 ? AAzrWeatherDirector::kKitSky : AAzrWeatherDirector::kKitSky8); return; }
 	const bool bFair = Sky == azrw::TakeoffSky::Auto ? Hour >= 8.0 && Hour < 17.0 : Sky != azrw::TakeoffSky::Sea && Sky != azrw::TakeoffSky::Storm;
 	Director.ChooseSky(bFair && AAzrWeatherDirector::HasSky(1) ? 1 : 0);
 }

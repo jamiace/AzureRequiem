@@ -1,0 +1,28 @@
+// 快速走法：步子跟著距離變大；雲外用粗步，踩到雲就退回細走；打光累積到一定濃度才打一次
+void Fast(float3 d, float ta, float tb, float jit, float ph0, float ph1, inout float3 Ls, inout float TT, inout int n0, inout int n1, inout int n2, inout int mL, inout int vL)
+{
+	const float KF = E[43], KC = E[44], FL = E[45]; float t = ta + 5.0 + jit * max(ta * KF, E[46]), gTau = 0.0, gT = 0.0; float3 cd; bool fine = false; float outM = 0.0; int it = 0;
+	[loop] for (; it < 700 && TT > 0.01; it++)
+	{
+		if (t >= tb && gTau <= 0.0) break;
+		float x = 0.0, len = max(E[46], t * KF);
+		if (t < tb)
+		{
+			float3 rel = d * (t * 100.0); cd = AzrKit_CD(K, rel, cam, float2(0, 0), Map, S); n0++;
+			if (cd.x <= 1.5e-5) { float big = max(2.0 * E[46], t * KC); if (fine) { outM += len; if (outM > 3.0 * len) fine = false; t += len; } else t += big; }
+			else if (!fine) { fine = true; outM = 0.0; t -= max(2.0 * E[46], t / (1.0 + KC) * KC) * (1.0 - jit * 0.98) ; t = max(t, ta); continue; }
+			else { outM = 0.0; n1++; AzrCloudUEOut O = AzrKit_Media(P, K, rel, cam, float2(0, 0), cd, Map, S, Shape, S, Detail, S, 0.0, sunW, 0.0); 
+				len *= clamp(0.35 / max(TT * exp(-gTau), 0.01), 1.0, 3.0);
+				if (O.Extinction > 0.0) { x = O.Extinction * len;
+					// 打光用這一點的明暗（顏色在材質裡已經算好），擋光只在累積夠時算
+					sAlb += TT * exp(-gTau) * (1.0 - exp(-x)) * O.AlbedoRGB; sEm += TT * exp(-gTau) * (1.0 - exp(-x)) * O.Emissive / O.Extinction; gT += x * t; gTau += x; }
+				t += len; }
+		}
+		if (gTau > 0.0 && (gTau * TT >= FL || t >= tb || TT * exp(-gTau) < 0.01 || !fine))
+		{
+			float tm = gT / gTau; n2++; int m0 = cM, v0 = cV; float tau = TauRef(d * (tm * 100.0)); mL += cM - m0; vL += cV - v0;
+			float3 sun = AzrKit_SunAt(P, sunW, cam.z * 0.01 + d.z * tm) * E[42]; float k2 = 0.6; 
+			Ls += sun * sAlb * (ph0 * exp(-tau) + k2 * ph1 * exp(-0.3 * tau)) + sEm; TT *= exp(-gTau); gTau = 0.0; gT = 0.0; sAlb = 0.0; sEm = 0.0;
+		}
+	}
+}
