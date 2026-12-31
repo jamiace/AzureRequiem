@@ -84,6 +84,13 @@ float4 AzrShock_Pillar(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 	return float4(c * on, saturate((1.0 - exp(-2.2 * core - 1.3 * mid)) * 0.88 * on));      // 光柱自己擋得住後面的雲和天：在白雲前面藍色的邊才看得出來
 }
 
+// 水花、水霧用的碎花：先扭過再疊四層、每層轉個角度。只疊兩層沒轉的，放大看是一格一格的方塊（12-31 查證退過）
+float AzrSk_Foam(float2 p, float t)
+{
+	p += 0.9 * (float2(AzrSk_N(float3(p * 0.6, t)), AzrSk_N(float3(p.yx * 0.6 + 17.0, t))) - 0.5); float s = 0.0, w = 0.42;
+	[unroll] for (int i = 0; i < 4; i++) { s += w * AzrSk_N(float3(p, t + i * 7.3)); w *= 0.62; p = float2(p.x * 1.6 - p.y * 1.3, p.x * 1.3 + p.y * 1.6) + 3.7; t *= 1.3; }
+	return saturate((s / 0.94 - 0.5) * 1.35 + 0.5);
+}
 // 打到海面：海上一片強光、往外擴的白浪圈、衝上來的水霧。沒有這個的話，光束碰到海就斷，看起來像一根棒子停在半空（12-31 退過）。Sea＝沿著光束多遠碰到海面（m）【提案】
 float4 AzrShock_Sea(float3 O, float3 D, float3 X, float R, float Sea, float K, float Age, float Far, out float At)
 {
@@ -94,7 +101,7 @@ float4 AzrShock_Sea(float3 O, float3 D, float3 X, float R, float Sea, float K, f
 		const float2 p = (o.xy + D.xy * ts) / R; const float r = length(p);
 		[branch] if (r < 19.0)
 		{
-			const float n = 0.6 * AzrSk_N(float3(p * 1.3, a * 1.5)) + 0.4 * AzrSk_N(float3(p * 3.7, a * 2.5 + 9.0)), rr = 3.5 + 11.5 * (1.0 - exp(-a / 1.1)), e = (r - rr) / (0.5 + 0.09 * rr), out1 = 1.0 - smoothstep(13.0, 19.0, r);
+			const float n = AzrSk_Foam(p * 1.1, a * 1.5), rr = 3.5 + 11.5 * (1.0 - exp(-a / 1.1)), e = (r - rr) / (0.5 + 0.09 * rr), out1 = 1.0 - smoothstep(13.0, 19.0, r);
 			const float foam = saturate((exp(-e * e) * exp(-a / 1.8) + 0.75 * (1.0 - smoothstep(0.35 * rr, 0.95 * rr, r)) * exp(-a / 5.0)) * smoothstep(0.28, 0.66, n) * 1.3) * out1;
 			c.rgb = 0.72 * foam + (AZRSK_CORE * 3.2 * exp(-r * r / (3.5 + 14.0 * exp(-a * 4.0))) + (AZRSK_BLUE * 1.7 + AZRSK_CORE * 0.5) * exp(-r / 4.2) * (0.6 + 0.8 * n)) * on * flash * out1; c.a = foam * 0.9; At = ts;
 		}
@@ -106,8 +113,8 @@ float4 AzrShock_Sea(float3 O, float3 D, float3 X, float R, float Sea, float K, f
 		const float3 q = o + D * tc; const float h = q.z / top, w = R * (1.1 + 2.6 * (1.0 - exp(-a / 1.1)) * (0.5 + saturate(h))), x = length(q.xy) / w; const float side = dot(q.xy, float2(-D.y, D.x));
 		[branch] if (h > -0.3 && h < 1.4 && x < 2.2)
 		{
-			const float n = 0.6 * AzrSk_N(float3(side / (0.9 * R), q.z / (1.1 * R) - a * 2.2, 3.0)) + 0.4 * AzrSk_N(float3(side / (0.36 * R), q.z / (0.45 * R) - a * 4.0, 7.0));
-			const float od = 2.6 * exp(-x * x * 1.6) * smoothstep(1.15, 0.35, h + 0.7 * (0.5 - n)) * smoothstep(0.22, 0.62, n + 0.25 * (1.0 - saturate(h))) * smoothstep(-0.12, 0.02, h) * exp(-a / 4.5), k = (1.0 - exp(-od)) * (tc < Far + 2.0 * R ? 1.0 : 0.0);
+			const float n = AzrSk_Foam(float2(side / (1.1 * R), q.z / (1.3 * R) - a * 2.2), a * 0.7);
+			const float od = 2.6 * exp(-x * x * 1.6) * smoothstep(1.15, 0.35, h + 0.7 * (0.5 - n)) * smoothstep(0.12, 0.80, n + 0.25 * (1.0 - saturate(h))) * smoothstep(-0.12, 0.02, h) * exp(-a / 4.5), k = (1.0 - exp(-od)) * (tc < Far + 2.0 * R ? 1.0 : 0.0);
 			const float3 lit = 0.62 + (AZRSK_CORE * 1.5 + AZRSK_BLUE * 0.9) * on * exp(-saturate(h) * 3.0) * exp(-x * x); c.rgb = c.rgb * (1.0 - k) + lit * k; c.a = c.a * (1.0 - k) + k; if (k > 0.2 || At > 9.0e5) At = tc;
 		}
 	}

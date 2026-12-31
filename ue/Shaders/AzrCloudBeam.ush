@@ -14,6 +14,7 @@
 AZRD_STATIC int AzrBmN = 0;
 AZRD_STATIC float AzrBmRim = 1.0;      // 這一點離切口多近（AzrVol_Dist 順手算的）：貼著切口的雲是散的、薄的，往裡 120 m 才恢復原來那麼濃。不做的話，露出來的是雲塔最濃的裡面，邊緣像剪下來的白紙（12-31 雲端飛近看過）【提案】
 AZRD_STATIC float AzrBmPit = 0.0;      // 切口這一點凹進去多少（正＝凹、負＝凸，-0.5～0.5，離切口越遠越小）：小起伏照它加深，凹的地方打光暗一點。洞壁露出來的是雲的裡面，烤好的陽光在那裡幾乎一樣亮，只有形狀沒有明暗，看起來像一塊布（12-31 量過：起伏 1～2，旁邊的雲 4～7）
+AZRD_STATIC float AzrBmGnaw = 0.0;      // 洞外面這一圈的雲面被啃掉幾公尺（AzrVol_BeamCut 順手算的）
 AZRD_STATIC bool AzrBmFine = false;      // 正在算小起伏：那裡看濃度決定刻多深，要讀原來的濃度，不然變薄的切口附近會連起伏都刻不出來，平成一片（12-31 查證量過）
 AZRD_STATIC uint AzrBmMask = 0xFFFu;      // 要算哪幾個洞（一個洞一個位元）。畫面的雲先用 AzrBm_Pick 挑出這條視線碰得到的，其他洞一步都不用問
 // 五組數字，一個洞一格：A.xyz＝開火時的起點、A.w＝洞還剩幾成大（1＝全開、0＝補滿；剛炸開時會衝過頭一點）；B.xyz＝方向（單位長）、B.w＝多長（m）；C.xyz＝起點到最後平移了多少（m）、C.w＝1 ÷ 垂直光束那一份的長度²（0＝沒動）
@@ -46,7 +47,7 @@ static const float AZRB_TAU = 0.13;      // 炸開多快（秒）：這麼久走
 #define AZRB_WALL 1.15      // 洞邊外面多寬的雲被推到（幾倍半徑）
 #define AZRB_PUSH 0.16      // 洞邊的雲最後停在被推開幾成半徑。以前 .5：洞中間一小塊雲被拉成一大圈，花紋和烤好的陽光一起拉平，就是第四支裡那片白紙（12-31 逐項拍過：關掉推的那格，洞邊就是正常的雲）
 #define AZRB_BANG 0.20      // 剛炸開那一下再多推幾成，跟著 kick 收掉
-#define AZRB_HUMP 70.0      // 被推到洞外的雲鼓起幾公尺
+#define AZRB_HUMP 70.0      // 剛炸開時被推到洞外的雲鼓起幾公尺，跟著 kick 收掉。一直鼓著的話，雲縫會被填滿、小雲變成平滑的方塊、洞的外緣變成一條弧（12-31 關掉洞比對過）
 #define AZRB_ROLL 240.0      // 剛炸開時洞緣脹起來捲成一圈，厚幾公尺，跟著 kick 收掉【提案】
 #define AZRB_KICK 340.0      // 打穿那一下，洞緣的雲往上掀幾公尺，約 6 秒落回
 #define AZRB_PACK 0.9      // 壓濃：最多多幾成
@@ -77,7 +78,7 @@ AzrDisPt AzrBm_Add(AzrDisPt o, float3 m, bool hi)
 		o.rest = 1.0; o.slip += st * 0.9 * xl + 0.55 + 1.3 * p.g + 2.7 * kick + 2.0 * p.g * (1.0 - p.g); if (R - p.r > o.hole) o.hb = AzrBmE[k].x; o.hole = max(o.hole, R - p.r); o.far = max(o.far, 0.7 * (R - p.r)); if (x <= 0.0) continue;
 		const float xc = min(x, 1.0), push = AZRB_PUSH + AZRB_BANG * kick, c1 = 2.0 * push / AZRB_WALL, back = min(st * (push * R * xc * xc + max(R - p.r, 0.0) * c1), p.r) / max(p.r, 1.0), up = st * p.g * smoothstep(0.3, 0.95, x);
 		o.d.x -= p.n.x * back; o.d.y -= p.n.y * back; if (!hi) o.d.z -= p.n.z * back + AZRB_KICK * kick * p.g * smoothstep(0.0, 1.0, x);
-		o.gain = min(o.gain * (1.0 + AZRB_PACK * up), 2.4); o.cut -= AZRB_HUMP * up + AZRB_ROLL * kick * p.g * smoothstep(0.55, 0.95, x); o.hump += AZRB_HUMP * up; o.c += st * c1 * xc;
+		o.gain = min(o.gain * (1.0 + AZRB_PACK * up), 2.4); o.cut -= AZRB_HUMP * up * kick + AZRB_ROLL * kick * p.g * smoothstep(0.55, 0.95, x); o.hump += AZRB_HUMP * up * kick; o.c += st * c1 * xc;
 	}
 	return o;
 }
