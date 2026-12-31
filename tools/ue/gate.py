@@ -167,8 +167,8 @@ def index_of(pak):
         at, n = struct.unpack("<QQ", tail[i + 8:i + 24]); f.seek(at); return f.read(size - at)
 # 遊戲讀不到的檔案，進了包就擋。出處：共用資料夾 Azure_Requiem/遊戲大小_1229/大小清單_0.60.5.md（列帳那組讀程式和材質引用查的）。要加、要拿掉先跟他們對
 UNUSED = (
-    (r"/(T_AzrSkyKit|T_AzrSkyKitB|T_AzrKitHigh|T_AzrKitThunder|T_AzrSkyLow|T_AzrSkyHigh|T_AzrRealCirrus|T_AzrSoftMap[45]|T_AzrSoftLow|T_AzrFogGround|VT_AzrRealCumSim|VT_AzrRealVol|VT_AzrRealDetail)\.uasset$", "舊雲的貼圖，畫面用不到"),
-    (r"/(M_AzrCloudKit(Deck|Sea)?|M_AzrFarPano|M_AzrSunVis|M_AzrCloudReal|M_AzrCloudVol)\.uasset$", "舊雲的材質，畫面用不到"),      # M_AzrCloudVolVis 不在內：海面看太陽被雲擋住幾成還在用（AzrOceanActor.cpp）
+    (r"/(T_AzrSkyKitB|T_AzrKitHigh|T_AzrKitThunder|T_AzrSkyLow|T_AzrSkyHigh|T_AzrRealCirrus|T_AzrSoftMap[45]|T_AzrSoftLow|T_AzrFogGround|VT_AzrRealCumSim|VT_AzrRealVol)\.uasset$", "舊雲的貼圖，畫面用不到"),
+    (r"/(M_AzrCloudKit(Deck|Sea)|M_AzrFarPano|M_AzrSunVis|M_AzrCloudReal|M_AzrCloudVol)\.uasset$", "舊雲的材質，畫面用不到"),      # M_AzrCloudVolVis 不在內：海面看太陽被雲擋住幾成還在用（AzrOceanActor.cpp）
     (r"/SM_AzrGroveVox[^/]*\.uasset$", "樹的另一種替身，預設不用"),
     (r"/NNEDenoiser/|/NNERuntimeORT/|/(onnxruntime|DirectML)\.dll$", "引擎的去雜訊 AI，我們沒開"),
     (r"/Plugins/[^:]*Interchange", "匯入模型用的外掛，只有編輯器要"),
@@ -218,8 +218,18 @@ def unused(paths):
         for rx, why in UNUSED:
             if re.search(rx, "/" + p): out.setdefault(why, []).append(p); break
     return out
+# 17:50、17:58 那兩片日落要讀的。起飛程式選得到那兩片才准進包；選得到卻少一個，遊戲會默默換成別的天空，也擋
+KIT = ("T_AzrSkyKit", "VT_AzrRealShape", "VT_AzrRealDetail", "M_AzrCloudKit")
+def kit(mode, inside, bad):
+    have = {m.group(1) for m in (re.search(r"/(%s)\.uasset$" % "|".join(KIT), "/" + p) for p in inside) if m}
+    pick = re.search(r"(?m)^[^/\n]*ChooseSky\([^;\n]*kKitSky\b[^;\n]*kKitSky8\)", mode)
+    if pick:
+        for n in KIT:
+            if n not in have: bad.add("R23", n, "日落（第 4、5 份天空）要讀它，包裡卻沒有", OURS("沒有的天空要擋下報錯，不准默默換（協調者 12-31）"), "ROG 先解 Content_日落09_1231.tar、跑 ue/Scripts/build_kit09.py，再重新打包")
+    else:
+        for n in sorted(have - {"VT_AzrRealShape"}): bad.add("R23", n, "包裡有用不到的檔案：起飛程式選不到那兩片日落", WASTE, "收進日落的程式，或把這幾個素材從包裡拿掉")
 def leaf(n): return struct.pack("<I", len(n)) + n.encode()      # 目錄裡的檔名：前面 4 個位元組是長度，後面沒有 0（照 0.60.3 真的包看的）
-def package(d, bad, ini=None):
+def package(d, bad, ini=None, mode=None):
     names = [os.path.relpath(os.path.join(a, x), d).replace(os.sep, "/") for a, _, b in os.walk(d) for x in b]; paks = [n for n in names if n.endswith(".pak")]; tocs = [n for n in names if n.endswith(".utoc")]
     pak = b"".join(index_of(os.path.join(d, p)) for p in paks); toc = b"".join(open(os.path.join(d, p), "rb").read() for p in tocs)
     if not pak or not toc: bad.add("R09", d, "讀不到包裡的目錄（.pak %d 個、.utoc %d 個）" % (len(paks), len(tocs)), OURS("讀不到就不能說檢查過"), "確認給的是打包出來、裡面有 AzureRequiem.exe 的 Windows 資料夾"); return
@@ -231,7 +241,7 @@ def package(d, bad, ini=None):
         if not re.search(rb"(?<![\w/])" + n.encode() + rb"\0", toc): bad.add("R09", d, "包裡沒有 %s（%s 資料夾）" % (what, n), SOUND, fix % n)
     try: inside = [x for p in tocs for x in listing(open(os.path.join(d, p), "rb").read())]
     except (ValueError, IndexError, struct.error) as e: inside = []; bad.add("R23", d, "讀不出包裡的檔案清單：%s" % e, OURS("讀不到就不能說檢查過"), "確認 .utoc 沒壞；引擎換版本的話照 IoStore.h 改 gate.py 的 listing")
-    if inside: skies(disk(ROOT)("ue/Config/DefaultGame.ini") if ini is None else ini, inside, bad)
+    if inside: skies(disk(ROOT)("ue/Config/DefaultGame.ini") if ini is None else ini, inside, bad); kit(disk(ROOT)("ue/Source/AzrWeather/Private/AzrWeatherGameMode.cpp") if mode is None else mode, inside, bad)
     for why, xs in unused(inside + names).items(): bad.add("R23", "%s（共 %d 個）" % (xs[0], len(xs)), "包裡有用不到的檔案：" + why, WASTE, "從 DefaultGame.ini 的 DirectoriesToAlwaysCook 拿掉、加進 DirectoriesToNeverCook，或在 .uproject 關掉外掛，重新打包")
     left = [n for n in names if re.search(r"azr_settings\.json$|(^|/)Saved/|(^|/)起飛設定\.json$|_autolook[^/]*\.json$", n)] + (["pak 裡的 azr_settings.json"] if leaf("azr_settings.json") in pak else [])
     if left: bad.add("R10", "、".join(left[:5]), "包裡夾帶了我們測試用的設定或存檔，玩家一開就是我們調過的樣子", OURS("安裝包要是乾淨的預設"), "從打包來源刪掉這些檔（ue\\Saved 不可以進包），重新打包")
@@ -384,17 +394,20 @@ def test():
         put(None, tree); body = s("../../../") + struct.pack("<I", len(dirs)) + b"".join(struct.pack("<4I", *x) for x in dirs) + struct.pack("<I", len(files)) + b"".join(struct.pack("<3I", *x) for x in files) + struct.pack("<I", len(names)) + b"".join(map(s, names))
         return b"-==--==--==--==-" + struct.pack("<I8I", 8, 144, 0, 0, 12, 0, 32, 65536, len(body)) + b"\0" * 92 + body
     cook = lambda *n: "".join('+DirectoriesToAlwaysCook=(Path="/Game/AzrWeather/Skies/%d")\n' % i for i in n); sky1 = {"VT_AzrVolS.uasset": None}
-    def box(pk, tc, extra=(), ini=None):
+    def box(pk, tc, extra=(), ini=None, mode=""):
         def run(b):
             with tempfile.TemporaryDirectory() as d:
                 os.makedirs(d + "/AzureRequiem/Content/Paks"); idx = b"".join(struct.pack("<I", len(x) + 1) + x.encode() + b"\0" if x[-1] == "/" else leaf(x) for x in pk); data = b"x" * 99
                 open(d + "/AzureRequiem/Content/Paks/a.pak", "wb").write(data + idx + struct.pack("<IIQQ", 0x5A6F12E1, 12, len(data), len(idx)) + b"\0" * 180); open(d + "/AzureRequiem/Content/Paks/a.utoc", "wb").write(tc if isinstance(tc, bytes) else utoc({"AzureRequiem": {"Content": {"AzrWeather": {x: {"a.uasset": None} if y is None else y for x, y in (tc.items() if isinstance(tc, dict) else ((x, None) for x in tc))}}}}))
                 for e in extra: os.makedirs(os.path.dirname(d + "/" + e), exist_ok=True); open(d + "/" + e, "w").write("{}")
-                package(d, b, cook(*([1] if isinstance(tc, dict) and "Skies" in tc else [])) if ini is None else ini)
+                package(d, b, cook(*([1] if isinstance(tc, dict) and "Skies" in tc else [])) if ini is None else ini, mode)
         return run
     good, toc = ["AzureRequiem/Content/AzrWeather/Music/", *songs, "f14_snd.bin"], ["Planes", "Arms", "F14"]
     expect("齊全的包", box(good, toc), False); expect("少一首配樂", box([x for x in good if x != "07.ogg"], toc)); expect("沒有音效檔", box(good[:-1], toc)); expect("沒有敵機", box(good, toc[1:])); expect("沒有飛彈", box(good, ["Planes", "F14"]))
     have = dict.fromkeys(toc); expect("正在用的天空", box(good, {**have, "Skies": {"1": {"VT_AzrVolS.uasset": None}}}), False); expect("包裡有 Skies/2", box(good, {**have, "Skies": {"1": {"VT_AzrVolS.uasset": None}, "2": {"VT_AzrVolS.uasset": None}}})); expect("ini 開了第 3 份、包裡也有", box(good, {**have, "Skies": {"1": sky1, "3": sky1}}, ini=cook(1, 3)), False); expect("包裡有第 3 份、ini 沒開", box(good, {**have, "Skies": {"1": sky1, "3": sky1}}, ini=cook(1))); expect("ini 開了第 3 份、包裡沒有", box(good, {**have, "Skies": {"1": sky1}}, ini=cook(1, 3))); expect("第 3 份少了雲圖", box(good, {**have, "Skies": {"1": sky1, "3": {"a.uasset": None}}}, ini=cook(1, 3))); expect("ini 開了沒准的第 5 份", box(good, {**have, "Skies": {"1": sky1, "5": sky1}}, ini=cook(1, 5))); expect("包裡有舊雲貼圖", box(good, {**have, "Textures": {"T_AzrSkyKit.uasset": None}})); expect("包裡有 onnxruntime.dll", box(good, toc, ["Engine/Plugins/NNE/onnxruntime.dll"])); expect("包裡的清單讀不出來", box(good, b"".join(b"\7\0\0\0" + x.encode() + b"\0" for x in toc)))
+    pick, tex, mat = real("ue/Source/AzrWeather/Private/AzrWeatherGameMode.cpp"), {"CloudsReal": {n + ".uasset": None for n in KIT[:3]}}, {"M_AzrCloudKit.uasset": None}
+    expect("選得到日落、素材齊", box(good, {**have, "Textures": tex, "Materials": mat}, mode=pick), False); expect("選得到日落、少了雲的分布圖", box(good, {**have, "Textures": {"CloudsReal": {n + ".uasset": None for n in KIT[1:3]}}, "Materials": mat}, mode=pick)); expect("選得到日落、沒有材質", box(good, {**have, "Textures": tex}, mode=pick))
+    expect("選不到日落、包裡卻有素材", box(good, {**have, "Textures": tex, "Materials": mat})); expect("選得到日落，別的舊雲照擋", box(good, {**have, "Textures": {"CloudsReal": {**tex["CloudsReal"], "T_AzrSkyKitB.uasset": None}}, "Materials": mat}, mode=pick)); expect("選得到日落，舊雲材質照擋", box(good, {**have, "Textures": tex, "Materials": {**mat, "M_AzrCloudKitDeck.uasset": None}}, mode=pick))
     expect("海面還在用的 M_AzrCloudVolVis", box(good, {**have, "Materials": {"M_AzrCloudVolVis.uasset": None}}), False)
     expect("夾帶 azr_settings.json", box(good, toc, ["AzureRequiem/Saved/azr_settings.json"])); expect("pak 裡夾帶設定", box(good + ["azr_settings.json"], toc)); expect("空的資料夾", lambda b: package(tempfile.gettempdir() + "/沒有這個資料夾", b))
     def text(t):
