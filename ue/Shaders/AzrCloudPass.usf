@@ -1306,7 +1306,11 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	{
 		// 圈接在真雲後面。比那格的雲還近的島、海擋在前面，就不疊
 		float ta, tb; float4 r = AzrP_RingOne(RingB, RingBS, RingBD, RingBO, d, tb); [branch] if (RingMix < 1.0) { r = lerp(AzrP_RingOne(RingA, RingAS, RingAD, RingAO, d, ta), r, RingMix); tb = lerp(ta, tb, RingMix); }
-		if (tb < tSee) { const float w = A.T * (1.0 - r.a), k = AzrP_FarHaze(tb, d.z); A.Lum += A.T * k * r.rgb / AZRP_STORE; 
+		// 貼在海平線的那層和這裡的遠雲誰在前面，照遠雲多遠慢慢換：120 km 以內遠雲在前，300 km 以外貼的那層在前。以前一律遠雲在前，幾百公里外化成天色的中層雲把整排鼓起的遠雲蓋掉（16:21、10,000 ft）；一到 500 km 就丟掉，又只露出最底一兩列、變成斷續的灰線（15:48、13,245 ft）。從雲上面看才換（2,000 m 上下漸入），低空照舊【提案】
+		float tk = tb; float4 rb = float4(0.0, 0.0, 0.0, 1.0);
+		[branch] if (d.z > 0.0) { rb = AzrP_BackOne(RingB, RingBS, RingBD, RingBO, d, tk); [branch] if (RingMix < 1.0) { rb = lerp(AzrP_BackOne(RingA, RingAS, RingAD, RingAO, d, ta), rb, RingMix); tk = lerp(ta, tk, RingMix); } if (tk >= tSee) rb = float4(0.0, 0.0, 0.0, 1.0); }
+		const float swp = d.z > 0.0 ? smoothstep(1800.0, 2600.0, AZRP_LOOKZ) * smoothstep(120000.0, 300000.0, tb) : 0.0, T0 = A.T, a1 = tb < tSee ? r.a : 1.0;
+		if (tb < tSee) { const float see = 1.0 - swp * (1.0 - rb.a), w = A.T * (1.0 - r.a) * see, k = AzrP_FarHaze(tb, d.z); A.Lum += A.T * see * k * r.rgb / AZRP_STORE;
 #if AZR_DISTURB
 			// 圈是慢慢更新的，裡面不存火光：接上去的時候照離爆心多遠補。不補的話，54 km 內的雲金黃、以外的還是暗的，海平線下切出一條褐色暗帶，交界是硬邊加點紋（12-29 驗收、ROG 5 秒）
 			//   .6＝雲面自己擋掉的：.35 時雲端 17:45 第 2 秒外面還是比裡面暗一截【提案】；凹凸照圈雲自己的亮暗
@@ -1316,12 +1320,11 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 				A.Lum += (w * k * 0.6 * clamp(rel, 0.55, 1.6)) * AzrVol_FireK(AzrP_At(d, tb), d, 0, 0.0, P_VOL);
 			}
 #endif
-			hz = (hz * (1.0 - A.T) + k * w) / max(1.0 - A.T + w, 1e-6); A.WT += w * tb; A.WSum += w; A.T *= r.a; }
-		[branch] if (d.z > 0.0 && A.T >= Stop)
+			hz = (hz * (1.0 - A.T) + k * w) / max(1.0 - A.T + w, 1e-6); A.WT += w * lerp(tb, min(tb, tk), swp * saturate((1.0 - rb.a) * 2.0)); A.WSum += w; A.T -= w; }
+		[branch] if (rb.a < 1.0 && (swp > 0.0 || A.T >= Stop))
 		{
-			// 貼在海平線的那層，放在遠雲後面
-			r = AzrP_BackOne(RingB, RingBS, RingBD, RingBO, d, tb); [branch] if (RingMix < 1.0) { r = lerp(AzrP_BackOne(RingA, RingAS, RingAD, RingAO, d, ta), r, RingMix); tb = lerp(ta, tb, RingMix); }
-			if (tb < tSee) { const float w = A.T * (1.0 - r.a), k = AzrP_FarHaze(tb, d.z) * AzrP_RingHighHaze(); A.Lum += A.T * k * r.rgb / AZRP_STORE; hz = (hz * (1.0 - A.T) + k * w) / max(1.0 - A.T + w, 1e-6); A.WT += w * tb; A.WSum += w; A.T *= r.a; }
+			const float see = 1.0 - (1.0 - swp) * (1.0 - a1), w = T0 * (1.0 - rb.a) * see, k = AzrP_FarHaze(tk, d.z) * AzrP_RingHighHaze();
+			A.Lum += T0 * see * k * rb.rgb / AZRP_STORE; hz = (hz * (1.0 - A.T) + k * w) / max(1.0 - A.T + w, 1e-6); A.WT += w * tk; A.WSum += w; A.T = T0 * a1 * rb.a;
 		}
 	}
 	[branch] if (RingW < 0.999)
