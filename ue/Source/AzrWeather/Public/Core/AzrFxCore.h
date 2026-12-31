@@ -25,7 +25,7 @@ enum Kind : uint8_t { Smoke, Wisp, ExA, ExB, ExBig, Skirt, Fire, FireBall, Flame
 struct PoolDef { int cap, frames; double loopFps, maxPx; bool add; };      // maxPx：畫面高 1080 時一顆最大幾點，再大就改成變淡（網頁 uMax）
 inline const PoolDef& Def(int K) { static const PoolDef D[KindCount] = {{18000, 0, 0, 320, false}, {900, 64, 20, 1100, false}, {160, 25, 0, 1100, false}, {160, 25, 0, 1100, false}, {80, 25, 0, 1100, false}, {4000, 0, 0, 1100, false}, {3000, 0, 0, 400, true}, {120, 64, 0, 1100, true}, {260, 64, 30, 1100, true}}; return D[K]; }
 
-struct Puff { P3 p, v, ax; float r0, g0, b0, a0, r, g, b, a = 0; double life, maxLife, s0, s1, size, drag, rise, rot, spin, cell; uint32_t serial; };      // ax：飛彈尾煙的走向（單位向量），其他是 0
+struct Puff { P3 p, v, ax; float r0, g0, b0, a0, r, g, b, a = 0; double life, maxLife, s0, s1, size, drag, rise, rot, spin, cell; uint32_t serial; double pull = 0, grow = 0; };      // ax：飛彈尾煙的走向（單位向量），其他是 0；pull：水花沿速度拉長幾倍，其他是 0。grow：火球花幾秒從小長到原本的大小，跳過逐格圖開頭的純白球，0＝照網頁版
 struct Spark { P3 p, v; double life, maxLife; P3 base{0, 0, 0}; };      // base：跟著哪個速度走，不受阻力（網頁版 sparksMoving）
 struct Wave { P3 p; double t = 0, life = 1, size = 1, r0 = 0, rv = 0, amp = 1; bool follow = false, full = false; int tag = 0; };      // full：不是爆炸（音爆），強度不打對折。tag：圓心由外面每格搬（Hastur 的脈衝跟著它走）
 
@@ -62,15 +62,27 @@ public:
 	bool Any() const { for (const auto& p : pool) if (!p.empty()) return true; return !sparks.empty() || !waves.empty() || !debris.empty() || !fallers.empty() || !tracers.empty() || !jets.empty() || !slugs.empty() || !beams.empty() || !bursts.empty() || !burns.empty() || flashT < 1; }
 	void Clear() { for (auto& p : pool) p.clear(); sparks.clear(); waves.clear(); debris.clear(); fallers.clear(); tracers.clear(); jets.clear(); lamps.clear(); slugs.clear(); beams.clear(); bursts.clear(); burns.clear(); flashT = 1; }
 
+	/** 建築的煙和粉塵取色：顏色、比例照網頁（淺灰 2、中灰 1），但同一處一次冒 2 秒的同一種灰，每 6 秒兩段淺灰、一段中灰。網頁一顆一顆抽，幾十顆疊起來就平均成一片米色，看不出兩種灰（導演：「淺灰2 中灰1」「濃淡不一的灰煙」）。35 公尺、2 秒是【提案】 */
+	double clock = 0;
+	static double CellHash(double a, double b, double c, double d) { const double h = std::sin(std::floor(a / 35) * 127.1 + std::floor(b / 35) * 311.7 + std::floor(c / 35) * 74.7 + d * 183.3) * 43758.5453; return h - std::floor(h); }
+	/** 開關（azr.S3SmokeSpread）：建築的煙用中性灰（紅綠藍一樣），不帶網頁的暖色 1.03／.96；導演要的是「淺灰2 中灰1」「灰煙」，暖色只由陽光來。tone：0 淺灰、1 中灰，外面指定這一團用哪一種；−1 照位置和時間挑 */
+	bool neutral = false; int tone = -1;
+	P3 Grey(P3 p)
+	{
+		const bool bMid = tone >= 0 ? tone == 1 : std::fmod(std::floor(clock / 2 + CellHash(p.x, p.y, p.z, 0) * 3), 3.0) < .5; const double B = R01(); if (!neutral) return BldSmoke(bMid ? 1 : 0, B);
+		const double L = bMid ? .47 + .03 * B : .70 + .03 * B; return {L, L, L};      // 仍在網頁的範圍內；淺灰取暗的那一頭，.76 以上曬到太陽就變成白煙【提案】
+	}
+	double pull = 0;      // 接下來冒出來的水花沿速度拉長幾倍
+	double grow = 0;      // 接下來炸的火球花幾秒長大（只有 ANZU 墜機用）【提案】
 	P3 axis;      // 接下來冒出來的煙的走向
 	void Emit(Kind K, P3 p, P3 v, double life, double s0, double s1, double r, double g, double b, double a, double drag = 1.5, double rise = 0, double delay = 0)
 	{
 		if (bld && K <= Skirt)
 		{
 			if (K >= ExA && K <= ExBig) r = 3;
-			else { const P3 c = BldSmoke(R01(), R01()); r = K == Wisp ? 3 + c.y : c.x; g = c.y; b = c.z; if (K == Wisp && soft) { if (R01() < .2) return; a *= .6; } }
+			else { const P3 c = Grey(p); r = K == Wisp ? 3 + c.y : c.x; g = c.y; b = c.z; if (K == Wisp && soft) { if (R01() < .2) return; a *= .6; } }
 		}
-		const PoolDef& D = Def(K); Puff q; q.p = p; q.v = v; q.ax = axis; q.maxLife = life; q.life = life + delay; q.s0 = q.size = s0; q.s1 = s1; q.r0 = q.r = float(r); q.g0 = q.g = float(g); q.b0 = q.b = float(b); q.a0 = float(a); q.a = K == Fire && delay <= 0 ? float(a) : 0; q.drag = drag; q.rise = rise; q.serial = serial++;
+		const PoolDef& D = Def(K); Puff q; q.p = p; q.v = v; q.ax = axis; q.pull = pull; q.grow = (K >= ExA && K <= ExBig) || K == FireBall ? grow : 0; q.maxLife = life; q.life = life + delay; q.s0 = q.size = s0; q.s1 = s1; q.r0 = q.r = float(r); q.g0 = q.g = float(g); q.b0 = q.b = float(b); q.a0 = float(a); q.a = K == Fire && delay <= 0 ? float(a) : 0; q.drag = drag; q.rise = rise; q.serial = serial++;
 		if (D.frames) { q.rot = K == Flame ? 0 : (R01() - .5) * .6; q.spin = D.loopFps > 0 ? R01() * D.frames : 0; q.cell = q.spin; }
 		else { q.rot = R01() * 6.283185307; q.spin = (R01() - .5) * (D.add ? 2.4 : .5); q.cell = std::floor(R01() * 4); }
 		auto& A = pool[K]; if (int(A.size()) < D.cap) { A.push_back(q); return; }
@@ -93,6 +105,9 @@ public:
 		Sparks(pos, Round(80 + 50 * S), 180 + 100 * S, 1.8, .15);
 	}
 
+	double sparkK = 1;      // 爆炸噴幾成的火花（1＝網頁版）。一秒炸好幾次時調低，不然一直是一球球白點，像放煙火
+	double seaSpray = 1;      // 海面爆炸帶多少水花、白霧（1＝網頁版）。在機身上炸、機身泡在海裡時調低
+
 	/** Effects.ts explosion(pos, size)。size 已經乘過倍率（自機、撞地 × 3＝COMMON.boomAircraft） */
 	void Explosion(P3 pos, double size)
 	{
@@ -113,28 +128,28 @@ public:
 			const P3 D = Dir(-.3, 1) * (R(6, 24) * S); const double c = R(.16, .34), Dl = R(.5, 1.3), L = R(4.5, 8), A = R(28, 40) * S, B = R(64, 100) * S;
 			Emit(Wisp, Base + D, {D.x * .5 + R(-1, 1), D.y * .5 + R(-1, 1), D.z * .4 + 3}, L, A, B, c, c * .97, c * .94, R(.4, .6), .8, 2.5, Dl);
 		}
-		Sparks(pos, Round(55 + 45 * S), 150 + 90 * S, 1.7, Gr ? .6 : .15);
+		Sparks(pos, Round((55 + 45 * S) * sparkK), 150 + 90 * S, 1.7, Gr ? .6 : .15);
 		if (S >= .25) { Wave w; w.p = pos; w.size = S; w.life = (S >= .8 ? .55 : .45) + .12 * S; AddWave(w); }
 		if (S >= .8) SetFlash(pos, S, Gr && !Sea);
-		for (int i = 0; i < 8; i++) { const P3 V = Dir(-.3, 1) * (R(60, 140) * S); Emit(Fire, pos, V, R(.25, .6), 2.2 * S, .6, 1, .8, .45, 1, 1.2, -9.8); }
+		if (sparkK > 0) for (int i = 0; i < 8; i++) { const P3 V = Dir(-.3, 1) * (R(60, 140) * S); Emit(Fire, pos, V, R(.25, .6), 2.2 * S, .6, 1, .8, .45, 1, 1.2, -9.8); }
 		if (Gr)
 		{
-			for (int i = 0, N = Round(10 + 8 * S); i < N; i++)      // 塵土（海面：水花）貼地往外推
+			const double Wk = Sea ? seaSpray : 1; for (int i = 0, N = Round((10 + 8 * S) * Wk); i < N; i++)      // 塵土（海面：水花）貼地往外推
 			{
 				const double a = R01() * 6.283, sp = R(14, 30) * S, c = Sea ? R(.85, .95) : R(.36, .48), L = R(2.5, 4.5), B = R(30, 46) * S;
 				Emit(Smoke, {pos.x, pos.y, Gy + R(1, 4)}, {std::cos(a) * sp, std::sin(a) * sp, R(1, 4)}, L, 8 * S, B, c, c * (Sea ? 1 : .88), c * (Sea ? 1.03 : .74), Sea ? .55 : .7, 1.6, .6);
 			}
-			for (int i = 0, N = Round(8 + 6 * S); i < N; i++)      // 往上噴的土石／水柱
+			for (int i = 0, N = Round((8 + 6 * S) * std::max(Wk, .5)); i < N; i++)      // 往上噴的土石／水柱
 			{
 				const double c = Sea ? .92 : R(.16, .26); const P3 P{pos.x + R(-3, 3) * S, pos.y + R(-3, 3) * S, Gy + 2}, V{R(-12, 12) * S, R(-12, 12) * S, R(25, 55) * S};
 				const double L = R(1.6, 2.6), B = R(10, 16) * S; Emit(Smoke, P, V, L, 3 * S, B, c, c * .92, c * .85, .85, 1.4, -9.8);
 			}
-			for (int w = 0; w < 2; w++) for (int i = 0, N = Round(9 + 6 * S); i < N; i++)      // 貼地一圈，蓋住爆炸看板被地面切出的直線
+			for (int w = 0; w < 2; w++) for (int i = 0, N = Round((9 + 6 * S) * Wk); i < N; i++)      // 貼地一圈，蓋住爆炸看板被地面切出的直線
 			{
 				const double a = (i + R01()) / N * 6.283, r = R(6, 22) * S * (1 + w * .6), sp = R(5, 13) * S, A = R(18, 28) * S, B = R(55, 85) * S * (1 + w * .3), c = Sea ? R(.86, .95) : R(.34, .46), Dl = w * .45 + R(0, .12), Vz = R(.5, 2.5), L = R(2.6, 4);
 				Emit(Skirt, {pos.x + std::cos(a) * r, pos.y + std::sin(a) * r, Gy + A * .3}, {std::cos(a) * sp, std::sin(a) * sp, Vz}, L, A, B, c, c * (Sea ? .99 : .9), c * (Sea ? 1.03 : .78), Sea ? R(.5, .65) : R(.55, .7), 1.3, .25, Dl);
 			}
-			if (Sea) for (int i = 0, N = Round(6 + 4 * S); i < N; i++)      // 往外濺開、很快落下的水花
+			if (Sea) for (int i = 0, N = Round((6 + 4 * S) * Wk); i < N; i++)      // 往外濺開、很快落下的水花
 			{
 				const double a = R01() * 6.283, sp = R(18, 36) * S, Vz = R(8, 16) * S, L = R(.9, 1.5), B = R(16, 24) * S; Emit(Skirt, {pos.x, pos.y, Gy + 3 * S}, {std::cos(a) * sp, std::sin(a) * sp, Vz}, L, 4 * S, B, .93, .96, 1, .7, 1.6, -9.8);
 			}
@@ -144,7 +159,7 @@ public:
 				Emit(Wisp, P, V, L, 26 * S, B, c, c, c, .7, .6, 2.5, Dl);
 			}
 		}
-		if (!Gr) for (int i = 0, N = size >= 1.5 ? 16 : size >= .8 ? 9 : 0; i < N; i++)      // 碎片
+		if (!Gr) for (int i = 0, N = Round((size >= 1.5 ? 16 : size >= .8 ? 9 : 0) * std::min(1.0, sparkK)); i < N; i++)      // 碎片（拖著煙往外飛，火花調少時跟著少，不然會像蒲公英）
 		{
 			if (debris.size() >= 120) debris.erase(debris.begin());
 			Bit d; d.bld = bld; d.p = pos; d.v = Dir(-.2, 1) * R(40, 110); d.life = R(2.2, 4.5); d.burn = R01() < .75; debris.push_back(d);
@@ -180,14 +195,20 @@ public:
 	}
 	/** 熱焰彈：每 1/60 秒一次 */
 	void FlareGlow(P3 p) { const P3 V{R(-3, 3), R(-3, 3), R(-3, 3)}; Emit(Fire, p, V, .12, 16, 8, 1, .95, .75, 1, 0); if (R01() < .5) Emit(Smoke, p, {}, 1.4, 2, 8, .95, .95, .95, .35, 1, 2); }
-	/** 倒下的標靶冒的煙柱，跟著風偏；K 1 → 0 收掉 */
-	void SmokeColumn(P3 p, double Size, double Dt, double K)
+	/** 倒下的標靶冒的煙柱，跟著風偏；K 1 → 0 收掉。bSoft＝會議中心用（網頁版 45.97，導演：濃度降 40%、數量減 20%，加入濃淡不一的灰煙） */
+	void SmokeColumn(P3 p, double Size, double Dt, double K, bool bSoft = false)
 	{
-		windT += Dt * .05; const double We = 10 + 3 * std::sin(windT), Wn = -4 * std::cos(windT * .7), N0 = Dt * 14 * K * std::min(2.0, Size); const int N = int(N0) + (R01() < N0 - std::floor(N0) ? 1 : 0);
+		windT += Dt * .05; const double We = 10 + 3 * std::sin(windT), Wn = -4 * std::cos(windT * .7), Nb = Dt * 14 * K * std::min(2.0, Size), N0 = Nb * (bSoft ? .56 : 1), Ng = bSoft ? Nb * .55 : 0;
+		for (int i = 0, n = int(Ng) + (R01() < Ng - std::floor(Ng) ? 1 : 0); i < n; i++)
+		{
+			const double c = R(.2, .56); const P3 P{p.x + R(-3, 3) * Size, p.y + R(-3, 3) * Size, p.z + R(0, 3)}, V{Wn + R(-2, 2), We + R(-2, 2), R(7, 13) * (.7 + .3 * Size)};
+			const double L = R(26, 34), S0 = 10 * Size * R(.8, 1.2), S1 = (110 + R(0, 50)) * Size; Emit(Smoke, P, V, L, S0, S1, c, c, c * 1.03, .72 * (.4 + .6 * K) * (.3 + .5 * CellHash(P.x, P.y, 0, std::floor(clock / 2))), .08, 1.6);      // 濃淡也是一團一團的，不是一顆一顆
+		}
+		const int N = int(N0) + (R01() < N0 - std::floor(N0) ? 1 : 0);
 		for (int i = 0; i < N; i++)
 		{
 			const double c = R01() < .7 ? R(.04, .11) : R(.18, .3); const P3 P{p.x + R(-3, 3) * Size, p.y + R(-3, 3) * Size, p.z + R(0, 3)}, V{Wn + R(-2, 2), We + R(-2, 2), R(7, 13) * (.7 + .3 * Size)};
-			const double L = R(26, 34), S1 = (110 + R(0, 50)) * Size; Emit(Smoke, P, V, L, 10 * Size, S1, c, c, c * 1.05, .72 * (.4 + .6 * K), .08, 1.6);
+			const double L = R(26, 34), S1 = (110 + R(0, 50)) * Size; Emit(Smoke, P, V, L, 10 * Size, S1, c, c, c * 1.05, .72 * (.4 + .6 * K) * (bSoft ? .6 : 1), .08, 1.6);
 		}
 		if (R01() < Dt * 6 * K) { const P3 P{p.x + R(-2, 2) * Size, p.y + R(-2, 2) * Size, p.z}, V{R(-2, 2), R(-2, 2), R(4, 9)}; Emit(Fire, P, V, R(.4, .8), 4 * Size, 7 * Size, 1, .5, .15, .8, 1, 2); }
 	}
@@ -290,7 +311,7 @@ public:
 	void Step(double dt)
 	{
 		if (dt <= 0) return;
-		StepDebris(dt); StepFallers(dt);
+		clock += dt; StepDebris(dt); StepFallers(dt);
 		for (int K = 0; K < KindCount; K++) StepPool(Kind(K), dt);
 		for (size_t i = 0; i < sparks.size();)
 		{
@@ -322,10 +343,11 @@ private:
 		{
 			Puff& q = A[i]; q.life -= dt; if (q.life <= 0) { q = A.back(); A.pop_back(); continue; }
 			i++; if (q.life > q.maxLife) { q.a = 0; continue; }      // 延後出現的，時間還沒到
+			const double Top = D.frames ? q.maxLife * .84 : q.maxLife, Grown = q.grow > 0 ? FadeIn(((q.life > Top ? q.life = Top : Top) - q.life + dt) / q.grow) : 1;
 			const double t = 1 - q.life / q.maxLife, k = std::exp(-q.drag * dt); q.v = {q.v.x * k, q.v.y * k, q.v.z * k + q.rise * dt}; q.p = q.p + q.v * dt;
-			q.size = q.s0 + (q.s1 - q.s0) * (1 - (1 - t) * (1 - t));      // 一開始長得快、之後變慢
+			q.size = q.s0 + (q.s1 - q.s0) * (1 - (1 - t) * (1 - t)); q.size *= .22 + .78 * Grown;      // 一開始長得快、之後變慢
 			if (D.loopFps > 0) { q.cell = std::fmod(q.spin + (q.maxLife - q.life) * D.loopFps, double(D.frames)); q.a = float(q.a0 * std::min(1.0, t * 8) * std::min(1.0, (1 - t) * 2.5)); continue; }
-			if (D.frames) { q.cell = std::min(double(D.frames - 1), t * D.frames); q.a = float(q.a0 * FadeIn(t * 30) * std::min(1.0, (1 - t) / .45)); continue; }
+			if (D.frames) { q.cell = std::min(double(D.frames - 1), t * D.frames); q.a = float(q.a0 * FadeIn(t * 30) * std::min(1.0, Grown * 2.5) * std::min(1.0, (1 - t) / .45)); continue; }
 			q.rot += q.spin * dt;
 			if (K == Fire) { const double c = std::min(1.0, t * 1.4); q.r = float(q.r0 * (1 - c * .35)); q.g = float(q.g0 * (1 - c * .75)); q.b = float(q.b0 * (1 - c * .92)); q.a = float(q.a0 * (1 - t) * (1 - t)); }      // 冷卻：白熱 → 橘 → 暗紅
 			else q.a = float(q.a0 * (1 - t) * (1 - t * .3) * FadeIn(t * 12));

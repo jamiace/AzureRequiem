@@ -1,0 +1,145 @@
+// 第三關一般建築的夜間燈光（窗、店面招牌、外牆燈）。全部用算的，不加貼圖、不放真的燈。
+// 起因：導演 12-30 19:07「夜景的建築發光好醜好無聊，居然都是同樣的色彩」。原本照網頁版：整條樓層一起亮、只有米黃和白兩色。
+// 依據：象山看台北的照片（Wikimedia Commons「Taipei Landscape.jpg」「台北101夜景.jpg」）：多數窗是暗的、亮的窗大小亮度不一；住宅暖黃夾白、辦公成排冷白；少數高樓有金黃的柱面燈和樓冠燈；底下的街道把低樓層照成橘色。
+// 用途沒有資料，照外牆樣式猜：玻璃帷幕、連續窗＝辦公，其他＝住宅。數值全是【提案】。熄燈時間照導演 12-20 的規則（left＝還亮著的比例）。單位：1＝畫面剛好白（網頁單位），公尺是遊戲裡的（真實的 2 倍）
+#ifndef AZR_NIGHTCITY
+#define AZR_NIGHTCITY
+/** 每種外牆 16 m 裡有幾扇窗（0＝第 4 種帷幕，6 m 一格） */
+static const float AzrNC_Nx[20] = {1, 2, 1, 2, 0, 3, 1, 2, 2, 1, 1, 2, 2, 1, 1, 5, 1, 1, 1, 1};
+/** 亮著燈的戶數倍率。1.8＝導演 12-31 10:47 選的「亮一點」；1＝照台北夜景照片。顏色、熄燈時間不受影響 */
+static const float AzrNC_Busy = 1.8;
+/** 1＝辦公 */
+static const float AzrNC_Office[20] = {0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0};
+float AzrNC_H1(float2 p) { float3 q = frac(p.xyx * float3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return frac((q.x + q.y) * q.z); }
+float4 AzrNC_H4(float2 p) { float4 q = frac(p.xyxy * float4(0.1031, 0.1030, 0.0973, 0.1099)); q += dot(q, q.wzxy + 33.33); return frac((q.xxyz + q.yzzw) * q.zywx); }
+/** 室內燈的顏色（線性）：t 0～1，0＝2700K 燈泡色 → .5＝4000K → 1＝6500K 日光燈（台灣的住家兩種都很多） */
+float3 AzrNC_Kelvin(float t) { return t < 0.5 ? lerp(float3(1.0, 0.56, 0.21), float3(1.0, 0.79, 0.52), t * 2.0) : lerp(float3(1.0, 0.79, 0.52), float3(0.80, 0.93, 1.0), t * 2.0 - 1.0); }
+/** 招牌的燈色：白、暖白最多，紅、綠、藍、黃少一點，都不會太豔 */
+float3 AzrNC_Sign(float h) { return h < 0.34 ? float3(0.95, 0.97, 1.0) : h < 0.56 ? float3(1.0, 0.80, 0.50) : h < 0.72 ? float3(1.0, 0.13, 0.07) : h < 0.82 ? float3(0.12, 0.72, 0.30) : h < 0.91 ? float3(0.14, 0.36, 1.0) : float3(1.0, 0.55, 0.06); }
+/** 一條亮線（寬 w，中心 c）蓋住像素幾成；比像素細就變淡，不會閃 */
+float AzrNC_Line(float x, float c, float w, float fw) { fw = max(fw, 1e-3); return saturate((min(x + fw * 0.5, c + w * 0.5) - max(x - fw * 0.5, c - w * 0.5)) / fw); }
+
+/** 近看窗戶裡的房間：從窗面往裡走一條線，看打到天花板、地板、牆還是後牆。P＝窗格裡的位置、R＝（格寬, 格高, 房間多深）、D＝視線（沿牆, 往上, 往裡） */
+float AzrNC_Room(float2 P, float3 R, float3 D, float4 h, float off)
+{
+	D.z = max(D.z, 0.05); float3 inv = 1.0 / (abs(D) + 1e-4);
+	float tx = (D.x > 0.0 ? R.x - P.x : P.x) * inv.x, ty = (D.y > 0.0 ? R.y - P.y : P.y) * inv.y, tz = R.z * inv.z, t = min(tx, min(ty, tz));
+	float3 q = float3(P, 0.0) + D * t; float3 l = float3(R.x * (0.3 + 0.4 * h.x), R.y * 0.93, R.z * 0.5) - q; float li = 1.0 / (1.0 + dot(l, l) / (R.x * R.x) * 2.2);
+	float a = t == tz ? 0.80 : t == tx ? 0.66 : D.y > 0.0 ? 0.95 : 0.34;
+	if (t == tz) { float f = R.x * (0.1 + 0.6 * h.y), g = R.x * (0.18 + 0.22 * h.z); a *= q.x > f && q.x < f + g && q.y < R.y * (0.35 + 0.4 * h.w) ? 0.34 : 1.0; }      // 靠後牆的櫃子
+	float lamp = t == ty && D.y > 0.0 ? smoothstep(0.16, 0.10, length(l.xz) / R.x) * 2.2 : 0.0;      // 天花板的燈
+	if (off > 0.5)
+	{
+		li = lerp(0.62, 1.0, saturate(q.y / R.y)); lamp = t == ty && D.y > 0.0 ? step(abs(frac(q.z / 3.4) - 0.5), 0.09) * step(abs(q.x / R.x - 0.5), 0.36) * 1.5 : 0.0;      // 天花板一排排燈管
+		a *= t != ty && q.y < R.y * (0.24 + 0.12 * h.z) ? 0.30 : 1.0; a *= t == tz ? lerp(0.45, 0.9, h.w) : 1.0; return a * li * 0.85 + lamp;      // 桌子和隔板、後牆深淺不一
+	}
+	return a * li * 1.75 + lamp;
+}
+
+struct AzrNC_In
+{
+	float u, v, WallH, Id, lay, sc, left, Glass, Road;      // 沿牆、離地、牆高、第幾棟（整數。不能拿 UV 裡的 Seed 取整：每個像素內插差一點點，剛好落在交界的樓會整面雜點亂閃）、外牆樣式、寬度倍率、還亮著幾成、這一點是不是玻璃（已濾波）、離大馬路多近 0～1
+	float eu, ev;      // 一個像素多寬、多高（公尺）
+	bool shop, tall;
+	float3 D, Wall;      // 視線（沿牆, 往上, 往裡）、外牆底色
+};
+
+/** 遠看的一格亮多少（平均 1）：k 越大越集中在少數幾格 */
+float AzrNC_Tail(float h, float k) { return (k + 1.0) * pow(max(h, 1e-4), k); }
+/** 遠處的燈：格子的大小跟著像素走（永遠約 2 個像素以上、固定在牆上），少數格很亮、多數暗，所以多遠都是一點一點，不會變成一整面灰牆；相鄰兩種大小漸變，不會跳 */
+float3 AzrNC_Spark(float2 gc, float bId, float lv, float occ, float warm)
+{
+	float4 h = AzrNC_H4(floor(gc / exp2(lv)) + bId * float2(3.1, 5.7) + lv * 17.0);
+	return AzrNC_Kelvin(saturate(warm + (h.y - 0.5) * 0.7)) * (min(occ * AzrNC_Tail(h.x, lv < 0.5 ? 1.8 : 3.2), 1.15) * 0.46 * lerp(0.75, 1.25, h.z));
+}
+/** 窗：一扇一扇決定亮不亮、什麼顏色；遠到分不出一扇一扇，就換成一小塊一小塊（AzrNC_Spark；遠處提亮一倍，因為燈小到不滿一個像素時眼睛和鏡頭看到的是一個亮點，不是平均） */
+float3 AzrNC_Windows(AzrNC_In I, float bId, out float Vis)
+{
+	int L = int(I.lay + 0.5); float nx = AzrNC_Nx[L], off = AzrNC_Office[L], ch = L == 11 || L == 4 ? 6.6 : 13.2, cw = nx < 0.5 ? 6.0 * I.sc : 16.0 * I.sc / nx;
+	float2 cell = float2(floor(I.u / cw), floor(I.v / ch)), in01 = float2(I.u / cw, I.v / ch) - cell;
+	float4 hb = AzrNC_H4(float2(bId, 7.31)), hb2 = AzrNC_H4(float2(bId, 91.7));
+	// 每棟：多少人在家／還在上班、偏暖還是偏白
+	float occ = min(0.85, AzrNC_Busy * (off > 0.5 ? lerp(0.05, 0.58, hb.x * hb.x * hb.x) : lerp(0.17, 0.54, hb.x * hb.x))), warm = off > 0.5 ? lerp(0.52, 0.95, hb.y) : lerp(0.10, 0.62, hb.y);
+	// 一小塊（約 20 m × 26 m）：有的區塊人多、有的整塊暗
+	float2 gs = float2(nx < 0.5 ? 3.0 : max(1.0, floor(nx * 1.25 + 0.25)), L == 11 || L == 4 ? 4.0 : 2.0), gc = floor(cell / gs); float4 hg = AzrNC_H4(gc + bId * float2(3.1, 5.7));
+	float hf = AzrNC_H1(float2(cell.y + 0.5, bId * 1.7)), floorOn = off > 0.5 && hf > 0.80 ? 1.0 : 0.0;      // 辦公樓偶爾整層加班，只有那一層
+	float pg = min(occ * AzrNC_Tail(hg.x, 1.8), 0.92), pc = lerp(pg, 0.82, floorOn);
+	float kFar = smoothstep(0.45, 1.1, max(I.eu / cw, I.ev / ch)), lv = max(0.0, log2(max(max(I.eu / (cw * gs.x), I.ev / (ch * gs.y)) * 2.2, 1.0))), l0 = floor(lv);
+	// 遠看：平均亮度（一扇窗平均亮 .46）
+	// 牆幾乎側著看時，一條細縫裡擠進整面牆：用整棟的平均，不提亮，不然轉過去那一格會冒出一條亮線
+	float2 fw = float2(I.eu / cw, I.ev / ch), fm = float2(I.eu, I.ev); float side = smoothstep(2.5, 6.0, max(fm.x, fm.y) / max(min(fm.x, fm.y), 1e-3)), up = smoothstep(0.45, 1.1, min(fw.x, fw.y)) * (1.0 - side);
+	float3 Far = lerp(lerp(AzrNC_Spark(gc, bId, l0, occ, warm), AzrNC_Spark(gc, bId, l0 + 1.0, occ, warm), smoothstep(0.0, 1.0, lv - l0)), AzrNC_Kelvin(warm) * (occ * 0.46), side) * I.left * (1.0 + up); Vis = 1.0 - kFar;
+	[branch] if (kFar >= 1.0) return Far;
+	// 一扇窗
+	float4 h = AzrNC_H4(cell + bId * float2(1.13, 2.71)), k = AzrNC_H4(cell * 1.37 + bId * float2(7.9, 0.61) + 40.0);
+	float on = step(h.x, pc) * step(k.w, I.left - 1e-4), runB = 1.0;
+	[branch] if (off > 0.5)      // 辦公：一間辦公室占好幾扇，一起亮、一樣亮，不會一格一格像棋盤
+	{
+		float4 hr = AzrNC_H4(float2(3.0, bId + 17.0)); float rn = floor((cell.x + floor(hr.x * 9.0)) / (4.0 + floor(hr.y * 5.0))); float4 hq = AzrNC_H4(float2(rn + 0.5, cell.y * 2.3 + bId * 1.9));      // 隔間每層對齊，不然亮的地方會像迷彩
+		on = step(hq.x, pc) * step(hq.y, I.left - 1e-4) * step(h.x, 0.985); runB = lerp(0.35, 1.0, hq.z); 
+	}
+	float ct = off > 0.5 ? saturate(warm + (hf - 0.5) * 0.20 + (h.y - 0.5) * 0.06) : saturate(h.y < 0.40 ? lerp(0.0, 0.30, k.x) : h.y < 0.62 ? lerp(0.30, 0.62, k.x) : lerp(0.80, 1.0, k.x) - 0.25 * step(hb.y, 0.4));
+	float3 col = AzrNC_Kelvin(ct); float bri = off > 0.5 ? runB * lerp(0.54, 0.68, h.z) : 0.14 + 0.95 * h.z * h.z;
+	if (off < 0.5 && k.y > 0.955) { col = float3(0.30, 0.46, 0.90); bri = 0.15; }      // 只開電視
+	// 窗簾：住家四成五拉上（光透過布，暗一點、帶布的顏色）、兩成五拉一半；辦公是百葉，拉下來一段
+	float cur = off > 0.5 ? step(1.0 - in01.y, k.z * k.z * 0.8) : k.z < 0.45 ? 1.0 : k.z < 0.70 ? step(frac(k.z * 37.0) < 0.5 ? in01.x : 1.0 - in01.x, 0.28 + 0.4 * h.w) : 0.0;
+	float3 cloth = off > 0.5 ? float3(0.62, 0.62, 0.60) : h.w < 0.60 ? float3(0.86, 0.76, 0.60) : h.w < 0.80 ? float3(0.86, 0.66, 0.54) : h.w < 0.88 ? float3(0.64, 0.72, 0.60) : float3(0.62, 0.70, 0.80);
+	float fold = 0.86 + 0.14 * sin(I.u * 6.5 + h.w * 20.0) * (1.0 - smoothstep(0.15, 0.45, I.eu)), inside = 0.82 * lerp(0.75, 1.12, in01.y);
+	[branch] if (cur < 0.5 && on > 0.5 && I.eu < 0.5) inside = lerp(AzrNC_Room(in01 * float2(cw, ch), float3(cw, ch, off > 0.5 ? 14.0 : 9.0), I.D, k, off), inside, smoothstep(0.22, 0.5, I.eu));
+	float slab = L == 4 ? 1.0 - AzrNC_Line(in01.y * ch, 0.0, 1.5, I.ev) - AzrNC_Line(in01.y * ch, ch, 1.5, I.ev) : 1.0;
+	if (off > 0.5) slab *= 1.0 - 0.8 * saturate(AzrNC_Line(in01.x * cw, 0.0, 0.7, I.eu) + AzrNC_Line(in01.x * cw, cw, 0.7, I.eu));      // 直的窗框
+	// 帷幕：13.2 m 一格其實是兩層樓，中間有樓板
+	float3 near = col * bri * on * slab * lerp(inside.xxx, cloth * fold * lerp(1.05, 0.8, in01.y), cur) * 1.18 + off * (1.0 - on) * slab * float3(0.006, 0.008, 0.010) * step(0.02, I.left);      // 沒人的辦公室：走道燈、螢幕的一點光
+	return lerp(near, Far, kFar);
+}
+
+/** 整面外牆的光。回傳的已經含窗、店面、外牆燈 */
+float3 AzrNC_Wall(AzrNC_In I)
+{
+	float bId = floor(AzrNC_H1(float2(I.Id * 1.7 + 0.5, I.lay * 3.0 + 1.0)) * 997.0), sW = 16.0 * I.sc, bay = floor(I.u / sW), bx = I.u / sW - bay; float4 hb = AzrNC_H4(float2(bId, 23.9)), hc = AzrNC_H4(float2(bId, 57.3)), hs = AzrNC_H4(float2(bay, bId + 11.0));
+	float3 G = 0.0; float vis = 1.0, lum = dot(I.Wall, 0.3333); float3 wall = lerp(I.Wall, lum.xxx, 0.4);
+	float res = 1.0 - AzrNC_Office[int(I.lay + 0.5)];
+	if (!I.shop) G += AzrNC_Windows(I, bId, vis) * I.Glass * 0.95;
+	// 店面：騎樓裡亮白、招牌一家一種顏色。大馬路邊多數還開著，巷子裡少
+	float open = step(hs.x, saturate(AzrNC_Busy * lerp(0.22, 0.82, I.Road))) * step(hs.w, I.left - 1e-4);
+	if (I.shop)
+	{
+		float sign = AzrNC_Line(I.v, 11.5, 2.0, I.ev) * AzrNC_Line(bx, 0.5, 0.88, I.eu / sW), txt = 1.0;
+		// 招牌上的字：近看才有的深淺塊
+		if (I.eu < 0.6) { float hx = AzrNC_H1(float2(floor(bx * 7.0), bay + bId)); txt = lerp(1.0, 0.45, step(0.35, hx) * step(abs(frac(bx * 7.0) - 0.5), 0.34) * step(abs(I.v - 11.5), 0.6) * (1.0 - smoothstep(0.25, 0.6, I.eu))); }
+		float3 sc3 = AzrNC_Sign(hs.y); G += sc3 * sign * txt * open * lerp(0.55, 1.05, hs.z);
+		float in1 = AzrNC_Line(I.v, 4.6, 8.4, I.ev); G += AzrNC_Kelvin(lerp(0.35, 1.0, hs.z)) * in1 * open * max(I.Glass, 0.35) * lerp(0.42, 0.85, hs.w) * lerp(0.7, 1.1, saturate(I.v / 9.0));
+		G += wall * sc3 * open * 0.35 * smoothstep(9.0, 10.4, I.v) * (1.0 - sign);
+	}
+	// 直招：大馬路邊的老公寓、商住樓，二到四樓窗戶中間一條直的燈箱
+	else if (I.Road > 0.05 && I.v < 46.0 && res > 0.5 && !I.tall)
+	{
+		float4 hv = AzrNC_H4(float2(bay + 0.5, bId + 71.0)); float len = lerp(9.0, 20.0, hv.z), v0 = 15.5 + hv.w * 5.0, wd = 1.7;
+		float s = step(hv.x, 0.42 * I.Road) * step(hv.y, I.left - 1e-4) * AzrNC_Line(I.u - bay * sW, 1.2, wd, I.eu) * AzrNC_Line(I.v, v0 + len * 0.5, len, I.ev);
+		float ch = frac((I.v - v0) / 2.2), txt = lerp(1.0, 0.4, step(abs(ch - 0.5), 0.32) * step(abs(I.u - bay * sW - 1.2), 0.5) * (1.0 - smoothstep(0.2, 0.5, I.eu))); float3 c3 = AzrNC_Sign(frac(hv.y * 13.7 + hv.x * 5.1));
+		G = lerp(G, 0.0, s); G += c3 * s * txt * 0.85;
+		float d = length(float2(max(abs(I.u - bay * sW - 1.2) - wd * 0.5, 0.0), max(abs(I.v - v0 - len * 0.5) - len * 0.5, 0.0))); G += wall * c3 * step(hv.x, 0.42 * I.Road) * step(hv.y, I.left - 1e-4) * exp(-d / 1.6) * 0.16;
+	}
+	// 街上的光往上照：大馬路邊的低樓層是橘的，越高越暗；巷子裡只有一點
+	G += wall * lerp(float3(0.90, 0.72, 0.52), float3(1.0, 0.60, 0.28), I.Road) * lerp(0.10, 0.42, I.Road) * exp(-max(I.v, 0.0) / lerp(12.0, 20.0, I.Road)) + wall * float3(1.0, 0.76, 0.52) * 0.016;
+	// 樓梯間：住宅大樓一整條直的小窗，每層一盞，白光
+	if (res > 0.5 && I.WallH > 60.0 && hc.w < 0.6)
+	{
+		float per = 5.0 + floor(hc.x * 3.0), st = step(AzrS3_Mod(bay + floor(hc.y * 7.0), per), 0.5); float w = AzrNC_Line(I.u - bay * sW, sW - 0.9, 1.1, I.eu) * lerp(AzrNC_Line(frac(I.v / 13.2) * 13.2, 6.6, 3.4, I.ev), 0.26, smoothstep(4.0, 10.0, I.ev));
+		G += AzrNC_Kelvin(0.62 + 0.38 * hc.z) * st * w * 0.7 * step(hc.z, I.left - 1e-4);
+	}
+	// 高樓的外牆燈：樓冠洗牆、柱面往上照。金黃、暖白、冷白各一些，很少有顏色
+	if (I.WallH > 105.0)
+	{
+		float3 fc = hb.w < 0.36 ? float3(1.0, 0.58, 0.20) : hb.w < 0.66 ? float3(1.0, 0.84, 0.62) : hb.w < 0.86 ? float3(0.86, 0.94, 1.0) : hb.w < 0.91 ? float3(0.22, 0.40, 1.0) : hb.w < 0.95 ? float3(0.20, 0.80, 0.62) : hb.w < 0.98 ? float3(0.55, 0.26, 1.0) : float3(1.0, 0.16, 0.10);
+		float top = I.WallH - I.v, crown = hb.x < lerp(0.05, 0.26, saturate((I.WallH - 105.0) / 70.0)) ? 1.0 : 0.0, pil = hb.y < 0.07 && res > 0.5 ? 1.0 : 0.0, lf = step(0.02, I.left);
+		float wash = exp(-max(top - 0.5, 0.0) / lerp(5.0, 11.0, hb.z)) * lerp(0.75, 1.0, 1.0 - abs(bx * 2.0 - 1.0));
+		G += fc * crown * lf * wash * (0.30 + lum) * 0.62 * (1.0 - 0.7 * I.Glass);
+		G += fc * crown * lf * AzrNC_Line(top, 1.0, 0.8, I.ev) * 0.6;      // 女兒牆的燈帶
+		float seg = 39.6, sv = frac(I.v / seg), pw = AzrNC_Line(I.u - bay * sW, 0.0, 2.6, I.eu) + AzrNC_Line(I.u - bay * sW, sW, 2.6, I.eu);      // 三層一盞，由下往上淡掉
+		G += fc * pil * lf * pw * lerp(exp(-sv * 4.5) * 1.1, 0.24, smoothstep(12.0, 34.0, I.ev)) * (0.25 + lum) * 0.62;
+	}
+	// 牆側到只剩一條縫（一兩個像素寬）：收暗，不然轉過去時會冒出一條只亮一格的直線
+	return G * lerp(1.0, 0.3, smoothstep(10.0, 36.0, max(I.eu, I.ev) / max(min(I.eu, I.ev), 1e-3)));
+}
+#endif

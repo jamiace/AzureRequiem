@@ -576,7 +576,9 @@ def custom_define(name, value="1"):
 
 def shadow_inputs(g, name, use_map=True):
     """雲影要的輸入：風、固定立體雲的貼圖、開關（name）、濃度（name + K）。海面和太陽的雲影共用"""
-    vols = [EAL.load_asset("/Game/AzrWeather/Textures/CloudsReal/" + n) for n in ("VT_AzrVolS", "VT_AzrVolV", "VT_AzrRealShape", "T_AzrVolHi", "T_AzrVolHi2")]
+    import build_cloud_vol_sun as _s      # AzrVolHi2 預設接 4×4 小圖，azr.CloudHigh 2、3 時程式才接真的（AZR_HI2_LAZY=0 回舊做法）
+    vols = [EAL.load_asset("/Game/AzrWeather/Textures/CloudsReal/" + n) for n in ("VT_AzrVolS", "VT_AzrVolV", "VT_AzrRealShape", "T_AzrVolHi")]
+    vols.append(EAL.load_asset(_s.HI2_DIR + "/T_AzrVolHi2") if os.environ.get("AZR_HI2_LAZY", "1") == "0" else _s.hi2_stub())
     if not all(vols):
         fail("缺 VT_AzrVolS、VT_AzrVolV、VT_AzrRealShape、T_AzrVolHi 或 T_AzrVolHi2：先跑 build_cloud_vol.py、build_cloud_vol_sun.py，海面和島才有雲影")
         return None

@@ -8,6 +8,8 @@ import * as path from 'path';
 import { createRequire } from 'module';
 import { Mesh } from './out';
 import { RANGE } from './range';
+import { levelT64 } from './t64_level';
+import { d03Struct } from '../../../src/world/d03Geo';
 import { DESTRUCT } from '../../../src/world/destruct';
 import { groundHeight } from '../../../src/world/terrain';
 import { Viaducts } from '../../../src/render/Viaducts';
@@ -133,7 +135,7 @@ function lamps() {
           if (yy > y + 5) gap = Math.min(gap, yy - y);
         }
         if (bad) { st.onRoad++; continue; }
-        let H = 18; if (gap < H + 4) { H = gap - 4; if (H < 7) { st.low++; continue; } st.short++; }      // 橋面板厚約 3 m
+        let H = 12; if (gap < H + 4) { H = gap - 4; if (H < 7) { st.low++; continue; } st.short++; }      // 橋面板厚約 3 m
         out.push([x, y, z, Math.atan2(ox, oz), H, hw]);
       }
     }
@@ -145,7 +147,7 @@ function lamps() {
   fs.writeFileSync(path.join(OUT, 'stage3_lamps.bin'), b);
 }
 
-/** 燈桿（原點在路面、往路內側 +X 是 UE yaw 0；高 18 m【提案】，比照水平、垂直都是真實 2 倍）、遠景光點、倒塌的碎石 */
+/** 燈桿（原點在路面、往路內側 +X 是 UE yaw 0；網格高 18 m，照燈位檔的桿高縮放；高架用 12 m【提案】，和主要道路一樣：18 m 從上面看燈頭會飄到路外）、遠景光點、倒塌的碎石 */
 function parts() {
   const L = new Mesh(0, 0), I = new THREE.Matrix4(), steel = () => [0.2, 0.21, 0.21, 0], box = (sx: number, sy: number, sz: number, x: number, y: number, z: number) => { const g = new THREE.BoxGeometry(sx, sy, sz); g.translate(x, y, z); return new THREE.Mesh(g); };
   // 網頁座標（東, 高, 南）；UE 的 +X（北）＝ −z。燈位在路邊往內 1.5 m，桿子在它外側 1.1 m
@@ -155,13 +157,15 @@ function parts() {
   const head = box(0.7, 0.24, 1.3, 0, 18, -0.4), P = head.geometry.getAttribute('normal');
   put(L, head, I, 0, -1, () => [0, 0, 0, 0], (i) => P.getY(i) < -0.5 ? [0.8, 0.8, 0.8, 1] : [0.2, 0.21, 0.21, 0]);      // 底面發光
   save('Lamp_Pole', 'Pole', L, 0);
-  const Q = new Mesh(0, 0); put(Q, new THREE.Mesh(new THREE.OctahedronGeometry(1, 0)), I, 0, -1, () => [0, 0, 0, 0], () => [1, 1, 1, 1]); save('Lamp_Glow', 'Glow', Q, 0);      // 遠景光點：半徑 1 m 的八面體，大小由 AzrStage3Detail 照距離放大
+  const Q = new Mesh(0, 0); put(Q, new THREE.Mesh(new THREE.IcosahedronGeometry(1, 0)), I, 0, -1, () => [0, 0, 0, 0], () => [1, 1, 1, 1]); save('Lamp_Glow', 'Glow', Q, 0);      // 燈頭光點：半徑 1 m 的二十面體（八面體靠近看是一塊白菱形），大小由 AzrStage3Detail 照距離放大
+  const Z = new Mesh(0, 0); put(Z, new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8)), I, 0, -1, () => [0, 0, 0, 0], () => [1, 1, 1, 1]); save('Lamp_Halo', 'Halo', Z, 0);      // 光暈：半徑 1 m 的球，材質從中間往外淡
   // CollapseFx.ts 的石塊：二十面體的頂點各自亂推，平面著色
   const g0 = new THREE.IcosahedronGeometry(0.5, 0), pa = g0.getAttribute('position'), moved = new Map<string, number[]>(); let sd = 7; const rn = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
   for (let i = 0; i < pa.count; i++) { const key = [pa.getX(i), pa.getY(i), pa.getZ(i)].map((v) => v.toFixed(3)).join(); let d = moved.get(key); if (!d) moved.set(key, (d = [0.65 + 0.55 * rn(), 0.65 + 0.55 * rn(), 0.65 + 0.55 * rn()])); pa.setXYZ(i, pa.getX(i) * d[0], pa.getY(i) * d[1], pa.getZ(i) * d[2]); }
   g0.computeVertexNormals(); const K = new Mesh(0, 0); put(K, new THREE.Mesh(g0), I, 0, -1, () => [0, 0, 0, 0], () => [1, 1, 1, 0]); save('Chunk', 'Chunk', K, 0);
 }
 
+console.log(levelT64(d03Struct().lines));      // 台64 的高度和 export.ts 同一套，路燈才站在路面上
 const ground = buildGround(); for (const g of ground) g.geometry.dispose();
 const conf = conference(), pt = port(); lamps(); parts();
 fs.writeFileSync(path.join(OUT, 'detail.json'), JSON.stringify({ conference: conf, ...pt, items }, null, 1));

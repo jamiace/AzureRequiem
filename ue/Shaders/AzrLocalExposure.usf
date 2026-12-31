@@ -1,0 +1,84 @@
+// 局部曝光（傍晚：亮的大區塊壓、暗的大區塊提，小地方的明暗放大）。做法見 AzrLocalExposure.cpp
+//   公式照引擎 PostProcessHistogramCommon.ush 的 CalculateLogLocalExposure，差別只在「周圍平均多亮」怎麼查：引擎把畫面切成 128 點一格，兩格之間直線接。
+//   直線接出來的平均，在格子正中間和兩格交界不一樣寬；傍晚又把差別放大到 1.5 倍，鏡頭一動，同一朵雲換到格子的別處，顏色就變。這裡用三次的接法，落在格子哪裡都一樣寬
+#include "/Engine/Private/Common.ush"
+
+#define AZR_LE_BINS 32
+#define AZR_LE_STEP 0.968      // 一層差幾級曝光（同引擎：30 級分 31 層）
+#define AZR_LE_LOW -20.0       // 最底那層多亮（已乘曝光，log2）
+Texture2D InTex;
+SamplerState InSmp;
+float4 InRect;       // 畫面在圖裡的左上角（xy）、大小（zw），像素
+float2 InInv;
+float Cell;          // 一格幾個像素
+StructuredBuffer<float4> ExpBuf;      // 引擎的曝光：x＝乘多少、w＝中間灰的補償
+
+float AzrLe_Log(float3 c) { return log2(max(dot(c, float3(1.0, 1.0, 1.0) / 3.0) * View.OneOverPreExposure * ExpBuf[0].x, 1.0e-6)); }
+float AzrLe_Bin(float l) { return clamp((l - AZR_LE_LOW) / AZR_LE_STEP, 0.0, AZR_LE_BINS - 1.001); }
+
+#if AZR_LE_GRID
+RWTexture3D<float2> OutGrid;      // x＝亮度（層）×份量、y＝份量
+RWTexture2D<float2> OutSum;       // 不分層的合計
+groupshared uint GsW[AZR_LE_BINS];
+groupshared uint GsL[AZR_LE_BINS];
+groupshared uint GsN[2];
+// 一組＝一格：24 × 24 點，每點順便混相鄰兩個像素
+[numthreads(8, 8, 1)]
+void GridCS(uint3 Group : SV_GroupID, uint3 T : SV_GroupThreadID, uint I : SV_GroupIndex)
+{
+	if (I < AZR_LE_BINS) { GsW[I] = 0; GsL[I] = 0; } if (I < 2) GsN[I] = 0;
+	GroupMemoryBarrierWithGroupSync();
+	LOOP for (uint y = 0; y < 3; y++) LOOP for (uint x = 0; x < 3; x++)
+	{
+		const float2 p = (float2(Group.xy) + (float2(T.xy + uint2(x, y) * 8) + 0.5) / 24.0) * Cell; if (any(p >= InRect.zw)) continue;
+		const float b = AzrLe_Bin(AzrLe_Log(InTex.SampleLevel(InSmp, clamp(InRect.xy + p, InRect.xy + 0.5, InRect.xy + InRect.zw - 0.5) * InInv, 0).rgb)); const uint k = uint(b), w1 = uint(frac(b) * 1024.0), w0 = 1024 - w1; uint u;
+		InterlockedAdd(GsW[k], w0, u); InterlockedAdd(GsW[k + 1], w1, u); InterlockedAdd(GsL[k], uint(b * w0), u); InterlockedAdd(GsL[k + 1], uint(b * w1), u); InterlockedAdd(GsN[0], uint(b * 1024.0), u); InterlockedAdd(GsN[1], 1024, u);
+	}
+	GroupMemoryBarrierWithGroupSync();
+	if (I < AZR_LE_BINS) OutGrid[uint3(Group.xy, I)] = float2(GsL[I], GsW[I]) / 1048576.0;
+	if (I == 0) OutSum[Group.xy] = float2(GsN[0], GsN[1]) / 1048576.0;
+}
+#endif
+
+#if AZR_LE_WIDE
+Texture2D<float2> SumTex;
+RWTexture2D<float> OutWide;
+int2 GridN;
+Texture3D<float2> GridTex;
+RWTexture3D<float2> OutBlur;
+// 每一層和上下左右、斜角的鄰格先混一次（1：2：1）。格子切細再混，平均的範圍一樣大，但更看不出格子落在哪（10,532 ft 上下看，天邊從 ±1.2 階再往下降）
+[numthreads(4, 4, 4)]
+void BlurCS(uint3 P : SV_DispatchThreadID)
+{
+	if (any(int2(P.xy) >= GridN) || P.z >= AZR_LE_BINS) return;
+	float2 s = 0.0; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { const int2 q = int2(P.xy) + int2(x, y); if (all(q >= 0) && all(q < GridN)) s += GridTex.Load(int4(q, P.z, 0)) * ((2 - abs(x)) * (2 - abs(y)) / 16.0); }
+	OutBlur[P] = s;
+}
+// 更大一圈的平均（引擎是畫面寬 4.3% 的高斯；三次接法自己已經有 .65 格，這裡補 1.53 格）
+[numthreads(8, 8, 1)]
+void WideCS(uint3 P : SV_DispatchThreadID)
+{
+	float2 s = 0.0; for (int y = -4; y <= 4; y++) for (int x = -4; x <= 4; x++) { const int2 q = int2(P.xy) + int2(x, y); if (all(q >= 0) && all(q < GridN)) s += SumTex.Load(int3(q, 0)) * exp(-0.2146 * float(x * x + y * y)); }
+	OutWide[P.xy] = s.x / max(s.y, 1e-6);
+}
+#endif
+
+#if AZR_LE_APPLY
+Texture3D<float2> Grid;
+Texture2D<float> Wide;
+SamplerState GridSmp;
+float2 GridInv;      // 1 / 幾格
+float3 Look;         // 亮處反差剩幾成、暗處反差剩幾成、小地方的明暗放大幾倍
+int2 OutMin;
+void ApplyPS(float4 Sv : SV_POSITION, out float4 Out : SV_Target0)
+{
+	const float2 p = Sv.xy - float2(OutMin); Out = InTex.Load(int3(int2(p + InRect.xy), 0));
+	const float l = AzrLe_Log(Out.rgb), z = (AzrLe_Bin(l) + 0.5) / AZR_LE_BINS;
+	const float2 st = p / Cell - 0.5, i = floor(st), f = st - i, g = 1.0 - f, w0 = g * g * g / 6.0, w1 = 2.0 / 3.0 - 0.5 * f * f * (2.0 - f), w3 = f * f * f / 6.0, w2 = 1.0 - w0 - w1 - w3, a = w0 + w1, b = w2 + w3;
+	const float2 u0 = (i - 0.5 + w1 / a) * GridInv, u1 = (i + 1.5 + w3 / b) * GridInv;      // 三次接法：四次直線查圖
+	const float2 s = (Grid.SampleLevel(GridSmp, float3(u0.x, u0.y, z), 0) * a.x + Grid.SampleLevel(GridSmp, float3(u1.x, u0.y, z), 0) * b.x) * a.y + (Grid.SampleLevel(GridSmp, float3(u0.x, u1.y, z), 0) * a.x + Grid.SampleLevel(GridSmp, float3(u1.x, u1.y, z), 0) * b.x) * b.y;
+	const float w = (Wide.SampleLevel(GridSmp, float2(u0.x, u0.y), 0) * a.x + Wide.SampleLevel(GridSmp, float2(u1.x, u0.y), 0) * b.x) * a.y + (Wide.SampleLevel(GridSmp, float2(u0.x, u1.y), 0) * a.x + Wide.SampleLevel(GridSmp, float2(u1.x, u1.y), 0) * b.x) * b.y;
+	const float base = lerp(s.y > 1.0e-5 ? s.x / s.y : w, w, 0.3) * AZR_LE_STEP + AZR_LE_LOW, grey = log2(max(0.18 * ExpBuf[0].w, 1e-6)), c = base - grey;      // .3＝同引擎那份的 LocalExposureBlurredLuminanceBlend
+	Out.rgb *= exp2(grey + c * (c > 0.0 ? Look.x : Look.y) + (l - base) * Look.z - l);
+}
+#endif

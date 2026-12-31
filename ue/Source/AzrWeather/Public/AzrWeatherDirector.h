@@ -44,10 +44,13 @@ public:
 	/** 核彈在這裡引爆（引擎座標，cm）：推開固定立體雲、火光照亮雲。同時最多兩顆，再多時最舊的拿掉（同網頁版） */
 	void AddCloudNuke(const FVector& PosCm);
 	void ClearCloudNukes();
+	/** ANZU 的震盪束把雲打穿、往兩側震開（引擎座標，cm；Dir 單位長）。光束亮著的每一格都要叫一次，起點給「現在」的；停止呼叫以後洞留著，約 34 秒慢慢合回來。K＝還剩幾成亮 */
+	void CloudBeam(const FVector& FromCm, const FVector& Dir, double LengthM, double K);
+	void ClearCloudBeams();
 	/** 爆炸、飛彈尾焰照亮附近的雲。亮著的每一格都要呼叫一次（不呼叫＝熄了）；同時很多盞時取離鏡頭最顯眼的 4 盞（同網頁版 SeaLights.ts）
 	 *  Rgb＝網頁版的顏色直接除 255（網頁版沒有轉線性）× PointLight 的 intensity（一般爆炸：0xffb060、最亮 2.5e6×大小、.35 秒內照 (1−t)² 熄掉）；RangeM＝網頁版的 distance（0＝沒有上限） */
 	void AddCloudLamp(const FVector& PosCm, const FLinearColor& Rgb, double RangeM = 0.0);
-	/** 只照海的那一盞：火球還亮著時的光（azr.FireSea，預設關）。亮著的每一格都要呼叫；同一個地方的爆炸閃光比它亮時不換，雲不受影響 */
+	/** 只照海的那一盞：火球還亮著時的光（azr.FireSea，預設開）。亮著的每一格都要呼叫；同一個地方的爆炸閃光比它亮時不換，雲不受影響 */
 	void SetSeaFire(const FVector& PosCm, const FLinearColor& Rgb) { SeaFireAt = PosCm; SeaFireRgb = Rgb; }
 	/** 上一格最亮的第 I 盞，給海面用：At＝世界座標（公尺）＋照多遠（0＝不限），Rgb＝強度（nits × m²，已乘 uSeaPLGain）。沒有就全 0 */
 	void SeaLamp(int32 I, FLinearColor& At, FLinearColor& Rgb) const
@@ -136,11 +139,17 @@ public:
 	/** 目前有的天空裡隨機一種 */
 	static int32 RandomSky();
 	int32 CurrentSky() const { return SkySet; }
+	/** 錄影、拍照開始時叫一次：記錄檔寫出第幾份天空、雲圖檔案多大、陽光幾份。雲或陽光拿錯就傳回 false（呼叫的人不准錄），記錄檔寫要裝哪一包。故意要拍就加 -AzrAnySky。只有測試、錄影會叫，正常遊玩不會 */
+	bool RecordingSkyOk() const;
 	/** 每換一次加一：海面這種自己拿著材質的演員靠它知道要重接 */
 	int32 CurrentSkySerial() const { return SkySerial; }
 	/** 把這份天空的貼圖接到材質上（參數名稱＝AzrVolS、AzrVolV、AzrVolG0、AzrVolG1、AzrVolHi、AzrVolSun；材質沒有的就略過） */
 	void BindSky(UMaterialInstanceDynamic* Mid) const;
 	class UTexture* SkyTexture(const TCHAR* Name) const;
+	class UTexture* LoadHi2();
+	void RebindHi2(bool bWant);
+	void EnsureSkyMat();
+	void BindSunRing();
 	/** 風把雲吹走的累積距離（m；X＝北、Y＝東），錄飛行時記進 csv 給逐格檢查用 */
 	/** 把雲影圖交給用到它的材質（海面、太陽的 Light Function） */
 	void ApplyCloudShadowMap(UMaterialInstanceDynamic* Mid) const;
@@ -313,6 +322,11 @@ private:
 	bool bWorldPaused = false;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> VolSunMat;      // 固定立體雲接真的太陽光（azr.CloudVol 1 且 azr.TrueSun 1；ue/Scripts/build_cloud_vol_sun.py）
 	UPROPERTY(Transient) TObjectPtr<UMaterialParameterCollection> SunMPC;      // 六個方向的天空亮度
+	UPROPERTY(Transient) TObjectPtr<UTexture> Hi2Tex;      // T_AzrVolHi2：azr.CloudHigh 2、3 時才載（azr.Hi2Lazy）
+	bool bHi2Was = false;
+	TSharedPtr<class FAzrSunRingFeeder> SunRingFeed;      // 雲的陽光 8 份的環（azr.SunRing）
+	bool bSunRingOn = false;      // 這一格雲讀環（不是整張）
+	FLinearColor SunRingHeld = FLinearColor::Black;      // 環裡要的兩份還沒進來時照用的上一格 SunVol
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> CloudPassTex;      // 自己的雲繪製步驟（azr.CloudPass）要讀的六張貼圖：S、V、G0、G1、雜訊、上層雲
 	UPROPERTY(Transient) TObjectPtr<UTexture> CloudPassSun;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> CloudFxRT;      // 半透明特效讀的雲（AzrCloudFx.ush）：顏色和透過率、距離
@@ -323,6 +337,8 @@ private:
 	// 核彈推開雲（AzrCloudNuke.cpp）
 	struct FCloudNuke { double East, North, Alt, Age; };      // 世界座標（m）。洞和蕈狀雲都固定在爆心，雲從旁邊飄過去（同網頁版 cloudBlast.ts 的 worldXZ）
 	TArray<FCloudNuke, TInlineAllocator<3>> CloudNukes;      // [0]＝最新的
+	int32 LowUpOf = -1;      // LowCloudUpM 是替哪一次換天空讀的（SkySerial）
+	double LowCloudUpM = 0.0;      // 這份天空的低雲整片移高了幾公尺，要跟 FAzrCloudInputs::LookUp 同一個數字；推雲的高度跟著移（NukeHole 的 up）
 	FVector4f DisA[2], DisB[2], DisFireAt, DisFire;
 	float BlastDust = 0.f;      // 核爆時空氣裡的塵土把火光散到整片天空多少
 	FVector2f BlastEn = FVector2f(0.f, 0.f);      // 火光裡閃光、火球各多少（引擎那盞燈用）
@@ -342,6 +358,10 @@ private:
 	FVector SeaFireAt = FVector::ZeroVector; FLinearColor SeaFireRgb = FLinearColor(0, 0, 0, 0);
 	void UpdateCloudLamps();
 	void UpdateCloudDisturb(double Dt);
+	struct FCloudBeam { FVector P0, P1, Dir; double Len = 0, Age = 0, Held = 0, K = 0; int32 Miss = 0; bool bLive = true; };      // 雲的座標（東、北、高，m）
+	TArray<FCloudBeam, TInlineAllocator<2>> CloudBeams;      // [0]＝最新的
+	int32 BeamN = 0; bool bBeamFast = false; FVector4f BeamA[2], BeamB[2], BeamC[2], BeamD[2];
+	void UpdateCloudBeams(double Dt);
 	void PushNukeShow();
 	void UpdateCloudFlow(double Dt);
 	double FlowT = 0;      // 雲隨時間變形過了幾秒

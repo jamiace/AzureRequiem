@@ -3,6 +3,7 @@
   python3 -I tools/ue/gate.py source [repo 或專案的上一層]   程式：核爆時間、掀飛、視角、定案數值、地球曲率、著色器（約 3 秒）
   python3 -I tools/ue/gate.py staged                        同上，但看準備 commit 的那份，另查金鑰（pre-commit 會自己跑）
   python3 -I tools/ue/gate.py package <打包出來的 Windows>   安裝包：聲音、13 首配樂、敵機、武器都在，沒有夾帶設定檔
+  python3 -I tools/ue/gate.py sky <Content/AzrWeather>       天空的雲圖和程式成對：移高過的雲圖，程式要會讀移高幾公尺
   python3 -I tools/ue/gate.py log <打包紀錄>                 有材質或著色器編不過就擋
   python3 -I tools/ue/gate.py message <commit 訊息檔>        改到檢查標準時，訊息要寫明收緊、不變還是放寬（commit-msg 會自己跑）
   python3 -I tools/ue/gate.py push                          要推上去的每個 commit 再查一次 R31、R32（pre-push 會自己跑）
@@ -12,7 +13,7 @@
 結束碼 0＝過、2＝擋（Claude Code 的 hook 只有 2 才擋得住，1 會照樣放行）。說明見 ue/docs/gate.md
 導演改了主意：改下面的 VALUES，把他的新原話和訊息編號一起換掉。不准只改數字、不准加「先跳過」的開關。
 改標準和改遊戲要分成兩個 commit：先改標準（這時不比數值），再改遊戲。放寬要先拿給協調者看。"""
-import json, os, re, struct, subprocess, sys
+import glob, json, os, re, struct, subprocess, sys
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 MSG = "cmsg_01L9yBdXPVuB4Ayt25crsJ8r"      # 導演訊息編號的共同開頭
 SIM, JET = "ue/Source/AzureRequiem/Sim/AzrSimNuke.cpp", "ue/Source/AzureRequiem/Game/AzrJetPawn.cpp"
@@ -73,6 +74,8 @@ RULES = {
     "R32": ("放寬標準要先給協調者看", ("協調者 12-29 訂的", None), "比對上限、規則數、放行名單，訊息要寫明。查不了是不是真的同意過", "commit、push", "上限調鬆卻寫「不變」", "擋得住"),
     "R33": ("在導演電腦上只准寫 D:\\Azure_Unreal", ("你再在我指定的資料夾以外亂放東西，我真的會宰你", "ET9ZA1EEjwNFY7R7CMdc5L"), "看腳本和程式裡的路徑。跑起來有沒有多，靠 only_here.py 前後各記一次", C + "、" + P, "輸出改到 C 槽使用者資料夾", "擋得住"),
     "R34": ("往 R2 傳檔之前先數整個帳號，超過 10 GB 不傳；只准經過 r2_room.py 傳", ("私人 R2 只有 10GB你以為無限空間嗎?", "TnR3Fc6xpektZDSw1RakKG", "照整個帳號算是我們訂的"), "掃腳本裡自己上傳的寫法；臨時打指令傳的擋不住，r2_room.py stamp 事後列得出來", C + "、" + P + "、上傳時", "腳本自己呼叫 wrangler 上傳、總量 43.7 GB 再傳 1 個位元組", "擋得住"),
+    "R35": ("天空的雲圖和程式要成對：雲圖寫了低雲移高幾公尺，程式就要會讀", ("為啥講過了，又改過了的問題，可以再度出現?", None), "讀 Skies 的 VT_AzrVolS.uasset 有沒有 AzrSkyInfo，再看程式有沒有讀它", "打包前", "新雲圖配舊程式、雲圖沒寫移高幾公尺", "能跑"),
+    "R36": ("改到雲、天空、海、光：導演認可的機位新舊相減，沒有他沒叫改的差別才准推整合分支", ("你總是能把做好的東西再改爛，然後再重來，這樣循環兩百次，又騙走不少token", "AduD5vrwSJ58BJb2JiGbKQ", "幾階算有差是我們訂的"), "tools/ue/look_gate.py：看 ue/docs/look_gate.json 記的是不是這一版", "推整合分支", "改了雲沒重拍就推", "擋得住"),
     "R90": ("好不好看、像不像他的照片影片、有沒有震撼力", ("機器判斷不了", None), "另一個人看連續錄影", "沒有自動擋", "", "要人看"),
     "R91": ("有沒有聽懂他的意思、自作主張、漏掉他交代的", ("機器判斷不了", None), "協調者逐條對原話", "沒有自動擋", "", "要人看"),
     "R92": ("錄影不准臨時關掉東西；影片至少 10 秒、傳 Drive", ("還沒寫成檢查", None), "靠記得", "沒有自動擋", "", "只有寫"),
@@ -221,6 +224,16 @@ def package(d, bad):
     if left: bad.add("R10", "、".join(left[:5]), "包裡夾帶了我們測試用的設定或存檔，玩家一開就是我們調過的樣子", OURS("安裝包要是乾淨的預設"), "從打包來源刪掉這些檔（ue\\Saved 不可以進包），重新打包")
 
 BROKEN_OK = ("M_AzrIslandReal_NoNear",)      # 從 0.60.2 起就編不過、只有 azr.IsleGround 2 才用到（預設 4）
+OLD_SKY = 14134499      # 0.60.x 一直在用的晴天 VT_AzrVolS（ROG），匯入時還沒有 AzrSkyInfo，低雲沒移高
+def sky(content, read, bad):
+    """雲圖移高、程式沒跟著移（或反過來），海平線那圈雲和核爆推雲的高度就錯"""
+    said = OURS("雲圖和程式只換一樣，海平線會畫錯"); fs = glob.glob(os.path.join(glob.escape(content), "Skies", "*", "VT_AzrVolS.uasset"))
+    if not fs: bad.add("R35", content, "找不到 Skies 裡的雲圖", said, "確認給的是 Content\\AzrWeather"); return
+    code = "UPROPERTY" in read("ue/Source/AzrWeather/Public/AzrSkyInfo.h") and re.search(r"(?m)^[^/\n]*LowCloudUpM = Info \? Info->LowUpM : 0\.0;", read(DIRECTOR)) and re.search(r"(?m)^\s*In\.LookUp = float\(LowCloudUpM\);", read(DIRECTOR))
+    if not code: bad.add("R35", DIRECTOR, "程式不會讀雲圖寫的移高公尺數", said, "併進有 AzrSkyInfo.h 的那一版")
+    for f in fs:
+        if b"AzrSkyInfo" not in open(f, "rb").read() and os.path.getsize(f) != OLD_SKY: bad.add("R35", f, "雲圖沒寫低雲移高幾公尺，也不是原本那份", said, "用現在的 build_sky_set.py 重新匯入 S（資料夾要有 sky_up.txt）")
+
 def log(path, bad):
     t = open(path, encoding="utf-8", errors="replace").read()
     if not t.strip(): bad.add("R11", path, "打包紀錄是空的", OURS("沒有紀錄就不能說著色器編過"), "重新打包"); return
@@ -253,7 +266,7 @@ def source(root):
     bad = Bad(); read = disk(root); files = git("ls-files", "ue/Config", "tools/ue").decode().split("\n"); values(read, bad); knock(read, bad); overrides(files, read, bad); outside(git("ls-files", "tools", "ue/Source", "ue/Scripts").decode().split("\n"), read, bad); direct(git("ls-files", "tools", "worker", "desktop", "ue/Scripts", ".github", "*.mjs", "*.sh", "*.ps1").decode().split("\n"), read, bad)
     if os.path.samefile(root, ROOT): older(bad)
     return bad
-CRIT = re.compile(r"^(tools/ue/(gate|flat_world_check|shader_defuse_check)\.py|tools/ue/pc/(first_run\.py|White\.cs|r2_ue\.py|r2_room\.py|release\.py|package_jet\.ps1)|tools/hooks/.*|\.claude/settings\.json)$")
+CRIT = re.compile(r"^(tools/ue/(gate|look_gate|flat_world_check|shader_defuse_check)\.py|tools/ue/pc/(first_run\.py|White\.cs|r2_ue\.py|r2_room\.py|release\.py|package_jet\.ps1)|tools/hooks/.*|\.claude/settings\.json)$")
 GAME = re.compile(r"^ue/(Source|Shaders|Config|Scripts|Content)/|^ue/[^/]*\.uproject$")
 def mixed(files, bad, where="這次 commit"):
     """改檢查標準和改遊戲放在一起，就可能是為了讓自己過而改標準"""
@@ -281,12 +294,23 @@ def at(rev):
     return read
 def merging(): return subprocess.run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd=ROOT, capture_output=True, timeout=60).returncode == 0
 def changed(): return [f for f in git("diff", "--cached", "--name-only", "--no-renames").decode().split("\n") if f]
+WHOLE = ("refs/heads/claude/project-thread-vtjtcp", "refs/heads/main")      # 整合分支才擋；各組自己的分支照推，併進來時才拍
+def same(rev, bad, dirty=None):
+    """檢查用的是硬碟上的檔，要和推上去的那份一樣。12-31：名單改到一半、還沒 commit，就把本來會擋的一筆放過去了"""
+    f = git("diff", "--name-only", rev, "--", "tools/ue/look_gate.py", "tools/ue/gate.py").decode().split() if dirty is None else dirty
+    if f: bad.add("R36", "commit " + rev[:8], "檢查工具在硬碟上改過，和要推的不一樣：" + "、".join(f), RULES["R36"][1], "先把檢查工具單獨 commit（或還原），再推")
+def looked(rev, bad, was=None):
+    """雲、天空、海、光和上一次比過的不一樣，就要重拍"""
+    r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/look_gate.py"), "check", rev] + ([was] if was else []), cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+    if r.returncode: bad.add("R36", "commit " + rev[:8], r.stdout.decode("utf-8", "replace").strip()[-300:] or "look_gate.py 跑不起來", RULES["R36"][1], "抄進雲端 Unreal 專案編好，跑 look_gate.py run，過了把 ue/docs/look_gate.json 一起 commit")
+
 def push():
     """跳過 commit 檢查的也擋得到：要推的每個 commit 再看一次。合併的 commit 不看，裡面的每個 commit 自己會被看"""
     bad = Bad(); zero = "0" * 40
     for l in sys.stdin.read().split("\n"):
         w = l.split()
         if len(w) != 4 or w[1] == zero: continue
+        if w[2] in WHOLE: same(w[1], bad); looked(w[1], bad, w[3] if w[3] != zero else None)
         for c in git("rev-list", "--no-merges", *([w[1]] if w[3] == zero else [w[3] + ".." + w[1]]), "--not", "--remotes").decode().split():
             fs = [f for f in git("diff-tree", "-r", "--no-commit-id", "--no-renames", "--name-only", c).decode().split("\n") if f]
             if any(CRIT.match(f) for f in fs): mixed(fs, bad, "commit " + c[:8]); message(git("log", "-1", "--format=%B", c).decode("utf-8", "replace"), fs, looser(at(c + "~1"), at(c)), bad, "commit " + c[:8])
@@ -361,12 +385,19 @@ def test():
         def run(b):
             with tempfile.TemporaryDirectory() as d: open(d + "/l.txt", "w", encoding="utf-8").write(t); log(d + "/l.txt", b)
         return run
+    def clouds(data, code=True):
+        def run(b):
+            with tempfile.TemporaryDirectory() as d: os.makedirs(d + "/Skies/1"); open(d + "/Skies/1/VT_AzrVolS.uasset", "wb").write(data); sky(d, real if code else lambda p: real(p).replace("LowCloudUpM = Info ? Info->LowUpM : 0.0;", "LowCloudUpM = 0.0;"), b)
+        return run
+    expect("寫了移高的雲圖、會讀的程式", clouds(b"xxAzrSkyInfo\0"), False); expect("寫了移高的雲圖、不會讀的程式", clouds(b"xxAzrSkyInfo\0", False)); expect("雲圖沒寫移高幾公尺", clouds(b"xx")); expect("原本那份雲圖", clouds(b"\0" * OLD_SKY), False)
     expect("雲的材質編不過", text("LogMaterial: Error: Failed to compile Material /Game/AzrWeather/Materials/M_AzrOceanV2")); expect("空的打包紀錄", text("")); expect("只有本來就壞、用不到的那個", text("BUILD\n[AssetLog] M_AzrIslandReal_NoNear.uasset: Failed to compile Material for platform PCD3D_SM6"), False)
     for c, want in (("git commit --no-verify -m x", True), ("git add . && git commit -nm x", True), ("git -c core.hooksPath=/dev/null commit -m x", True), ("git push --no-verify", True), ("git commit -m '說明 --no-verify 不准用'", False), ("git config core.hooksPath tools/hooks", False), ("git push -u origin a && ls -n", False)): expect("指令 " + c, lambda b: skips(c) and b.add("R12", "", "", OURS(""), ""), want)
     game, crit = "ue/Shaders/AzrCloudPass.usf", "tools/ue/pc/first_run.py"
     expect("標準和遊戲一起改", lambda b: mixed([game, crit], b)); expect("只改標準", lambda b: mixed([crit, "ue/docs/gate.md"], b), False); expect("只改遊戲", lambda b: mixed([game], b), False)
     def lim(k, v): t = real(crit); return looser(real, lambda p: re.sub(r'(?m)^(    "%s":\s*)(None|[\d.]+)' % k, lambda m: m.group(1) + v, t) if p == crit else real(p))
     for name, text, loose, want in (("改標準沒寫", "修一下", [], True), ("寫不變、其實放寬", "x\n檢查標準：不變", lim("white_most", ".50"), True), ("放寬沒有協調者的話", "x\n檢查標準：放寬", lim("fly_sec", "5"), True), ("放寬、有協調者的話", "x\n檢查標準：放寬\n協調者：可以", lim("fly_sec", "5"), False), ("收緊", "x\n檢查標準：收緊", lim("white_most", ".05"), False), ("偷偷刪一條規則", "x\n檢查標準：不變", looser(real, swap("tools/ue/gate.py", '    "R21": (', "    'R21': (")), True), ("多放行一個檔", "x\n檢查標準：不變", looser(real, lambda p: real(p) + "\na.png\n" if p.endswith("allow.txt") else real(p)), True)): expect(name, lambda b: message(text, [crit], loose, b), want)
+    expect("改了雲沒重拍就推整合分支", lambda b: looked(git("rev-list", "--max-parents=0", "HEAD").decode().split()[0], b)); r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/look_gate.py"), "test"], capture_output=True, timeout=60); n[0] += 1; r.returncode and lost.append("look_gate.py test")
+    expect("檢查工具改到一半就推", lambda b: same("HEAD", b, ["tools/ue/look_gate.py"])); expect("檢查工具沒動過", lambda b: same("HEAD", b, []), False)
     expect("檢查工具不見", lambda b: older(b, here=tempfile.gettempdir() + "/沒有"))
     with tempfile.TemporaryDirectory() as d:
         for name, code, secs in (("檢查卡住不動", "import time; time.sleep(30)", 1), ("檢查自己壞掉", "raise RuntimeError('壞了')", 20)):
@@ -386,6 +417,7 @@ def main(a):
     elif a == ["rules"]: print(table()); return 0
     elif a == ["hook"]: bad = hook()
     elif a[:1] == ["package"] and len(a) == 2: bad = Bad(); package(a[1], bad)
+    elif a[:1] == ["sky"] and len(a) == 2: bad = Bad(); sky(a[1], disk(ROOT), bad)
     elif a[:1] == ["log"] and len(a) == 2: bad = Bad(); log(a[1], bad)
     else: print(__doc__); return 2
     if os.name != "nt" and a[0] == "source" and not subprocess.run(["git", "config", "core.hooksPath"], cwd=ROOT, capture_output=True).stdout.strip(): git("config", "core.hooksPath", "tools/hooks"); print("這份 repo 還沒打開 commit 前的檢查，已經打開")

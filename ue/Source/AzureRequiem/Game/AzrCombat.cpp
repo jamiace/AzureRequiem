@@ -18,6 +18,7 @@
 #include "Game/AzrJetBridge.h"
 #include "Game/AzrTestPilot.h"
 #include "HAL/PlatformTime.h"
+#include "Sim/AzrDestruct.h"
 #include "Sim/AzrAIController.h"
 #include "Sim/AzrDirector.h"
 #include "Sim/AzrHudRange.h"
@@ -41,7 +42,11 @@ bool OnBuilding(const Vector3& At)
 FString Kind(const Aircraft& A) { return FString(UTF8_TO_TCHAR(A.def->id.c_str())); }
 }
 
-static FAutoConsoleVariable CVarFace(TEXT("azr.AnzuFace"), 0, TEXT("測試拍攝用：代飛時跟在 ANZU 後下方幾公尺，平行飛（0＝不管）"));
+static TAutoConsoleVariable<float> CVarFaceBeam(TEXT("azr.AnzuFaceBeam"), 0.f, TEXT("測試拍攝用：azr.AnzuFace 時，充能到開火後機頭轉去看光束上離 ANZU 幾公尺的地方（0＝不轉）"));
+static TAutoConsoleVariable<float> CVarFaceLow(TEXT("azr.AnzuFaceLow"), -1.f, TEXT("測試拍攝用：azr.AnzuFace 時比 ANZU 低幾成（乘上跟的距離；0＝一樣高，負的＝照平常 .09）"));
+static FAutoConsoleVariable CVarFace(TEXT("azr.AnzuFace"), 0, TEXT("測試拍攝用：代飛時跟在 ANZU 後下方幾公尺，平行飛（0＝不管，負的＝在它後上方）"));
+static FAutoConsoleVariable CVarCrashCam(TEXT("azr.CrashCam"), 1, TEXT("ANZU 墜機的鏡頭：1＝新的運鏡加震動【提案】，0＝網頁版"));
+bool FAzrCombat::WebCrashCam() { return CVarCrashCam->GetInt() == 0; }
 void FAzrCombat::Init(UWorld* InWorld, AAzrBoom* InBoom, std::function<double(double, double)> GroundNE, azr::ChaseCamera* InCam, azr::RumbleMix* InShake, AAzrF14* Jet)
 {
 	World = InWorld; Boom = InBoom; Cam = InCam; Shake = InShake; InitSimData(); LoadStory();
@@ -79,7 +84,7 @@ void FAzrCombat::Reset(EAzrFight InMode)
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->ClearCloudNukes();
 	if (R.settings.mission == "D03") Stage3.Open(World); else Stage3.Close();      // 要在建 Sim 之前：艦艇、防空的高度當場就讀
 	Sim = MakeUnique<azr::sim::Sim>(R); Tester = MakeShared<TestPilot>(); Sim->empLate = true; if (Sim->m3) Sim->m3->keepAbove = Sim->m3->stepOnce = true; Hastur.Reset(*Sim); bHasturJump = false; if (Sim->s2 && Sky.IsValid()) for (const auto& K : {std::pair<const TCHAR*, int32>{TEXT("UAV"), 22}, {TEXT("SF37"), 1}, {TEXT("Su-30"), 6}, {TEXT("Su-35"), 6}}) if (!Sky->Reserve(K.first, K.second)) UE_LOG(LogTemp, Warning, TEXT("沒有這種飛機的模型：%s"), K.first);      // 第二關的無人機、RAVEN 1 和自己那兩波護航機：開場先做好（多兩架給還在往下掉的）
-	bAnzuJump = false; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
+	bAnzuJump = false; AnzuPut = 0; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
 	Sim->flyPlayer = [this](Aircraft& A, double) { if (Fly) A.state.fromCore(*Fly); }; if (bBattle && MissionStore::loaded()) { Radio = MakeUnique<azr::sim::Radio>(RadioSet); Radio->audio = Talker.HasPack() ? &Talker : nullptr; }
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrGod"))) Sim->cheats.noDamage = true;      // 測試用：打不死，才測得到打贏的結尾
 	if (Units.IsValid()) Units->Begin(*Sim); if (!bRange) { Tune.Reset(); return; }
@@ -163,7 +168,7 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 			if (F.throttle > Dead || F.brake > Dead) { Q.throttle = F.throttle; Q.brake = F.brake; }
 			Q.highG |= F.highG; Q.psm |= F.psm; Q.autoLevel |= F.autoLevel; A.cmdGun |= K.bGun; A.cmdFire |= K.bFire; A.cmdFireHeld = K.bFireHeld; A.cmdFlare |= K.bFlare;
 #if !UE_BUILD_SHIPPING
-			if (CVarFace->GetInt() > 0 && Tester && Sim->s2) Tester->Face(*Sim, A, CVarFace->GetInt()); else
+			if (CVarFace->GetInt() != 0 && Tester && Sim->s2) Tester->Face(*Sim, A, CVarFace->GetInt(), CVarFaceLow.GetValueOnGameThread(), CVarFaceBeam.GetValueOnGameThread()); else
 			if (static const bool bHuman = FParse::Param(FCommandLine::Get(), TEXT("AzrHuman")); bHuman && Tester) { Tester->Step(*Sim, A); static double Said = 0; if (FMath::Abs(Sim->time - Said) > 15) { Said = Sim->time; UE_LOG(LogTemp, Display, TEXT("測試代飛：%.0f 秒 %s，機體 %.0f"), Sim->time, UTF8_TO_TCHAR(Tester->note.c_str()), A.hp); } }
 #endif
 		};
@@ -178,6 +183,7 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 		const double K = FMath::Clamp(30000 / FMath::Max(1., Far), .25, 1.); Cam->AddShake(1.6 * K); NukeQuake = 1.6 * K; Shake->Pulse(1, 1, 1.6, false, FPlatformTime::Seconds()); if (Sound.IsValid()) { Sound->Play(azrsnd::Play::Nuke, 0, 0, K); Sound->Play(azrsnd::Play::NukeRumble, 0, 0, K); }
 	}
 	if (NukeQuake > .02) { Cam->HoldShake(NukeQuake); NukeQuake *= FMath::Exp(-Dt / 1.8); }      // 震動拖 4、5 秒慢慢退（網頁版半秒就停）
+	static const bool bNoPlanes = FParse::Param(FCommandLine::Get(), TEXT("AzrTestNoPlanes"));      // 測試用：空戰照跑，僚機、敵機和尾煙不畫，拍核爆時畫面中央才不會有小黑點、小亮點
 	if (FVector To; Units.IsValid()) if (double Head = 0; Units->TestStep(*Sim, To, Head)) { Air.pos = azr::V3(To.Y, To.Z, -To.X); Air.SetHeading(Head); Air.UpdateAxes(); Air.vel = azr::V3(Air.fwd.x * Air.speed, Air.fwd.y * Air.speed, Air.fwd.z * Air.speed); Me.state.fromCore(Air); bTook = true; }      // 測試用
 	StepResupply(Air); StepRadio(Dt); Sim->step(Dt); if (Range) Range->update(Dt); else if (!Radio) StepBgm();      // 有腳本：換曲由劇情的 music 事件決定，不再另外算
 	HasturFollow();
@@ -185,17 +191,30 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 	if (Me.frozenVel && Sim->frozen(Me)) { Me.state.toCore(Air); const Vector3& V = *Me.frozenVel; Air.vel = azr::V3(V.x, V.y, V.z); }      // 演出中自機停在空中：Sim 把速度當 0（給前置量用），外面那架要留著原本的速度，不然演出一結束就失速（Sim.ts 981 存起來、解凍還原）
 	if (Sim->playerMoved) { Sim->playerMoved = false; bTook = true; Paths.Reset(); }
 	AnzuTest(); HasturTest(); if (Stage3.IsOpen()) { static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("AzrStage3Test")); if (bTest) Stage3.Test(*Sim, Dt); Stage3.Sync(*Sim); }
-	Events(); if (Units.IsValid()) Units->Step(*Sim, Dt, Boom.Get()); if (InBattle()) { StepEnd(); Planes(Dt); }
+	Events(); if (Units.IsValid()) Units->Step(*Sim, Dt, Boom.Get()); if (InBattle()) { StepEnd(); if (!bNoPlanes) Planes(Dt); }
 }
 
 double FAzrCombat::White() const { AAzrWeatherDirector* W = AAzrWeatherDirector::Find(World); return W ? W->DisplayWhite() : 1.0; }
 static TAutoConsoleVariable<FString> CVarHasturFx(TEXT("azr.HasturFx"), TEXT(""), TEXT("測試用：和 -AzrHasturFx= 一樣，遊戲開著也能換（none＝都不開）"));
 static TAutoConsoleVariable<FString> CVarAnzuStage(TEXT("azr.AnzuStage"), TEXT(""), TEXT("測試用：第二關開始 6 秒後跳到哪一段：search、reveal、1～4、end；nocine+3＝不看現身演出，nocine+4+end＝第四階段打下來"));
 static TAutoConsoleVariable<FString> CVarAnzuKill(TEXT("azr.AnzuKill"), TEXT(""), TEXT("測試用：這幾個部件當作已經打掉，例：3+7"));
+static TAutoConsoleVariable<int32> CVarAnzuSeed(TEXT("azr.AnzuSeed"), 0, TEXT("測試拍攝用：大於 0＝azr.AnzuStage 跳段那一刻把戰況的亂數固定成這個，ANZU 每次都在同一個地方；前後對照才會是同一個畫面"));
+static TAutoConsoleVariable<FString> CVarAnzuPut(TEXT("azr.AnzuPut"), TEXT(""), TEXT("測試拍攝用：第幾秒,往北,往東,往上（離 ANZU 幾公尺）,機頭方位幾度[,鎖定後往左挪幾公尺]：那一刻把玩家搬過去，ANZU 馬上開始充能（要先跳到第三階段）。寫在 -ExecCmds 時逗號改用冒號。不用等戰況走到"));
 void FAzrCombat::AnzuTest()
 {
 	if (!Sim->s2) return; StingrayDirector& S = *Sim->s2; const FString Go = CVarAnzuStage.GetValueOnGameThread(), Kill = CVarAnzuKill.GetValueOnGameThread();
-	if (!bAnzuJump && Sim->time > 6) { bAnzuJump = true; TArray<FString> To; Go.ParseIntoArray(To, TEXT("+")); if (To.Num() && To[0] == TEXT("nocine")) { S.decloaks = 1; To.RemoveAt(0); } for (const FString& Q : To) S.debugStage(TCHAR_TO_UTF8(*Q)); TArray<FString> K; Kill.ParseIntoArray(K, TEXT("+")); for (const FString& Q : K) { const int32 N = FCString::Atoi(*Q); if (N > 0 && N < int32(S.parts.size())) { S.parts[N]->alive = false; S.parts[N]->hp = 0; } } }
+	if (!bAnzuJump && Sim->time > 6) { bAnzuJump = true; if (const int32 Seed = CVarAnzuSeed.GetValueOnGameThread(); Seed > 0) azr3::Random::seed(uint32(Seed)); TArray<FString> To; Go.ParseIntoArray(To, TEXT("+")); if (To.Num() && To[0] == TEXT("nocine")) { S.decloaks = 1; To.RemoveAt(0); } for (const FString& Q : To) S.debugStage(TCHAR_TO_UTF8(*Q)); TArray<FString> K; Kill.ParseIntoArray(K, TEXT("+")); for (const FString& Q : K) { const int32 N = FCString::Atoi(*Q); if (N > 0 && N < int32(S.parts.size())) { S.parts[N]->alive = false; S.parts[N]->hp = 0; } } }
+	TArray<FString> Put; CVarAnzuPut.GetValueOnGameThread().Replace(TEXT(":"), TEXT(",")).ParseIntoArray(Put, TEXT(","));
+	if (Put.Num() >= 5 && bAnzuJump && AnzuPut < 2 && Sim->time > FCString::Atod(*Put[0]))
+	{
+		if (AnzuPut == 0) { AnzuPut = 1; auto& P = Sim->player->state; P.pos.copy(S.pos); P.pos.x += FCString::Atod(*Put[2]); P.pos.y += FCString::Atod(*Put[3]); P.pos.z -= FCString::Atod(*Put[1]); P.setHeading(FCString::Atod(*Put[4])); P.speed = 270; P.vel.copy(P.fwd).multiplyScalar(270); P.pitchRate = P.rollRate = P.yawRate = 0; Sim->player->prevVel.copy(P.vel); Paths.Reset(); bMoved = true; }
+		S.beam.shots = FMath::Max(S.beam.shots, 1); const bool bWait = Put.Num() > 5;      // 第一發會等台詞講完、瞄在僚機旁邊，所以當作已經開過一發
+		if (S.seq == "charge" && (S.beamLead || !bWait)) AnzuPut = 2; else { S.seq = "post"; S.seqT = 0; }      // 每次現身有一半機會充能，擲到為止；要閃開的話再擲到「開火前 2 秒就鎖定方向」那種
+	}
+	if (Put.Num() > 5 && AnzuPut == 2 && S.beam.dirLocked)      // 方向一鎖定就把玩家往光束左邊挪這麼多公尺：代飛閃不掉，被打中會整片粉紅、噴火花，看不清楚雲
+	{
+		AnzuPut = 3; auto& P = Sim->player->state; const double M = FCString::Atod(*Put[5]); Vector3 L(S.beam.dir.z, 0, -S.beam.dir.x); P.pos.addScaledVector(L.normalize(), M); Paths.Reset(); bMoved = true;
+	}
 	if (Go.Len() && FMath::Fmod(Sim->time, 2) < 1 / 60.) UE_LOG(LogTemp, Display, TEXT("ANZU %.1f 秒：%s %s，北 %.0f 東 %.0f 高 %.0f，匿蹤 %.2f，充能 %.2f，開火 %d，墜落 %.1f，離我 %.0f m、偏機頭 %.0f 度"), Sim->time, UTF8_TO_TCHAR(S.stage.c_str()), UTF8_TO_TCHAR(S.sub.c_str()), -S.pos.z, S.pos.x, S.pos.y, S.cloakK, S.beam.charge, int32(S.beam.firing), S.crashT, S.pos.distanceTo(Sim->player->pos()), FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(azr::sim::Vector3().subVectors(S.pos, Sim->player->pos()).normalize().dot(Sim->player->state.fwd), -1.0, 1.0))));
 }
 
@@ -204,7 +223,7 @@ bool FAzrCombat::HasturAhead() const
 	if (!Sim || !Sim->m3 || !Sim->m3->hastur || !Sim->m3->hastur->active()) return false;
 	Vector3 To; To.subVectors(Sim->m3->hastur->pos(), Sim->player->pos()); const double D = To.length(); return D > 2000 && D < 3500 && To.dot(Sim->player->state.fwd) / D > .97;
 }
-bool FAzrCombat::HasturDrawn(FVector& AtM, FVector& Fwd) const { if (!HasturBody) return false; AtM = HasturBody->GetLocation(); if (Sim && Sim->m3 && Sim->m3->hastur) { const Vector3& Q = Sim->m3->hastur->pos(); AtM = FVector(-Q.z, Q.x, Q.y); } Fwd = HasturBody->GetRotation().GetForwardVector(); return true; }
+bool FAzrCombat::HasturDrawn(FVector& AtM, FVector& Fwd) const { if (!FallAt.IsZero()) { AtM = FallAt; Fwd = FVector::ForwardVector; return true; } if (!HasturBody) return false; AtM = HasturBody->GetLocation(); if (Sim && Sim->m3 && Sim->m3->hastur) { const Vector3& Q = Sim->m3->hastur->pos(); AtM = FVector(-Q.z, Q.x, Q.y); } Fwd = HasturBody->GetRotation().GetForwardVector(); return true; }
 double FAzrCombat::Interference() const { return FMath::Max(Sim->nukeInterference(*Sim->player), FAzrHasturView::Jam(*Sim)); }
 /** 測試：-AzrHasturFollow。代飛鑽不過隧道，這個開關讓飛機從 Hastur 往隧道飛開始，照它 2 秒前的位置跟著，出隧道後還給代飛。撞牆、撞地照常判，正好驗真的地圖 */
 void FAzrCombat::HasturFollow()
@@ -215,9 +234,9 @@ void FAzrCombat::HasturFollow()
 	const FTrail Q = Trail[0]; Trail.RemoveAt(0); auto& S = Sim->player->state; S.pos.copy(Q.Pos); S.fwd.copy(Q.Fwd); S.up.copy(Q.Up); S.right.copy(Q.Right); S.vel.copy(Q.Vel); S.quat.copy(Q.Quat); S.speed = Q.Speed;
 }
 
-void FAzrCombat::HasturTest()      // 測試：-AzrHasturPhase=ys1／tunnel／city／final：第 1 秒跳段；-AzrHasturFx=hud+radar+gauge+visual+blind+sensor+audio+laser+fire+cloak+pulse（laser 只畫光束，fire 走正常規則）：第 3 秒起輪流強制打開
+void FAzrCombat::HasturTest()      // 測試：-AzrHasturPhase=ys1／tunnel／city／final：第 1 秒跳段；-AzrHasturFx=hud+radar+gauge+visual+blind+sensor+audio+laser+fire+cloak+pulse+fall（fall＝打垮離它最近的一棟 40 m 以上的樓、鏡頭改看那裡；laser 只畫光束，fire 走正常規則）：第 3 秒起輪流強制打開
 {
-	if (!Sim->m3) return; HasturDirector& M = *Sim->m3; static const FString Go = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrHasturPhase="), V); return V; }(); if (!bHasturJump && Sim->time > 1) { bHasturJump = true; if (Go.Len()) M.debugPhase(TCHAR_TO_UTF8(*Go)); }
+	if (!Sim->m3) return; if (Sim->time < 1) FallAt = FVector::ZeroVector; HasturDirector& M = *Sim->m3; static const FString Go = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrHasturPhase="), V); return V; }(); if (!bHasturJump && Sim->time > 1) { bHasturJump = true; if (Go.Len()) M.debugPhase(TCHAR_TO_UTF8(*Go)); }
 	static const double Weak = [] { double V = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrHasturWeak="), V); return V / 100; }();      // -AzrHasturWeak=15：進城市段就把 Hastur 剩的血改成 15%。電腦代飛打得太慢，會議中心先垮；要從起飛走到成功用
 	if (Weak > 0 && M.phase == "city" && M.hastur && M.hastur->hp > M.hastur->maxHp * Weak) { M.hastur->hp = M.hastur->maxHp * Weak; UE_LOG(LogTemp, Display, TEXT("Hastur 測試：%.1f 秒把血改成 %.0f%%"), Sim->time, Weak * 100); }
 	static const FString Arg = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrHasturFx="), V, false); return V; }(); const FString Pick = CVarHasturFx.GetValueOnGameThread(); TArray<FString> Force; (Pick.IsEmpty() ? Arg : Pick).ParseIntoArray(Force, TEXT("+")); const double T = Sim->time, S = T - 3;
@@ -226,6 +245,12 @@ void FAzrCombat::HasturTest()      // 測試：-AzrHasturPhase=ys1／tunnel／ci
 		const FString& F = Force[int32(S / 5) % Force.Num()]; UE_LOG(LogTemp, Display, TEXT("Hastur 測試：%.1f 秒強制 %s"), T, *F);
 		if (F == TEXT("hud")) M.fx.hud = T + 4; else if (F == TEXT("radar")) { M.fx.radar = T + 4; if (M.fakes.empty()) for (int32 I = 0; I < 4; I++) M.fakes.push_back(Vector3(FMath::Cos(I * 1.7) * 900, 0, FMath::Sin(I * 1.7) * 900)); } else if (F == TEXT("gauge")) { M.fx.gauge = T + 4; M.gaugeOff.spd = 300; M.gaugeOff.alt = 2500; }
 		else if (F == TEXT("visual")) M.fx.visual = T + 10; else if (F == TEXT("blind")) { M.fx.blindWarn = T + 2; M.fx.blind = T + 4.6; } else if (F == TEXT("sensor")) M.fx.sensor = T + 4; else if (F == TEXT("cloak") && M.hastur) M.hastur->cloakT = 4;
+		else if (F == TEXT("fall") && M.hastur && FallAt.IsZero())
+		{
+			DestructState& Des = DESTRUCT(); const auto& City = Des.city(); int32 Best = -1; double Near = 1e18; const Vector3& H = M.hastur->pos();
+			for (int32 I = 0; I < int32(City.size()); I++) { const CityBuilding& B = City[I]; if (B.fixed || B.h < 40 || B.pts.size() < 6 || Des.citySlot(I) < 0) continue; const double Q = FMath::Square(B.pts[0] - H.x) + FMath::Square(B.pts[1] - H.z); if (Q < Near) { Near = Q; Best = I; } }
+			if (Best >= 0) { const CityBuilding& B = City[Best]; FallAt = FVector(-B.pts[1], B.pts[0], B.base + B.h * .4); Des.damage(Des.citySlot(Best), 1e5, B.pts[0], B.base + B.h * .5, B.pts[1], 1.5); UE_LOG(LogTemp, Display, TEXT("Hastur 測試：打垮第 %d 棟，高 %.0f m，離它 %.0f m"), Best, B.h, FMath::Sqrt(Near)); }
+		}
 		else if (F == TEXT("laser") && M.hastur) M.laser = HasturDirector::Laser{M.hastur->pos(), Sim->player->pos(), T + 1}; else if (F == TEXT("fire") && M.hastur) M.debugCast("laser"); else if (F == TEXT("pulse") && M.hastur) { M.pulseUntil = T + 1.5; M.hastur->cloakT = 0; SimEvent E = SimEvent::of("m3Pulse"); E.ac = M.hastur; Sim->emit(MoveTemp(E)); }
 	}
 	if (FMath::Fmod(T, 2) < 1 / 60.) UE_LOG(LogTemp, Display, TEXT("Hastur %.1f 秒：%s 剩 %.0f%%、會議中心 %.0f%%、離我 %.0f m、電漿 %.1f 秒"), T, UTF8_TO_TCHAR(M.phase.c_str()), M.hasturFrac() * 100, M.centerFrac() * 100, M.hastur ? M.hastur->pos().distanceTo(Sim->player->pos()) : -1.0, M.hastur ? M.hastur->cloakT : 0.0);
@@ -281,6 +306,7 @@ void FAzrCombat::Planes(double Dt)
 	{
 		if (A == Sim->player || !A->active()) { Paths.Remove(A->id); continue; }
 		TUniquePtr<azrw::plane::PlanePath>& W = Paths.FindOrAdd(A->id); azrw::plane::PlaneState S = Pose(*A);
+		if (Sim->cine() && Sim->cine()->name == "intro" && A->faction == "ally") { const azrcine::Bob B = azrcine::Float(Sim->time - Sim->cine()->t0, A->id); const FVector F(S.fwd.x, S.fwd.y, S.fwd.z), U(S.up.x, S.up.y, S.up.z), Q = FVector(S.pos.x, S.pos.y, S.pos.z) + (U ^ F) * B.right + U * B.up; S.pos = {Q.X, Q.Y, Q.Z}; }
 		if (Wing > 0 && A->faction == "ally") { S = Pose(*Sim->player); const FVector F(S.fwd.x, S.fwd.y, S.fwd.z), R = FVector(S.up.x, S.up.y, S.up.z) ^ F, Q = FVector(S.pos.x, S.pos.y, S.pos.z) + F * Wing + R * ((WingN++ - 1) * 22.0); S.pos = {Q.X, Q.Y, Q.Z}; } if (!W) { W = MakeUnique<azrw::plane::PlanePath>(); W->Push(S); } W->Push(S);
 		const double Hurt = A->damagePct(); if (Hurt < 45 || !Boom.IsValid() || A->def->visualEffectsAnchors.engines.empty() || FMath::FRand() >= (Hurt >= 75 ? .9 : .45)) continue;      // GameView.ts:612：從第一具發動機後面 2 m 冒
 		const auto& E = A->def->visualEffectsAnchors.engines[0]; const double K = A->def->scale; const FVector At = FVector(S.pos.x, S.pos.y, S.pos.z) + Facing(S).RotateVector(FVector(-(E[2] - 2) * K, E[0] * K, E[1] * K)); Boom->Sim.DamageSmoke({At.X, At.Y, At.Z}, Hurt >= 75);
@@ -439,7 +465,7 @@ void FAzrCombat::Events()
 		else if (T == "rail") { if (Boom.IsValid() && E.dir) Boom->Sim.RailShot(P(*E.pos), P(*E.dir)); if (E.owner == Me) { Shake->Pulse(.055, .075, .16, false, Now); Cam->AddShake(.045); } }
 		else if (T == "laserStart") { if (E.owner == Me) Shake->Pulse(.08, .12, .2, false, Now); }
 		else if (T == "nuke") { if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->AddCloudNuke(D(*E.pos) * 100); }
-		else if (T == "explosion" && E.mpbm) { if (Boom.IsValid()) Boom->Sim.Mpbm(P(*E.pos), *E.mpbm); if (const double Far = FVector::Dist(D(*E.pos), Eye); Far < 2500) { Cam->AddShake(1.2 * (1 - Far / 2500)); const double Q = 1 - Far / 2500; Shake->Pulse(.6 * Q, .8 * Q, .42, false, Now); } }
+		else if (T == "explosion" && E.mpbm) { if (Boom.IsValid() && !Anzu.OwnsBlast(E, *Sim)) Boom->Sim.Mpbm(P(*E.pos), *E.mpbm); if (const double Far = FVector::Dist(D(*E.pos), Eye); Far < 2500) { Cam->AddShake(1.2 * (1 - Far / 2500)); const double Q = 1 - Far / 2500; Shake->Pulse(.6 * Q, .8 * Q, .42, false, Now); } }
 		else if (T == "explosion" && E.blue) { if (Boom.IsValid()) Boom->Sim.ExplosionBlue(P(*E.pos), E.size.value_or(1)); if (const double Far = FVector::Dist(D(*E.pos), Eye); Far < 4000) Cam->AddShake(1.4 * (1 - Far / 4000)); }
 		else if (T == "s2beam") { if (E.phase == "fire") if (const double Far = FVector::Dist(D(*E.origin), Eye); Far < 20000) { Cam->AddShake(.5 * (1 - Far / 20000)); Shake->Pulse(.4, .6, .5, false, Now); } }
 		else if (T == "s2beamHit") BeamHit(E);

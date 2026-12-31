@@ -5,7 +5,7 @@
 ## 檔案
 | 檔案 | 做什麼 |
 |---|---|
-| `Source/AzrWeather/Public/AzrAnzu.h`、`Private/AzrAnzu.cpp` | 模型、部件、受損、匿蹤、震盪束、雷射、尾流、碎片。只看 `FAnzuLook`，不認識 Sim |
+| `Source/AzrWeather/Public/AzrAnzu.h`、`Private/AzrAnzu.cpp` | 模型、部件、受損、匿蹤、震盪束（樣子、打穿雲：[shock-beam.md](shock-beam.md)）、雷射、尾流、碎片。只看 `FAnzuLook`，不認識 Sim |
 | `Source/AzureRequiem/Game/AzrAnzuView.h/.cpp` | 戰況 → `FAnzuLook`，煙火爆炸浪花交給 `AAzrBoom` |
 | `Shaders/AzrAnzu.ush`、`Scripts/build_anzu.py` | 材質；貼圖和網格匯入到 `/Game/AzrWeather/Anzu` |
 | `tools/ue/anzu/make_anzu.py` | `stingray.glb` → `anzu.bin`、7 張貼圖、`AzrAnzuRig.inc` |
@@ -31,6 +31,7 @@
 ## 和網頁版不同的地方【提案】
 - 貼著機身的煙火：網頁版有「跟著機身走」的錨點；這裡是帶著機身速度、不受空氣阻力。
 - 浪花用一般煙的粒子池（網頁版另外有一池）。
+- 隱身、現形、近防雷射、奈米修復、墜海水花、墜機鏡頭前 27 秒：外觀重做過（導演 12-30 要加強），規則和時間點沒動。逐項在 `UE_第二關/對照表_網頁版與Unreal_1230.md`。
 - 島的峭壁照第一關的做法削緩：豪勳爵島最高點 804 → 631 公尺。
 
 ## 抬頭顯示、聲音、補給（12-30）
@@ -42,3 +43,30 @@
 - 和網頁版不同：恢復時的紅青錯開墊在字下面（網頁是加上去的光）。
 
 迷彩只算最前面那層：引擎不讓半透明材質寫自訂深度（不報錯，直接略過），所以每個部件另放一份不透明的 `Front`，只寫自訂深度，不畫、也不寫一般深度。
+
+## 外觀開關（12-30，預設都是新的【提案】）
+| 變數 | 做什麼 |
+|---|---|
+| `azr.AnzuWater` 1 | 水花和傷口黑煙的新畫法；0＝網頁版的數量、大小、排法 |
+| `azr.CrashCam` 1 | 墜機前 27 秒的三個新鏡頭加震動；0＝網頁版。落海以後一律照導演存的 6 個關鍵點 |
+| `azr.AnzuRevealAt` .4、`azr.AnzuRevealSec` 3 | 登場演出第幾秒開始現形、掃幾秒。改了要跟登場運鏡（`AzrCineCore.h`）對 |
+| `azr.AnzuVeilGlass` 1、`azr.AnzuVeilLit` 1 | 隱身在空戰距離（400～1,300 m 起漸強）：玻璃多深、冷光輪廓和六角格多亮。導演 12-30「空戰的距離你覺得能看見那個特效嗎?」 |
+| `azr.AnzuSeaFlash` .005 | 機身上小爆炸照海面的光是網頁版的幾倍。照海面的是照雲那盞（`flashS`，AzrCloudNuke 的 `SeaRgb`），不是 `flashI`；`Draw()` 另外照離海高度平方收 |
+
+- 六角格（現形、隱身、修復都是同一種）：導演 12-31「沒接好」「格子可以放大縮小，但不能拉伸變形」。以前照面朝哪邊從上、前、側三個方向投影，機翼邊緣兩邊各自一套、斜面會拉長。現在每一格的中心離線算好，存在 `T_AnzuHex`（3.2 MB，不壓縮），著色器只查最近的兩個中心（`AzrAnzu_Hex`），面朝哪邊都接得起來。三種大小：13 m 現形、5 m 修復、32 m 遠看的隱身。格子大小隨機身彎曲慢慢變（多半 .8～1.9 倍）。沒有在隱身、現形、修復時不查表。
+  - 重算（模型換了才要）：`tools/ue/anzu/hex/` 依序 `body.py`、`cones.py`、`seam.py 13 5`（5 和 32 也各一次）、`app.py 13`（5、32 也要）、`bake.py`，`check.py 13` 量每格長寬比。要 numpy、scipy、scikit-image、pillow，環境變數 `AZR_ANZU_DIR` 指到 `anzu.bin`。`T_AnzuHex.png` 放進 `AZR_ANZU_DIR`，`AzrAnzuHexTable.ush` 放進 `Shaders/`，兩個一定要同一次產生；再 `AZR_ANZU_STEP=mat` 重建材質。
+  - 量過（12-31）：13 m 共 2,317 格，長寬比中位 1.05、95% 在 1.10 以內、最大 1.22。試過不用的：表面撒點再推開（六邊的只有五、六成）、Instant Meshes（四成）。
+- 隱身共用的函式在 `Shaders/AzrCloakFx.ush`（六角片、從哪裡開始現形、折射、薄膜色）。
+- `skip` 可以停的地方多了 `laser`、`repair`、`crash`、`veil`、`cine`。
+- 材質的預設貼圖是 4×4 的 `T_AnzuBlank_*`：真的貼圖由 `AAzrAnzu` 建立時才接上，所以只載材質不會把 28 MB 貼圖帶進來。改 `build_anzu.py` 只重建材質：`AZR_ANZU_STEP=mat`。
+- `FAzrAnzuView::Stock()`：第一、三關不留 ANZU 的網格和貼圖；材質一直留著，換回第二關不用重編。
+- `Sim::seaSpray`、`sparkK`（`AzrFxCore.h`）：海面爆炸帶多少白霧、噴幾成火花（0＝連往外飛的碎片也不噴，碎片拖的煙遠看像蒲公英）。炸機身時調到 .08、.12，落海後 0，用完改回 1。
+- `Sim::grow`（`AzrFxCore.h`）：之後炸的火球花幾秒長大，同時跳過逐格圖開頭那四格白球。墜機期間 .3，平常 0＝照網頁版。
+- 拍近防雷射：它只掃比 ANZU 高、914 公尺內的飛機，用 `azr.AnzuFace -868`（負的＝飛在它後上方，實際約 910 公尺）加 `skip 900 laser`（等砲口進畫面才停）。
+- 抬頭顯示會把整個畫面壓暗兩成（照網頁版），畫面最白只到 204 左右：發光的東西再加亮沒有用，要靠細白芯、往外漸藍、散得寬。
+- `Beam` 網格的原始座標從 0.25 開始（前四分之一是另一塊圓頭 `Cap`），要換算才是真的沿長度幾成。
+- ANZU 解體時 Sim 也送一個廣域爆炸彈的 `explosion` 事件：`AzrAnzuView::OwnsBlast()` 為真時 AzrCombat 不畫那顆火球，改由 `Sinking()` 自己炸（`azr.AnzuWater 0` 時照網頁版）。
+- 雲端連拍的寬高要是 16 的倍數（1024×576）；960×540 時最下面 7 排偶爾是青色，不是 ANZU 造成的。
+- 發光圓筒算「離中線多遠」時，視線要先拿掉沿光束的分量，不然光束朝自己射來時整條變 0（近防雷射 12-30 就是這樣看不到）。特效一律用玩家鏡頭、交戰距離看過才算數。
+- 六角格的編號要取整數再丟進亂數（`AzrCloak_Hex`），不然浮點誤差會讓格子裡長出指紋一樣的細網點。
+- 隱身時被打中露出的六角片：收掉時照原本的順序一片片收（約 1～4 秒），不改成從頭掃到尾。
