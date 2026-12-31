@@ -772,7 +772,7 @@ float AzrP_Through(float3 q)
 }
 // 低雲這一點的天空光，加上散射兩次以上的陽光（直射一次的自己算，散射兩次以上的讀 VolSun，同 AzrVolSun_Media）。th＝上層雲、地平線、機影剩下幾成陽光
 #define AZRP_KITMAX 0.64       // VolV 的 a 開根號前最大多少（kit_look.py 的 KMAX）
-#define AZRP_OLDTOP 0.50      // 以前的陰雨天的雲頂：天光、陽光一起乘幾倍（明暗比例不變）。雲頂用的是平常雲海的光，可是這份天空的曝光是為了暗的雲底開的，不乘會整片爆白；對到當時 5 號 20,000 ft 的雲海亮度（157）【提案】
+#define AZRP_OLDTOP 0.85      // 以前的陰雨天的雲頂：天光、陽光一起乘幾倍（明暗比例不變）。0.5 太灰（12-31 量：20,000 ft、雲頂上兩處，四種倍率；.85 三處最亮一成 195～227、沒有爆白，起伏沒少）【提案】
 static float3 AzrPMs = 0.0;      // AzrP_LitAt 剛剛那一點，天光裡屬於「陽光在雲裡彈過兩次以上」的那份；只有以前的陰雨天會設
 static float AzrPNear = 1.0;      // AzrP_LitAt 剛剛那一點離雲面多近（0～1），火光刻小鼓包用
 AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel, float3 d, float th)
