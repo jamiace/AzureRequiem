@@ -27,6 +27,7 @@ static TAutoConsoleVariable<float> CVarNukeSkySec(TEXT("azr.Nuke.SkySec"), .25f,
 TAutoConsoleVariable<float> CVarHold(TEXT("azr.Nuke.HoldSec"), -1.f, TEXT("拍照核對用：0 以上＝在鏡頭前方放一顆測試核彈，時間停在引爆後第幾秒；−1＝關"));
 TAutoConsoleVariable<float> CVarLampKm(TEXT("azr.CloudLamp.HoldKm"), 0.f, TEXT("拍照核對用：大於 0＝在鏡頭正前方幾公里放一盞一直亮著的爆炸光（網頁版大小 1 的爆炸最亮那一刻）；0＝關"));
 TAutoConsoleVariable<int32> CVarNukeSweep(TEXT("azr.Nuke.Sweep"), 1, TEXT("1＝低雲的洞緊跟震波，震波掃到哪、雲就推到哪，不會留在鏡頭前擋住火環；0＝照舊【提案】"));
+TAutoConsoleVariable<int32> CVarNukeEvap(TEXT("azr.Nuke.Evap"), 1, TEXT("1＝閃光把火球周圍約 4.8 公里的低雲當下蒸發，看得到整顆火球；0＝照舊，等震波到了才散【提案】"));
 TAutoConsoleVariable<float> CVarNukeFrom(TEXT("azr.Nuke.CloudFrom"), 0.f, TEXT("拍照核對用：新的核彈從引爆後第幾秒開始，只看某一段時不用從頭拍"));
 TAutoConsoleVariable<float> CVarNukeRate(TEXT("azr.Nuke.Rate"), 1.f, TEXT("拍照核對用：引爆 20 秒以後走快幾倍（整朵要 150 秒才散完，雲端拍一格約 5 秒）；1＝照真的時間"));
 TAutoConsoleVariable<float> CVarNukeFootCap(TEXT("azr.Nuke.FootCap"), 6e4f, TEXT("核爆的燈：爆心正下方海面的照度上限（乘上畫面全白的亮度）。再亮會存不下，整片海白一格（ROG 12-30，引爆後 .97 秒）。1e12＝不限（只給對照用）"));
@@ -185,7 +186,7 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 		if (N.Age < kSkyFastS) SkyFastSec = FMath::Max(CVarNukeSkySec.GetValueOnGameThread(), 0.f);
 		bDisturbFast |= N.Age < 45.0;      // 網頁版 main.ts：洞還在擴大的 45 秒內 fastChange＝1
 		azrw::CloudDisturb D;
-		if (Slot < 2 && azrw::NukeHole(N.East - WindOffsetYM, N.North - WindOffsetXM, N.Alt, N.Age, D, LowCloudUpM, CVarNukeSweep.GetValueOnGameThread() > 0))
+		if (Slot < 2 && azrw::NukeHole(N.East - WindOffsetYM, N.North - WindOffsetXM, N.Alt, N.Age, D, LowCloudUpM, CVarNukeSweep.GetValueOnGameThread() > 0, CVarNukeEvap.GetValueOnGameThread() > 0))
 		{
 			DisA[Slot] = FVector4f(D.a[0], D.a[1], D.a[2], D.a[3]);
 			DisB[Slot++] = FVector4f(D.b[0], D.b[1], D.b[2], D.b[3]);
