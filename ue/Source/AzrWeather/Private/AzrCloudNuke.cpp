@@ -21,6 +21,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrDisturb, Log, All);
 namespace
 {
 constexpr double kPaceFastS = 12.0;      // 引爆後這麼多秒內洞邊每秒走 700 m 以上：立體陽光 1 秒更新一輪、雲影和天空拍攝 2 秒，之後立體陽光 2 秒、另外兩樣照平常 3 秒（洞邊每秒 500 m 以下）。原本不管多久都每格趕著做，一格多 16 毫秒【提案】
+constexpr double kSkyFastS = 4.0;      // 引爆後這麼多秒內天色從白轉黃橘：海的倒影裡的雲跟著快更新，不然閃光時的白雲留在海裡，天轉橘了海還偏粉紫（日落、夜裡）【提案】
+static TAutoConsoleVariable<float> CVarNukeSkySec(TEXT("azr.Nuke.SkySec"), .25f, TEXT("引爆後頭 4 秒，海的倒影裡的雲幾秒更新完一輪；0＝照平常（2 秒）【提案】"));
 
 TAutoConsoleVariable<float> CVarHold(TEXT("azr.Nuke.HoldSec"), -1.f, TEXT("拍照核對用：0 以上＝在鏡頭前方放一顆測試核彈，時間停在引爆後第幾秒；−1＝關"));
 TAutoConsoleVariable<float> CVarLampKm(TEXT("azr.CloudLamp.HoldKm"), 0.f, TEXT("拍照核對用：大於 0＝在鏡頭正前方幾公里放一盞一直亮著的爆炸光（網頁版大小 1 的爆炸最亮那一刻）；0＝關"));
@@ -173,13 +175,14 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	DisFireAt = DisFire = FVector4f(0, 0, 0, 0); BlastEn = FVector2f(0.f, 0.f);
 	int32 Slot = 0;
 	double Best = 0.0, Lit = 1;
-	DisturbSec = 2.f;
+	DisturbSec = 2.f; SkyFastSec = 0.f;
 	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
 	const FVector Eye = Cam ? Cam->GetCameraLocation() / 100.0 : FVector::ZeroVector;      // X＝北、Y＝東
 	for (FCloudNuke& N : CloudNukes)
 	{
 		if (Hold >= 0.f) N.Age = Hold; else N.Age += N.Age > 20.0 ? Dt * CVarNukeRate.GetValueOnGameThread() : Dt;
 		if (N.Age < kPaceFastS) DisturbSec = 1.f;
+		if (N.Age < kSkyFastS) SkyFastSec = FMath::Max(CVarNukeSkySec.GetValueOnGameThread(), 0.f);
 		bDisturbFast |= N.Age < 45.0;      // 網頁版 main.ts：洞還在擴大的 45 秒內 fastChange＝1
 		azrw::CloudDisturb D;
 		if (Slot < 2 && azrw::NukeHole(N.East - WindOffsetYM, N.North - WindOffsetXM, N.Alt, N.Age, D, LowCloudUpM, CVarNukeSweep.GetValueOnGameThread() > 0))

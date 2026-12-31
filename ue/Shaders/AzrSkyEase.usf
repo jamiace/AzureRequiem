@@ -1,0 +1,18 @@
+// 核爆時海的倒影、天光慢慢換（azr.Nuke.SkyEase）。引擎分十六格左右算好一份天空倒影，算完一次整份換上；核爆的光變得快，整片海就一格變色。
+// 這裡把新舊兩份分成同樣的格數混過去。沒有核彈時不跑
+#include "/Engine/Public/Platform.ush"
+
+float MixK;
+
+#if AZR_SKYEASE_SH
+StructuredBuffer<float4> ShFrom, ShTo;
+RWStructuredBuffer<float4> OutSh;
+[numthreads(8, 1, 1)]
+void ShCS(uint Id : SV_DispatchThreadID) { OutSh[Id] = lerp(ShFrom[Id], ShTo[Id], MixK); }
+#else
+Texture2DArray<float4> CubeFrom, CubeTo;
+RWTexture2DArray<float4> OutCube;
+uint Mip;
+[numthreads(8, 8, 1)]
+void CubeCS(uint3 Id : SV_DispatchThreadID) { OutCube[Id] = float4(lerp(CubeFrom.Load(uint4(Id, Mip)).rgb, CubeTo.Load(uint4(Id, Mip)).rgb, MixK), 0.0); }
+#endif
