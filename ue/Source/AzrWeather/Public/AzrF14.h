@@ -76,6 +76,7 @@ private:
 	bool bNightMoon = false;
 	double NozzleSet = -1;
 	int32 SkyBound = -1;      // 機身材質讀的是第幾次換上的雲（雲把太陽的倒影散開要讀同一片雲）
+	int32 WxSky = -1;      // 上次算的時候是第幾份天空
 	double WxC = -1, WxS = 0, WxT = 0;      // 多雲、陰雨各幾成（換天氣時照天氣轉換的秒數漸變），上次算的時間
 	int32 ApplyCount = 0;
 };
