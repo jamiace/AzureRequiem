@@ -24,8 +24,7 @@ def S(g, n, v=0.0): return (n, f.scalar(g, n, v))
 def lamp():
     """刀翼的溝和後緣、背鰭、核心：模型上會亮的零件。平常紅、電漿開著變藍白"""
     m, g = new("M_AzrHasturLamp", shading_model=U.MaterialShadingModel.MSM_UNLIT, blend_mode=U.BlendMode.BLEND_OPAQUE, two_sided=False)
-    g.prop(g.custom("亮件", "const float f = saturate(dot(N, V)); return lerp(float3(2.6, 0.16, 0.07), float3(0.7, 1.7, 3.2), K) * (0.75 + 0.55 * f * f) * lerp(0.86 + 0.14 * sin(T * 2.6), 1.25, K) * 1.6 * max(View.OneOverPreExposure, 1e-3);",
-        [("N", g.node(U.MaterialExpressionVertexNormalWS, -1900)), ("V", g.node(U.MaterialExpressionCameraVectorWS, -1900)), S(g, "K"), S(g, "T")], F3), P.MP_EMISSIVE_COLOR); f.finish(m)
+    g.prop(g.custom("亮件", "return AzrHas_Lamp(Uv, saturate(dot(N, V)), K, T) * max(View.OneOverPreExposure, 1e-3);", [("Uv", uv(g, 0)), ("N", g.node(U.MaterialExpressionVertexNormalWS, -1900)), ("V", g.node(U.MaterialExpressionCameraVectorWS, -1900)), S(g, "K"), S(g, "T")], F3, include=USH), P.MP_EMISSIVE_COLOR); f.finish(m)
 
 
 def field():
