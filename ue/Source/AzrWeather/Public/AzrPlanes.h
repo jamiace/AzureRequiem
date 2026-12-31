@@ -24,8 +24,8 @@ public:
 	bool Build(AAzrF14* InLead);
 	/** 先做好 N 架，收著等人用 */
 	bool Reserve(const FString& Type, int32 N);
-	/** 新的一種＝把已經有的那種放大（第三關的 Hastur＝無人機 × 2.1，網頁版的暫代造型）。NozR：噴口半徑，公尺，還沒放大的。bCone＝要不要音爆傘。要在 Reserve、Fly 之前叫 */
-	bool Scaled(const FString& Type, const FString& From, double Scale, double NozR, bool bCone = true);
+	/** 新的一種＝把已經有的那種放大（第三關的 Hastur＝無人機 × 2.1，網頁版的暫代造型）。NozR：噴口半徑，公尺，還沒放大的。要在 Reserve、Fly 之前叫 */
+	bool Scaled(const FString& Type, const FString& From, double Scale, double NozR);
 	/** 一格：Begin → 每架 Fly 或 Wreck → End（沒叫到的收起來）。Type 是機種（"Su-30"） */
 	void Begin() { Mark++; }
 	void Fly(int32 Id, const FString& Type, const azrw::plane::PlanePath& Path, double T, double Dt, const FVector& CamCm, double Night);
@@ -36,7 +36,7 @@ public:
 
 private:
 	struct FJoint { FString Name; int32 Parent; FVector Pos, Axis; FQuat Rest = FQuat::Identity; double Pitch, Push, Roll, Yaw; bool bNozzle, bMesh; int32 Lead = -1; };      // 角度：拉桿到底、推桿到底、右滾到底、右偏航到底。Lead：自機模型的第幾個節點
-	struct FType { TArray<FJoint> Joints; TArray<UStaticMesh*> Meshes; TArray<UMaterialInstanceDynamic*> Mats; TArray<TArray<int32>> Slots; TArray<FAzrF14Fx::FTip> Tips; TArray<FVector3f> Noz; double NozR = .5, Scale = 1; bool bCone = true; };
+	struct FType { TArray<FJoint> Joints; TArray<UStaticMesh*> Meshes; TArray<UMaterialInstanceDynamic*> Mats; TArray<TArray<int32>> Slots; TArray<FAzrF14Fx::FTip> Tips; TArray<FVector3f> Noz; double NozR = .5, Scale = 1; };
 	struct FPlane { FString Type; USceneComponent* Root = nullptr; TArray<UStaticMeshComponent*> Parts; TArray<double> Deg; double Tv[3] = {}; FAzrF14Fx Fx; int32 Id = -1; uint32 Seen = 0; };
 	FPlane* Take(int32 Id, const FString& Type);
 	void Pose(FPlane& P, const FType& T, const azrw::plane::PlaneState& S);

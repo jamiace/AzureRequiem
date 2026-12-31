@@ -8,9 +8,6 @@
 using namespace azr::sim;
 using FX = azrw::fx::Sim;
 
-static TAutoConsoleVariable<int32> CVarBoomPlate(TEXT("azr.BoomPlate"), 1, TEXT("音爆傘：1＝網頁版原樣，錐口有一片圓板（預設）；0＝拿掉圓板，Hastur 過 1 馬赫時整個傘都不畫（等導演選）"));
-static TAutoConsoleVariable<int32> CVarHasturPulse(TEXT("azr.HasturPulse"), 0, TEXT("Hastur 的脈衝：0＝網頁版原樣，一團白霧（預設）；1＝看得到機身的一圈水氣（等導演選，和 azr.BoomPlate 分開）"));
-
 namespace
 {
 namespace body
@@ -22,20 +19,9 @@ azrw::fx::P3 P(const FVector& V) { return {V.X, V.Y, V.Z}; }
 double R(double A, double B) { return FMath::FRandRange(A, B); }
 constexpr double Tau = 2 * UE_DOUBLE_PI;
 const TCHAR* const Kind = TEXT("UFO-NULL"); constexpr int PulseTag = 3;
-/** azr.HasturPulse 1 才用，等導演選【提案】：空氣扭曲照網頁版，水氣和網頁版不同：網頁版 66 顆從同一點往外，會蓋住機身；這裡從翼尖外面開始，前緣一圈薄而快，後面拖著往外、往後拉開的薄霧，看得到機身、看得出厚薄 */
-void PulseThin(FX& X, const FVector& Pos, const FVector& Dir, const FVector& Vel, double S)
-{
-	azrw::fx::Wave Q; Q.p = P(Pos); Q.life = 2.55; Q.size = 0; Q.r0 = 3 * S; Q.rv = 47.5 * S; Q.amp = 1.5; Q.full = true; Q.tag = PulseTag; X.AddWave(Q);
-	const FVector Ax = FMath::Abs(Dir.Z) < .9 ? FVector::UpVector : FVector::RightVector, A1 = (Dir ^ Ax).GetSafeNormal(), A2 = (Dir ^ A1).GetSafeNormal(); const double Ph = R(0, Tau);
-	const auto Lump = [Ph](double A) { return .55 + .45 * FMath::Sin(A * 3 + Ph) * FMath::Sin(A * 7 + Ph * 2); };      // 一圈裡有濃有淡
-	const auto Ring = [&](int32 N, double Jit, auto&& Put) { for (int32 I = 0; I < N; I++) { const double A = double(I) / N * Tau + R(-Jit, Jit); Put(A, A1 * FMath::Cos(A) + A2 * FMath::Sin(A)); } };
-	Ring(168, .02, [&](double A, const FVector& Out) { X.Emit(azrw::fx::Smoke, P(Pos + Dir * (R(-.3, .3) * S) + Out * (4.6 * S)), P(Vel * .94 + Out * (R(23, 25.5) * S)), R(1.1, 1.7), 1.7 * S, 6.5 * S, .97, .98, 1, .34 * (.65 + .35 * Lump(A)), 1.2, 0, R(0, .03)); });
-	Ring(120, .05, [&](double A, const FVector& Out) { const double K = R(0, 1); X.Emit(azrw::fx::Smoke, P(Pos - Dir * ((.6 + 2.2 * K) * S) + Out * ((4.2 + .4 * K) * S)), P(Vel * .94 + Out * ((8 + 15 * K) * S) - Dir * (3 * S * (1 - K))), R(1.8, 3.2), 3.6 * S, 12 * S, .93, .95, .98, .15 * (.4 + Lump(A)), 1.2, 0, R(0, .16)); });
-}
 /** Effects.ts sonicBoom()：一圈白色水氣垂直於航向炸開、跟著飛機走一小段，加上跟著機身往外擴的空氣扭曲 */
 void Pulse(FX& X, const FVector& Pos, const FVector& Dir, const FVector& Vel, double S)
 {
-	if (CVarHasturPulse.GetValueOnGameThread() == 1) { PulseThin(X, Pos, Dir, Vel, S); return; }
 	azrw::fx::Wave Q; Q.p = P(Pos); Q.life = 2.55; Q.size = 0; Q.r0 = 3 * S; Q.rv = 47.5 * S; Q.amp = 1.5; Q.full = true; Q.tag = PulseTag; X.AddWave(Q);
 	const FVector Ax = FMath::Abs(Dir.Z) < .9 ? FVector::UpVector : FVector::RightVector, A1 = (Dir ^ Ax).GetSafeNormal(), A2 = (Dir ^ A1).GetSafeNormal(); constexpr int32 N = 44;
 	for (int32 I = 0; I < N; I++)
@@ -50,7 +36,7 @@ void Pulse(FX& X, const FVector& Pos, const FVector& Dir, const FVector& Vel, do
 
 void FAzrHasturView::Init(UWorld* World, AAzrBoom* InBoom, AAzrPlanes* InSky)
 {
-	Boom = InBoom; Sky = InSky; bType = InSky && InSky->Scaled(Kind, body::bOwnBody ? Kind : TEXT("UAV"), body::BodyScale, body::NozR, false);      // azr.BoomPlate 0 時不畫音爆傘。 無人機時 2.1 倍、噴口半徑 .5：網頁 src/game/D03Mission.ts 的 HASTUR_DEF
+	Boom = InBoom; Sky = InSky; bType = InSky && InSky->Scaled(Kind, body::bOwnBody ? Kind : TEXT("UAV"), body::BodyScale, body::NozR);      // 無人機時 2.1 倍、噴口半徑 .5：網頁 src/game/D03Mission.ts 的 HASTUR_DEF
 	if (InSky && !bType) UE_LOG(LogTemp, Warning, TEXT("沒有 Hastur 機身的模型，第三關看不到 Hastur，其他照常"));
 	AAzrHasturFx* A = World->SpawnActor<AAzrHasturFx>(); if (A && !A->Build()) { UE_LOG(LogTemp, Warning, TEXT("找不到 Hastur 的電漿殼（要先跑 build_hastur.py），看不到那層光，其他照常")); A->Destroy(); A = nullptr; } Fx = A;
 }

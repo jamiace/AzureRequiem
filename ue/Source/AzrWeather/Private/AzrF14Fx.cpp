@@ -188,8 +188,7 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 		}
 	}
 	// ---- 音爆傘：突破音速後 3.9 秒內
-	static const IConsoleVariable* Plate = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.BoomPlate")); const bool bNew = Plate && Plate->GetInt() == 0;
-	if (const double I = Cone; (bCone || !bNew) && Shade.Seen())
+	if (const double I = Cone; Shade.Seen())
 	{
 		const double Half = 9.4, L = Half * 1.05, Z0 = 3.5 + .6 - L; const FVector Ax = -Vec(S.fwd), Up = Vec(S.up), Rt = Vec(Cross(S.up, S.fwd)), O = Vec(S.pos) * 100 + Up * 20; const double End = FMath::SmoothStep(.6, .92, FMath::Abs(Ax | (Cam - O).GetSafeNormal())); const auto At = [&](double X, double Y, double Z) { return O + (Rt * (X * Half * .92) + Up * (Y * Half * .92) + Ax * (Z0 + Z * L)) * 100; };
 		static const double Ly[3][3] = {{1, 1, 0}, {.78, .9, .08}, {.55, .78, .18}};      // 外層加裡面兩層
@@ -199,7 +198,7 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 			const int32 V = B.Vert(At(FMath::Sin(An) * R * Y[0], FMath::Cos(An) * R * Y[0], Y[2] + U * Y[1]), (Ra - Ax * Dr).GetSafeNormal(), J / 48.0, U, 2, End, I, 0); if (K > 0 && J > 0) B.Quad(V - 50, V - 49, V, V - 1);
 		}
 		const auto Disc = [&](double Z, double R, double Kind, double A) { const int32 V = B.Vert(At(-R, -R, Z), Ax, 0, 0, Kind, End, A, 0); B.Vert(At(R, -R, Z), Ax, 1, 0, Kind, End, A, 0); B.Vert(At(R, R, Z), Ax, 1, 1, Kind, End, A, 0); B.Vert(At(-R, R, Z), Ax, 0, 1, Kind, End, A, 0); B.Quad(V, V + 1, V + 2, V + 3); };
-		if (!bNew) Disc(.88, 1.12, 3, I * .9);      // 錐口那片圓板
+		Disc(.88, 1.12, 3, I * .9);      // 錐口那片圓板，照網頁版；導演 12-31 選維持
 		if (Since < 3.9) { const double Ph = Since / 3.9, Bu = FMath::Min(I, BoomCone(PlaneState(), Since)); Disc(1.05 + 2.6 * Ph, 1.05 + 1.15 * Ph, 4, Bu * .6 * (1 - Ph) * FMath::Min(1.0, Ph * 7)); }
 	}
 	MistMat->SetScalarParameterValue(TEXT("Time"), WrapT(T));
