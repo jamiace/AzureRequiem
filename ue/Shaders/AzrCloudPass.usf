@@ -995,7 +995,9 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #if AZR_DISTURB
 	float disGrow = 1.0; AzrDisDir = normalize(d);
 #endif
-	AZRP_BM(float gBm = 0.0;) float gNear = 1e9; float t = AZRP_T0, gTau = 0.0, gT = 0.0, gPit = 0.0, gLen = 0.0, hiPhase = xi, gk = 1.0; bool bStart = true;      // gk＝薄的地方取樣間隔放寬幾倍（最多 2 倍）；一碰到濃的馬上收回來
+	// 中層雲第一段的起點每點隨機錯開，不然遠看會有一層層的切面。人在這層雲裡時，貼臉的薄雲會因此變成一片細顆粒（7,000 m，12-31 雲端開關比過）：上下 300 m 內漸漸只錯開三成【提案】
+	const float hiIn = smoothstep(-300.0, 0.0, CamM.z - AzrHi_Lo(HighOn)) * (1.0 - smoothstep(0.0, 300.0, CamM.z - AzrHi_Hi(HighOn)));
+	AZRP_BM(float gBm = 0.0;) float gNear = 1e9; float t = AZRP_T0, gTau = 0.0, gT = 0.0, gPit = 0.0, gLen = 0.0, hiPhase = lerp(xi, lerp(0.5, xi, 0.3), hiIn), gk = 1.0; bool bStart = true;      // gk＝薄的地方取樣間隔放寬幾倍（最多 2 倍）；一碰到濃的馬上收回來
 	// 雲的背後：前面的雲已經擋掉 98% 就不往後算，剩下 2% 用前面的顏色補滿（原本算到 99.5%）
 	// Core＞0：剩 Core 就停。朝太陽的方向留到四分之一以下才停，透亮的雲邊不會被當成不透明
 	//   視線經過火球、爆炸燈附近時漸漸退回半透明：火光比太陽亮很多，剩下的那 2% 也看得到
