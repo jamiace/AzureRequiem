@@ -1902,7 +1902,7 @@ void Render(FPostOpaqueRenderParameters& P)
 	X->AirTex = GSystemTextures.GetVolumetricBlackDummy(GB); X->AirSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); X->AirSize = FVector2f::ZeroVector;
 	if (G.In.Redone < 0.f) { X->UnderK = FVector2f::ZeroVector; X->CloudVeil = 0.f; }      // 舊陰雨天：當時雲影不落在空氣上（SunCloudShadowOnAtmosphere 0），遠雲也不化進天色
 	SetGrey(X, C, true);
-	if (X->GreyLid.W > 0.f) { const float K = .9f * X->GreyLidK.W * (1.f - G.In.GreyPass); X->UnderK = FVector2f(K, K); X->UnderZ = FVector2f(7620.f, 7920.f); X->UnderKeep = 0.f; }      // 灰雲底下的空氣曬不到太陽，不再發藍；鏡頭在雲海下面時照舊
+	if (X->GreyLid.W > 0.f) { const float K = .9f * X->GreyLidK.W * (1.f - G.In.GreyPass); X->UnderK = FVector2f(K, K); X->UnderZ = FVector2f(AzrGreyZ0, AzrGreyZ1); X->UnderKeep = 0.f; }      // 灰雲底下的空氣曬不到太陽，不再發藍；鏡頭在雲海下面時照舊
 	if (X->UnderK.X > 0.f && (CVarAirTable.GetValueOnRenderThread() == 1 || (CVarAirTable.GetValueOnRenderThread() == 2 && X->UnderKeep <= 0.f)))
 	{
 		const FIntVector D(FMath::DivideAndRoundUp(Size.X, 8), FMath::DivideAndRoundUp(Size.Y, 4), 15);

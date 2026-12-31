@@ -6,6 +6,9 @@
 class UTexture;
 class UTextureRenderTarget2D;
 
+/** 雷雨那份天空頭上那片灰雲的底和頂（m）：32,000 ft 起、300 m 厚。跟 AzrCloudPass.usf 的 AZRG_Z0、AZRG_Z1 同一組 */
+constexpr float AzrGreyZ0 = 9754.f, AzrGreyZ1 = 10054.f;
+
 struct FAzrCloudPassInput
 {
 	bool bOn = false;

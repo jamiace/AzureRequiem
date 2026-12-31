@@ -142,6 +142,10 @@ public:
 	int32 CurrentSky() const { return SkySet; }
 	/** 頭上的灰雲（雷雨那份天空）讓飛機還收到幾成直射陽光；沒有灰雲＝1 */
 	float SunUnderGreyLid() const { return GreySunNow; }
+	/** 飛機自己的直射陽光還要再乘幾成（SunUnderGreyLid 已經乘在燈上了）：雲底下頭上一樣是整片厚雲，沒收的話機翼一轉向太陽就刺白 */
+	float PlaneSunUnderGreyLid() const { return GreyPlaneNow; }
+	/** 鏡頭在雲海和灰雲之間幾成（1,300～1,900 m 漸入、7,620～7,920 m 漸出）；沒有灰雲＝0。這裡飛機四周都是亮的雲，收到的散射光比雲底下多 */
+	float BetweenGreyLid() const { return GreyBetween; }
 	/** 最後調色把畫面的飽和度收成幾成（雷雨 .5） */
 	float ScreenSaturation() const;
 	/** 錄影、拍照開始時叫一次：記錄檔寫出第幾份天空、雲圖檔案多大、陽光幾份。雲或陽光拿錯就傳回 false（呼叫的人不准錄），記錄檔寫要裝哪一包。故意要拍就加 -AzrAnySky。只有測試、錄影會叫，正常遊玩不會 */
@@ -335,7 +339,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> CloudPassTex;      // 自己的雲繪製步驟（azr.CloudPass）要讀的六張貼圖：S、V、G0、G1、雜訊、上層雲
 	UPROPERTY(Transient) TObjectPtr<UTexture> CloudPassSun;
 	UPROPERTY(Transient) TObjectPtr<UTexture> GreyLidTex;      // 雷雨那份天空頭上的灰雲：厚薄圖，換進那份天空才載，離開就放掉
-	FVector4f GreyLid = FVector4f(0.f, 0.f, 0.f, 0.f); float GreyPassed = 1.f, GreySunNow = 1.f; bool bGreyLidTried = false;
+	FVector4f GreyLid = FVector4f(0.f, 0.f, 0.f, 0.f); float GreyPassed = 1.f, GreySunNow = 1.f, GreyPlaneNow = 1.f, GreyBetween = 0.f; bool bGreyLidTried = false;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> CloudFxRT;      // 半透明特效讀的雲（AzrCloudFx.ush）：顏色和透過率、距離
 	UPROPERTY(Transient) TObjectPtr<UTextureRenderTarget2D> CloudHideRT;      // 雲完全擋住海的地方（海的材質讀，AzrCloudPass.cpp 填）
 	bool bCloudFxTried = false, bCloudFxOn = false;
