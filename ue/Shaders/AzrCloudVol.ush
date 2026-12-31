@@ -287,12 +287,12 @@ float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 		const float3 cu = AzrVol_Uvw(m); const float eg = smoothstep(5.0, 45.0, s - ((AZRV_S(cu + F3(0.0045, 0.0, 0.0), 1.0) + AZRV_S(cu + F3(-0.00225, 0.0039, 0.0), 1.0) + AZRV_S(cu + F3(-0.00225, -0.0039, 0.0), 1.0)) * (640.0 / 3.0) - AZRV_OUT)), zn = smoothstep(0.42, 0.62, 0.5 * g.z + 0.5 * g.w), nk = (1.0 - up) * (1.0 - smoothstep(2.5, 5.0, pf)), kp = max(eg, (0.3 + 0.35 * nk) * zn + 0.15 * nk);      // nk：近處（一個像素 2.5～5 m 漸出）寬起伏上面還要有中、小的鼓包，不然像一條條光滑的麵團（12-31 查證 17 秒）
 		if (kp < 1.0)
 		{
-			const float4 lg = AZRV_N(F3(q.x / 3300.0 + 0.25 * g.y, q.y / 1350.0 + 0.35 * g.z, q.z / 1350.0 + 0.4), 0.0); a = F4(lerp(lg.x, a.x, kp), lerp(lg.y, a.y, kp), lerp(lg.z, a.z, kp), lerp(lg.w, a.w, kp));
+			const float4 a0 = a, lg = AZRV_N(F3(q.x / 3300.0 + 0.25 * g.y, q.y / 1350.0 + 0.35 * g.z, q.z / 1350.0 + 0.4), 0.0); a = F4(lerp(lg.x, a.x, kp), lerp(lg.y, a.y, kp), lerp(lg.z, a.z, kp), lerp(lg.w, a.w, kp));
 			// 只有這一種寬起伏時，它自己的圓邊會在平緩的雲面上排成一瓣一瓣一樣大的（20,000 呎往下看，靠島）：一兩公里一區，換成轉了方向、大一倍半的，深淺也不同【提案】。不要改成把座標扭更多，會長出一圈圈蟲紋（12-31 實拍）
-			const float4 lw = AZRV_N(F3(q.y / 2900.0 + 0.2 * g.z + 0.31, (q.x + 0.5 * q.y) / 2300.0 + 0.2 * g.y, q.z / 2000.0 + 0.17), 0.0); const float mk = smoothstep(0.40, 0.54, g.x), dp = lerp(0.45, 1.1, smoothstep(0.42, 0.60, g.w));
+			const float4 lw = AZRV_N(F3(q.y / 2900.0 + 0.2 * g.z + 0.31 + 0.07 * a0.z, (q.x + 0.5 * q.y) / 2300.0 + 0.2 * g.y + 0.09 * a0.y, q.z / 2000.0 + 0.17), 0.0); const float mk = smoothstep(0.40, 0.54, g.x), dp = lerp(0.45, 1.1, smoothstep(0.42, 0.60, g.w));
 			swell = (1.0 - eg) * (1.0 - up) * lerp(dp * (190.0 * (lg.y - 0.514) + 110.0 * (lg.z - 0.523)), 230.0 * (lw.y - 0.514) + 120.0 * (lw.z - 0.523), mk);
 		}      // swell：遠處小鼓包收掉以後，寬起伏還在，中段才不會像蓋一層霧
-		calm = F2(lerp(0.4 + 0.4 * zn, 0.85, eg), lerp(lerp(0.35 + 0.45 * zn, 0.75 + 0.25 * zn, nk), 1.0, eg)); low = nk * (0.35 + 0.35 * zn);
+		calm = F2(lerp(0.4 + 0.4 * zn, 0.85, eg), lerp(lerp(0.35 + 0.45 * zn, 0.95 + 0.15 * zn, nk), 1.0, eg)); low = nk * (0.65 + 0.25 * zn);
 	}
 	// 遠看（一個像素大於約 1 m）時小鼓包只留在部分雲面，其餘放平滑：整面一樣粗會像保麗龍；近看全開。哪裡碎、哪裡平滑固定在世界座標【提案】
 	rough *= lerp(1.0, max(low, lerp(0.05, 0.60, smoothstep(0.52, 0.62, 0.5 * g.y + 0.5 * g.w))), (1.0 - up) * smoothstep(0.5, 1.6, pf));
