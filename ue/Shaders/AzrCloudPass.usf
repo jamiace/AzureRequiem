@@ -1294,6 +1294,22 @@ float3 AzrP_Pushed(float3 v)
 	const bool hi = v.z + PushAt.z > 5320.0; const float2 p = v.yx - PushAt.xy; const float r = max(length(p), 1.0);
 	const float3 a = AzrP_PushOne(r, hi ? PushNow.y : PushNow.x, PushNow.z, PushNow.w, hi, v.z + PushAt.z), b = AzrP_PushOne(r, hi ? PushWas.y : PushWas.x, PushWas.z, PushWas.w, hi, v.z + PushAt.z); const float2 o = p * ((b.x - a.x) / ((1.0 + b.z) * r)); return float3(o.y, o.x, b.y - a.y);
 }
+// 上一格那裡是不是被飛機、島擋著。雲只畫到它們為止，那幾點存的是「幾乎沒有雲」；飛機移開後拿去內插，雲上就留下一條一條跟機身輪廓一樣的細線（12-31 第三關 17:00、F-14 進雲都看得到）。
+//   ReconCS 存距離時，把那一點看到的東西有多遠（每級 1.41 倍，64 級）塞在最末 6 個位元，距離只差十萬分之一。上一格要內插的 16 點裡，有一點比現在四周最空的還明顯更空、而且那時擋著它的東西比現在這裡看到的近一倍以上，才算。只看濃淡不行：遠處雲邊會被誤認而變柔（拍過）。.08、五成、兩級、8 公里【提案】
+uint AzrP_Far(float z) { return uint(clamp(round(2.0 * log2(max(ConvertFromDeviceZ(max(z, 1e-9)) * 0.01, 1.0))), 0.0, 63.0)); }
+float AzrP_Mark(float d, float z) { return asfloat((asuint(d) & ~63u) | AzrP_Far(z)); }
+bool AzrP_Torn(int2 px, float2 p, float lo, float hi)
+{
+	[branch] if (hi > 0.9) return false;      // 這裡本來就幾乎沒有雲
+	const float2 c = floor(p - 0.5) + 0.5, inv = 1.0 / float2(Size); const float4 a = HistTex.GatherAlpha(LinSmp, (c + float2(-0.5, -0.5)) * inv), b = HistTex.GatherAlpha(LinSmp, (c + float2(1.5, -0.5)) * inv), d = HistTex.GatherAlpha(LinSmp, (c + float2(-0.5, 1.5)) * inv), e = HistTex.GatherAlpha(LinSmp, (c + float2(1.5, 1.5)) * inv);
+	const float4 m = max(max(a, b), max(d, e)); const float lim = hi + 0.08 + 0.5 * (hi - lo); bool r = false;
+	[branch] if (max(max(m.x, m.y), max(m.z, m.w)) > lim)
+	{
+		const uint now = min(AzrP_Far(SceneDepth.Load(int3(px + ViewMin, 0)).r), 28u);      // 28 級：只認 8 公里內的東西。再遠的海平線不算，不然遠處雲底會被動到
+		UNROLL for (int i = 0; i < 16; i++) { const int3 q = int3(clamp(int2(c) + int2(i & 3, i >> 2) - 1, 0, Size - 1), 0); r = r || (HistTex.Load(q).a > lim && (asuint(HistDist.Load(q)) & 63u) + 2u <= now); }
+	}
+	return r;
+}
 // 這一點的雲上一格在哪個像素（離鏡頭 m 公尺）；跑出畫面傳回 false
 static float AzrPSlid = 0.0;      // 這一點的雲這一格被核彈推著走了幾個像素（0＝沒動、沒有核彈）
 bool AzrP_Was(int2 px, float m, out float2 p)
@@ -1388,7 +1404,7 @@ void SparseCS(uint2 Id : SV_DispatchThreadID)
 			lo = min(lo, c); hi = max(hi, c); sum += c * wt[i]; ws += wt[i]; dn = min(dn, dj); dx = max(dx, dj); if (dj < 1e8) { const float w = (1.001 - saturate(c.a)) * (wt[i] + 1e-4); ds += w * dj; dw += w; }
 		}
 		const float4 avg = sum / max(ws, 1e-4); d = dw > 0.0 ? ds / dw : 1e9; const float k = View.PreExposure / AZRP_STORE, lum = SparseThr * (max(avg.r, max(avg.g, avg.b)) * k + 0.05);
-		float2 p; const bool bWas = AzrP_Was(px, min(d, 5.0e5), p) && HistOk > 0.5; const float4 e = (hi - lo) * float4(k, k, k, 1.0); Out = avg;
+		float2 p; bool bWas = AzrP_Was(px, min(d, 5.0e5), p) && HistOk > 0.5; [branch] if (bWas) bWas = !AzrP_Torn(px, p, lo.a, hi.a); const float4 e = (hi - lo) * float4(k, k, k, 1.0); Out = avg;
 		ok = ok && bWas && (dn > 1e8 || dx < 1.3 * dn) && max(e.r, max(e.g, e.b)) < lum && e.a < SparseThr;
 		[branch] if (ok || (bAll && bWas))
 		{
@@ -1459,7 +1475,14 @@ void ResidCS(uint2 Id : SV_DispatchThreadID)
 {
 	ResolvedView = ResolveView(); const int2 px = int2(Id * 2 + Offset); if (any(px >= Size)) return; float2 p;
 	[branch] if (FrontOn > 0.5) { if (AzrP_NoSmoke(px)) { OutResid[Id] = float4(0.0, 0.0, 0.0, 8.0); return; } }
-	OutResid[Id] = AzrP_Was(px, min(DistTex.Load(int3(px, 0)), 5.0e5), p) ? CloudTex.Load(int3(px, 0)) - AzrP_Hist(p) : float4(0.0, 0.0, 0.0, 8.0);
+	const float4 now = CloudTex.Load(int3(px, 0)); bool bWas = AzrP_Was(px, min(DistTex.Load(int3(px, 0)), 5.0e5), p);
+	[branch] if (bWas)
+	{
+		static const int2 Ne[4] = { int2(-2, 0), int2(2, 0), int2(0, -2), int2(0, 2) }; const float zp = SceneDepth.Load(int3(px + ViewMin, 0)).r; float lo = now.a, hi = now.a;
+		UNROLL for (int i = 0; i < 4; i++) { const int2 q = px + Ne[i]; const float z = SceneDepth.Load(int3(clamp(q, 0, Size - 1) + ViewMin, 0)).r; if (all(q >= 0) && all(q < Size) && abs(z - zp) <= 0.3 * max(z, zp) + 1e-7) { const float a = CloudTex.Load(int3(q, 0)).a; lo = min(lo, a); hi = max(hi, a); } }
+		bWas = !AzrP_Torn(px, p, lo, hi);
+	}
+	OutResid[Id] = bWas ? now - AzrP_Hist(p) : float4(0.0, 0.0, 0.0, 8.0);
 }
 #else
 Texture2D ResidTex;
@@ -1479,13 +1502,13 @@ float4 AzrP_Resid(int2 px, float dn, bool4 ok, bool bAny)
 [numthreads(8, 8, 1)]
 void ReconCS(uint2 Id : SV_DispatchThreadID)
 {
-	ResolvedView = ResolveView(); int2 px = int2(Id); if (any(px >= Size)) return;
-	[branch] if (FrontOn > 0.5) { if (AzrP_NoSmoke(px)) { OutCloud[px] = BackTex.Load(int3(px, 0)); OutDist[px] = BackDist.Load(int3(px, 0)); return; } }
+	ResolvedView = ResolveView(); int2 px = int2(Id); if (any(px >= Size)) return; const float zp = SceneDepth.Load(int3(px + ViewMin, 0)).r;
+	[branch] if (FrontOn > 0.5) { if (AzrP_NoSmoke(px)) { OutCloud[px] = BackTex.Load(int3(px, 0)); OutDist[px] = AzrP_Mark(BackDist.Load(int3(px, 0)), zp); return; } }
 	int2 q = px - int2(Offset);
-	if (all((q & 1) == 0)) { OutCloud[px] = CloudTex.Load(int3(px, 0)); OutDist[px] = DistTex.Load(int3(px, 0)); return; }
+	if (all((q & 1) == 0)) { OutCloud[px] = CloudTex.Load(int3(px, 0)); OutDist[px] = AzrP_Mark(DistTex.Load(int3(px, 0)), zp); return; }
 	int2 last = int2(Offset) + ((Size - 1 - int2(Offset)) / 2) * 2, a = q >> 1; float4 lo = 1e30, hi = -1e30, sum = 0.0; float ws = 0.0, dn = 1e9, dx = 0.0, ds = 0.0, dw = 0.0;
 	// 飛機、島的輪廓：雲只畫到它們為止，所以隔壁那一點要和這一點看到同一個東西才能借，不然機身邊會有一圈白霧。四點都不同（很細的零件）才照距離混
-	float zp = SceneDepth.Load(int3(px + ViewMin, 0)).r; bool4 ok; [unroll] for (int i = 0; i < 4; i++) { int2 p = clamp((a + int2(i & 1, i >> 1)) * 2 + int2(Offset), int2(Offset), last); float z = SceneDepth.Load(int3(p + ViewMin, 0)).r; ok[i] = abs(z - zp) <= 0.3 * max(z, zp) + 1e-7; }
+	bool4 ok; [unroll] for (int i = 0; i < 4; i++) { int2 p = clamp((a + int2(i & 1, i >> 1)) * 2 + int2(Offset), int2(Offset), last); float z = SceneDepth.Load(int3(p + ViewMin, 0)).r; ok[i] = abs(z - zp) <= 0.3 * max(z, zp) + 1e-7; }
 	bool bAny = any(ok);
 	[unroll] for (int j = 0; j < 4; j++)
 	{
@@ -1496,7 +1519,8 @@ void ReconCS(uint2 Id : SV_DispatchThreadID)
 	float4 Out = sum / ws; float d = dw > 0.0 ? ds / dw : dn;
 	if (HistOk > 0.5)
 	{
-		float2 p; if (AzrP_Was(px, min(ResidOn > 0.5 ? d : dn, 5.0e5), p))
+		float2 p; bool bWas = AzrP_Was(px, min(ResidOn > 0.5 ? d : dn, 5.0e5), p); [branch] if (bWas) bWas = !AzrP_Torn(px, p, lo.a, hi.a);
+		[branch] if (bWas)
 		{
 			float hd = HistDist.Load(int3(int2(p), 0)); float4 h = AzrP_Hist(p); 
 			if ((hd > 1e8) == (dn > 1e8) || abs(h.a - Out.a) < 0.25) { float4 e = (AZRP_OVER * (hi - lo) + float4(0.02 * hi.rgb, 0.01)) * (1.0 - 0.5 * HistFast); [branch] if (ResidOn > 0.5) h += AzrP_Resid(px, dn, ok, bAny); const float4 raw = h; h = clamp(h, lo - e, hi + e); const bool lost = PushNow.x > 0.0 && any(abs(h - raw) > 0.1 * (hi - lo) + e); if (!lost) Out = h + (Out - h) * (0.16 * HistFast); if (!lost && hd < 1e8 && dn < 1e8) d = clamp(hd, dn * 0.95, dx * 1.05); }
@@ -1509,7 +1533,7 @@ void ReconCS(uint2 Id : SV_DispatchThreadID)
 		[unroll] for (int m = 0; m < 4; m++) { const int2 p = clamp((a + int2(m & 1, m >> 1)) * 2 + int2(Offset), int2(Offset), last); if (bAny && !ok[m]) continue; const float dj = DistTex.Load(int3(p, 0)); const float4 c = CloudTex.Load(int3(p, 0)), v = (c - Out) * float4(g, g, g, 1.0); if (dj < 1e8) { const float k = (1.0 - saturate(c.a) + 1e-3) / (dot(v, v) + 1e-4); s += k * dj; w += k; } }
 		if (w > 0.0) d = s / w;
 	}
-	OutCloud[px] = float4(max(Out.rgb, 0.0), saturate(Out.a)); OutDist[px] = d;
+	OutCloud[px] = float4(max(Out.rgb, 0.0), saturate(Out.a)); OutDist[px] = AzrP_Mark(d, zp);
 }
 #endif
 #endif
