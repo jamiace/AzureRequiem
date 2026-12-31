@@ -31,5 +31,4 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> HullMat;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> SkinMat;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> PostMat;
-	bool bWebShell = false;      // 現在放的是網頁版原樣那份殼（azr.HasturShellWeb）
 };

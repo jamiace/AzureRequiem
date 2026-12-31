@@ -32,7 +32,7 @@
 ## 素材（不進 repo）
 1. `AZR_ASSETS=<放 uav.glb、sf37.glb、stingray.glb 的資料夾> node tools/ue/run-ts.mjs tools/ue/planes/export-hastur-shell.ts <輸出>`；成品在 `/mnt/project-files/Azure_Requiem/UE_第三關_Hastur/hastur_shell.bin`。
 2. 無人機：`build_planes.py`（`AZR_PLANES_DIR` 要有 `uav.bin`、`T_Plane_uav.png`）。
-3. 補平：`python3 -I tools/ue/planes/close_shell.py <hastur_shell.bin> <hastur_shell_closed.bin>`（成品放同一個地方）。
+3. 補平：`python3 -I tools/ue/planes/close_shell.py <hastur_shell.bin> <hastur_shell_closed.bin>`（成品放同一個地方）。只給電漿匿蹤那組重做外觀用，遊戲現在不用這份。
 4. `AZR_HASTUR_DIR=<放這兩個檔的資料夾>` 跑 `ue/Scripts/build_hastur.py`。
 
 ## 換模型（導演 12-30：「我自有別的模型給Hastur」，檔案還沒給）
@@ -56,7 +56,7 @@
 - 【導演 12-30「修正好」】Hastur 每一步只移動一次（`HasturDirector::stepOnce`，遊戲裡開、和網頁版比對時關），飛的就是設定的速度：巡航 255、追擊 330、隧道 250 公尺／秒。網頁版每步多跑一次 `stepFlight`，實際快一倍（設定 330 走 659），F-14 追不上，他定的「隧道段保留在 6,000 ft 內」做不到。
 - 【我們訂的】Hastur 不鑽地（`HasturDirector::keepAbove`，遊戲裡開、和網頁版比對時關）：Mach 6 脈衝時離地不低於 120 m；往觀音山隧道飛、還沒到洞口前 1.5 km 時不低於 40 m。網頁版都沒有擋：脈衝最深鑽到地下 16,461 m，往隧道那段 32 場有 18 場在洞外鑽地或入海、最深 7,612 m。打開以後各跑 8 場、32 場，都沒有再鑽，32 場也都照樣進得了隧道。難度：衝刺快鑽地時只把機頭壓平，它會飛得比網頁版遠，代飛最後一段（Hastur 剩 15%）的勝率 48%（200 場），網頁版 53%（177 場）；改成機頭拉起約 17 度以後 53%（333 場）。整場不改血，代飛兩邊都是 0 勝（`tools/ue/playthrough/hastur_duel.ts`、`.cpp`，同一個亂數打出來每個數字都一樣，24 場）。
 - 第三關玩家自己的飛行仍由 `AAzrJetPawn` 算；撞建築、橋、隧道反彈照網頁版的規則，在 `FAzrStage3World::Hit`。
-- 【協調者 12-30 同意】電漿殼補平（`SM_HasturSkin_00`，`azr.HasturShellWeb 1` 換回網頁版原樣）：無人機模型有 251 條邊沒有接起來，網頁版把頂點沿法線推出去時就裂開，翼尖還會翹出尖角（用同一份網格推算，沒有拿網頁版畫面看過）。改成「離機身 0.898 m（機身最長邊的 10%，和網頁版同一個距離，再乘 2.1 倍）的一整片封閉表面」，每條邊剛好兩面。顏色、亮度、閃爍、淡入淡出的算式沒動；外形變圓，沒有尖角。
+- 電漿殼：用網頁版原樣那份（`SM_HasturShell_00`），暫時的。無人機模型有 251 條邊沒接起來，殼在翼尖和前緣會裂。補平的那份 12-30 做過，導演看了並排，反話罵「更難看」（cmsg_01L9yBdXPVuB4Ayt25crsJ8rKPyU7yXcmVC3XqSmgk3krc），12-31 從遊戲程式拿掉，不要再併。外觀由電漿匿蹤那組整個重做。
 - 台北 101 在地圖範圍外（導演 12-21：淡水到三重、板橋），101 相關的不做。
 
 ## 電漿殼只畫最外層：怎麼做的
