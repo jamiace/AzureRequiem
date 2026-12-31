@@ -96,8 +96,8 @@ public:
 		}
 	}
 };
-TSharedPtr<FAzrShadowHalfExtension, ESPMode::ThreadSafe> GExt;
-TStrongObjectPtr<UTextureRenderTarget2D> GTarget[2];
+TSharedPtr<FAzrShadowHalfExtension, ESPMode::ThreadSafe>& GExt = *new TSharedPtr<FAzrShadowHalfExtension, ESPMode::ThreadSafe>;
+TStrongObjectPtr<UTextureRenderTarget2D> (&GTarget)[2] = *reinterpret_cast<TStrongObjectPtr<UTextureRenderTarget2D>(*)[2]>(new TStrongObjectPtr<UTextureRenderTarget2D>[2]);
 }  // namespace
 
 void AzrSetShadowHalf(int32 Slot, UMaterialInstanceDynamic* Mid)

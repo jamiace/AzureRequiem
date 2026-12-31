@@ -788,11 +788,11 @@ struct FState
 	FVector2D LastWind = FVector2D::ZeroVector;      // 上一格的風位移（m，X＝北、Y＝東）
 	FVector2D BakedAt = FVector2D::ZeroVector;      // 上一格鏡頭在雲座標的哪裡（m）
 };
-FState G;
+FState& G = *new FState;      // 不解構：主函式跑完才輪到全域變數收尾，那時顯示卡那邊早就關了，去減引用計數會當掉（ROG 12-31，結束碼 777003）
 
 // 「往哪邊看得最遠」（AzrCloudAsk）：遊戲問一次，這裡算一次，過幾格從顯示卡讀回來
 struct FProbe { uint32 Id = 0; FVector3f From = FVector3f::ZeroVector; FVector4f To[16]; } GProbe;      // Id＝0：沒有人在問
-TUniquePtr<FRHIGPUBufferReadback> GProbeBack; FCriticalSection GProbeLock; uint32 GProbeAsked = 0, GProbeDone = 0; TArray<float> GProbeSee;
+TUniquePtr<FRHIGPUBufferReadback>& GProbeBack = *new TUniquePtr<FRHIGPUBufferReadback>; FCriticalSection GProbeLock; uint32 GProbeAsked = 0, GProbeDone = 0; TArray<float> GProbeSee;
 void RunProbe(FRDGBuilder& GB, FGlobalShaderMap* Map, const FAzrCloudCommon& C)
 {
 	if (GProbe.Id == 0) return;
@@ -890,7 +890,7 @@ void FillLight(FRDGBuilder& GB, FAzrCloudCS::FParameters* X, const FAzrCloudComm
 	}
 }
 
-FTextureRHIRef GSeaSky; uint32 GSeaSkyGen = 0; std::atomic<uint32> GSeaSkyDone{0};      // 目標圖、它的編號；最後一次畫好的是幾號（海面重建換新圖時編號加 1，新圖沒畫過就不給海讀，不會閃一格黑）
+FTextureRHIRef& GSeaSky = *new FTextureRHIRef; uint32 GSeaSkyGen = 0; std::atomic<uint32> GSeaSkyDone{0};      // 目標圖、它的編號；最後一次畫好的是幾號（海面重建換新圖時編號加 1，新圖沒畫過就不給海讀，不會閃一格黑）
 void RenderSeaSky(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View)
 {
 	const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
@@ -1110,7 +1110,8 @@ struct FAzrSkyEase
 		else { Out = GB.CreateTexture(FRDGTextureDesc::Create2DArray(In->Desc.Extent, In->Desc.Format, FClearValueBinding::Black, TexCreate_ShaderResource, 6, In->Desc.NumMips), Name); Dst = GB.ConvertToExternalTexture(Out); }
 		FRHICopyTextureInfo I; I.NumSlices = 6; I.NumMips = In->Desc.NumMips; AddCopyTexturePass(GB, In, Out, I);
 	}
-} GSkyEase;
+};
+FAzrSkyEase& GSkyEase = *new FAzrSkyEase;
 
 // 畫海以前：把上一格的雲照鏡頭的移動對到這一格，海的材質讀到 1 就不算浪和倒影
 //   只在有把握時給 1：這一格剛轉進畫面的、離雲很近（移動看得出來）的、機身反光用的擷取、核彈推開雲、火球和爆炸燈亮著時都給 0，海照常畫
@@ -1147,7 +1148,7 @@ public:
 		AddCopyTexturePass(GB, Out, To, FRHICopyTextureInfo()); GB.UseExternalAccessMode(To, ERHIAccess::SRVMask);
 	}
 };
-TSharedPtr<FAzrCloudHideExtension, ESPMode::ThreadSafe> GHide;
+TSharedPtr<FAzrCloudHideExtension, ESPMode::ThreadSafe>& GHide = *new TSharedPtr<FAzrCloudHideExtension, ESPMode::ThreadSafe>;
 
 // 海平線那圈雲（azr.CloudRing）。從鏡頭所在的地方畫一整圈，8192 × 512 格，每格只畫一小條，約兩秒換一份，新舊兩份慢慢混過去。
 //   鏡頭、太陽都沒動就不畫。每一格存雲有多遠，鏡頭離開中心時照那個距離修正方向，所以不會跟著鏡頭跑
@@ -1302,7 +1303,7 @@ public:
 		}));
 	}
 };
-TSharedPtr<FAzrCloudNoAaExtension, ESPMode::ThreadSafe> GNoAa;
+TSharedPtr<FAzrCloudNoAaExtension, ESPMode::ThreadSafe>& GNoAa = *new TSharedPtr<FAzrCloudNoAaExtension, ESPMode::ThreadSafe>;
 void EarlyCloud(FRDGBuilder& GB, const FViewInfo& V, FRDGTextureRef Depth);
 
 // 雲往哪邊動（VelocityCS）要寫進引擎的移動圖，TSR 才知道雲在動。引擎只有畫面上有會動的不透明東西時才產生那張圖；
@@ -1323,12 +1324,12 @@ public:
 		if (T && CVarVelocity.GetValueOnRenderThread() > 0 && T->Velocity && !T->Velocity->HasBeenProduced()) AddClearRenderTargetPass(GB, T->Velocity, FLinearColor::Transparent);
 	}
 };
-TSharedPtr<FAzrCloudVelocityExtension, ESPMode::ThreadSafe> GVel;
+TSharedPtr<FAzrCloudVelocityExtension, ESPMode::ThreadSafe>& GVel = *new TSharedPtr<FAzrCloudVelocityExtension, ESPMode::ThreadSafe>;
 
 // 導演 12-27 16:57：「海面不必每個點都算，只要算1/4或1/2就好　隔著點算，中間用過渡」；17:02：「記得要交錯　例如第一排 010101　第二排要101010」。算幾分之幾由 AzrOceanActor 設在海的材質上，這裡只補過渡
 TAutoConsoleVariable<int32> CVarOceanRate(TEXT("azr.OceanRate"), 2, TEXT("海面每幾點算一次（預設 2，導演 12-27 17:06：「海1/4」）：0＝每點都算；1＝算一半（1/2）；2＝算四分之一（1/4）；算的點一排排交錯。中間用過渡補（azr.OceanRateSoft）。顯示卡不支援就照舊每點算"), ECVF_RenderThreadSafe);
 TAutoConsoleVariable<int32> CVarOceanRateSoft(TEXT("azr.OceanRateSoft"), 1, TEXT("azr.OceanRate 開著時：1＝中間補過渡，2＝12-27 晚以前的補法（中遠景會多閃，只給對照用），0＝不補（只給對照用，會看到一格一格）"), ECVF_RenderThreadSafe);
-TRefCountPtr<IPooledRenderTarget> GSeaHist; uint32 GSeaHistFrame = 0; float GSeaHistExp = 1.f; FIntRect GSeaHistRect; int32 GSeaHistRate = 0;      // 上一格補好的海（只給主畫面）
+TRefCountPtr<IPooledRenderTarget>& GSeaHist = *new TRefCountPtr<IPooledRenderTarget>; uint32 GSeaHistFrame = 0; float GSeaHistExp = 1.f; FIntRect GSeaHistRect; int32 GSeaHistRate = 0;      // 上一格補好的海（只給主畫面）
 void SeaSoft(FRDGBuilder& GB, const FSceneView& V, FRDGTextureRef Color, FRDGTextureRef Depth)
 {
 	const int32 Rate = FMath::Clamp(CVarOceanRate.GetValueOnRenderThread(), 0, 2);
@@ -1361,7 +1362,7 @@ struct FAzrCloudFrame
 {
 	FRDGBuilder* GB = nullptr; const FSceneView* View = nullptr; FRDGTextureRef Cloud = nullptr, Dist = nullptr, Front = nullptr, FxNow[2] = {}; FAzrCloudCommon C; FVector Cam; FVector2D Wind; FVector2f AaJit = FVector2f::ZeroVector; FIntRect R; int32 FxSet = 0; bool bRing = false, bFxDirect = false;
 };
-FAzrCloudFrame GEarly;      // 提早算好的（azr.CloudPass.Async），只有同一格、同一個畫面能用
+FAzrCloudFrame& GEarly = *new FAzrCloudFrame;      // 提早算好的（azr.CloudPass.Async），只有同一格、同一個畫面能用
 
 bool CanRender(const FSceneView& View)
 {
@@ -1692,7 +1693,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("RestArgs"), Fl, TShaderMapRef<FAzrCloudSparseArgsCS>(Map), A, FIntVector(1, 1, 1));
 		if (CVarStats.GetValueOnRenderThread() > 0)
 		{
-			static TUniquePtr<FRHIGPUBufferReadback> Left; if (Left && Left->IsReady()) { UE_LOG(LogTemp, Display, TEXT("[AzrCloudPass] 遠的雲先歇：這一格真的算 %.1f%% 的點"), 800.0 * *static_cast<const uint32*>(Left->Lock(4)) / (double(Size.X) * Size.Y)); Left->Unlock(); Left.Reset(); }
+			static TUniquePtr<FRHIGPUBufferReadback>& Left = *new TUniquePtr<FRHIGPUBufferReadback>; if (Left && Left->IsReady()) { UE_LOG(LogTemp, Display, TEXT("[AzrCloudPass] 遠的雲先歇：這一格真的算 %.1f%% 的點"), 800.0 * *static_cast<const uint32*>(Left->Lock(4)) / (double(Size.X) * Size.Y)); Left->Unlock(); Left.Reset(); }
 			if (!Left) { Left = MakeUnique<FRHIGPUBufferReadback>(TEXT("Azr.CloudRestLeft")); AddEnqueueCopyPass(GB, Left.Get(), RestList, 4); }
 		}
 	}
@@ -1746,7 +1747,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 
 	if (bStats)
 	{
-		static TUniquePtr<FRHIGPUBufferReadback> Back; static int32 Px = 1;
+		static TUniquePtr<FRHIGPUBufferReadback>& Back = *new TUniquePtr<FRHIGPUBufferReadback>; static int32 Px = 1;
 		if (Back && Back->IsReady())
 		{
 			const uint32* D = static_cast<const uint32*>(Back->Lock(32)); const double N = Px;
