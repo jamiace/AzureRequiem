@@ -60,15 +60,15 @@ def lovers(g):
     finish(g, c, 0.7, 0.25, pick(g, c, "Glow", F3))
 
 
-def pole(g):      # 頂點色 a＝燈罩底下發光的那一面
+def pole(g):      # 頂點色 a＝燈罩底下發光的那一面；桿子被自己的燈照到一點（0.3【提案】），不然夜裡全黑，燈頭看起來飄在路外
     L = lights(g, mpc)
-    c = g.custom("燈桿", "Glow = float3(1.0, 0.86, 0.66) * 3.0 * step(0.5, VA) * S3L.z; return AzrS3_Lin(VC.rgb);", vc(g) + [("S3L", (L, ""))], F3, include=[s3.S3, INC], outputs=[("Glow", F3)])
+    c = g.custom("燈桿", "float3 C = AzrS3_Lin(VC.rgb); Glow = float3(1.0, 0.86, 0.66) * 3.0 * step(0.5, VA) * S3L.z + AzrS3_LampLit(C, 0.3, S3L.z); return C;", vc(g) + [("S3L", (L, ""))], F3, include=[s3.S3, INC], outputs=[("Glow", F3)])
     finish(g, c, 0.6, 0.3, pick(g, c, "Glow", F3))
 
 
 def glow(g):
     L = lights(g, mpc)
-    e = g.custom("燈頭光點", "return float3(1.0, 0.86, 0.66) * 3.0 * S3L.z * ResolvedView.OneOverPreExposure;", [("S3L", (L, ""))], F3)
+    e = g.custom("燈頭光點", "return AzrS3_LampDot(length(W - DFHackToFloat(ResolvedView.WorldCameraOrigin)) * 0.01) * S3L.z * ResolvedView.OneOverPreExposure;", [("S3L", (L, "")), ("W", wp(g))], F3, include=[s3.S3])
     g.prop(e, MP.MP_EMISSIVE_COLOR)
 
 

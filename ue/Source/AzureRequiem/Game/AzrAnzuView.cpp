@@ -25,17 +25,17 @@ FAutoConsoleVariable CVarRevealAt(TEXT("azr.AnzuRevealAt"), .4f, TEXT("登場演
 FAutoConsoleVariable CVarRevealSec(TEXT("azr.AnzuRevealSec"), 3.f, TEXT("登場演出現形掃幾秒【提案】"));
 /** 一團水。St＝沿速度拉長幾倍，水照 15 m/s² 往下掉（比重力快一點，這麼大的水柱看起來才有重量）【提案】 */
 void Water(FX& X, const FVector& O, const FVector& V, double Life, double S0, double S1, double C, double A, double St = 2.6, double Drag = .05, double Fall = -15) { X.pull = St; X.Emit(azrw::fx::Smoke, P(O), P(V), Life, S0, S1, C * .95, C, C * 1.05, A, Drag, Fall); X.pull = 0; }
-void Haze(FX& X, const FVector& O, const FVector& V) { X.Emit(azrw::fx::Smoke, P(O), P(V + Rnd(5, 4, 16)), R(6, 10), 12, R(45, 80), .82, .86, .9, .10, .3, -1); }
+void Haze(FX& X, const FVector& O, const FVector& V) { X.Emit(azrw::fx::Smoke, P(O), P(V + Rnd(5, 4, 16)), R(6, 10), R(32, 52), R(70, 110), .82, .86, .9, .07, .3, -1); }
 /** 一片水：好幾股，每一股是一串水團，前面的快、後面的慢。Wide＝根部半徑，Top＝最高的初速，Out＝整片往哪邊倒（公尺/秒） */
 void Jets(FX& X, const FVector& O, int32 Num, int32 Each, double Wide, double Top, double Spread, const FVector& Out, double Size)
 {
 	for (int32 J = 0; J < Num; J++)
 	{
-		const double A = R(0, 2 * UE_DOUBLE_PI), Q = FMath::Sqrt((J + .5) / Num), Hi = Top * (1 - .62 * Q) * R(.55, 1.08), Ln = Hi * (.03 + Spread * FMath::Pow(Q, 1.4)), Tone = R(.7, 1); const FVector Dn(FMath::Cos(A), FMath::Sin(A), 0);
+		const double A = R(0, 2 * UE_DOUBLE_PI), Q = FMath::Sqrt((J + .5) / Num), Hi = Top * (1 - .5 * Q) * R(.4, 1.05), Ln = Hi * (.05 + Spread * FMath::Pow(Q, 1.4)), Tone = R(.74, 1); const FVector Dn(FMath::Cos(A), FMath::Sin(A), 0);
 		for (int32 I = 0; I < Each; I++)
 		{
-			const double K = (I + R01()) / Each, Up = .12 + .88 * K; Water(X, O + Dn * (Q * Wide) + Rnd(3, 0, 2), Dn * (Ln * Up) + Out * Up + Rnd(1.6 * (.6 + K), 0, 0) + FVector(0, 0, Hi * Up), R(8, 12), Size * (.45 + .3 * (1 - K)), Size * (3.4 - .5 * K), Tone * (.68 + .3 * K), .56 - .14 * K);      // 上半截散得最開，要長得更大、更淡，才會化成一片水霧，不會剩下一粒粒白點
-			if (I % 4 == 0 || (K > .55 && I % 2)) X.Emit(azrw::fx::Smoke, P(O + Dn * (Q * Wide)), P(Dn * (Ln * Up) + Out * Up + Rnd(3, 0, 2) + FVector(0, 0, Hi * Up * .92)), R(6, 9), Size * .8, Size * R(3, 4.6), .8, .85, .9, .13, .12, -11);      // 水柱拖出來的水霧：散開以後才不會只剩一粒一粒
+			const double K = (I + R01()) / Each, Up = .12 + .88 * K, Vz = Hi * Up, Lf = 1.6 * (2 * Vz / 28) + 1.5; Water(X, O + Dn * (Q * Wide) + Rnd(Size * .45, 0, 3), Dn * (Ln * Up) + Out * Up + Rnd(2 + 9 * K, -5 * K, 5 * K) + FVector(0, 0, Vz), Lf, Size * R(.7, 1.2), Size * R(3.2, 5.2) * (1 + .4 * K), Tone * R(.66, 1), .42 - .14 * K, R(.7, 1.5), .05, -28);      // 每一團散開的方向、大小、深淺都不一樣，邊緣才會碎；掉得比真的快，壽命算到落回海面以後才淡完，不會停在半空中消失【提案】
+			if (I % 4 == 0 || (K > .55 && I % 2)) X.Emit(azrw::fx::Smoke, P(O + Dn * (Q * Wide)), P(Dn * (Ln * Up) + Out * Up + Rnd(3, 0, 2) + FVector(0, 0, Hi * Up * .92)), R(6, 9), Size * .9, Size * R(3.4, 5.4), .8, .85, .9, .15, .12, -19);      // 水柱拖出來的水霧：散開以後才不會只剩一粒一粒
 		}
 	}
 }
@@ -64,7 +64,7 @@ bool FAzrAnzuView::Stock(bool bWant)
 
 void FAzrAnzuView::Reset()
 {
-	L = FAnzuLook(); Open = -1; Sweep = 1; Rush = 0; if (Boom.IsValid()) Boom->Sim.sparkK = 1; Shots.Reset(); Live.Reset(); Later.Reset(); bBoomed = false; Hits.Reset(); Variant.Reset(); Burnt.Reset(); Lit.Reset(); Last.Reset(); Bits.Reset(); Char = Charge = Glow = FlameK = RepAcc = ChgAcc = SeaAcc = SinkAcc = TrailAcc = BitAcc = BurnAcc = BurnSmoke = BurnMp = LocalAcc = LastTime = 0; SmokeFade = 1; bSmokeHid = false; Shot.bOn = false; Shot.EndAt = -1; if (Body.IsValid()) { Body->Draw(L, 1); if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(Body->GetWorld())) Dir->ClearCloudBeams(); }
+	L = FAnzuLook(); Open = -1; Sweep = 1; Rush = 0; if (Boom.IsValid()) { Boom->Sim.sparkK = 1; Boom->Sim.grow = 0; } Shots.Reset(); Live.Reset(); Later.Reset(); bBoomed = false; Hits.Reset(); Variant.Reset(); Burnt.Reset(); Lit.Reset(); Last.Reset(); Bits.Reset(); Char = Charge = Glow = FlameK = RepAcc = ChgAcc = SeaAcc = SinkAcc = TrailAcc = BitAcc = BurnAcc = BurnSmoke = BurnMp = LocalAcc = LastTime = 0; SmokeFade = 1; bSmokeHid = false; Shot.bOn = false; Shot.EndAt = -1; if (Body.IsValid()) { Body->Draw(L, 1); if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(Body->GetWorld())) Dir->ClearCloudBeams(); }
 }
 
 void FAzrAnzuView::Event(const SimEvent& E, Sim& Sim)
@@ -78,7 +78,7 @@ void FAzrAnzuView::Event(const SimEvent& E, Sim& Sim)
 		else      // 水柱＋往外滾的底浪＋最後留在空中的細霧
 		{
 			const FVector Go = FVector(Vel.X, Vel.Y, 0) * .10, Fd = FVector(Vel.X, Vel.Y, 0).GetSafeNormal(), Rd(-Fd.Y, Fd.X, 0), Bow = FVector(Vel.X, Vel.Y, 0) * .42;      // 機頭把水往兩邊劈開：左右各一大片，跟著往前帶，機身從中間穿過去
-			for (const double Sg : {-1., 1.}) Jets(X, FVector(O.X, O.Y, 2) + Rd * (Sg * 62), 46, 26, 62, 132, .5, Bow + Rd * (Sg * 30), 20);
+			for (const double Sg : {-1., 1.}) Jets(X, FVector(O.X, O.Y, 2) + Rd * (Sg * 62), 64, 32, 74, 152, .30, Bow + Rd * (Sg * 22), 21);
 			for (int32 I = 0; I < 260; I++) { const double A = R(0, 2 * UE_DOUBLE_PI), Sp = R(20, 70); const FVector Dn(FMath::Cos(A), FMath::Sin(A), 0); X.Emit(azrw::fx::Smoke, P(FVector(O.X, O.Y, 4) + Dn * 60), P(Dn * Sp + Go + FVector(0, 0, R(3, 16))), R(6, 11), 10, R(26, 52), .8, .84, .88, .30, .35, -3); }
 			for (int32 I = 0; I < 150; I++) { const FVector H = Rnd(50, 0, 0); X.Emit(azrw::fx::Smoke, P(FVector(O.X, O.Y, 3) + H), P(H * .12 + Go + FVector(0, 0, 95 * R01())), R(9, 16), 14, R(55, 95), .82, .86, .9, .10, .40, -1.5); }
 		}
@@ -86,7 +86,7 @@ void FAzrAnzuView::Event(const SimEvent& E, Sim& Sim)
 	else if (T == "s2slap" && E.pos && E.out)      // 機翼、機頭拍到水
 	{
 		const double Amt = E.amt.value_or(0); const FVector Out = U(*E.out), Vl = E.vel ? U(*E.vel) * .3 : FVector(0), O = U(*E.pos);
-		if (!bWeb) { Jets(X, FVector(O.X, O.Y, 1), FMath::RoundToInt(16 + 26 * Amt), 14, 26 * SZ, 48 + 52 * Amt, .45, Out * (14 + 26 * Amt) + Vl * .5, 12); return; }
+		if (!bWeb) { Jets(X, FVector(O.X, O.Y, 1), FMath::RoundToInt(16 + 26 * Amt), 14, 30 * SZ, 56 + 50 * Amt, .36, Out * (14 + 26 * Amt) + Vl * .5, 14); return; }
 		for (int32 I = 0, N = FMath::RoundToInt(140 + 360 * Amt); I < N; I++)
 		{
 			const double A = R(0, 2 * UE_DOUBLE_PI), Q = R(0, 30 * SZ), Hk = .25 + .75 * FMath::Pow(R01(), 1.6), H = (40 + 160 * Amt) * Hk, Tm = 2.2 + 7 * FMath::Pow(H / 300, .8), Sp = R(8, 30) * (.6 + Amt), C = R(.88, .98), Sn = FMath::Sin(A), Cs = FMath::Cos(A), S1 = R(40, 85), J = R(2, 10);
@@ -135,7 +135,7 @@ void FAzrAnzuView::DamageTrail(int32 I, bool bCore, bool bBig, const FVector& Cu
 		FVector O = FMath::Lerp(From, Cur, (K + R01()) / N), V = Rnd(2, 0, 3); double C = bHeavy ? R(.026, .075) : R(.3, .42);
 		if (CVarWater->GetInt() != 0)      // 【提案】網頁版每團煙一樣大、排在一條線上，遠看是一根根斜管子：大小、快慢、位置都打散，讓它翻滾、併成一整片
 		{
-			const double Q = R01(), Wide = bHeavy ? 1 : .55; O += Rnd(11 * Wide, -7 * Wide, 9 * Wide); V = Rnd(13 * Wide, -3, 11 * Wide); if (!bHeavy) C = R(.12, .3);
+			const double Q = R01(), Slow = 1 - FMath::Clamp((Vel.Size() - 20) / 120, 0.0, 1.0), Wide = FMath::Lerp(bHeavy ? 1 : .55, 1.0, Slow); O += Rnd(11 * Wide + 42 * Slow, -7 * Wide, 9 * Wide); V = Rnd(13 * Wide, -3, 11 * Wide); if (!bHeavy) C = FMath::Lerp(R(.12, .3), R(.04, .09), Slow);      // 慢下來以後每個部件各冒一柱，深淺相間會像梳子：往兩邊打散、深淺拉近
 			const double A = FMath::Lerp(16.0, 46.0, Q) * Wide * Wd, B = FMath::Lerp(70.0, 200.0, Q * Q) * Wide * Wd;
 			X.Emit(azrw::fx::Smoke, P(O), P(V), R(5, 11) * (bHeavy ? 1 : .6), A, B, C, C, C * 1.04, (bHeavy ? .8 * Severity : .42) * R(.6, 1) * F, .5, 2.5); continue;
 		}
@@ -164,7 +164,8 @@ void FAzrAnzuView::Trail(Sim& Sim, double Dt)
 	for (size_t I = 1; I < S.parts.size(); I++)      // 燒著的引擎和產生器：貼著機身的一團濃煙
 	{
 		const BossPart& B = *S.parts[I]; const FVector O = At(U(B.local)); if ((B.alive && !S.sinking) || !Hot(B) || O.Z < 1 || bHid) continue;
-		for (int32 K = 0; K < N; K++) { const double C = R(.045, .13), Lf = R(.75, 1.2), A = R(32, 46), Z = R(48, 60); Boom->Sim.Emit(azrw::fx::Smoke, P(O + Rnd(12, -3, 8)), P(Vel + Rnd(3, 3, 7)), Lf, A, Z, C, C, C * 1.03, .92 * SmokeFade, 0, 0); }
+		for (int32 K = 0; K < N; K++) { if (S.seaT >= 0 && CVarWater->GetInt() != 0) { if (R01() < .2) { const double C = R(.05, .13); Boom->Sim.Emit(azrw::fx::Smoke, P(O + Rnd(26, 0, 8)), P(Rnd(6, 16, 34)), R(4, 7), R(26, 44), R(100, 170), C, C, C * 1.03, .62, .25, 2); } continue; }      // 停在海面以後要往上飄散：留在原地會是一顆黑球【提案】
+			const double C = R(.045, .13), Lf = R(.75, 1.2), A = R(32, 46), Z = R(48, 60); Boom->Sim.Emit(azrw::fx::Smoke, P(O + Rnd(12, -3, 8)), P(Vel + Rnd(3, 3, 7)), Lf, A, Z, C, C, C * 1.03, .92 * SmokeFade, 0, 0); }
 	}
 }
 
@@ -285,11 +286,11 @@ void FAzrAnzuView::Spray(Sim& Sim, double Dt, double Since)
 	if (!bWeb)      // 貼海滑行：機身兩側像船頭切開水，一片片往外翻，機尾拖一道往後上方噴的水；水不從機身正上方冒，機身一直看得到【提案】
 	{
 		const double Fast = FMath::Clamp(FVector2D(Vel).Size() / 110, 0.0, 1.0) * (Since < 0 ? 1 : 0); const FVector Fd = FVector(Rot.GetAxisX().X, Rot.GetAxisX().Y, 0).GetSafeNormal(), Rd(-Fd.Y, Fd.X, 0);
-		for (int32 I = 0, N = FMath::FloorToInt(1500 * Fast * Dt + R01()); I < N; I++)
+		for (int32 I = 0, N = FMath::FloorToInt(1200 * Fast * Dt + R01()); I < N; I++)
 		{
 			const bool bTail = R01() < .34; const double Deep = bTail ? Front * R(120, 150) * SZ : Front * 140 * SZ * FMath::Sqrt(R01()), Wd = FMath::Min(1.0, Deep / (82 * SZ)), Sg = R01() < .5 + .42 * Sd ? 1 : -1, Edge = (26 + 164 * Wd) * SZ, Side = bTail ? R(-.85, .85) * Edge : Sg * Edge * R(.90, 1.06);
 			const FVector O(Pos.X - Fd.X * (Nose + Deep) + Rd.X * Side, Pos.Y - Fd.Y * (Nose + Deep) + Rd.Y * Side, 1); const double Lump = .55 + .9 * FMath::Abs(FMath::PerlinNoise2D(FVector2D(Side / 34 + (Sg > 0 ? 7 : 0), Sim.time * 1.9 + Deep / 60))) * 1.6, Q = FMath::Pow(R01(), .7), Hi = (bTail ? 46 : 38 * FMath::Max(.4, 1 + .7 * Sd * Sg)) * Lump * (.35 + .65 * K) * Q;
-			Water(Boom->Sim, O, Rd * (Sg * (bTail ? R(0, 8) : 42 * Q * (.5 + .5 * Fast))) + Vel * (bTail ? .18 : .42) + Rnd(2, 0, 2) + FVector(0, 0, Hi), R(4.5, 7), 5, 13 + 17 * (1 - Q), R(.72, .98) * (.74 + .24 * Q), .6, 3.2);
+			Water(Boom->Sim, O, Rd * (Sg * (bTail ? R(0, 8) : 42 * Q * (.5 + .5 * Fast))) + Vel * (bTail ? .18 : .42) + Rnd(2, 0, 2) + FVector(0, 0, Hi), 1.7 * (2 * Hi / 26) + 1.4, R(9, 15), R(30, 56), R(.66, .96) * (.78 + .2 * Q), .36, 1.5, .05, -26);
 		}
 		for (int32 I = 0, N = FMath::FloorToInt((150 * Fast + (Since >= 0 ? 60 * F : 0)) * Dt + R01()); I < N; I++)      // 細霧：只留在機尾後面
 			Haze(Boom->Sim, FVector(Pos.X, Pos.Y, 2) - Fd * (Nose + 150 * SZ * R(.95, 1.5)) + Rd * (R(-1, 1) * 170 * SZ), Vel * .1);
@@ -310,16 +311,17 @@ void FAzrAnzuView::Sinking(Sim& Sim, double Dt)
 {
 	StingrayDirector& S = *Sim.s2; FX& X = Boom->Sim; TArray<const BossPart*> Hots; for (const BossPart* B : S.parts) if (Hot(*B)) Hots.Add(B); const bool bLive = Pos.Z > 25 && S.seaT < 0;
 	const auto Bang = [&X, &S](const azrw::fx::P3& O, double Size) { if (CVarWater->GetInt() != 0) { X.seaSpray = .08; X.sparkK = S.crashT >= 0 ? 0 : .12; } X.Explosion(O, Size); X.seaSpray = X.sparkK = 1; X.flashS *= CVarSeaFlash->GetFloat(); X.flashI *= CVarSeaFlash->GetFloat(); };      // 炸的是機身不是海面：海面爆炸自帶的那圈白霧疊幾十次會把機身整條蓋掉
-	// 大爆炸【提案，和網頁版不同】：網頁版用廣域爆炸彈的一整顆火球，遠看像一顆黃色氣球。改成中間一團、旁邊六團錯開不到一秒接連炸，再往上湧一柱黑煙。Rad＝整團大約多寬（公尺）
+	// 大爆炸【提案，和網頁版不同】：網頁版用廣域爆炸彈的一整顆火球，遠看像一顆黃色氣球。改成中間先一小團、旁邊九團在一秒內由裡往外接連炸，每團花 .3 秒長大，再往上湧一柱黑煙。Rad＝整團大約多寬（公尺）
 	const auto Blast = [&](const FVector& O, double Rad)
 	{
-		Bang(P(O), Rad / 100); for (int32 I = 0; I < 6; I++) Later.Add({Sim.time + R(.05, .8), O + Rnd(Rad * .6, 0, Rad * .16), Rad / 100 * R(.45, .85)});
+		Bang(P(O), Rad / 100 * .5); for (int32 I = 0; I < 9; I++) { const double Q = (I + 1) / 9.0; Later.Add({Sim.time + .07 + .85 * Q, O + Rnd(Rad * (.12 + .5 * Q), 0, Rad * .34 * Q), Rad / 100 * R(.5, .78) * (1 + .35 * FMath::Sin(Q * UE_DOUBLE_PI))}); }
 		for (int32 I = 0; I < 16; I++) { const double C = R(.05, .11); X.Emit(azrw::fx::Smoke, P(O + Rnd(Rad * .35, 0, Rad * .25)), P(Rnd(7, 24, 62)), R(11, 18), Rad * R(.22, .34), Rad * R(.7, 1.1), C, C, C * 1.05, .82, .32, 2.5, R(.3, 1.4)); }
 	};
 	for (int32 I = Later.Num() - 1; I >= 0; I--) if (Later[I].At <= Sim.time) { Bang(P(Later[I].O), Later[I].Size); Later.RemoveAtSwap(I); }
+	const auto Wing = [](double Q, double Up) { const double K = FMath::Abs(Q); return FVector(FMath::Lerp(-112.0, 90 - 215 * K, R01()), Q * 480, Up); };      // 機身上隨便一點：Q＝往翼尖幾成。機翼往後斜（照模型外形量的：翼尖在中心後面 128 公尺），網頁版用長方形的範圍，靠翼尖的會炸在前面的海上【提案】
 	const auto Pick = [&] { return Hots[FMath::RandHelper(Hots.Num())]; };
 	if ((SinkAcc += Dt) > 2.2 && Hots.Num() && bLive) { SinkAcc = 0; Bang(P(At(U(Pick()->local) + Rnd(3, 0, 4))), R(1.2, 3) * .8); }
-	if ((TrailAcc += Dt) > .045 && bLive) { TrailAcc = 0; for (const BossPart* B : Hots) { const double C = R(.07, .16), A = R(32, 48); X.Emit(azrw::fx::Smoke, P(At(U(B->local))), P(Rnd(4, -2, 3)), 14, A, 150, C, C, C * 1.05, .75, .6, 2); } }
+	if ((TrailAcc += Dt) > .045 && bLive) { TrailAcc = 0; for (const BossPart* B : Hots) { const double C = R(.09, .14), A = R(38, 60), Slow = 1 - FMath::Clamp((Vel.Size() - 20) / 120, 0.0, 1.0); X.Emit(azrw::fx::Smoke, P(At(U(B->local) + Rnd(10 + 50 * Slow, 0, 6)) - Vel * (R01() * .08)), P(Rnd(6, -2, 7)), R(9, 15), A, R(130, 190), C, C, C * 1.05, .7, .6, 2); } }      // 位置打散：機身慢下來以後，固定從幾個引擎冒會排成一條條直紋
 	for (BitAcc += Dt * (bLive ? 60 : 0); BitAcc >= 1; BitAcc--) Throw(); Char = FMath::Min(1.0, Char + Dt / 4);
 	const double Since = S.crashT >= 0 ? Sim.time - S.crashT : -1;
 	if (Since >= 0)
@@ -329,12 +331,12 @@ void FAzrAnzuView::Sinking(Sim& Sim, double Dt)
 		{
 			const double Taper = 1 - FMath::Max(0.0, (Since - BURN_SEC + 6) / 6); BurnMp -= Dt; const auto Lift = [this](FVector O) { O.Z = FMath::Max3(O.Z, Pos.Z + 4, Land(O) + 6); return O; };
 			if (!bBoomed && CVarWater->GetInt() != 0) { bBoomed = true; BurnMp = 5; Blast(Lift(Pos), 520);      // 解體的那一下一定是最大的：中間先炸，再沿著兩邊機翼一路炸到翼尖，整架冒火
-				for (int32 I = 0; I < 22; I++) { const double Q = (I + R01()) / 22 * 2 - 1; const FVector O = Lift(At(FVector(-R(-45, 35) * SZ, Q * 205 * SZ, R(4, 12)))); Later.Add({Sim.time + .15 + 1.5 * FMath::Abs(Q) + R(0, .2), O, R(2.4, 4.2) * (1.15 - .4 * FMath::Abs(Q))}); }
-				for (int32 I = 0; I < 90; I++) { const double Q = R(-1, 1), Hi = 1.2 - .7 * FMath::Abs(Q); const FVector O = Lift(At(FVector(-R(-45, 35) * SZ, Q * 200 * SZ, 6))); X.Emit(azrw::fx::Fire, P(O), P(Rnd(9, 40, 120) * Hi), R(1.6, 3.2), R(24, 44), R(80, 150) * Hi, 1, R(.55, .8), R(.15, .35), .95, .5, 0, .2 + 1.5 * FMath::Abs(Q) + R(0, .5)); }      // 跟著爆炸一路燒過去；全部同時亮會像一串燈泡
+				for (int32 I = 0; I < 22; I++) { const double Q = (I + R01()) / 22 * 2 - 1; const FVector O = Lift(At(Wing(Q, R(4, 12)))); Later.Add({Sim.time + .15 + 1.5 * FMath::Abs(Q) + R(0, .2), O, R(2.4, 4.2) * (1.15 - .4 * FMath::Abs(Q))}); }
+				for (int32 I = 0; I < 90; I++) { const double Q = R(-1, 1), Hi = 1.2 - .7 * FMath::Abs(Q); const FVector O = Lift(At(Wing(Q, 6))); X.Emit(azrw::fx::Fire, P(O), P(Rnd(9, 40, 120) * Hi), R(1.6, 3.2), R(24, 44), R(80, 150) * Hi, 1, R(.55, .8), R(.15, .35), .95, .5, 0, .2 + 1.5 * FMath::Abs(Q) + R(0, .5)); }      // 跟著爆炸一路燒過去；全部同時亮會像一串燈泡
 			}
 			for (BurnAcc += Dt * 2.94 * Taper; BurnAcc >= 1; BurnAcc--)
 			{
-				const bool bHot = Hots.Num() && R01() < .45; const FVector O = Lift(At(bHot ? U(Pick()->local) + Rnd(7.5, 0, 5) : FVector(-R(-55, 45) * SZ, R(-210, 210) * SZ, R(2, 8)))); const double Kind = R01();
+				const bool bHot = Hots.Num() && R01() < .45; const FVector O = Lift(At(bHot ? U(Pick()->local) + Rnd(7.5, 0, 5) : CVarWater->GetInt() != 0 ? Wing(R(-1, 1), R(2, 8)) : FVector(-R(-55, 45) * SZ, R(-210, 210) * SZ, R(2, 8)))); const double Kind = R01();
 				if (Kind < .16 && BurnMp <= 0) { BurnMp = R(4, 8) * (1.4 - .6 * Taper) / 1.4; if (CVarWater->GetInt() == 0) X.Mpbm(P(O), R(150, 457) * (.55 + .45 * Taper) * 1.04); else Blast(O, R(240, 400) * (.55 + .45 * Taper)); }
 				else if (Kind < .4) for (int32 Q = 0, N = 4 + FMath::RandHelper(3); Q < N; Q++) Bang(P(O + Rnd(30, 0, 15)), R(1.5, 3.2) * 1.04);
 				else if (Kind < .55)
@@ -346,15 +348,15 @@ void FAzrAnzuView::Sinking(Sim& Sim, double Dt)
 			}
 			if ((BurnSmoke += Dt) > .08)
 			{
-				BurnSmoke = 0; for (int32 I = 0; I < 3; I++) { const FVector O = Lift(At(FVector(-R(-100, 80) * SZ, (CVarWater->GetInt() != 0 ? R(-215, 215) : R(-380, 380)) * SZ, R(4, 12)))); const double C = R(.06, .14); X.Emit(azrw::fx::Smoke, P(O), P(Rnd(5, 10, 22)), 16, 34, 200, C, C, C * 1.05, .8 * Taper + .1, .6, 2); if (R01() < .7 * Taper) X.Emit(azrw::fx::Fire, P(O), P(Rnd(3, 4, 12)), .6, 14, 5, 1, .5, .12, .9, 1); }
+				BurnSmoke = 0; for (int32 I = 0; I < 3; I++) { const FVector O = Lift(At(CVarWater->GetInt() != 0 ? Wing(R(-1, 1), R(4, 12)) : FVector(-R(-100, 80) * SZ, R(-380, 380) * SZ, R(4, 12)))); const double C = R(.06, .14); X.Emit(azrw::fx::Smoke, P(O), P(Rnd(5, 10, 22)), 16, 34, 200, C, C, C * 1.05, .8 * Taper + .1, .6, 2); if (R01() < .7 * Taper) X.Emit(azrw::fx::Fire, P(O), P(Rnd(3, 4, 12)), .6, R(12, 26), R(20, 40), 1, .5, .12, .6, 1); }
 			}
 			BitAcc += Dt * 24 * Taper;
 		}
 	}
-	// 逐格爆炸圖的前四格是一整顆白球，幾顆疊起來像雪人：從第四格開始放，加亮的火球改暖色；燒成煙以前回到原色，不然煙會發綠【提案】
+	// 逐格爆炸圖的前四格是一整顆白球，幾顆疊起來像雪人：從第四格開始放（AzrFxCore 的 grow），加亮的火球改暖色；燒成煙以前回到原色，不然煙會發綠【提案】
 	if (CVarWater->GetInt() != 0)
 	{
-		for (const int32 K : {int32(azrw::fx::ExA), int32(azrw::fx::ExB), int32(azrw::fx::ExBig)}) for (azrw::fx::Puff& Q : X.pool[K]) { if (Q.life <= Q.maxLife + .09 && Q.life > Q.maxLife * .84) Q.life = Q.maxLife * .84; Q.b = float(FMath::Lerp(.7, 1.0, FMath::Clamp((.84 - Q.life / Q.maxLife) / .18, 0.0, 1.0))); }
+		for (const int32 K : {int32(azrw::fx::ExA), int32(azrw::fx::ExB), int32(azrw::fx::ExBig)}) for (azrw::fx::Puff& Q : X.pool[K]) { Q.b = float(FMath::Lerp(.7, 1.0, FMath::Clamp((.84 - Q.life / Q.maxLife) / .18, 0.0, 1.0))); }
 		for (azrw::fx::Puff& Q : X.pool[azrw::fx::FireBall]) { Q.g = .72f; Q.b = .34f; }
 	}
 	Spray(Sim, Dt, Since);
@@ -403,7 +405,7 @@ void FAzrAnzuView::Draw(Sim& Sim, double Back, double Dt, const FVector& EyeM, d
 			for (int32 I = 0; I < Wk.Num(); I++) { if (I) { Wk[I].Age = Wk[I - 1].Age + FVector2D::Distance(Wk[I].At, Wk[I - 1].At); if (Wk[I].Age > kWakeLen) Wk.SetNum(I + 1); } Wk[I].Z = kWakeY + (Tip.Z - kWakeY) * FMath::Exp(-Wk[I].Age / 2500); bAny |= Wk[I].K > .01; }
 			if (!bAny) Wk.Reset();
 		}
-		if (bNear) Trail(Sim, Dt); if (S.sinking) Sinking(Sim, Dt); if (S.sinking && CVarWater->GetInt() != 0) { Boom->Sim.flashI = FMath::Min(Boom->Sim.flashI, FMath::Min(FMath::Lerp(1.0e4, 2.5e5, FMath::Clamp((Pos.Z - 200) / 500, 0.0, 1.0)), .15 * FMath::Square(FMath::Max(30.0, Boom->Sim.flashP.z)))); Boom->Sim.flashS = FMath::Min3(Boom->Sim.flashS, .2, 6.7e-8 * FMath::Square(FMath::Max(30.0, Boom->Sim.flashP.z))); /* 海面的光是照雲那盞給的（AzrCloudNuke 的 SeaRgb），離海越近越亮，照高度平方收 */ } Boom->Sim.sparkK = S.sinking && CVarWater->GetInt() != 0 ? (S.crashT >= 0 ? 0 : .12) : 1; Spots(Sim, Dt); Engines(Sim, Dt); Beam(Sim, Dt);
+		if (bNear) Trail(Sim, Dt); if (S.sinking) Sinking(Sim, Dt); if (S.sinking && CVarWater->GetInt() != 0) { Boom->Sim.flashI = FMath::Min(Boom->Sim.flashI, FMath::Min(FMath::Lerp(1.0e4, 2.5e5, FMath::Clamp((Pos.Z - 200) / 500, 0.0, 1.0)), .15 * FMath::Square(FMath::Max(30.0, Boom->Sim.flashP.z)))); Boom->Sim.flashS = FMath::Min3(Boom->Sim.flashS, .003, 6.7e-8 * FMath::Square(FMath::Max(30.0, Boom->Sim.flashP.z))); /* 海面的光是照雲那盞給的（AzrCloudNuke 的 SeaRgb），離海越近越亮，照高度平方收 */ } Boom->Sim.grow = S.sinking && CVarWater->GetInt() != 0 ? .3 : 0; Boom->Sim.sparkK = S.sinking && CVarWater->GetInt() != 0 ? (S.crashT >= 0 ? 0 : .12) : 1; Spots(Sim, Dt); Engines(Sim, Dt); Beam(Sim, Dt);
 		for (int32 I = Bits.Num() - 1; I >= 0; I--)
 		{
 			FBit& B = Bits[I]; if ((B.T += Dt) >= B.Life) { Bits.RemoveAt(I); continue; } const double K = FMath::Exp(-1.2 * Dt); B.V.X *= K; B.V.Y *= K; B.V.Z = B.V.Z * K + (-5 - B.S * .5) * (1 - K); B.P += B.V * Dt; B.R += FRotator(B.Spin.X, B.Spin.Z, B.Spin.Y) * Dt;

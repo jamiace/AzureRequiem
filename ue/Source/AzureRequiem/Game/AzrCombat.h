@@ -171,7 +171,8 @@ public:
 	void TyrantTest();
 	bool TyrantDrawn(FVector& AtM, FVector& Fwd) const;      // 暴君這一格在哪、朝哪（測試鏡頭用）
 	double MPerPx = .0005;      // 離鏡頭 1 公尺的東西，一個像素幾公尺（AzrJetPawn 每格給）
-	bool HasturDrawn(FVector& AtM, FVector& Fwd) const;      // Hastur 這一格在哪、上一格朝哪（測試鏡頭用）
+	bool HasturDrawn(FVector& AtM, FVector& Fwd) const;      // Hastur 這一格在哪、上一格朝哪（測試鏡頭用；azr.HasturFx fall 之後改看倒塌的那一棟）
+	FVector FallAt = FVector::ZeroVector;
 	/** 儀表被改掉（第三關）：抬頭顯示上的速度多幾公尺/秒、高度多幾公尺 */
 	void Gauge(double& SpeedOff, double& AltOff) const { if (Sim) azr::Stage3Gauge(*Sim, SpeedOff, AltOff); }
 private:

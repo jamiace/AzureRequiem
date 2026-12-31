@@ -1,10 +1,11 @@
 // 把 AzrHudCore 算好的線和字畫到視窗上（Slate 疊層，不經過後製、不會被雲或抗鋸齒糊掉）。清單以高 1080 為準，照視窗高度縮放
 //   顏色、光暈、線寬、字、整個畫面壓暗兩成，全部照抄網頁版 src/ui/CombatHUD.ts（line、strokeGlow、text、draw），沒有黑框
-//   發光的質感：網頁版 textGlow() 的同色模糊（寬 9 和 4 兩層）用在所有線和字上
-//   只用 Slate 本來就有的東西，不多畫一張全螢幕的圖、不用材質：線和光暈是一塊頂點帶顏色的網格（一次畫完），字的光暈是字型外框疊幾圈
+//   線的發光：網頁版 textGlow() 的同色模糊（寬 9 和 4 兩層）。字的發光：AzrGlyphGlow.h，從筆畫邊緣往外很快變淡、不填滿筆畫的縫
+//   只用 Slate 本來就有的東西，不多畫一張全螢幕的圖、不用材質：線和它的光暈是一塊頂點帶顏色的網格，所有字的光暈是另一塊，各一次畫完
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AzrGlyphGlow.h"
 #include "AzrHudCore.h"
 #include "Engine/Texture2D.h"
 #include "Fonts/SlateFontInfo.h"
@@ -32,8 +33,9 @@ private:
 	int32 PaintList(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const azr::HudList& Src, float K) const;
 	void PaintImages(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const azr::HudList& Src, float K) const;
 	void PaintFeel(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer) const;
-	void PaintText(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const azr::HudText& T, float K) const;
-	TSharedPtr<const FCompositeFont> Face, Serif;
+	void PaintText(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const azr::HudText& T, float K, struct FGlowMesh& Glow) const;
+	void PaintGlow(FSlateWindowElementList& Out, int32 Layer, struct FGlowMesh& Glow) const;
+	TSharedPtr<const FCompositeFont> Face, Serif; mutable TUniquePtr<FAzrGlyphGlow> GlyphGlow;
 	/** 頭像、隊徽、隊名、雜訊：建立時就讀好，第一次說話才不會卡 */
 	struct FPic { TStrongObjectPtr<UTexture2D> Tex; FSlateBrush Brush; }; TMap<FString, TSharedPtr<FPic>> Pics; void LoadPics();
 };

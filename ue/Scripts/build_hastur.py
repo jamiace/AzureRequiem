@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """第三關 Hastur 的電漿殼網格和三個材質（/Game/AzrWeather/Hastur）。機身用無人機那份（build_planes.py 的 uav）。先跑 tools/ue/planes/export-hastur-shell.ts，再：
-  UnrealEditor-Cmd <repo>/ue/AzureRequiem.uproject -run=pythonscript -script=<repo>/ue/Scripts/build_hastur.py      （環境變數 AZR_HASTUR_DIR＝放 hastur_shell.bin 的資料夾；AZR_HASTUR_STEP=mat 只做材質）"""
+  UnrealEditor-Cmd <repo>/ue/AzureRequiem.uproject -run=pythonscript -script=<repo>/ue/Scripts/build_hastur.py      （環境變數 AZR_HASTUR_DIR＝放 hastur_shell.bin 的資料夾（換模型時放 hastur_shell_closed.bin、hastur_hull.bin）；AZR_HASTUR_STEP=mat 只做材質）"""
 import os, sys
 import unreal as U
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -41,8 +41,11 @@ def grade():
 
 if __name__ == "__main__":
     if os.environ.get("AZR_HASTUR_STEP") != "mat":
-        n = U.AzrF14.save_meshes(SRC + "/hastur_shell.bin", DIR + "/SM_HasturShell_"); print("[build_hastur] 網格 %d 個" % n)
-        if n != 1: raise RuntimeError("電漿殼沒有存成：%d" % n)
+        web = os.path.isfile(SRC + "/hastur_shell.bin")      # 無人機：網頁版原樣那份殼（遊戲用）。換了模型只有封閉的殼和 hastur_hull.bin（機身發光用）。無人機的補平殼不匯：導演 12-30 看過，不要
+        for bin_, to in (("hastur_shell.bin" if web else "hastur_shell_closed.bin", "SM_HasturShell_"), ("hastur_hull.bin", "SM_HasturHull_")):
+            if bin_ == "hastur_hull.bin" and web: continue
+            n = U.AzrF14.save_meshes(SRC + "/" + bin_, DIR + "/" + to); print("[build_hastur] %s 網格 %d 個" % (bin_, n))
+            if n != 1: raise RuntimeError("電漿殼沒有存成：%s %d" % (bin_, n))
     shell(); glow(); grade()
     if bw.FAILS: raise RuntimeError("失敗 %d 項：%s" % (len(bw.FAILS), bw.FAILS))
     print("[build_hastur] 完成")
