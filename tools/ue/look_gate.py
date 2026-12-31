@@ -23,11 +23,12 @@ NOT = re.compile(r"/(Azr(Aircraft|AircraftCloud|AircraftFx|Anzu|BoomFx|Canopy|Cl
 AT = {"pos_ft": [-98425, 32808, 400], "preset": "clear", "cloud_time": 0, "ocean_time": 0, "exposure": "fixed", "vfov": 50, "date": [2026, 3, 20], "check": ["approved"]}
 def cam(name, ft, yaw, pitch, hour, say, pic="", at=None, **cv): return dict(AT, name=name, label=name, pos_ft=(at or AT["pos_ft"][:2]) + [ft], yaw=yaw, pitch=pitch, time=hour, cvars={"azr.CloudVol": 1, "azr.CloudPass": 1, "azr.CloudHigh": 1, **cv}), say, pic
 # 第一格是 -AzrSkySet，第二格是縮小版陽光圖第一份的編號。白天用認可的晴天，日落用雲海，和遊戲選的一樣
+# 前後兩張至少要離 6 公里，或太陽差 1 度以上，不然海平線那圈遠雲還是上一張位置畫的（12-31：10,000 呎接著拍 20,000 呎，遠雲被拉成一排尖刺，差點當成遊戲壞掉）
 SETS = [(1, 18, [cam("day_400", 400, 335, 17, 16.2, "平常白天 16:12，400 呎", "ROG_1228_晴天_a86cfc50/認可機位_1612.png"),
-                 cam("day_10k", 10000, 335, -3, 16.2, "白天 16:12，10,000 呎平視，看遠雲")]),
-        (0, 27, [cam("dusk_400", 400, 281, 14, 17.8333, "日落 17:50，400 呎", "ue_基準圖_導演認可/基準_日落09_1750_0400ft_r18.png", [-40250, 10790]),
-                 cam("dusk_10k", 10000, 265, -3, 17.75, "日落 17:45，10,000 呎，看雲山和海平線"),
-                 cam("nuke_20k", 19685, 265, -4, 17.75, "日落核爆 40 秒，20,000 呎", **{"azr.Nuke.HoldSec": 40})])]
+                 cam("day_10k", 10000, 335, -3, 16.35, "白天 16:21，10,000 呎平視，看遠雲")]),
+        (0, 27, [cam("nuke_20k", 19685, 265, -4, 17.75, "日落核爆 40 秒，20,000 呎", **{"azr.Nuke.HoldSec": 40}),
+                 cam("dusk_400", 400, 281, 14, 17.8333, "日落 17:50，400 呎", "ue_基準圖_導演認可/基準_日落09_1750_0400ft_r18.png", [-40250, 10790]),
+                 cam("dusk_10k", 10000, 265, -3, 17.75, "日落 17:45，10,000 呎，看雲山和海平線")])]
 # 雲端專案要裝這幾份雲圖才准拍（sha256 前 12 碼）：12-31 高空雲圖裝成舊的，白天少一片碎雲，差點被當成底圖。要換素材先改這裡
 PACK = {"Skies/1/VT_AzrVolS": "fff13b804ad7", "Skies/1/VT_AzrVolSun": "4c580b049f5a", "Skies/1/T_AzrVolHi": "49f8534712d6", "Textures/CloudsReal/VT_AzrVolS": "ee68ebbe2f90", "Textures/CloudsReal/VT_AzrVolSun": "b15520132a84", "Textures/CloudsReal/T_AzrVolHi": "b72739c08f4e"}
 CAMS = {c[0]["name"]: c for s in SETS for c in s[2]}
