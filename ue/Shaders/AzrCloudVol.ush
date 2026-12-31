@@ -163,7 +163,7 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 	float over = max(max(AZRV_Z0 - m.z, m.z - AZRV_Z0 - AZRV_H), 0.0);
 	if (AzrDisN > 0) { AzrDisV = 1.0; AzrDisV0 = 1.0; AzrDisFar = 0.0; AzrDisRaw = 0.0; }
 #if AZRD_BEAM
-	AzrBmRim = 1.0;
+	if (!AzrBmFine) AzrBmRim = 1.0;
 #endif
 	if (over > 0.0) return -AZRV_OUT * 0.5 - over;
 	const float l = max(log2(max(pix, 1.0) / AZRV_VOX), 0.0);
@@ -173,7 +173,7 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 		AzrDisV0 = AzrDis_Speed(o); AzrDisV = AzrDisV0 + o.steep; AzrDisFar = o.far; if (o.cut >= AZRD_GONE && o.pile.z <= 0.0) return -300.0;
 		const float raw = AzrVol_Raw(AzrVol_Keep(m + o.d), l, AZRV_PASS); AzrDisRaw = raw + o.hump;
 #if AZRD_BEAM
-		const float torn = AzrVol_BeamCut(m, o.hole, o.hb, pix, AZRV_PASS); AzrBmRim = lerp(0.10, 1.0, smoothstep(0.0, 170.0, torn));
+		const float torn = AzrVol_BeamCut(m, o.hole, o.hb, pix, AZRV_PASS); if (!AzrBmFine) AzrBmRim = lerp(0.10, 1.0, smoothstep(0.0, 170.0, torn));
 		if (o.pile.z <= 0.0) return min(raw - o.cut, torn);
 #else
 		if (o.pile.z <= 0.0) return raw - o.cut;
@@ -254,6 +254,9 @@ static const float AZRV_BALLFIX = 0.0;      // 日落成群小雲的圓球：1�
 float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 {
 	float w = 1.0 - smoothstep(12.0, 45.0, pix); if (w <= 0.0 || s < -55.0 || s > 170.0) return F2(s, 0.0);
+#if AZRD_BEAM
+	AzrBmFine = true;
+#endif
 	float2 red = AzrVol_Redone(m); float pf = pix * (1.0 - 0.64 * max(red.x, red.y));      // 重做的地方是一整個雲身，圓球感不在了，小捲邊可以留到 2.8 倍遠；溝在重做的地方淺三成（雲身已經有大中起伏，挖滿又會切成一顆顆圓球）
 	float3 c = AzrVol_Q(m);      // 小鼓包跟著雲走：遊戲事件推開雲時，不會在雲面上滑
 	if (AzrVolT > 0.0) c = c - F3(1.3, 0.5, 1.0) * AzrVolT;      // 隨時間變形時，小紋理慢慢往旁邊流、往上翻（影片 10；影片 11 約 3 分鐘換形）
@@ -288,6 +291,9 @@ float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 	const float fine = 1.0 - AZRV_BALLFIX * red.y * smoothstep(0.35, 0.65, cut);
 	if (dig > 0.0) d += dig * (1.0 - 0.3 * red.x - cut * red.y) * AZRV_BODY(m) * (90.0 * smoothstep(0.42, 0.74, a.y) + 30.0 * w2 * fine * smoothstep(0.52, 0.80, b.y));
 	float pit = w * (d + 1.2 * deep * (d - d0)); if (d < 0.0) d *= lerp(0.25, 0.45, smoothstep(-45.0, -15.0, s));      // 往外鼓的少一點，雲邊外面才不會冒出脫離的小碎粒【提案】
+#if AZRD_BEAM
+	AzrBmFine = false;
+#endif
 	float o = s - w * d * (1.0 - smoothstep(60.0, 170.0, s)); return F2(o > 0.0 ? o * lerp(1.0, 0.45, up) : o, pit);
 }
 float AzrVol_Fine(float3 m, float s, float pix, AZRV_ARGS) { return AzrVol_FineP(m, s, pix, AZRV_PASS).x; }

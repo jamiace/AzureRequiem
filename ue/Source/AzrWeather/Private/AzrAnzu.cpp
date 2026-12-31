@@ -115,8 +115,8 @@ void AAzrAnzu::DrawBeam(const FAnzuLook& L)
 		UMaterialInstanceDynamic* M = ShockMat[I]; Shine(Shock[I], M, B.From + B.Dir * ((From + To) / 2), Q, FVector(To - From, Half * 2, Half * 2), A); M->SetVectorParameterValue(TEXT("From"), Dir4(B.From * 100));
 	};
 	if (B.Charge > 0) Box(1, -B.Radius * 4.2, B.Radius * 4.2, B.Radius * 4.2, FVector4(B.Radius, 0, B.Charge, FMath::Fmod(L.Time, 600.0)));
-	if (B.K <= 0) return; Box(0, -B.Radius * 2, B.Length, B.Radius * 12.5, FVector4(B.Radius, B.Length, B.K, B.Age));      // 12.5＝5 倍半徑的光暈 × 剛射出時的 2.4，再多留一點
-	if (B.Age < 5.2) Box(2, -B.Radius * 16, B.Radius * 16 + 4700, B.Radius * 16, FVector4(B.Radius, 0, 0, B.Age));      // 4700＝震波環最遠衝到哪、16＝殼最大多寬
+	if (B.K <= 0) return; Box(0, -B.Radius * 2, B.Length, B.Radius * 20, FVector4(B.Radius, B.Length, B.K, B.Age));      // 20＝5 倍半徑的光暈 × 剛射出時的 3.95
+	if (B.Age < 5.8) Box(2, -B.Radius * 22, B.Radius * 22 + 4700, B.Radius * 22, FVector4(B.Radius, 0, 0, B.Age));      // 4700＝震波環最遠衝到哪、22＝強光和震波圈最大多寬
 }
 
 /** 雲頂的 V 字尾流：沿航跡一條帶子，兩側各一點（CloudWake.update） */

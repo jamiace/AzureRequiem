@@ -20,6 +20,6 @@ inline bool BeamHole(const double from[3], const double to[3], const double dir[
 	o.d[0] = float(std::exp(-t / kBeamTau)); o.d[1] = float(std::min(std::exp(-std::max(t - held, 0.0) / kBeamTau), std::exp(-t / kBeamTau) + 0.25 * std::min(std::sqrt(l2) / 900.0, 1.0)));      // 後面那一項：先打的那一邊撐開得早，它的震波也掃得到這裡
 	o.d[2] = float(1.0 - BeamSmooth(back * 0.95)); o.d[3] = float(light);
 	const double pi = 3.14159265358979; o.e[0] = float((1.0 + 1.6 * std::sin(pi * std::clamp(back, 0.0, 1.0))) * std::min(3.0 * (1.0 - shut), 1.0));
-	const double y = t / 0.9; o.e[1] = float(t < 0.9 ? BeamSmooth(y) : std::exp(-(t - 0.9) / 2.6)); o.e[2] = o.e[3] = 0.0f; return true;
+	const double y = t / 0.35; o.e[1] = float(t < 0.35 ? BeamSmooth(y) : std::exp(-(t - 0.35) / 3.2)); o.e[2] = o.e[3] = 0.0f; return true;
 }
 }

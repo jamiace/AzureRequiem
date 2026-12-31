@@ -13,6 +13,7 @@
 #endif
 AZRD_STATIC int AzrBmN = 0;
 AZRD_STATIC float AzrBmRim = 1.0;      // 這一點離切口多近（AzrVol_Dist 順手算的）：貼著切口的雲是散的、薄的，往裡 170 m 才恢復原來那麼濃。不做的話，露出來的是雲塔最濃的裡面，邊緣像剪下來的白紙（12-31 雲端飛近看過）【提案】
+AZRD_STATIC bool AzrBmFine = false;      // 正在算小起伏：那裡看濃度決定刻多深，要讀原來的濃度，不然變薄的切口附近會連起伏都刻不出來，平成一片（12-31 查證量過）
 AZRD_STATIC uint AzrBmMask = 0xFFFu;      // 要算哪幾個洞（一個洞一個位元）。畫面的雲先用 AzrBm_Pick 挑出這條視線碰得到的，其他洞一步都不用問
 // 五組數字，一個洞一格：A.xyz＝開火時的起點、A.w＝洞還剩幾成大（1＝全開、0＝補滿；剛炸開時會衝過頭一點）；B.xyz＝方向（單位長）、B.w＝多長（m）；C.xyz＝起點到最後平移了多少（m）、C.w＝1 ÷ 垂直光束那一份的長度²（0＝沒動）
 //   D.x、y＝兩端（剛開火的、最後的）震波還沒走完幾成、D.z＝還剩幾成被推開、D.w＝光束照亮雲多亮（nits，0＝光束已經收掉）；E.x＝洞邊挖多深的倍率（慢慢補回來的時候挖得更深更碎）、E.y＝剛被打穿那一下把洞緣往上掀的力道（0～1）
@@ -45,6 +46,7 @@ static const float AZRB_TAU = 0.13;      // 炸開多快（秒）：這麼久走
 #define AZRB_PUSH 0.16      // 洞邊的雲最後停在被推開幾成半徑。以前 .5：洞中間一小塊雲被拉成一大圈，花紋和烤好的陽光一起拉平，就是第四支裡那片白紙（12-31 逐項拍過：關掉推的那格，洞邊就是正常的雲）
 #define AZRB_BANG 0.20      // 剛炸開那一下再多推幾成，跟著 kick 收掉
 #define AZRB_HUMP 70.0      // 被推到洞外的雲鼓起幾公尺
+#define AZRB_ROLL 240.0      // 剛炸開時洞緣脹起來捲成一圈，厚幾公尺，跟著 kick 收掉【提案】
 #define AZRB_KICK 340.0      // 打穿那一下，洞緣的雲往上掀幾公尺，約 6 秒落回
 #define AZRB_PACK 0.9      // 壓濃：最多多幾成
 #ifndef AZRB_BUF
@@ -70,11 +72,11 @@ AzrDisPt AzrBm_Add(AzrDisPt o, float3 m, bool hi)
 		const float st = AzrBmD[k].z, kick = AzrBmE[k].y;
 		// 洞邊一大塊一大塊凹進凸出，跟著雲；剛打穿時是光滑的圓管，震開以後才參差。合的時候更碎
 		const float b1 = sin(m.x / 390.0 + 1.3 * sin(m.y / 530.0 + m.z / 450.0)) * sin(m.z / 340.0 + m.y / 410.0), b2 = sin(m.y / 170.0 + 1.4 * sin(m.z / 210.0 + m.x / 260.0)) * sin(m.x / 150.0 - m.z / 190.0);
-		const float R = p.R * min(1.0 + (0.16 * b1 + 0.07 * b2) * p.g * (1.6 - 0.6 * st), AZRB_LUMP), W = AZRB_WALL * R, x = (R + W - p.r) / W, xl = min(x + 400.0 / W, 1.0); if (xl <= 0.0) continue;
-		o.rest = 1.0; o.slip += st * 0.9 * xl + 0.55 + 1.3 * p.g + 1.3 * kick + 2.0 * p.g * (1.0 - p.g); if (R - p.r > o.hole) o.hb = AzrBmE[k].x; o.hole = max(o.hole, R - p.r); o.far = max(o.far, 0.7 * (R - p.r)); if (x <= 0.0) continue;
+		const float R = p.R * min(1.0 + (0.08 * b1 + 0.06 * b2) * p.g * (1.6 - 0.6 * st), AZRB_LUMP), W = AZRB_WALL * R, x = (R + W - p.r) / W, xl = min(x + 400.0 / W, 1.0); if (xl <= 0.0) continue;
+		o.rest = 1.0; o.slip += st * 0.9 * xl + 0.55 + 1.3 * p.g + 2.7 * kick + 2.0 * p.g * (1.0 - p.g); if (R - p.r > o.hole) o.hb = AzrBmE[k].x; o.hole = max(o.hole, R - p.r); o.far = max(o.far, 0.7 * (R - p.r)); if (x <= 0.0) continue;
 		const float xc = min(x, 1.0), push = AZRB_PUSH + AZRB_BANG * kick, c1 = 2.0 * push / AZRB_WALL, back = min(st * (push * R * xc * xc + max(R - p.r, 0.0) * c1), p.r) / max(p.r, 1.0), up = st * p.g * smoothstep(0.3, 0.95, x);
 		o.d.x -= p.n.x * back; o.d.y -= p.n.y * back; if (!hi) o.d.z -= p.n.z * back + AZRB_KICK * kick * p.g * smoothstep(0.0, 1.0, x);
-		o.gain = min(o.gain * (1.0 + AZRB_PACK * up), 2.4); o.cut -= AZRB_HUMP * up; o.hump += AZRB_HUMP * up; o.c += st * c1 * xc;
+		o.gain = min(o.gain * (1.0 + AZRB_PACK * up), 2.4); o.cut -= AZRB_HUMP * up + AZRB_ROLL * kick * p.g * smoothstep(0.55, 0.95, x); o.hump += AZRB_HUMP * up; o.c += st * c1 * xc;
 	}
 	return o;
 }

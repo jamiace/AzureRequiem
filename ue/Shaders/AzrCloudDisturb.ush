@@ -358,7 +358,7 @@ float AzrDis_Gain(float3 m) { return AzrDis_Sum(m).gain; }
 float AzrDis_PileCut(AzrDisPt o, float z) { return lerp(300.0, -(AZRD_FAT + AZRD_PEAK_FAT * o.peak) * (1.0 - smoothstep(3600.0, 4900.0, z)), o.pile.z); }
 // 這一點的濃度。牆裡面一律接近濃雲：疊上來的雲不會因為底下原本是薄層就變成淡淡一片
 #if AZRD_BEAM
-float AzrDis_Thick(float3 m, float dn) { const AzrDisPt o = AzrDis_Sum(m); return max(dn, 0.9 * smoothstep(0.15, 0.6, o.pile.z)) * o.gain * AzrBmRim; }
+float AzrDis_Thick(float3 m, float dn) { const AzrDisPt o = AzrDis_Sum(m); return max(dn, 0.9 * smoothstep(0.15, 0.6, o.pile.z)) * o.gain * (AzrBmFine ? 1.0 : AzrBmRim); }
 #else
 float AzrDis_Thick(float3 m, float dn) { const AzrDisPt o = AzrDis_Sum(m); return max(dn, 0.9 * smoothstep(0.15, 0.6, o.pile.z)) * o.gain; }
 #endif
