@@ -113,7 +113,7 @@ static TAutoConsoleVariable<int32> CVarRingBatch(TEXT("azr.CloudRing.Batch"), 1,
 static TAutoConsoleVariable<float> CVarKitIn(TEXT("azr.CloudKit.In"), .003f, TEXT("雲裡一步＝離鏡頭距離的幾倍【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarKitOut(TEXT("azr.CloudKit.Out"), .008f, TEXT("雲外一步＝離鏡頭距離的幾倍【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarKitLight(TEXT("azr.CloudKit.Light"), .05f, TEXT("擋掉多少光才往太陽算一次遮光【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<float> CVarKitMin(TEXT("azr.CloudKit.Min"), 8.f, TEXT("最短一步幾公尺【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarKitMin(TEXT("azr.CloudKit.Min"), 4.f, TEXT("最短一步幾公尺。8 的時候 2.5 公里內的薄雲是一片細沙（12-31 查證）【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarKitThr(TEXT("azr.CloudKit.Sparse"), .2f, TEXT("隔著點算，跟隔壁差超過幾成的點（雲的金邊）真的算；1＝一律用補的，金邊會有斷斷續續的點【提案】"), ECVF_RenderThreadSafe);
 bool AzrCloudPassWanted() { return CVarPass.GetValueOnGameThread() > 0; }
 bool AzrCloudPassSkyCapture()

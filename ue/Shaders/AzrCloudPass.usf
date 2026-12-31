@@ -2153,8 +2153,14 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	// 雲洞裡的海先和同樣遠的雲化一樣多、化進同一個天色，再照 kb 接到遠雲，才不會雲變暖了、洞裡還是紫的（12-27 第三版 17:50）。海只有一個透明度，用綠的那條；加上去的天色三色各自算，不然近處的海會變紅（第四版）
 	const float3 kh = RingV.x > 0.0 && far < 1.6e7 ? AzrP_HighHaze(far) * ((1.0 - FarNight) * smoothstep(1500.0, 3000.0, AZRP_LOOKZ) * smoothstep(0.05, 0.20, ResolvedView.AtmosphereLightDirection[0].z) * RingV.x) : 0.0;
 	const float seaUp = max(RingV.x, KitSea), w = seaUp > 0.0 && far < 1.6e7 && (bSea || dir.z < 0.0) ? (1.0 - smoothstep(2500.0, 4000.0, AZRP_LOOKZ)) * seaUp : 0.0; if (w > 0.0) kb = lerp(kb, AzrFlatSky_Veil(far * 1.6), w);      // 低空的遠海早一點化進正上方的雲：照原本 300 km，海平線下第 2～4 排還留一條比雲亮的淡色邊（12-27 白天 3,000 ft 雲端）。只照距離，整圈一樣高【提案】。海一律算：深度圖是偏過的鏡頭畫的，海平線剛好落在像素正中間時，那一排是海、視線卻在 0 度上，以前沒算到，整排暗 10 階、閃一格（12-30 雲端 500 ft 日落、鏡頭上下看）
-	// 認可的日落：海看到多遠照當年那張（從這個高度望出去約 39 公里，400 ft），再遠一倍的距離裡化進正上方的天。平的海一路看到 200 公里外，那一段引擎疊上去的空氣比天亮兩成，海平線下就一條細亮線【提案】。海平線還是在 0 度，只是霧。最遠 30 公里：越高看越遠的話，500～3,700 ft 又會露出那段比天亮的海（12-31 17:58 往上飛）
-	[branch] if (KitSea * w > 0.0) { const float d0 = min(sqrt(2.0 * AZR_FLATSKY_R * max(CamZ, 30.0)), 30000.0); kb = max(kb, w * smoothstep(d0, 2.0 * d0, far)); }
+	// 認可的日落：海平平地一路鋪到海平線，最後那一點點（看下去 .18 度，到 .09 度化完；400 ft 就是 39～76 公里，同當年那張）才化進天。照看下去的角度算，每個高度在畫面上都貼著海平線。以前固定 30 公里就化，飛高了海的邊縮成一條弧、雲底在海平線上被切成一條直線（12-31 查證）。
+	//   30 公里就收是因為再遠的海疊上去的空氣比天還亮，海平線下多一條亮線：改成空氣再厚也不比同方位海平線的天亮（同島倒影那一段的做法）【提案】
+	const float ks = far < 1.6e7 && (bSea || dir.z < 0.0) ? KitSea : 0.0;      // 每個高度都一樣，不像圈雲那套到 4,000 m 就收掉
+	[branch] if (ks > 0.0)
+	{
+		kb = max(kb, ks * (1.0 - smoothstep(0.0016, 0.0031, max(CamZ, 30.0) / far)));
+		[branch] if (far > 10000.0) { const float4 ka = AzrP_AirRead(cam, dir * (far * 100.0)); const float3 kr = ka.rgb * View.PreExposure; Out.rgb += (min(kr, AzrP_Horizon(dir) * (1.0 - ka.a)) - kr) * (Out.a * (1.0 - kb) * ks * smoothstep(10000.0, 25000.0, far)); }
+	}
 	[branch] if (w * RingV.w > 0.0 && far > 25000.0) kb += (1.0 - kb) * w * RingV.w * AzrP_SeaHaze(dir, far, cam);
 	[branch] if (max(max(kb, kc.b), kh.b) > 0.001)
 	{
