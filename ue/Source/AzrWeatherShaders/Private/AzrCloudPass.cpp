@@ -539,6 +539,7 @@ class FAzrCloudComposePS : public FGlobalShader
 		SHADER_PARAMETER(FVector3f, UnderL)
 		SHADER_PARAMETER(FVector2f, UnderZ)
 		SHADER_PARAMETER(float, UnderKeep)
+		SHADER_PARAMETER(float, UnderNear)
 		SHADER_PARAMETER(float, CloudVeil)
 		SHADER_PARAMETER(float, FarNight)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RingAS)
@@ -1840,7 +1841,8 @@ void Render(FPostOpaqueRenderParameters& P)
 		const auto Ss = [](double A, double B, double V) { const double T = FMath::Clamp((V - A) / (B - A), 0.0, 1.0); return T * T * (3.0 - 2.0 * T); };
 		const double El = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(double(G.In.SunDir.Z), -1.0, 1.0)));
 		X->UnderL = FVector3f(G.In.SunDir.Y, G.In.SunDir.X, G.In.SunDir.Z);
-		if (El >= 8.0) { const float K = float(0.82 * CVarUnder.GetValueOnRenderThread() * Ss(8.0, 15.0, El) * (1.0 - Ss(1100.0, 1450.0, Cam.Z))); X->UnderK = FVector2f(K, K); X->UnderZ = FVector2f(900.f, 1700.f); X->UnderKeep = 0.f; }      // 這一段不跟著 LookUp 移高：晴天雲只蓋兩成，移高後照整片陰影扣，抬頭的藍天和高空雲會暗 4 級左右（12-30 導演：高空的雲不可以變）
+		X->UnderNear = 1.f;
+		if (El >= 8.0) { X->UnderNear = .82f / FMath::Max(G.In.LowCover, .01f); const float K = float(G.In.LowCover * CVarUnder.GetValueOnRenderThread() * Ss(8.0, 15.0, El) * (1.0 - Ss(1100.0, 1450.0, Cam.Z))); X->UnderK = FVector2f(K, K); X->UnderZ = FVector2f(900.f, 1700.f); X->UnderKeep = 0.f; }      // 這一段不跟著 LookUp 移高：晴天雲只蓋兩成，移高後照整片陰影扣，抬頭的藍天和高空雲會暗 4 級左右（12-30 導演：高空的雲不可以變）
 		else
 		{
 			// 太陽 8 度以下：陽光是斜斜穿過整片雲海才照到底下，那裡的空氣幾乎曬不到；不扣的話太陽下方的雲縫會變成一塊正紅（12-27 ROG 實拍，對照影片「雲形成波浪」34～36 秒）。鏡頭在哪個高度都一樣扣。
