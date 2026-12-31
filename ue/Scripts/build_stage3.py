@@ -208,10 +208,10 @@ def step_materials():
         if not g.broken: return
         g.prop(g.custom("倒塌", "float I = Base + D.y - 1.0; return AzrS3_Fall(AzrS3_State(State, I).x, A.y, I, W);", [("A", uv(g, 0)), ("D", uv(g, 2)), ("W", wp(g)), ("State", g.texparam(nos, "State")), ("Base", base_param(g))], F3, include=S3), MP.MP_WORLD_POSITION_OFFSET)
 
-    def viaduct(g):
+    def viaduct(g):      # 頂點色 A：台64 匝道落地的地方柏油要多像街道（街道不乘 AZR_S3_CITY，高架有乘，直接接會差一截）
         L = lights(g, mpc3)
-        c = g.custom("高架", "float4 Le; float We; float3 C = AzrV3_Color(A, floor(B.x + 0.5) + B.y, AzrS3_Web(W), S3L.z, Le, We) * AZR_S3_CITY; %s C = AzrS3_Broken(C, St, float3(0.22, 0.21, 0.2), W); Le *= 1.0 - St.x; We *= (1.0 - St.x) * (1.0 - 0.7 * St.y); Glow = AzrS3_LampLit(C / AZR_S3_CITY, Le.x, 1.0) + float3(1.0, 0.8, 0.52) * We * 1.35 * S3L.z; return C;" % ("float2 St = AzrS3_RegionState(State, D.x);" if g.broken else "float2 St = 0.0;"),
-                     [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("W", wp(g)), ("S3L", (L, ""))] + ([("State", g.texparam(nos, "State"))] if g.broken else []), F3, include=[S3, V3], outputs=[("Glow", F3)])
+        c = g.custom("高架", "float4 Le; float We; float3 C = AzrV3_Color(A, floor(B.x + 0.5) + B.y, AzrS3_Web(W), S3L.z, Le, We) * AZR_S3_CITY; %s C = AzrS3_Broken(C, St, float3(0.22, 0.21, 0.2), W); Le *= 1.0 - St.x; We *= (1.0 - St.x) * (1.0 - 0.7 * St.y); Glow = AzrS3_LampLit(C / AZR_S3_CITY, Le.x, 1.0) + float3(1.0, 0.8, 0.52) * We * 1.35 * S3L.z; return C * lerp(1.0, 1.0 / AZR_S3_CITY, VA);" % ("float2 St = AzrS3_RegionState(State, D.x);" if g.broken else "float2 St = 0.0;"),
+                     [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("W", wp(g)), ("S3L", (L, "")), ("VA", (g.node(U.MaterialExpressionVertexColor, -1900), "A"))] + ([("State", g.texparam(nos, "State"))] if g.broken else []), F3, include=[S3, V3], outputs=[("Glow", F3)])
         finish(g, c, 0.85, night_spec(g), pick(g, c, "Glow", F3))
         if not g.broken: return
         g.prop(g.custom("倒塌", "float K = AzrS3_RegionState(State, D.x).x; return D.x < -0.5 ? AzrS3_CableFall(K, D.y, W) : AzrS3_Fall(K, D.y, D.x, W);", [("D", uv(g, 2)), ("W", wp(g)), ("State", g.texparam(nos, "State"))], F3, include=S3), MP.MP_WORLD_POSITION_OFFSET)

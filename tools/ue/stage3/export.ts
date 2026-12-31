@@ -11,7 +11,7 @@ import { cutGround, loadSdf } from './ground';
 import { saveHeights, saveRoofs } from './height';
 import { boresIn, cutPortals } from './tunnel';
 import { buildPortals, clipTube, detour, ERASED, gradeMesh, onSlope } from './portals';
-import { levelT64, mainDy, onDeck, saveDesign, T64_ERASE, onMain, alongMain, joinStreets, addStreets, t64Decks } from './t64_level';
+import { levelT64, mainDy, onDeck, saveDesign, T64_ERASE, onMain, alongMain, joinStreets, addStreets, t64Decks, landTint } from './t64_level';
 import { trimBuildings } from './trim_buildings';
 import { D03_TUNNELS } from '../../../src/world/d03Tunnels';
 import { dropOrphans } from './orphans';
@@ -162,7 +162,7 @@ async function main() {
         }
         return;
       }
-      put(V, m, W, (i) => [u.getX(i), u.getY(i), whole(p.getX(i)), p.getX(i) - whole(p.getX(i)), d ? regionOf(d.getX(i)) : 0, d ? d.getY(i) : 0], () => [1, 1, 1], false, (i) => { const k = whole(p.getX(i)); return [0, 2, 4, 5, 9, 17].includes(k) ? [1, 960] : k === 10 || k === 8 ? [0, 960] : null; }, (i) => d ? regionOf(d.getX(i)) : 0);
+      put(V, m, W, (i) => [u.getX(i), u.getY(i), whole(p.getX(i)), p.getX(i) - whole(p.getX(i)), d ? regionOf(d.getX(i)) : 0, d ? d.getY(i) : 0], (i) => { if (whole(p.getX(i)) !== 0) return [1, 1, 1, 0]; const o = P3(m, W, i); return [1, 1, 1, landTint(o[0], o[1], o[2])]; }, false, (i) => { const k = whole(p.getX(i)); return [0, 2, 4, 5, 9, 17].includes(k) ? [1, 960] : k === 10 || k === 8 ? [0, 960] : null; }, (i) => d ? regionOf(d.getX(i)) : 0);
     });
     lap(`洞口、引道、標誌 ${buildPortals((x, z) => U.at(x, z), solid, (x, z) => V.at(x, z))} 個三角形`);
     U.save();

@@ -20,7 +20,7 @@ export interface D03Struct {
   /** 建築：外形頂點（x, z 交錯）在 pts 的起點與點數、底部高度、高度、種類（0 一般、1 高樓、2 廠房倉庫、3 油槽筒倉）、亂數 */
   bStart: Int32Array; bCount: Int32Array; bBase: Float32Array; bH: Float32Array; bKind: Uint8Array; bSeed: Float32Array; bPts: Float32Array;
   /** 高架道路：每條的點（x, z, 橋面高, 地面高）、種類（0 道路、1 軌道）、寬度、是否是淡江大橋的引橋 */
-  lines: { pts: Float32Array; kind: number; w: number; main: number; wall?: number; reach?: number; walls?: Uint8Array; a0?: number }[];      // 46.69 reach：橋面底下壓地形的範圍（路面邊往外幾 m，沒有 = 15；d03T64Ends.ts）；main：0 一般、1 淡江大橋的引道、2 淡江大橋主橋的車道（第 45.27 版）；46.69 wall = 1：平面路段的路堤（兩側擋土牆到地面，見 d03T64Ends.ts）
+  lines: { pts: Float32Array; kind: number; w: number; main: number; wall?: number; reach?: number; walls?: Uint8Array; a0?: number; land?: number[] }[];      // 46.69 reach：橋面底下壓地形的範圍（路面邊往外幾 m，沒有 = 15；d03T64Ends.ts）；main：0 一般、1 淡江大橋的引道、2 淡江大橋主橋的車道（第 45.27 版）；46.69 wall = 1：平面路段的路堤（兩側擋土牆到地面，見 d03T64Ends.ts）
 }
 let COAST: D03Coast | null = null, STRUCT: D03Struct | null = null;
 
