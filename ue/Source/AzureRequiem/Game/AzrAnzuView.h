@@ -48,4 +48,7 @@ private:
 	struct FLater { double At; FVector O; double Size; }; TArray<FLater> Later; bool bBoomed = false;      // 墜海大爆炸：排在後面的幾團
 	double Char = 0, Charge = 0, Glow = 0, FlameK = 0, SmokeFade = 1, RepAcc = 0, ChgAcc = 0, SeaAcc = 0, SinkAcc = 0, TrailAcc = 0, BitAcc = 0, BurnAcc = 0, BurnSmoke = 0, BurnMp = 0, LocalAcc = 0; bool bSmokeHid = false;
 	struct { bool bOn = false; FVector From, Dir; double FireAt = 0, EndAt = -1; } Shot; double LastTime = 0;
+public:
+	double Glare(double Now) const { const double A = Now - Shot.FireAt; return Shot.bOn && A >= 0 ? FMath::Exp(-A * 3.2) : 0; }      // 剛開火那一下多刺眼（1 → 0）
+private:
 };

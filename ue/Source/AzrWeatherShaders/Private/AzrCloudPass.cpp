@@ -148,10 +148,11 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAzrCloudCommon, )
 	SHADER_PARAMETER(FVector3f, DisFire)
 	SHADER_PARAMETER(float, DisFireW)
 	SHADER_PARAMETER(int32, BeamN)
-	SHADER_PARAMETER_ARRAY(FVector4f, BeamA, [2])
-	SHADER_PARAMETER_ARRAY(FVector4f, BeamB, [2])
-	SHADER_PARAMETER_ARRAY(FVector4f, BeamC, [2])
-	SHADER_PARAMETER_ARRAY(FVector4f, BeamD, [2])
+	SHADER_PARAMETER_ARRAY(FVector4f, BeamA, [12])
+	SHADER_PARAMETER_ARRAY(FVector4f, BeamB, [12])
+	SHADER_PARAMETER_ARRAY(FVector4f, BeamC, [12])
+	SHADER_PARAMETER_ARRAY(FVector4f, BeamD, [12])
+	SHADER_PARAMETER_ARRAY(FVector4f, BeamE, [12])
 	SHADER_PARAMETER_ARRAY(FVector4f, LampAt, [4])
 	SHADER_PARAMETER_ARRAY(FVector4f, Lamp, [4])
 	SHADER_PARAMETER(int32, LampN)
@@ -967,7 +968,7 @@ FVector2D FillCommon(FAzrCloudCommon& C, const FVector& Cam, const TUniformBuffe
 	C.CamM = FVector3f(FVector(At.X, At.Y, Cam.Z)); C.LookUp = G.In.LookUp;
 	C.SunDir = G.In.SunDir; C.FarNight = G.In.FarNight;
 	C.MidTight = CVarMidTight.GetValueOnRenderThread() != 0 ? 1.f : 0.f; C.MidPts = float(FMath::Clamp(CVarMidPts.GetValueOnRenderThread(), 4, 8)); C.CiLite = CVarCiLite.GetValueOnRenderThread() != 0 ? 1.f : 0.f; C.MidThin = FMath::Clamp(CVarMidThin.GetValueOnRenderThread(), 0.f, .2f); C.MidShare = CVarMidShare.GetValueOnRenderThread() != 0 ? 1.f : 0.f; C.RedoneOn = G.In.Redone; C.HighOn = bHi2 ? G.In.High : FMath::Min(G.In.High, 1.f);
-	C.DisA0 = G.In.DisA[0]; C.DisB0 = G.In.DisB[0]; C.DisA1 = G.In.DisA[1]; C.DisB1 = G.In.DisB[1]; C.DisFireAt = G.In.DisFireAt; C.DisFire = G.In.DisFire; C.DisFireW = G.In.DisFireW; C.BeamN = G.In.BeamN; for (int32 I = 0; I < 2; I++) { C.BeamA[I] = G.In.BeamA[I]; C.BeamB[I] = G.In.BeamB[I]; C.BeamC[I] = G.In.BeamC[I]; C.BeamD[I] = G.In.BeamD[I]; } C.LampN = G.In.LampN; C.LampSee = FMath::Max(CVarLampSee.GetValueOnRenderThread(), 0.f); if (const int32 Test = CVarNukeTest.GetValueOnRenderThread()) { if (Test & 1) C.DisA0 = C.DisA1 = FVector4f(0, 0, 0, 0); if (Test & 2) C.DisFire = FVector3f::ZeroVector; } for (int32 I = 0; I < 4; I++) { C.LampAt[I] = G.In.LampAt[I]; C.Lamp[I] = G.In.Lamp[I]; }
+	C.DisA0 = G.In.DisA[0]; C.DisB0 = G.In.DisB[0]; C.DisA1 = G.In.DisA[1]; C.DisB1 = G.In.DisB[1]; C.DisFireAt = G.In.DisFireAt; C.DisFire = G.In.DisFire; C.DisFireW = G.In.DisFireW; C.BeamN = G.In.BeamN; for (int32 I = 0; I < 12; I++) { const bool b = I < G.In.BeamN; const FVector4f Z(0, 0, 0, 0); C.BeamA[I] = b ? G.In.BeamA[I] : Z; C.BeamB[I] = b ? G.In.BeamB[I] : Z; C.BeamC[I] = b ? G.In.BeamC[I] : Z; C.BeamD[I] = b ? G.In.BeamD[I] : Z; C.BeamE[I] = b ? G.In.BeamE[I] : Z; } C.LampN = G.In.LampN; C.LampSee = FMath::Max(CVarLampSee.GetValueOnRenderThread(), 0.f); if (const int32 Test = CVarNukeTest.GetValueOnRenderThread()) { if (Test & 1) C.DisA0 = C.DisA1 = FVector4f(0, 0, 0, 0); if (Test & 2) C.DisFire = FVector3f::ZeroVector; } for (int32 I = 0; I < 4; I++) { C.LampAt[I] = G.In.LampAt[I]; C.Lamp[I] = G.In.Lamp[I]; }
 	C.View = ViewUB;
 	C.BlueNoise = CreateUniformBufferImmediate(GetBlueNoiseGlobalParameters(), EUniformBufferUsage::UniformBuffer_SingleDraw);
 	C.AuxSmp = C.Smp; return At;

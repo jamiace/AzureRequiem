@@ -55,6 +55,7 @@ void AzrDis_SetFire(float3 At, float3 Col) { AzrDisFireAt = At; AzrDisFire = Col
 struct AzrDisPt { float3 d; float cut; float gain; float3 j; float slip; float far; float rest; float2 roll; float c; float steep; float hump; float calm; float rise; float tall; float tallg; float3 pile; float pileR; float peak;
 #if AZRD_BEAM
 	float hole;      // 光束的洞：在洞裡面幾公尺（負的＝在洞外）
+	float hb;      // 洞邊挖多深的倍率（AzrBmE.x）
 #endif
 };      // d＝要移動多少才是推開以前的位置、cut＝雲面往裡削幾公尺、gain＝濃度乘幾倍、far＝離有雲的地方至少多遠（m，0＝不知道）、rest＝還剩幾成被推開；j、slip 見 AzrDis_Speed；roll＝這一點每高 1 m 要再往外倒多少（已經加進 d）；hump＝震波剛掃過、雲面鼓起幾公尺（已經算在 cut 裡）；steep 見 AzrDis_One；calm＝1：四周 AZRD_NEAR 公尺以內沒有削、沒有鼓起，位移幾乎是直線變化；rise＝往外每走 1 m，抬高（d.z）變幾公尺
 AZRV_STATIC float3 AzrDisDir = F3(0.0, 0.0, 0.0);      // 現在這條視線往哪走（單位長）。沒填＝不知道方向，往最壞的算
@@ -98,7 +99,7 @@ static const float AZRD_HIGH = 5320.0;        // 這個高度以上算上層雲�
 float AzrDis_Hole(float s) { return 1.6 * s / (0.5 + 1.1 * s); }
 AzrDisPt AzrDis_None() { AzrDisPt o; o.d = F3(0.0, 0.0, 0.0); o.cut = 0.0; o.gain = 1.0; o.j = F3(0.0, 0.0, 0.0); o.slip = 0.0; o.far = 0.0; o.rest = 0.0; o.roll = F2(0.0, 0.0); o.c = 0.0; o.steep = 0.0; o.hump = 0.0; o.calm = 0.0; o.rise = 0.0; o.tall = 0.0; o.tallg = 0.0; o.pile = F3(0.0, 0.0, 0.0); o.pileR = 0.0; o.peak = 0.0;
 #if AZRD_BEAM
-	o.hole = -1e6;
+	o.hole = -1e6; o.hb = 1.0;
 #endif
 	return o; }
 #if AZRD_BEAM
@@ -356,7 +357,11 @@ float AzrDis_Gain(float3 m) { return AzrDis_Sum(m).gain; }
 // 越靠近雲層上限（5.25 km）越不長胖，不然頂端會被切平
 float AzrDis_PileCut(AzrDisPt o, float z) { return lerp(300.0, -(AZRD_FAT + AZRD_PEAK_FAT * o.peak) * (1.0 - smoothstep(3600.0, 4900.0, z)), o.pile.z); }
 // 這一點的濃度。牆裡面一律接近濃雲：疊上來的雲不會因為底下原本是薄層就變成淡淡一片
+#if AZRD_BEAM
+float AzrDis_Thick(float3 m, float dn) { const AzrDisPt o = AzrDis_Sum(m); return max(dn, 0.9 * smoothstep(0.15, 0.6, o.pile.z)) * o.gain * AzrBmRim; }
+#else
 float AzrDis_Thick(float3 m, float dn) { const AzrDisPt o = AzrDis_Sum(m); return max(dn, 0.9 * smoothstep(0.15, 0.6, o.pile.z)) * o.gain; }
+#endif
 // 往前走 1 m，離雲面的距離最多變幾公尺。離雲面多遠是在推開以前的位置量的（同網頁版：雲形、小鼓包、濃淡全部在那裡算），跨步時才除以它
 //   以前是不管往哪走都除以最壞的 1.8 倍，洞外圈一大片空的地方被當成雲邊細細走，取樣是平常的九倍，薄霧也跟著變寬（12-28）
 float AzrDis_Speed(AzrDisPt o) { return max((dot(AzrDisDir, AzrDisDir) > 0.5 ? length(AzrDisDir + o.j) : 1.0 + o.j.x) + o.slip, 0.35); }

@@ -149,12 +149,12 @@ float AzrVol_PileS(float3 m, AzrDisPt o, float two, float pix, AZRV_ARGS)
 #if AZRD_BEAM
 // 光束的切口：洞邊再挖成一團一團。不挖的話整圈是一片光滑的面，像擠出來的牙膏（12-30 晴天實拍）。只往外挖、不往洞裡長，所以洞中間離雲多遠照舊是低估；挖的地方斜，離雲多遠再打對折，跨步才不會跨過頭。只有洞邊那一圈多讀兩次
 static const float AZRB_BITE = 260.0;      // 最多挖進去幾公尺【提案】
-float AzrVol_BeamCut(float3 m, float hole, float pix, AZRV_ARGS)
+float AzrVol_BeamCut(float3 m, float hole, float amp, float pix, AZRV_ARGS)      // amp＝挖多深的倍率：洞慢慢補回來的時候挖得更深更碎，看起來是零零散散長回來，不是整圈縮小
 {
-	if (hole > 250.0 || hole < -AZRB_BITE) return -hole;
+	const float bite = AZRB_BITE * amp; if (hole > 250.0 || hole < -bite || amp <= 0.0) return -hole;
 	float c = 0.65 * smoothstep(0.32, 0.72, AZRV_N(F3(m.x + 0.35 * m.z, m.y - 0.2 * m.z, 1.2 * m.z) / 2300.0, 0.0).y);
 	if (pix < 24.0) c += 0.35 * (1.0 - smoothstep(10.0, 24.0, pix)) * smoothstep(0.32, 0.72, AZRV_N(F3(m.y, m.x + 0.3 * m.z, 1.1 * m.z) / 900.0, 0.0).y);
-	const float d = -hole - AZRB_BITE * c * AzrBm_Open() * smoothstep(-AZRB_BITE, 0.4 * -AZRB_BITE, hole) * (1.0 - smoothstep(100.0, 250.0, hole)); return d < 0.0 ? 0.5 * d : d;
+	const float d = -hole - bite * c * smoothstep(-bite, 0.4 * -bite, hole) * (1.0 - smoothstep(100.0, 250.0, hole)); return d < 0.0 ? 0.5 * d : d;
 }
 #endif
 // 離雲面多遠（m，正＝裡面）。pix＝一個像素在這裡多寬（m）
@@ -162,6 +162,9 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 {
 	float over = max(max(AZRV_Z0 - m.z, m.z - AZRV_Z0 - AZRV_H), 0.0);
 	if (AzrDisN > 0) { AzrDisV = 1.0; AzrDisV0 = 1.0; AzrDisFar = 0.0; AzrDisRaw = 0.0; }
+#if AZRD_BEAM
+	AzrBmRim = 1.0;
+#endif
 	if (over > 0.0) return -AZRV_OUT * 0.5 - over;
 	const float l = max(log2(max(pix, 1.0) / AZRV_VOX), 0.0);
 	if (AzrDisN > 0)      // 有遊戲事件時。洞的中間不用讀貼圖
@@ -170,14 +173,15 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 		AzrDisV0 = AzrDis_Speed(o); AzrDisV = AzrDisV0 + o.steep; AzrDisFar = o.far; if (o.cut >= AZRD_GONE && o.pile.z <= 0.0) return -300.0;
 		const float raw = AzrVol_Raw(AzrVol_Keep(m + o.d), l, AZRV_PASS); AzrDisRaw = raw + o.hump;
 #if AZRD_BEAM
-		if (o.pile.z <= 0.0) return min(raw - o.cut, AzrVol_BeamCut(m, o.hole, pix, AZRV_PASS));
+		const float torn = AzrVol_BeamCut(m, o.hole, o.hb, pix, AZRV_PASS); AzrBmRim = lerp(0.10, 1.0, smoothstep(0.0, 170.0, torn));
+		if (o.pile.z <= 0.0) return min(raw - o.cut, torn);
 #else
 		if (o.pile.z <= 0.0) return raw - o.cut;
 #endif
 		// 雲牆：從洞裡推出來的那批疊在上面，兩批取厚的（AZRD_PILE）
 		const float two = AzrVol_Raw(AzrVol_Keep(AzrDis_Pile(m, o)), l, AZRV_PASS); AzrDisRaw = max(AzrDisRaw, two + AZRD_FAT + AZRD_PEAK_FAT);
 #if AZRD_BEAM
-		return min(max(raw - o.cut, AzrVol_PileS(m, o, two, pix, AZRV_PASS)), AzrVol_BeamCut(m, o.hole, pix, AZRV_PASS));
+		return min(max(raw - o.cut, AzrVol_PileS(m, o, two, pix, AZRV_PASS)), torn);
 #else
 		return max(raw - o.cut, AzrVol_PileS(m, o, two, pix, AZRV_PASS));
 #endif

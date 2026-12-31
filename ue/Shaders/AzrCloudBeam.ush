@@ -5,28 +5,51 @@
 //   會動的時間全部在 C++（Core/AzrCloudBeam.h）；這裡只有「震波沿著光束往前傳」要照離起點多遠算。收到的位置是雲的座標（東、北、高，m，扣掉開火那一刻的風），所以洞跟著雲飄。
 // =====================================================================================================
 #pragma once
-#define AZRB_MAX 2      // 同時最多幾條：連發間隔約 25 秒，一條約 30 秒合完
+#define AZRB_MAX 12      // 同時最多幾個洞：ANZU 約 25 秒打一發，一個洞留 5 分鐘。只有這條視線真的碰得到的才算（AzrBm_Pick），洞多不會讓每個畫素都變貴
 #ifdef AZR_CPP
 #define AZRB_LOOP
 #else
 #define AZRB_LOOP [loop]      // 不攤開：攤開就多一份程式
 #endif
 AZRD_STATIC int AzrBmN = 0;
-AZRD_STATIC float4 AzrBmA[AZRB_MAX];      // xyz＝開火時的起點、w＝洞還剩幾成大（1＝全開、0＝合完）
-AZRD_STATIC float4 AzrBmB[AZRB_MAX];      // xyz＝方向（單位長）、w＝多長（m）
-AZRD_STATIC float4 AzrBmC[AZRB_MAX];      // xyz＝起點到現在平移了多少（m）、w＝1 ÷ 垂直光束那一份的長度²（0＝沒動）
-AZRD_STATIC float4 AzrBmD[AZRB_MAX];      // x、y＝兩端（剛開火的、最後的）震波還沒走完幾成、z＝還剩幾成被推開、w＝光束照亮雲多亮（nits，0＝光束已經收掉）
+AZRD_STATIC float AzrBmRim = 1.0;      // 這一點離切口多近（AzrVol_Dist 順手算的）：貼著切口的雲是散的、薄的，往裡 170 m 才恢復原來那麼濃。不做的話，露出來的是雲塔最濃的裡面，邊緣像剪下來的白紙（12-31 雲端飛近看過）【提案】
+AZRD_STATIC uint AzrBmMask = 0xFFFu;      // 要算哪幾個洞（一個洞一個位元）。畫面的雲先用 AzrBm_Pick 挑出這條視線碰得到的，其他洞一步都不用問
+// 五組數字，一個洞一格：A.xyz＝開火時的起點、A.w＝洞還剩幾成大（1＝全開、0＝補滿；剛炸開時會衝過頭一點）；B.xyz＝方向（單位長）、B.w＝多長（m）；C.xyz＝起點到最後平移了多少（m）、C.w＝1 ÷ 垂直光束那一份的長度²（0＝沒動）
+//   D.x、y＝兩端（剛開火的、最後的）震波還沒走完幾成、D.z＝還剩幾成被推開、D.w＝光束照亮雲多亮（nits，0＝光束已經收掉）；E.x＝洞邊挖多深的倍率（慢慢補回來的時候挖得更深更碎）、E.y＝剛被打穿那一下把洞緣往上掀的力道（0～1）
+#ifdef AZRB_BUF      // 畫面的雲：直接讀 C++ 送來的陣列（AzrCloudPass.usf）
+#define AzrBmA BeamA
+#define AzrBmB BeamB
+#define AzrBmC BeamC
+#define AzrBmD BeamD
+#define AzrBmE BeamE
+#else
+AZRD_STATIC float4 AzrBmA[AZRB_MAX];
+AZRD_STATIC float4 AzrBmB[AZRB_MAX];
+AZRD_STATIC float4 AzrBmC[AZRB_MAX];
+AZRD_STATIC float4 AzrBmD[AZRB_MAX];
+AZRD_STATIC float4 AzrBmE[AZRB_MAX];
+#endif
+#ifdef AZR_CPP
+#define AZRB_LOW(B) __builtin_ctz(B)
+#else
+#define AZRB_LOW(B) firstbitlow(B)
+#endif
+#define AZRB_EACH(K) AZRB_LOOP for (uint Bits = AzrBmMask & ((1u << uint(AzrBmN)) - 1u); Bits != 0u; Bits &= Bits - 1u) { const int K = int(AZRB_LOW(Bits));
 // 以下數字全部是【提案】（網頁版的光束沒有推雲）。和 Core/AzrCloudBeam.h 同名的要一樣
 static const float AZRB_CORE = 137.0;      // 一開火馬上打穿多粗（半徑，m）＝看得到的光束外層：91 m × 1.5
-static const float AZRB_WIDE = 1100.0;      // 震波把洞撐到多大（半徑，m）。620 時光束從兩層雲中間平平射出去碰不到頭上的雲（雲底高 394 m 以上），8 公里外的玩家什麼都看不到；1100 會犁開一道溝
-static const float AZRB_FRONT = 30000.0;      // 震波沿著光束每秒往前傳幾公尺
-static const float AZRB_TAU = 1.2;      // 撐開多快（秒）：這麼久走完六成三
+static const float AZRB_WIDE = 1500.0;      // 震波把洞撐到多大（半徑，m）。620 時光束從兩層雲中間平平射出去碰不到頭上的雲（雲底高 394 m 以上），8 公里外的玩家什麼都看不到；1100 會犁開一道溝
+static const float AZRB_FRONT = 120000.0;      // 震波沿著光束每秒往前傳幾公尺：同光束前端（AzrShock.ush），光束到哪、哪裡就炸開
+static const float AZRB_TAU = 0.13;      // 炸開多快（秒）：這麼久走完六成三，0.4 秒全開。原本 1.2 秒，看起來是慢慢散開（導演 12-31 退過）
 #define AZRB_LUMP 1.25      // 洞邊的凹凸最多凸到幾倍半徑
 #define AZRB_WALL 1.15      // 洞邊外面多寬的雲被推到（幾倍半徑）
-#define AZRB_PUSH 0.5      // 洞邊的雲被推開幾成半徑：.5 時沿著圈拉長兩倍，和核彈一樣
+#define AZRB_PUSH 0.16      // 洞邊的雲最後停在被推開幾成半徑。以前 .5：洞中間一小塊雲被拉成一大圈，花紋和烤好的陽光一起拉平，就是第四支裡那片白紙（12-31 逐項拍過：關掉推的那格，洞邊就是正常的雲）
+#define AZRB_BANG 0.20      // 剛炸開那一下再多推幾成，跟著 kick 收掉
 #define AZRB_HUMP 70.0      // 被推到洞外的雲鼓起幾公尺
+#define AZRB_KICK 340.0      // 打穿那一下，洞緣的雲往上掀幾公尺，約 6 秒落回
 #define AZRB_PACK 0.9      // 壓濃：最多多幾成
-void AzrBm_Set(int n, float4 A0, float4 B0, float4 C0, float4 D0, float4 A1, float4 B1, float4 C1, float4 D1) { AzrBmN = n; AzrBmA[0] = A0; AzrBmB[0] = B0; AzrBmC[0] = C0; AzrBmD[0] = D0; AzrBmA[1] = A1; AzrBmB[1] = B1; AzrBmC[1] = C1; AzrBmD[1] = D1; }
+#ifndef AZRB_BUF
+void AzrBm_Put(int k, float4 A, float4 B, float4 C, float4 D, float4 E) { AzrBmA[k] = A; AzrBmB[k] = B; AzrBmC[k] = C; AzrBmD[k] = D; AzrBmE[k] = E; AzrBmN = k + 1; }
+#endif
 // 這一點對第 k 條光束：n＝離光束軸的向量、r＝多遠、a＝沿著光束離起點多遠（起點後面是負的）、R＝這裡的洞多大（還沒加凹凸）、g＝震波走完幾成
 struct AzrBmPt { float3 n; float r; float a; float R; float g; };
 // Zk＝高低只算幾成：上層雲薄薄一層，震波從底下頂上去就整層裂開，不會只刨掉底下一點（只刨底的話，玩家從下面看還是一片雲，像沒打到）
@@ -42,26 +65,24 @@ AzrBmPt AzrBm_Where(int k, float3 m, float Zk)
 // 把光束加到核彈算好的結果上（沒有核彈＝AzrDis_None）。hi＝上層雲：只往水平推（它只有薄薄一層，上下推會被切平）
 AzrDisPt AzrBm_Add(AzrDisPt o, float3 m, bool hi)
 {
-	AZRB_LOOP for (int k = 0; k < AZRB_MAX; k++)
-	{
-		if (k >= AzrBmN) break; const AzrBmPt p = AzrBm_Where(k, m, hi ? AZRB_FLAT : 1.0); if (p.r > (1.0 + AZRB_WALL) * AZRB_LUMP * AZRB_WIDE * AzrBmA[k].w + 400.0 || p.R <= 1.0) continue;      // 400＝一步最多跨多遠
-		const float st = AzrBmD[k].z;
+	AZRB_EACH(k)
+		const AzrBmPt p = AzrBm_Where(k, m, hi ? AZRB_FLAT : 1.0); if (p.r > (1.0 + AZRB_WALL) * AZRB_LUMP * AZRB_WIDE * AzrBmA[k].w + 400.0 || p.R <= 1.0) continue;      // 400＝一步最多跨多遠
+		const float st = AzrBmD[k].z, kick = AzrBmE[k].y;
 		// 洞邊一大塊一大塊凹進凸出，跟著雲；剛打穿時是光滑的圓管，震開以後才參差。合的時候更碎
 		const float b1 = sin(m.x / 390.0 + 1.3 * sin(m.y / 530.0 + m.z / 450.0)) * sin(m.z / 340.0 + m.y / 410.0), b2 = sin(m.y / 170.0 + 1.4 * sin(m.z / 210.0 + m.x / 260.0)) * sin(m.x / 150.0 - m.z / 190.0);
 		const float R = p.R * min(1.0 + (0.16 * b1 + 0.07 * b2) * p.g * (1.6 - 0.6 * st), AZRB_LUMP), W = AZRB_WALL * R, x = (R + W - p.r) / W, xl = min(x + 400.0 / W, 1.0); if (xl <= 0.0) continue;
-		o.rest = 1.0; o.slip += st * 0.9 * xl + 0.55 + 1.3 * p.g; o.hole = max(o.hole, R - p.r); o.far = max(o.far, 0.7 * (R - p.r)); if (x <= 0.0) continue;
-		const float xc = min(x, 1.0), c1 = 2.0 * AZRB_PUSH / AZRB_WALL, back = min(st * (AZRB_PUSH * R * xc * xc + max(R - p.r, 0.0) * c1), p.r) / max(p.r, 1.0), up = st * p.g * smoothstep(0.3, 0.95, x);
-		o.d.x -= p.n.x * back; o.d.y -= p.n.y * back; if (!hi) o.d.z -= p.n.z * back;
-		o.gain *= 1.0 + AZRB_PACK * up; o.cut -= AZRB_HUMP * up; o.hump += AZRB_HUMP * up; o.c += st * c1 * xc;
+		o.rest = 1.0; o.slip += st * 0.9 * xl + 0.55 + 1.3 * p.g + 1.3 * kick + 2.0 * p.g * (1.0 - p.g); if (R - p.r > o.hole) o.hb = AzrBmE[k].x; o.hole = max(o.hole, R - p.r); o.far = max(o.far, 0.7 * (R - p.r)); if (x <= 0.0) continue;
+		const float xc = min(x, 1.0), push = AZRB_PUSH + AZRB_BANG * kick, c1 = 2.0 * push / AZRB_WALL, back = min(st * (push * R * xc * xc + max(R - p.r, 0.0) * c1), p.r) / max(p.r, 1.0), up = st * p.g * smoothstep(0.3, 0.95, x);
+		o.d.x -= p.n.x * back; o.d.y -= p.n.y * back; if (!hi) o.d.z -= p.n.z * back + AZRB_KICK * kick * p.g * smoothstep(0.0, 1.0, x);
+		o.gain = min(o.gain * (1.0 + AZRB_PACK * up), 2.4); o.cut -= AZRB_HUMP * up; o.hump += AZRB_HUMP * up; o.c += st * c1 * xc;
 	}
 	return o;
 }
 // 一條直線（起點 o、方向 d）哪一段碰得到光束推的雲，同 AzrDis_Span。at＝先前算好的範圍，傳回合起來的
 float2 AzrBm_Span(float2 at, float3 o, float3 d, float pad)
 {
-	AZRB_LOOP for (int k = 0; k < AZRB_MAX; k++)
-	{
-		if (k >= AzrBmN) break; const float4 A = AzrBmA[k], B = AzrBmB[k], C = AzrBmC[k]; const float3 dir = F3(B.x, B.y, B.z), v = F3(o.x - A.x - 0.5 * C.x, o.y - A.y - 0.5 * C.y, o.z - A.z - 0.5 * C.z);
+	AZRB_EACH(k)
+		const float4 A = AzrBmA[k], B = AzrBmB[k], C = AzrBmC[k]; const float3 dir = F3(B.x, B.y, B.z), v = F3(o.x - A.x - 0.5 * C.x, o.y - A.y - 0.5 * C.y, o.z - A.z - 0.5 * C.z);
 		const float r = (1.0 + AZRB_WALL) * AZRB_LUMP * AZRB_WIDE * A.w + 0.5 * sqrt(dot(F3(C.x, C.y, C.z), F3(C.x, C.y, C.z))) + pad, oa = dot(v, dir), da = dot(d, dir); const float3 op = v - dir * oa, dp = d - dir * da;
 		const float a = max(dot(dp, dp), 1e-7), b = dot(op, dp) / a, h = b * b - (dot(op, op) - r * r) / a; if (h <= 0.0) continue;      // 沿著光束看過去時 dp 幾乎是 0：在圓管裡就是整條都碰得到
 		float x = -b - sqrt(h), y = sqrt(h) - b; const float e = max(da, -da) > 1e-5 ? da : 1e-5, t0 = (-r - oa) / e, t1 = (B.w + r - oa) / e; x = max(x, min(t0, t1)); y = min(y, max(t0, t1)); if (x >= y) continue;
@@ -69,19 +90,25 @@ float2 AzrBm_Span(float2 at, float3 o, float3 d, float pad)
 	}
 	return at;
 }
+// 挑出這條直線碰得到的洞，之後只算這幾個
+void AzrBm_Pick(float3 o, float3 d, float pad)
+{
+	uint hit = 0u; AzrBmMask = 0xFFFu;
+	AZRB_LOOP for (int i = 0; i < AZRB_MAX; i++) { if (i >= AzrBmN) break; AzrBmMask = 1u << uint(i); const float2 s = AzrBm_Span(F2(1e9, -1e9), o, d, pad); if (s.x < s.y && s.y > 0.0) hit |= 1u << uint(i); }
+	AzrBmMask = hit;
+}
 // 光束自己照亮旁邊的雲：一條很長的燈，亮度照離軸多遠反比；雲越厚照進去越淺（越過洞邊每 150 m 剩三成七）。單位 cd/m²，加到天空光上。這是光束真的發出來的光，光束一收就沒有
 float3 AzrBm_Light(float3 m)
 {
 	float e = 0.0;
-	AZRB_LOOP for (int k = 0; k < AZRB_MAX; k++)
-	{
-		if (k >= AzrBmN) break; const float w = AzrBmD[k].w; if (w <= 0.0) continue; const AzrBmPt p = AzrBm_Where(k, m, 1.0);
+	AZRB_EACH(k)
+		const float w = AzrBmD[k].w; if (w <= 0.0) continue; const AzrBmPt p = AzrBm_Where(k, m, 1.0);
 		e += w * (AZRB_CORE / max(p.r, AZRB_CORE)) * exp(-max(p.r - p.R, 0.0) / 150.0) * (1.0 - smoothstep(1500.0, 3000.0, p.r));
 	}
 	return F3(0.36, 0.61, 1.0) * e;      // 色調同出口的燈（#5c9cff），換成線性以後再混一點白
 }
 // 洞開著幾成（合到三成以下才跟著收）：洞邊的碎邊、凹凸乘這個
-float AzrBm_Open() { return min(3.0 * max(AzrBmN > 0 ? AzrBmA[0].w : 0.0, AzrBmN > 1 ? AzrBmA[1].w : 0.0), 1.0); }
+float AzrBm_Open() { float w = 0.0; AZRB_EACH(k) w = max(w, AzrBmA[k].w); } return min(3.0 * w, 1.0); }
 #ifndef AZR_CPP
 // 上層雲這一點：先換回推開以前的位置，再乘這個倍數。rag＝洞邊多凹幾公尺（撕裂的碎邊，下面算）
 float AzrBm_Hi(inout float3 m, float rag)
@@ -93,7 +120,7 @@ static const float AZRB_RAG = 330.0;      // 【提案】最高到最低差幾�
 float AzrBm_RagAmp() { return AZRB_RAG * AzrBm_Open(); }
 bool AzrBm_RagNear(float3 m)
 {
-	AZRB_LOOP for (int k = 0; k < AZRB_MAX; k++) { if (k >= AzrBmN) break; const AzrBmPt p = AzrBm_Where(k, m, AZRB_FLAT); if (abs(p.r - p.R) < 420.0) return true; }
+	AZRB_EACH(k) const AzrBmPt p = AzrBm_Where(k, m, AZRB_FLAT); if (abs(p.r - p.R) < 420.0) return true; }
 	return false;
 }
 #endif

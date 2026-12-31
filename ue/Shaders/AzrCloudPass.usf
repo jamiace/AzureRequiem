@@ -54,6 +54,15 @@ bool AzrP_MapPt(float3 m);
 #define AZRH_OCC(m) (!AzrMapUse || AzrP_MapPt(m))
 #endif
 #define AZRV_LOOP [loop]
+#if defined(AZR_DISTURB) && (AZR_DISTURB == 1 || AZR_DISTURB == 3)
+int BeamN;      // ANZU 的光束打穿雲（AzrCloudBeam.ush），5 組數字、最多 12 個洞
+float4 BeamA[12];
+float4 BeamB[12];
+float4 BeamC[12];
+float4 BeamD[12];
+float4 BeamE[12];
+#define AZRB_BUF
+#endif
 #include "/Project/AzrWeather/AzrCloudVolSun.ush"
 #include "/Project/AzrWeather/AzrFlatSky.ush"
 #if !AZRP_AUX
@@ -129,13 +138,10 @@ float3 DisFire;
 float DisFireW;      // 夜裡把雲裡的火光照曝光縮小（1＝白天、日落）
 static int AzrPDisAll = 0;      // 真的有幾顆。AzrDisN 在碰不到事件的那一段會暫時設成 0，那裡就跟沒有核彈時一樣省
 #if AZRD_BEAM
-int BeamN;      // ANZU 的光束打穿雲（AzrCloudBeam.ush）
-float4 BeamA[2];
-float4 BeamB[2];
-float4 BeamC[2];
-float4 BeamD[2];
-#define AZRP_BEAMSET AzrBm_Set(BeamN, BeamA[0], BeamB[0], BeamC[0], BeamD[0], BeamA[1], BeamB[1], BeamC[1], BeamD[1]);
+#define AZRP_BEAMSET AzrBmN = BeamN;
+#define AZRP_BEAMPICK AzrBm_Pick(CamM, d, 1500.0);      // 這條視線碰不到的洞，一步都不用問
 #else
+#define AZRP_BEAMPICK
 #define AZRP_BEAMSET
 #endif
 void AzrP_Dis() { AZRP_BEAMSET AzrDis_Set(DisA0, DisB0, DisA1, DisB1); AzrPDisAll = AzrDisN; AzrDis_SetFire(DisFireAt, DisFire * DisFireW); AzrP_SetLamps(); }
@@ -851,7 +857,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	float ph0 = AzrP_Phase(dot(sd, l0)), ph1 = AzrP_Phase(dot(sd, l1));
 
 #if AZR_DISTURB
-	const float2 DisAt = AzrDis_Span(CamM, d, 1500.0);      // 這條視線哪一段碰得到核彈的洞。1,500 m＝一步最多跨多遠（跳空處 353 m、最遠那圈便宜的雲 1,200 m）
+	AZRP_BEAMPICK const float2 DisAt = AzrDis_Span(CamM, d, 1500.0);      // 這條視線哪一段碰得到核彈的洞。1,500 m＝一步最多跨多遠（跳空處 353 m、最遠那圈便宜的雲 1,200 m）
 	const float HiUp = DisAt.x < DisAt.y && DisAt.y > 0.0 ? min(850.0, 0.075 * DisB0.z) + (AzrPDisAll > 1 ? min(850.0, 0.075 * DisB1.z) : 0.0) : 0.0;      // 雲環最多把上層雲抬多高：碰得到洞的視線，上界跟著放寬
 #else
 	const float HiUp = 0.0;
