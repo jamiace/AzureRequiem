@@ -1036,8 +1036,7 @@ float RingWant(const FVector& Cam, float Dt, bool& bRun)
 
 void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, FAzrCloudCommon C, FRDGTextureRef const (&Tau)[2], FRDGTextureRef Mid)
 {
-	// 乾淨日落那份：太陽只有 1～2 度高，圈圖把 60～110 km 的雲縫糊在一起，太陽整顆被蓋住；真的雲畫得到的地方縫是開的（12-31 雲端 17:58 對照過）。低空時真的雲多畫到 110 km。多花的時間還沒在 ROG 量【提案】
-	const FVector Cam(C.CamM); const FVector2f Km(FMath::Clamp(G.In.RingNearKm > 0.f && Cam.Z < 2500.0 ? G.In.RingNearKm : CVarRingKm.GetValueOnRenderThread(), 20.f, 150.f), CVarRingFarKm.GetValueOnRenderThread());
+	const FVector2f Km(FMath::Clamp(CVarRingKm.GetValueOnRenderThread(), 20.f, 150.f), CVarRingFarKm.GetValueOnRenderThread()); const FVector Cam(C.CamM);
 	if (Km != G.RingKm) { G.RingKm = Km; G.bRingFull = true; }
 	if (G.Glide > 0) G.bRingCatch = true;
 	FRDGTextureRef Tex[3], Dist[3], Soft[3];

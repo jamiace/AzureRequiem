@@ -52,7 +52,6 @@ struct FAzrCloudPassInput
 	float BlastDust = 0.f;      // 塵土把火光散到整片天空多少
 	float LookUp = 0.f;      // 這份天空的低雲整片移高了幾公尺（tools/ue/cloud_vol/raise_sky.py）：海平線那圈雲和遠霧跟著移
 	float Redone = 1.f;      // 1＝這份天空有重做過的那兩處雲（只有第 0 份雲海）
-	float RingNearKm = 0.f;      // 日落專用天空：低空時真的雲畫到幾公里才換成圈圖，0＝照 azr.CloudRing.Km
 	float BellyAir = 0.f;      // 雲底下的空氣少扣幾成（每份日落天空自己的 airLit × Belly）
 	float Belly = 0.f;      // 日落的雲底照自己的坡重算幾成（AzrVolSun_Belly）；只有日落專用的天空大於 0
 	float FlowT = 0.f;      // 雲隨時間變形：過了幾秒；0＝不變形，用沒有這個功能的那一份著色器

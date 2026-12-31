@@ -54,7 +54,7 @@ inline constexpr double kTrueSunSetTeal[3] = {.0055, .0034, .00096}, kTrueSunSet
 double TrueSunSet(double sunElDeg);
 double TrueSunSetViolet(double sunElDeg);
 /** 日落專用的天空（雲圖第幾份）：各有自己的臭氧、藍光散多少、多開幾級，別份天空一個數字都不動。數值同 light.py 的 SKYAIR；0＝沒有自己的，照原本 */
-struct TrueSunDuskAir { double ozoneLow[3], ozone[3], rayleigh[3], mieScatter, mieG, ev, airLit, ringKm; };      // ozoneLow＝太陽 1.2 度（17:58）、ozone＝2.7 度（17:50），中間照 TrueSunSetViolet 混。airLit＝雲底下的空氣少扣幾成（1＝完全當成曬得到）、ringKm＝低空時真的雲畫到幾公里才換成圈圖（0＝照 azr.CloudRing.Km）
+struct TrueSunDuskAir { double ozoneLow[3], ozone[3], rayleigh[3], mieScatter, mieG, ev, airLit; };      // ozoneLow＝太陽 1.2 度（17:58）、ozone＝2.7 度（17:50），中間照 TrueSunSetViolet 混。airLit＝雲底下的空氣少扣幾成（1＝完全當成曬得到）
 const TrueSunDuskAir* TrueSunDuskSky(int skySet);
 /** 現在是第幾份天空：天空亮度的表和曝光跟著換。只在遊戲執行緒用 */
 void SetTrueSunSky(int skySet);
