@@ -1856,8 +1856,9 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	// 太陽低、從雲上面看：海平線上最後 .55 度漸漸換成下面那排遠雲現在的顏色，再往上回到貼的那層和天自己的顏色。不換的話，貼的那層是橘紅、下面的雲海是藍白，一條直線切開，像貼了一條帶子（12-28 13,000 和 30,000 ft ROG，上下差 30～52 階）。
 	//   貼的那層還是五成（導演 12-28 定的）；換的是這一條的底色。白天只差 4～14 階，不動【提案】
 	// 前面有近的雲（人在中層雲裡、雲塔擋在前面，nw＝佔幾成）時不能整片換：.55 度內硬轉，畫面正中間會多一條橫線（12-30，7,000 m 雲裡 17:45 差 15～20 階）。改成把上下差的那一點加上去，2.9 度內慢慢收完，雲自己的明暗留著【提案】
+	//   上下差的是近雲後面透過來的遠景，所以透過多少才補多少。厚的雲山什麼都透不過來，上下本來就連著，補了反而在海平線切出一條直線、谷口冒黑點（12-31，10,000 ft 17:45，差 9 階）
 	const float low = RingV.x > 0.0 && (far >= 1.6e7 || bGap) ? smoothstep(2000.0, 3500.0, AZRP_LOOKZ) * (1.0 - smoothstep(0.10, 0.25, ResolvedView.AtmosphereLightDirection[0].z)) * RingV.x : 0.0, nw = AzrP_NearOf(a0, tc);
-	const float seam = low * (1.0 - nw) * (1.0 - smoothstep(0.0, 0.0096, dir.z)), soft = low * nw * (1.0 - smoothstep(0.0, 0.05, dir.z)) * saturate(dir.z * ResolvedView.ViewSizeAndInvSize.y / (2.0 * ResolvedView.ClipToView[1][1]) + 0.5);      // 最後那個：深度圖是鏡頭偏過的，海平線下第一排有時也算成天空；上面第一排全加、下面第一排不加，不然多一條亮線（+10）
+	const float seam = low * (1.0 - nw) * (1.0 - smoothstep(0.0, 0.0096, dir.z)), soft = low * nw * smoothstep(0.02, 0.3, a0) * (1.0 - smoothstep(0.0, 0.05, dir.z)) * saturate(dir.z * ResolvedView.ViewSizeAndInvSize.y / (2.0 * ResolvedView.ClipToView[1][1]) + 0.5);      // 最後那個：深度圖是鏡頭偏過的，海平線下第一排有時也算成天空；上面第一排全加、下面第一排不加，不然多一條亮線（+10）
 	[branch] if (max(seam, soft) > 0.002)
 	{
 		// 太陽正下方左右 8 度只換四成（18 度外全換）：那裡貼著雲海的金光要留著
