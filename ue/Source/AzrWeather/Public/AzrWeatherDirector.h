@@ -37,6 +37,7 @@ class AZRWEATHER_API AAzrWeatherDirector : public AActor
 	GENERATED_BODY()
 
 public:
+	float VolShadowUp() const { return float(LowCloudUpM * 1e-5); }      // 加到雲影材質的 VolOn 上（AzrSeaShadow.ush 的 AzrSea_Up）
 	/** 畫面裡有飛機：鏡頭附近的雲邊改看大塊雲形（AzrVol_Haze）。鏡頭附近的雲不變淡（導演 12-27） */
 	bool bVolJet = false;
 	/** 飛機投在雲面上的影子（AzrPlaneShade.ush）：位置（cm）、機鼻、機背、翼尖離中線多遠（m）。AAzrF14 每格擺好就寫，不等下一格 */
