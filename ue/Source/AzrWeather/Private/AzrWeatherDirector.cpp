@@ -1922,7 +1922,7 @@ void AAzrWeatherDirector::PushCloudPass()
 }
 
 // 真的太陽光：每格把燈、大氣、六向天空亮度、曝光照太陽和月亮的位置設好。沒有任何一項是看時刻、鏡頭或天空編號調的（數值來源見 tools/ue/sunlight/README.md）
-// 雷雨那份天空，雲海上面也要是陰的（導演說好的 ANZU 登場那支就是）：頭上 25,000 ft 加一整片灰雲。灰不是寫死的，是太陽穿過那片雲剩下的光
+// 雷雨那份天空，雲海上面也要是陰的（導演說好的 ANZU 登場那支就是）：頭上 32,000 ft 加一整片灰雲。灰不是寫死的，是太陽穿過那片雲剩下的光
 static TAutoConsoleVariable<float> CVarGreyLid(TEXT("azr.GreyLid"), 1.f, TEXT("雷雨（第 3 份天空）頭上那片灰雲的亮度倍率；0＝沒有那片雲，並排用【提案】"));
 static TAutoConsoleVariable<float> CVarGreyLidTau(TEXT("azr.GreyLidTau"), 10.f, TEXT("那片灰雲平均多厚（光學厚度）：10＝陽光穿過來約四成，照說好的那支 ANZU 登場（12-30）的灰調的；36（那支的原值）在雷雨的曝光下暗了一半。越厚越暗、深淺越重。太陽一律看不到【提案】"));
 float AAzrWeatherDirector::ScreenSaturation() const { return PostVolume ? float(PostVolume->Settings.ColorSaturation.X) : 1.f; }
@@ -1983,14 +1983,14 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		Last = K;
 	};
 	// 雷雨頭上的灰雲：底有多亮照雙流近似（穿過來的陽光 ÷ π）。飛機收到的直射光只在鏡頭高過雲海頂時收（1,300～1,900 m，那時人在雲裡），飛到灰雲上面還回來；雲底下照舊
-	GreyLid = FVector4f(0.f, 0.f, 0.f, 0.f); double GreySun = 1.0;
+	GreyLid = FVector4f(0.f, 0.f, 0.f, 0.f); double GreySun = 1.0, PlaneSun = 1.0, Between = 0.0;
 	if (const double On = bOldGrey && SkySet >= azrw::kOldGreySky ? FMath::Max(double(CVarGreyLid.GetValueOnGameThread()), 0.0) : 0.0; On > 0.0)
 	{
 		const double SinEl = FMath::Max(FMath::Sin(FMath::DegreesToRadians(double(SunState.elevationDeg))), .06), Q = .1125 * FMath::Max(double(CVarGreyLidTau.GetValueOnGameThread()), 1.0) / SinEl, Up = On * T.sunLux * SinEl / (1.0 + Q) / UE_DOUBLE_PI;
 		GreyLid = FVector4f(F(Up * .82), F(Up * 1.0), F(Up * 1.32), F(Q)); GreyPassed = FMath::Clamp(CVarGreyLidSun.GetValueOnGameThread(), 0.f, 1.f);      // 偏藍的灰：照說好的那支的天空量的（169、178、194），雷雨的飽和度只有五成，所以要先給多一點【提案】
-		if (const APlayerCameraManager* Cm = UGameplayStatics::GetPlayerCameraManager(this, 0)) { const double Z = Cm->GetCameraLocation().Z * .01; GreySun = FMath::Lerp(1.0, double(GreyPassed), FMath::SmoothStep(1300.0, 1900.0, Z) * (1.0 - FMath::SmoothStep(7620.0, 7920.0, Z))); }
+		if (const APlayerCameraManager* Cm = UGameplayStatics::GetPlayerCameraManager(this, 0)) { const double Z = Cm->GetCameraLocation().Z * .01; const double Under = 1.0 - FMath::SmoothStep(double(AzrGreyZ0), double(AzrGreyZ1), Z); Between = FMath::SmoothStep(1300.0, 1900.0, Z) * Under; GreySun = FMath::Lerp(1.0, double(GreyPassed), Between); PlaneSun = FMath::Lerp(1.0, double(GreyPassed), Under) / FMath::Max(GreySun, .01); }
 	}
-	GreySunNow = F(GreySun);
+	GreySunNow = F(GreySun); GreyPlaneNow = F(PlaneSun); GreyBetween = F(Between);
 	Surf(SunLight, T.sunOnSea * GreySun, LastSunSurf);
 	{
 		// 地面的月光換成另一盞燈：同一個月亮的方向和顏色，不進大氣和雲（引擎把 DiffuseScale 夾在 1，不能直接乘大）
