@@ -1,6 +1,7 @@
 // AAzrAnzu 實作。數字照網頁 src/render/StingrayView.ts
 #include "AzrAnzu.h"
 #include "AzrPrewarm.h"
+#include "AzrWeatherDirector.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -12,6 +13,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 
+static TAutoConsoleVariable<float> CVarBounce(TEXT("azr.AnzuBounce"), .5f, TEXT("ANZU 飛在雲海上面時，腳下的雲把幾成陽光反射到機腹（0＝不反射，機腹全黑）。真的厚雲約反射五到七成【提案】"));
+static TAutoConsoleVariable<float> CVarPaint(TEXT("azr.AnzuPaint"), 1.f, TEXT("ANZU 的塗裝深淺（1＝模型原本的淺灰白；小於 1 比較深，白雲上面比較看得清楚）"));
 static TAutoConsoleVariable<float> CVarVeilGlass(TEXT("azr.AnzuVeilGlass"), 1.f, TEXT("ANZU 隱身在空戰距離看起來像多深的玻璃（1＝預設，0＝只剩折射）"));
 static TAutoConsoleVariable<float> CVarVeilLit(TEXT("azr.AnzuVeilLit"), 1.f, TEXT("ANZU 隱身在空戰距離的冷光輪廓、六角格多亮（1＝預設）"));
 
@@ -154,11 +157,14 @@ void AAzrAnzu::Draw(const FAnzuLook& L, double White)
 			Was = L.Spots; Was.SetNum(N); FVector4f* D = new FVector4f[kSpotMax * 2]; for (int32 I = 0; I < kSpotMax; I++) { D[I] = I < N ? Was[I].At : FVector4f(0, 0, 0, 0); D[kSpotMax + I] = I < N ? Was[I].Look : FVector4f(0, 0, 0, 0); }
 			FUpdateTextureRegion2D* R = new FUpdateTextureRegion2D(0, 0, 0, 0, kSpotMax, 2); Spots->UpdateTextureRegions(0, 1, R, kSpotMax * sizeof(FVector4f), sizeof(FVector4f), reinterpret_cast<uint8*>(D), [](uint8* S, const FUpdateTextureRegion2D* Rg) { delete[] reinterpret_cast<FVector4f*>(S); delete Rg; });
 		}
+		// 只有整片雲海的天空（第 0 份雲海、第 3 份雷雨）；掉到雲頂附近就漸漸沒有【提案】
+		const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); const int32 SkyN = Dir ? Dir->CurrentSky() : -1;
+		const float Bounce = SkyN == 0 || SkyN == 3 ? FMath::Max(CVarBounce.GetValueOnGameThread(), 0.f) * float(FMath::SmoothStep(2500.0, 4000.0, At.Z)) * Dir->SunUnderGreyLid() : 0.f;      // 頭上有灰雲時，雲頂收到的陽光也只剩那幾成
 		static const FPartInfo* Core = Parts().FindByPredicate([](const FPartInfo& P) { return P.Kind == TEXT("core"); });
 		for (UMaterialInstanceDynamic* M : Skins)
 		{
 			M->SetVectorParameterValue(TEXT("RootAt"), Dir4(At * 100)); M->SetVectorParameterValue(TEXT("AxisX"), Dir4(Q.GetAxisX())); M->SetVectorParameterValue(TEXT("AxisY"), Dir4(Q.GetAxisY())); M->SetVectorParameterValue(TEXT("AxisZ"), Dir4(Q.GetAxisZ()));
-			M->SetVectorParameterValue(TEXT("State"), L.State); M->SetVectorParameterValue(TEXT("ChargeAt"), FVector4(Core->Pos.Y, Core->Pos.Z, -Core->Pos.X, 0)); M->SetScalarParameterValue(TEXT("Time"), T); M->SetScalarParameterValue(TEXT("SpotCount"), float(N)); M->SetVectorParameterValue(TEXT("Cloak"), Skin); M->SetVectorParameterValue(TEXT("Span"), Span); M->SetScalarParameterValue(TEXT("Show"), float(L.Show >= .999 ? 1.01 : L.Show));
+			M->SetVectorParameterValue(TEXT("State"), L.State); M->SetVectorParameterValue(TEXT("ChargeAt"), FVector4(Core->Pos.Y, Core->Pos.Z, -Core->Pos.X, 0)); M->SetScalarParameterValue(TEXT("Time"), T); M->SetScalarParameterValue(TEXT("SpotCount"), float(N)); M->SetVectorParameterValue(TEXT("Cloak"), Skin); M->SetVectorParameterValue(TEXT("Span"), Span); M->SetScalarParameterValue(TEXT("Bounce"), Bounce); M->SetScalarParameterValue(TEXT("Paint"), FMath::Clamp(CVarPaint.GetValueOnGameThread(), 0.f, 1.f)); M->SetScalarParameterValue(TEXT("Show"), float(L.Show >= .999 ? 1.01 : L.Show));
 		}
 	}
 	if (bVeil)
