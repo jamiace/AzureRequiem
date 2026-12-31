@@ -23,11 +23,15 @@ NOT = re.compile(r"/(Azr(Aircraft|AircraftCloud|AircraftFx|Anzu|BoomFx|Canopy|Cl
 AT = {"pos_ft": [-98425, 32808, 400], "preset": "clear", "cloud_time": 0, "ocean_time": 0, "exposure": "fixed", "vfov": 50, "date": [2026, 3, 20], "check": ["approved"]}
 def cam(name, ft, yaw, pitch, hour, say, pic="", at=None, **cv): return dict(AT, name=name, label=name, pos_ft=(at or AT["pos_ft"][:2]) + [ft], yaw=yaw, pitch=pitch, time=hour, cvars={"azr.CloudVol": 1, "azr.CloudPass": 1, "azr.CloudHigh": 1, **cv}), say, pic
 # 第一格是 -AzrSkySet，第二格是縮小版陽光圖第一份的編號。白天用認可的晴天，日落用雲海，和遊戲選的一樣
+# 前後兩張至少要離 6 公里，或太陽差 1 度以上，不然海平線那圈遠雲還是上一張位置畫的（12-31：10,000 呎接著拍 20,000 呎，遠雲被拉成一排尖刺，差點當成遊戲壞掉）
 SETS = [(1, 18, [cam("day_400", 400, 335, 17, 16.2, "平常白天 16:12，400 呎", "ROG_1228_晴天_a86cfc50/認可機位_1612.png"),
-                 cam("day_10k", 10000, 335, -3, 16.2, "白天 16:12，10,000 呎平視，看遠雲")]),
-        (0, 27, [cam("dusk_400", 400, 281, 17, 17.8333, "日落 17:50，400 呎", "ue_基準圖_導演認可/基準_日落09_1750_0400ft_r18.png", [-40250, 10790]),
-                 cam("dusk_10k", 10000, 265, -3, 17.75, "日落 17:45，10,000 呎，看雲山和海平線"),
+                 cam("day_10k", 10000, 335, -3, 16.35, "白天 16:21，10,000 呎平視，看遠雲")]),
+        # 核爆要排最後：第一張就拍核爆，畫面上不會有蘑菇雲（12-31 拍到過）
+        (0, 27, [cam("dusk_10k", 10000, 265, -3, 17.75, "日落 17:45，10,000 呎，看雲山和海平線"),
+                 cam("dusk_400", 400, 281, 14, 17.8333, "日落 17:50，400 呎", "ue_基準圖_導演認可/基準_日落09_1750_0400ft_r18.png", [-40250, 10790]),
                  cam("nuke_20k", 19685, 265, -4, 17.75, "日落核爆 40 秒，20,000 呎", **{"azr.Nuke.HoldSec": 40})])]
+# 雲端專案要裝這幾份雲圖才准拍（sha256 前 12 碼）：12-31 高空雲圖裝成舊的，白天少一片碎雲，差點被當成底圖。要換素材先改這裡
+PACK = {"Skies/1/VT_AzrVolS": "fff13b804ad7", "Skies/1/VT_AzrVolSun": "4c580b049f5a", "Skies/1/T_AzrVolHi": "49f8534712d6", "Textures/CloudsReal/VT_AzrVolS": "ee68ebbe2f90", "Textures/CloudsReal/VT_AzrVolSun": "b15520132a84", "Textures/CloudsReal/T_AzrVolHi": "b72739c08f4e"}
 CAMS = {c[0]["name"]: c for s in SETS for c in s[2]}
 # 差多少算有差（0～255，8×8 點一塊的平均；海平線上下各 6% 高另外用 4×4 看細）。同一版重拍的雜訊：整張平均 .06～.21、單點最多 29【我們訂的】
 #   a86cfc50 對 5a1d00c0（遠雲不見那次）沒壞的地方只差 .3～.6，壞的那一帶差 9.2，中間空得很開
@@ -102,6 +106,9 @@ def run(a):
     if bad: print("Unreal 專案裡不是這一版：" + "、".join(bad[:5])); return 2
     so = PROJ + "/ue/Binaries/Linux/libUnrealEditor-AzrWeatherShaders.so"; late = [f for f in files("HEAD") if "/AzrWeatherShaders/" in f and os.path.getmtime(PROJ + "/" + f) > os.path.getmtime(so)]
     if late: print("抄過去還沒編：" + "、".join(late[:5])); return 2
+    def sha(f): return hashlib.sha256(open(f, "rb").read()).hexdigest()[:12] if os.path.exists(f) else "沒有這個檔"
+    wrong = [f for f, h in PACK.items() if sha("%s/ue/Content/AzrWeather/%s.uasset" % (PROJ, f)) != h]
+    if wrong: print("雲端專案裝錯雲圖，照 解壓順序.md 重裝再拍：" + "、".join(wrong)); return 2
     os.makedirs(BASE, exist_ok=True); from_ = json.load(open(BASE + "/底圖.json", encoding="utf-8")) if os.path.exists(BASE + "/底圖.json") else {}
     k = key("HEAD"); c = git("rev-parse", "--short", "HEAD").strip(); out = "%s/%s" % (STORE, k); first = a[a.index("--base") + 1].split(",") if "--base" in a else []
     if [n for n in first if n not in CAMS or not from_.get(n, {"why": "暫用"})["why"].startswith("暫用")]: print("--base 只給還沒有認可底圖的機位；換底圖要用 --ok 加導演的訊息編號"); return 2
