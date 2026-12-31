@@ -2077,6 +2077,8 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	}
 	[branch] if (GreyLid.w > 0.0)
 	{
+		// 人在灰雲上面、往上看：下面那層雲海不可能露出來。遠雲圈在海平線上會剩一列一段一段的灰點，這裡換回天空
+		[branch] if (CamZ > AZRG_Z1 && dir.z >= 0.0) { Out = far >= 1.6e7 ? float4(0.0, 0.0, 0.0, 1.0) : float4(AzrP_SkyAt(dir), 0.0); shade = 0.0; bg = 0.0; }
 		// 在灰雲上面往下看：這片雲比海遠的地方也要畫（海只畫到有限遠），不然海平線下露出一條灰帶。40～250 km 慢慢化進海平線的天色
 		const bool bTop = CamZ > AZRG_Z0 && dir.z < 0.0 && far > 60000.0; float tl; const float4 g = AzrP_GreyLid(dir, bTop ? 1.0e9 : far, tl); const float3 F = GreyLid.rgb * lerp(GreyLidK.z, lerp(0.70, 0.96, smoothstep(-4.0, 2.2, dir.z * 90000.0 / max(AZRG_Z0 - CamZ, 600.0))), AzrP_GreyNear()); const float fg = AzrP_GreyFog(dir.z, tl), cl = tc < 1.0e8 ? tc : far, fc = AzrP_GreyFog(dir.z, cl) * (1.0 - 0.32 * AzrP_GreyNear() * (1.0 - smoothstep(90000.0, 260000.0, cl))), ln = AzrP_GreyNear() * step(90000.0, min(cl, far)) * (1.0 - smoothstep(0.7, 1.3, abs(dir.z) / AZRP_LINE3)), fb = AzrP_GreyFog(dir.z, far); float3 gc = lerp(g.rgb, F, fg) * View.PreExposure; [branch] if (bTop && CamZ > AZRG_Z1) gc = lerp(gc, AzrP_Horizon(dir), smoothstep(40000.0, 250000.0, tl));
 		Out.rgb = Out.rgb * (1.0 - fc) + F * (View.PreExposure * (1.0 - Out.a) * fc); shade *= 1.0 - fc;
