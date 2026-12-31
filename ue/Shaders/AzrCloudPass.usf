@@ -591,11 +591,11 @@ float4 AzrP_BackOne(Texture2D Tex, Texture2D Soft, Texture2D<float> Dist, float4
 	const float k = AzrP_RingKeep(t); float T = lerp(o1.a, 1.0, 1.0 - smoothstep(0.0, 0.25 * AZRP_RINGB, u.y * AZRP_RINGH - AZRP_RINGR));      // 最上面漸漸收掉，高的雲塔不會被切平
 	const float3 c1 = lerp(s1.rgb / max(1.0 - s1.a, 1e-3), o1.rgb / max(1.0 - o1.a, 1e-3), k * saturate((1.0 - o1.a) * 20.0));
 	T *= 1.0 - AzrP_RingUnder(AZRP_LOOKZ, ResolvedView.AtmosphereLightDirection[0].z, d.z) * saturate((1.0 - s1.a) * 5.0);      // 那個方位遠處本來就沒有雲的，不補
-	// 從雲上面看：這排雲的底邊剛好落在海平線上，整排像用尺切平。最下面 .15～.45 度慢慢化進後面的遠霧；高的雲包底下化得少、矮的化得多，底邊才會高高低低。上半截不動，低空照舊【提案】
+	// 從雲上面看：這排雲的底邊剛好落在海平線上，整排像用尺切平。最下面 .15～.45 度慢慢化進後面的遠霧；高的雲包底下化得少、矮的化得多，底邊才會高高低低。上半截不動，低空照舊；4,200 m 以上收掉，那裡底下是一片雲霧，化掉反而多一條暗線【提案】
 	[branch] if (d.z < 0.008 && RedoneOn >= 0.0 && AZRP_LOOKZ > 1800.0)
 	{
 		const float up = 0.5 * (Tex.SampleLevel(RingSmp, AzrP_BackUv(float3(d.xy, 0.0060), o), 0.0).a + Tex.SampleLevel(RingSmp, AzrP_BackUv(float3(d.xy, 0.0095), o), 0.0).a);
-		T = lerp(1.0, T, lerp(1.0, smoothstep(0.0, lerp(0.0026, 0.0080, up), d.z), smoothstep(1800.0, 2600.0, AZRP_LOOKZ)));
+		T = lerp(1.0, T, lerp(1.0, smoothstep(0.0, lerp(0.0026, 0.0080, up), d.z), smoothstep(1800.0, 2600.0, AZRP_LOOKZ) * (1.0 - smoothstep(4200.0, 5500.0, AZRP_LOOKZ))));
 	}
 	T = lerp(T, 1.0, RedoneOn < 0.0 ? smoothstep(1250.0, 1500.0, CamM.z) : 1.0 - AZRP_RINGSEE); return float4((1.0 - T) * c1, T);      // 舊陰雨天：在雲底下時這幾列就是遠處的雲腹，全留；飛到雲上面，當時海平線以上沒有雲，不貼
 }
