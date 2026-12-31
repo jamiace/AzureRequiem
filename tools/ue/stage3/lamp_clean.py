@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """台64 沿線（兩側 150 m）的路口：站在路中間的燈桿拿掉。detail.ts、street_lamps.py 都只跟同一類的路比，街道和匝道、幾條街疊成一個大路口時會漏。
-判定：從桿腳往路外走 12 m，每 2 m 一點，全部還踩在街道路面上（高差 2 m 內）。街道的燈、高架的燈都查；高架之間的中央護欄不算（那裡沒有街道）。地上的光不動，只拿掉燈桿和燈頭【提案】
+判定：從桿腳往路外走 12 m，每 2 m 一點，最多一點沒踩在街道路面上（高差 3.5 m 內：疊在一起的幾條街高低會差 2～3 m）。街道的燈、高架的燈都查；高架之間的中央護欄不算（那裡沒有街道）。地上的光不動，只拿掉燈桿和燈頭【提案】
 用法：python3 -I tools/ue/stage3/lamp_clean.py <stage3_lamps.bin> <stage3_street_lamps.bin>（兩個都就地改） <轉出的網格資料夾>
 """
 import glob, json, os, struct, sys
@@ -31,13 +31,13 @@ def main(deck, street, src):
         if not len(a): return False
         p, q, r = a[:, 0], a[:, 1], a[:, 2]; d = (q[:, 1] - r[:, 1]) * (p[:, 0] - r[:, 0]) + (r[:, 0] - q[:, 0]) * (p[:, 1] - r[:, 1]); d = np.where(np.abs(d) < 1e-6, np.inf, d)
         s = ((q[:, 1] - r[:, 1]) * (x - r[:, 0]) + (r[:, 0] - q[:, 0]) * (z - r[:, 1])) / d; t = ((r[:, 1] - p[:, 1]) * (x - r[:, 0]) + (p[:, 0] - r[:, 0]) * (z - r[:, 1])) / d
-        return bool(((s >= 0) & (t >= 0) & (s + t <= 1) & (d < np.inf) & (np.abs(s * p[:, 2] + t * q[:, 2] + (1 - s - t) * r[:, 2] - y) < 2)).any())
+        return bool(((s >= 0) & (t >= 0) & (s + t <= 1) & (d < np.inf) & (np.abs(s * p[:, 2] + t * q[:, 2] + (1 - s - t) * r[:, 2] - y) < 3.5)).any())
 
     def bad(L):
         """L：北、東、高、朝路內的方向、桿高"""
         g = np.zeros(len(L), bool)
         for k in np.nonzero((near.query(np.c_[L[:, 1], -L[:, 0]])[0] < WIDE) & (L[:, 4] > 0))[0]:
-            n, e, y, w = L[k, :4]; g[k] = all(on(e - np.sin(w) * (1.1 + c), -n + np.cos(w) * (1.1 + c), y) for c in range(2, OUT + 1, 2))
+            n, e, y, w = L[k, :4]; g[k] = sum(on(e - np.sin(w) * (1.1 + c), -n + np.cos(w) * (1.1 + c), y) for c in range(2, OUT + 1, 2)) >= OUT // 2 - 1
         return g
     b = open(deck, "rb").read(); L = np.frombuffer(b, "<f4", offset=8).reshape(-1, 6).astype(float); g = bad(L); K = L[~g].astype("<f4"); open(deck, "wb").write(b"S3L1" + struct.pack("<i", len(K)) + K.tobytes())
     print("高架的燈站在路口中間：拿掉 %d／%d 盞" % (g.sum(), len(L)))
