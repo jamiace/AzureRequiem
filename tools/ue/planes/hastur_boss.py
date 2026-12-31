@@ -30,14 +30,14 @@ def solid(rings, tip0, tip1, to, uvw=.35, strip=None):
     to.append(v.reshape(-1, 12))
 
 
-def blade(path, chord, thick, side, name=None, groove=.46, wide=.075):
+def blade(path, chord, thick, side, name=None, groove=.46, wide=.075, kind=0.):
     """一片刀翼：前後兩片裝甲夾一道會亮的溝，後緣再一道。path：前緣的點；side：刀面的法線"""
     n = len(path)
     for a, c, t, to in ((0., groove, 1., body), (groove - .01, groove + wide + .01, 1.03, lamp), (groove + wide, .93, .9, body), (.92, 1., .9, lamp)):      # 最後那一道：後緣的亮線，從正後方看得到
         rings = []
         for i in range(n):
             x = np.linspace(a, c, 4); h = np.interp(x, [0, .3, .62, 1], [.02, 1, .85, .16]) * thick[i] * t; o = path[i] + np.outer(x * chord[i], -FWD); rings.append(np.vstack([o + np.outer(h, side), (o - np.outer(h, side))[::-1]]))
-        solid(rings, rings[0].mean(0), rings[-1].mean(0), to, strip=None if to is body else 0. if a < .9 else 2.)
+        solid(rings, rings[0].mean(0), rings[-1].mean(0), to, strip=None if to is body else kind if a < .9 or kind else 2.)
     if name: lines[name] = [path[i] - FWD * chord[i] * .06 for i in range(1, n)]; rear[name] = [path[i] - FWD * chord[i] for i in range(1, n)]
 
 
@@ -46,10 +46,11 @@ for sx in (-1, 1):
     for tag, ang, reach, z0, back, c0, t0 in (("上", 33, 4.75, 1.55, 3.7, 2.1, .17), ("下", -36, 3.75, 1.65, 2.6, 1.7, .14)):
         d = np.array([sx * np.cos(np.radians(ang)), np.sin(np.radians(ang)), 0]); bow = np.array([-sx * np.sin(np.radians(ang)), np.cos(np.radians(ang)), 0]) * np.sign(ang)      # 往前掠、末端往內勾，像爪子
         path = [np.array([sx * .35, .02, 0]) + d * (.35 + reach * u) + bow * kink(u, [0, .30, .26, -.30]) + np.array([0, 0, z0 - back * kink(u, [0, .14, .52, 1])]) for u in s]
-        blade(path, c0 * kink(s, [1, .84, .50, .07]), t0 * kink(s, [1.7, 1.35, .9, .2]), bow, tag + ("左" if sx < 0 else "右"))
+        ch = c0 * kink(s, [1, .84, .50, .07]); path[0], ch[0] = (np.array([sx * .5, -.08, 1.2]), 1.3) if ang > 0 else (np.array([sx * .55, -.04, 1.3]), 1.15)      # 根部埋進機身裡（機身在 x .5 這裡只有 y −.2～.1、z 到 2.5），不然會浮在外面
+        blade(path, ch, t0 * kink(s, [1.7, 1.35, .9, .2]), bow, tag + ("左" if sx < 0 else "右"))
 top = lambda z: P0[(np.abs(P0[:, 2] - z) < .3) & (np.abs(P0[:, 0]) < .3), 1].max()
 for i, (z, h) in enumerate(((-1.55, .42), (-.75, .66), (.1, .95), (1.0, 1.3), (1.95, 1.0))):      # 背脊：一排往後倒的背鰭，中間最高
-    k = np.linspace(0, 1, 5); path = [np.array([0, top(z + .35) - .16 + h * u, z + .85 * h * u ** .8]) for u in k]; blade(path, (.72 + .22 * h) * (1 - .86 * k), .085 * (1 - .8 * k), np.array([1., 0, 0]), "背%d" % i)
+    k = np.linspace(0, 1, 5); path = [np.array([0, top(z + .35) - .16 + h * u, z + .85 * h * u ** .8]) for u in k]; blade(path, (.72 + .22 * h) * (1 - .86 * k), .085 * (1 - .8 * k), np.array([1., 0, 0]), "背%d" % i, kind=6.)
 CORE = np.array([0, -.02, -4.0])
 for i, a in enumerate((90, 212, 328)):      # 機首三叉：從機身往前伸，尖端往內收，圍住核心
     d = np.array([np.cos(np.radians(a)), np.sin(np.radians(a)), 0]); w = np.cross(d, FWD); rings = []; k = np.array([0, .3, .32, .62, .64, 1])

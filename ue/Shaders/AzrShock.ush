@@ -57,6 +57,9 @@ float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 	return float4(sum, 1.0 - keep);
 }
 
+// 收尾淡掉多少。光芯比螢幕最白亮好幾倍，照剩幾成慢慢淡的話，前 3 秒看起來一點都沒淡（導演 12-31：「而且還很濃是怎樣」）；一開始收就要掉得快，看起來才是一路變淡【提案】
+float AzrSk_Gone(float K) { K = saturate(K); return K * exp(-7.0 * (1.0 - K)); }
+
 // 光束。Radius＝這時的半徑、K＝剩幾成（收尾 1 → 0）、Age＝射出幾秒
 //   一整根實心的光柱：中間大半根都是刺眼的白，邊上一圈很濃的藍，外面一大片光暈。不准再有一節一節往前跑的亮暗、螺旋纏繞的絲（導演 12-31：「那一波一波的看起來很低級」）。力道靠粗細和亮度：射出瞬間爆粗，再沉下來穩穩地燒
 float4 AzrShock_Pillar(float3 O, float3 D, float3 X, float3 Y, float3 Z, float Radius, float Len, float Sea, float K, float Age, float Far, float Dither, float Px, out float At)
@@ -73,7 +76,7 @@ float4 AzrShock_Pillar(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 	// 兩端：出口 1.5 個半徑內從尖的長出來；最遠四成慢慢散掉。光芯遠超過螢幕最白，只在最後一成淡掉的話，看起來還是一個圓頭，像日光燈管（12-31 退過）
 	const float ee = Sea > 0.0 ? 0.0 : saturate((al / Len - 0.6) / 0.4), ends = smoothstep(-0.6 * R, 1.5 * R, al) * (1.0 - ee) * (1.0 - ee) * exp(-2.0 * ee), muz = exp(-max(al, 0.0) / (6.0 * R0));
 	// 收尾（導演 12-31：「要拿開砲時的光束去變細，而且還很濃是怎樣」）：整根同時變細，顏色、紋路和開砲時一樣，越細越淡到不見。不縮短、不斷成一截一截，也不換成另一種暗的光
-	const float gone = pow(saturate(K), 2.2);
+	const float gone = AzrSk_Gone(K);
 	const float kick = 1.35 + 2.2 * exp(-Age * 4.0), thick = min(sl, 6.0), shut = (1.0 - exp(-(t1 - t0) / (0.6 * R))) * smoothstep(25.0, 140.0, Far);      // shut：被前面的東西切掉的，照剩下的長度淡掉。25 公尺內的是自己的飛機，不准蓋：鏡頭在光暈裡時，機翼前面那 20 公尺也會算進亮度，右機翼像斷掉（12-31 查證退過）
 	const float cl = 1.0 - smoothstep(6.0, 14.0, away / R0);      // 從旁邊擦過（1.3 公里內）的樣子：順著看時厚度會把整根沖成全白，抬頭顯示壓暗後就是一塊灰板；厚度收住，中間白、外面藍。再遠的照舊【提案】
 	// 邊緣順著光束的長纖維：每一條比光束寬還長十幾倍，流得很快，近看有材質、遠看就是一根實心光柱，不會變成一節一節
@@ -103,7 +106,7 @@ float AzrSk_Foam(float2 p, float t)
 // 打到海面：海上一片強光、往外擴的白浪圈、衝上來的水霧。沒有這個的話，光束碰到海就斷，看起來像一根棒子停在半空（12-31 退過）。Sea＝沿著光束多遠碰到海面（m）【提案】
 float4 AzrShock_Sea(float3 O, float3 D, float3 X, float R, float Sea, float K, float Age, float Far, out float At)
 {
-	At = 1.0e6; const float a = Age - Sea / 120000.0; if (a <= 0.0) return 0.0; const float3 o = O - X * Sea; float4 c = 0.0; const float on = K * K, flash = 1.0 + 3.5 * exp(-a * 3.0);
+	At = 1.0e6; const float a = Age - Sea / 120000.0; if (a <= 0.0) return 0.0; const float3 o = O - X * Sea; float4 c = 0.0; const float on = AzrSk_Gone(K), flash = 1.0 + 3.5 * exp(-a * 3.0);
 	const float ts = D.z < -1.0e-3 ? -o.z / D.z : 1.0e6;
 	[branch] if (ts > 0.0 && ts < Far * 1.02 + 40.0)
 	{
