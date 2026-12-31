@@ -46,7 +46,8 @@ for sx in (-1, 1):
     for tag, ang, reach, z0, back, c0, t0 in (("上", 33, 4.75, 1.55, 3.7, 2.1, .17), ("下", -36, 3.75, 1.65, 2.6, 1.7, .14)):
         d = np.array([sx * np.cos(np.radians(ang)), np.sin(np.radians(ang)), 0]); bow = np.array([-sx * np.sin(np.radians(ang)), np.cos(np.radians(ang)), 0]) * np.sign(ang)      # 往前掠、末端往內勾，像爪子
         path = [np.array([sx * .35, .02, 0]) + d * (.35 + reach * u) + bow * kink(u, [0, .30, .26, -.30]) + np.array([0, 0, z0 - back * kink(u, [0, .14, .52, 1])]) for u in s]
-        blade(path, c0 * kink(s, [1, .84, .50, .07]), t0 * kink(s, [1.7, 1.35, .9, .2]), bow, tag + ("左" if sx < 0 else "右"))
+        ch = c0 * kink(s, [1, .84, .50, .07]); path[0], ch[0] = (np.array([sx * .5, -.08, 1.2]), 1.3) if ang > 0 else (np.array([sx * .55, -.04, 1.3]), 1.15)      # 根部埋進機身裡（機身在 x .5 這裡只有 y −.2～.1、z 到 2.5），不然會浮在外面
+        blade(path, ch, t0 * kink(s, [1.7, 1.35, .9, .2]), bow, tag + ("左" if sx < 0 else "右"))
 top = lambda z: P0[(np.abs(P0[:, 2] - z) < .3) & (np.abs(P0[:, 0]) < .3), 1].max()
 for i, (z, h) in enumerate(((-1.55, .42), (-.75, .66), (.1, .95), (1.0, 1.3), (1.95, 1.0))):      # 背脊：一排往後倒的背鰭，中間最高
     k = np.linspace(0, 1, 5); path = [np.array([0, top(z + .35) - .16 + h * u, z + .85 * h * u ** .8]) for u in k]; blade(path, (.72 + .22 * h) * (1 - .86 * k), .085 * (1 - .8 * k), np.array([1., 0, 0]), "背%d" % i)
