@@ -60,6 +60,7 @@ static TAutoConsoleVariable<float> CVarF14CloudSun(TEXT("azr.F14CloudSun"), 1.f,
 static TAutoConsoleVariable<int32> CVarF14RateShow(TEXT("azr.F14RateShow"), 0, TEXT("核對隔點算用：1＝標出哪些點有算（綠）、哪些自己算（紅）；2＝走同一條路但每點都算；3＝只看這裡算的太陽、6＝只看引擎算的太陽，兩張要一樣；4＝太陽被雲擋剩幾成（白＝全部）"));
 static TAutoConsoleVariable<float> CVarF14Sky(TEXT("azr.F14SkyReflect"), .5f, TEXT("機身映天空的比例（預設 .5，導演 12-27 17:15：「你現在天空反射是35%　我要調到50%」）；.35＝網頁版晴天。進雲、夜裡映的是四周實景，座艙罩玻璃另有一組，都不動"));
 static TAutoConsoleVariable<float> CVarF14GreyFill(TEXT("azr.F14GreyFill"), 1.f, TEXT("第二關雷雨，飛在雲海和頭上灰雲之間：機身映到的天空、腳下的光換成四周都是雲的樣子幾成；0＝照雲底下那組【提案】"));
+static TAutoConsoleVariable<float> CVarF14AboveClear(TEXT("azr.F14AboveClear"), .6f, TEXT("第二關雷雨，飛到頭上那片灰雲上面時，機身的光幾成換回晴天那組【提案】"));
 static TAutoConsoleVariable<float> CVarF14GreyGain(TEXT("azr.F14GreyGain"), .68f, TEXT("上面那組再乘幾倍：對著說好的那支（ANZU 登場 1230，機身約 73、80、87）量的，雲端背太陽 .6→41、.76→100【提案】"));
 static TAutoConsoleVariable<float> CVarF14DayTone(TEXT("azr.F14DayTone"), 1.0f, TEXT("白天的機身照網頁版的調色（亮的更亮、暗的更暗）幾成：1＝網頁版、0＝照 Unreal。白天、傍晚都有；太陽 −1～−8 度漸漸交給夜裡那套"));
 static TAutoConsoleVariable<int32> CVarF14Weather(TEXT("azr.F14Weather"), 1, TEXT("多雲、陰雨時機身的光照網頁版那兩組（1，預設）；0＝不管什麼天氣都用晴天那組；2＝同 1，但換天氣不用慢慢轉（雲端拍圖用：只拍一兩秒，不設的話拍到的還是晴天的光，機身會白得離譜）"));
@@ -340,9 +341,10 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 			const bool bCut = WxSky != Dir->CurrentSky() && FMath::Max(WxSky, Dir->CurrentSky()) >= azrw::kOldGreySky; WxSky = Dir->CurrentSky();
 			const double St = WxC < 0 || bCut || CVarF14Weather.GetValueOnGameThread() == 2 ? 1 : FMath::Max(Now - WxT, 0.0) / FMath::Max(Dir->Applied()[azrw::P::WeatherTransitionSec], .1); WxT = Now; if (WxC < 0) WxC = 0; WxC += FMath::Clamp(C1 - WxC, -St, St); WxS += FMath::Clamp(S1 - WxS, -St, St);
 		}
-		const double Storm = FMath::Min(WxC * .45 + WxS, 1.0), ElS = Dir->GetSun().elevationDeg; azrw::plane::DayLight Dl; Dl.fill = azrw::plane::DayFill(ElS); azrw::plane::DayHemi(ElS, Dl.hemiSky, Dl.hemiGround); azrw::plane::DaySky(ElS, Dl.sky); Dl.sun = azrw::plane::DaySun(ElS);
+		// 飛到灰雲上面（10,054 m 以上）：頭上是晴天、腳下是亮的雲，機身的光六成換回晴天那組；全換會白得刺眼【提案】
+		const double Rainy = 1.0 - Dir->AboveGreyLid() * FMath::Clamp(double(CVarF14AboveClear.GetValueOnGameThread()), 0.0, 1.0), Storm = FMath::Min(WxC * .45 + WxS, 1.0) * Rainy, ElS = Dir->GetSun().elevationDeg; azrw::plane::DayLight Dl; Dl.fill = azrw::plane::DayFill(ElS); azrw::plane::DayHemi(ElS, Dl.hemiSky, Dl.hemiGround); azrw::plane::DaySky(ElS, Dl.sky); Dl.sun = azrw::plane::DaySun(ElS);
 		for (azrw::plane::V3& K : Dl.sky) K = K * (FMath::Max(CVarF14Sky.GetValueOnGameThread(), 0.f) / .35);      // DaySky 的表是網頁晴天的 .35 倍；多雲、陰雨的表已經是網頁那時的比例（.70、.54）
-		azrw::plane::MixWeather(ElS, WxC, WxS, Dl);
+		azrw::plane::MixWeather(ElS, WxC * Rainy, WxS * Rainy, Dl);
 		if (const double Gb = Dir->BetweenGreyLid() * FMath::Clamp(double(CVarF14GreyFill.GetValueOnGameThread()), 0.0, 1.0); Gb > 0.0)
 		{
 			// 網頁陰雨那組是照雲底下定的：腳下是黑的海、天頂暗、朝太陽那邊有一塊亮。飛在雲海和灰雲之間，腳下是整片雲海、頭上看不到太陽：上下換成跟地平線差不多亮、太陽的光暈拿掉，背太陽那面才不會全黑、朝太陽的機翼才不會刺白
