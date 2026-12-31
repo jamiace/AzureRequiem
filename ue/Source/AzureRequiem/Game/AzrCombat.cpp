@@ -580,7 +580,7 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 		const bool bNear = TyrantBody && FVector::Dist(TyrantBody->GetLocation(), EyeM) <= COMMON().visualRangeFt * .3048;      // 飛機本身也是這麼遠才畫
 		Plasma->Draw(bNear ? TyrantBody.GetPtrOrNull() : nullptr, Ty && Ty->plasmaOn(), Dt, EyeM, MPerPx);
 	}
-	if (Units.IsValid()) Units->Draw(Back, EyeM);
+	if (Units.IsValid()) Units->Draw(Back, EyeM, MPerPx);
 	{
 		TOptional<FTransform>& Body = HasturBody; Body.Reset(); if (const HasturDirector* M = Sim->m3.get(); M && M->hastur) if (const auto* W = Paths.Find(M->hastur->id)) { const azrw::plane::PlaneState S = (*W)->At((*W)->End() + Back); Body = FTransform(Facing(S), FVector(S.pos.x, S.pos.y, S.pos.z)); }
 		Hastur.Draw(*Sim, Body.GetPtrOrNull(), Back, Dt, !Sim->nukeWaves.empty());
