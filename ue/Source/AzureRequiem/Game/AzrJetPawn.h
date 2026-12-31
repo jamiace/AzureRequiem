@@ -79,7 +79,7 @@ private:
 	void UseTakeoff(const azrw::Takeoff& T);
 	bool ReloadTakeoff();
 	/** 任務的天氣和時刻（網頁版 MISSION_ENV）。傳回值同 ReloadTakeoff */
-	bool MissionSky(); bool MissionIsland(); int32 MissionMap() const; bool DropMap(bool bStarting = false); void OpenMap();
+	bool MissionSky(); bool MissionIsland(); int32 MissionMap() const; bool DropMap(bool bStarting = false); void OpenMap(); bool bMapSwapped = false;
 	double SupplyLeft = -1;      // 補給頁：自動飛行再過幾秒自己回戰場；-1＝等玩家按
 	int32 MenuSong = -1;      // 標題 7、出擊準備 6；-1＝不歸選單管
 	void LiftStart();
