@@ -306,7 +306,10 @@ void AAzrF14::WarmShade()
 void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 {
 	const FVector F(S.fwd.x, S.fwd.y, S.fwd.z), U(S.up.x, S.up.y, S.up.z);
-	SetActorLocationAndRotation(FVector(S.pos.x, S.pos.y, S.pos.z) * 100.0, FRotationMatrix::MakeFromXZ(F, U).ToQuat());
+	// 讀取時單數格停在原地、雙數格照動（再挪 20 公分，停著等的時候也算動），會動和不動兩種著色器都用過一次，起飛那一刻才不會第一次拿出來（12-31 遊戲電腦，同 FAzrCombat::Warm）
+	const bool bStay = FAzrPrewarm::Get().Drawing() && GFrameCounter % 2;
+	const FVector Nudge = FAzrPrewarm::Get().Drawing() && GFrameCounter % 4 < 2 ? U * 20.0 : FVector::ZeroVector;
+	if (!bStay) SetActorLocationAndRotation(FVector(S.pos.x, S.pos.y, S.pos.z) * 100.0 + Nudge, FRotationMatrix::MakeFromXZ(F, U).ToQuat());
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()))
 	{
 		Dir->SetPlaneShade(GetActorLocation(), F, U, FMath::Lerp(9.8, 5.8, S.sweep));      // 翼展 64 → 38 ft，隨後掠
@@ -314,7 +317,7 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 	}
 	for (int32 I = 0; I < Nodes.Num(); I++)
 	{
-		FNode& N = Nodes[I]; if (N.Part.role < 1 || N.Part.role > 7) continue;
+		FNode& N = Nodes[I]; if (bStay || N.Part.role < 1 || N.Part.role > 7) continue;
 		N.Deg = NodeDeg(N, S);
 		Parts[I]->SetRelativeRotation(N.Rest * FQuat(N.Axis, FMath::DegreesToRadians(-N.Deg)));
 	}

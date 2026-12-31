@@ -1,5 +1,6 @@
 // 見 AzrIslandActor.h。未實測（盲寫，ROG 整批編譯）。
 #include "AzrIslandActor.h"
+#include "AzrPrewarm.h"
 #include "AzrWeatherDirector.h"
 #include "AzrCanopyMaps.h"
 #include "Async/ParallelFor.h"
@@ -764,6 +765,33 @@ void AAzrIslandActor::Tick(float DeltaSeconds)
 		for (UMaterialInstanceDynamic* M : CardMids) D->ApplyIsleShadowNow(M);
 	}
 	UpdateLods(false);
+	if (!Lead.IsValid()) WarmCards();
+}
+
+// 樹離鏡頭 9 公里內才畫，讀取時島都在遠處，一片也沒畫到；飛近島時才第一次用到那幾個著色器（12-31 遊戲電腦：第一關 36 秒、第二關 71 秒、核爆 39 秒）。
+// 讀取時把每種樹各擺一片在前方 150 公尺（讀取頁蓋著），兩格動、兩格不動，做法同 AAzrGroundUnits::Warm。真的擺了才登記：先登記、後來換成沒有島的第三關，會永遠等不到、不能起飛
+void AAzrIslandActor::WarmCards()
+{
+	static const TCHAR* const WarmName = TEXT("島上的樹");
+	if (FAzrPrewarm::Get().Done()) { for (UInstancedStaticMeshComponent* C : CardWarm) if (C) C->DestroyComponent(); CardWarm.Reset(); return; }
+	if (!bPainted || CardMids.Num() == 0) return;
+	if (!FAzrPrewarm::Get().Drawing()) return;
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController(); if (!PC || !PC->PlayerCameraManager) return;
+	const FVector Eye = PC->PlayerCameraManager->GetCameraLocation(); FVector Fw = PC->PlayerCameraManager->GetCameraRotation().Vector(), Rt = (FVector::UpVector ^ Fw).GetSafeNormal(); if (Rt.IsZero()) Rt = FVector::RightVector;
+	if (CardWarm.IsEmpty())
+	{
+		UStaticMesh* Mesh = nullptr; for (const UInstancedStaticMeshComponent* C : Cards) if (C) { Mesh = C->GetStaticMesh(); break; }
+		for (UMaterialInstanceDynamic* M : CardMids)
+		{
+			if (!M || !Mesh) continue;
+			UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this); C->SetStaticMesh(Mesh); C->SetMaterial(0, M); C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(RootComponent); C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(false); C->bAffectDistanceFieldLighting = false; C->bAffectDynamicIndirectLighting = false; C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bVisibleInRayTracing = false;
+			C->RegisterComponent(); C->AddInstance(FTransform::Identity); CardWarm.Add(C);
+		}
+	}
+	// 單數格停在原地（同 FAzrCombat::Warm）
+	const double Nudge = GFrameCounter % 4 < 2 ? 50 : 0; if (GFrameCounter % 2 == 0) for (int32 I = 0; I < CardWarm.Num(); I++) CardWarm[I]->SetWorldLocation(Eye + Fw * 15000 + Rt * ((I - 4.5) * 1200 + Nudge));
+	if (!CardWarm.IsEmpty()) { FAzrPrewarm::Get().Add(WarmName); FAzrPrewarm::Get().Mark(WarmName); }
 }
 
 void AAzrIslandActor::UpdateLods(bool bForce)

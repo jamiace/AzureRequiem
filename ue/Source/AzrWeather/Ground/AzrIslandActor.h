@@ -193,6 +193,11 @@ private:
 	TObjectPtr<class UMaterialInstanceDynamic> GroundMid;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<class UMaterialInstanceDynamic>> CardMids;
+
+	/** 讀取時在鏡頭前面擺每種樹各一片，畫過就拿掉 */
+	void WarmCards();
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> CardWarm;
 	class UMaterialInstanceDynamic* WithCanopy(UMaterialInterface* M, bool bTreesOn);
 	void ClearGroves();
 	class UMaterialInstanceDynamic* CardMid(int32 G, UMaterialInterface* M);
