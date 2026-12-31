@@ -47,6 +47,7 @@ static TAutoConsoleVariable<int32> CVarF14NightPart(TEXT("azr.F14NightPart"), 7,
 static TAutoConsoleVariable<int32> CVarF14EnvSave(TEXT("azr.F14EnvSave"), 7, TEXT("飛機四周實景省時間，飛行中可以切：0＝照原本；相加：1＝兩格拍一面（中間混過去）、2＝實景裡不畫影子、4＝關掉引擎的半透明受光立體圖（現在沒有東西讀它；開著時，會受光又不是逐像素打光的半透明材質，例如新做的煙，會變黑）；7＝全部。ROG 12-27 白天 911 m 18.00 → 16.27，照導演 15:08 的合併規則先預設開；並排看到變差就改回"));
 static TAutoConsoleVariable<int32> CVarF14EnvPace(TEXT("azr.F14EnvPace"), 0, TEXT("飛機四周實景看需要才拍，飛行中可以切：0＝每格都拍一面；N（建議 4【提案】）＝四周沒什麼變時 N 格拍一面、中間慢慢混過去，拍的那一格讓雲影圖等背景工作先停；拍到的和上一圈差很多（進雲、出雲、低飛掠過島）就馬上改回密集拍（照 azr.F14EnvSave：有 1 是兩格一面，沒有就每格一面）"));
 static TAutoConsoleVariable<float> CVarF14EnvFast(TEXT("azr.F14EnvFast"), .12f, TEXT("azr.F14EnvPace 用：同一面和上一圈差幾成就算變得快，改回每格拍【提案】"));
+static const TCHAR* const WarmShadeName = TEXT("飛機自己的影子");
 static TAutoConsoleVariable<int32> CVarF14EnvWarm(TEXT("azr.F14EnvWarm"), 60, TEXT("飛機四周實景：開場、瞬間移動、換時間後，六面全拍幾格才改成輪流拍（雲端測試時改小）"));
 static TAutoConsoleVariable<float> CVarF14DayFill(TEXT("azr.F14DayFill"), 1.0f, TEXT("白天的機身補光（網頁 45.28 skinFill，朝鏡頭的面多一點，顏色跟著太陽高低）幾成：1＝網頁版原數值、0＝不給"));
 static TAutoConsoleVariable<float> CVarF14DayEnv(TEXT("azr.F14DayEnv"), 1.0f, TEXT("白天、傍晚機身映到的天空用網頁版那一片（WorldView.ts buildSkyEnvironment）幾成：1＝網頁版、0＝飛機四周的實景。進雲會自己換回實景，夜裡一律用實景"));
@@ -210,6 +211,7 @@ bool AAzrF14::Build()
 	for (int32 I = 0; I < Nodes.Num(); I++) if (Nodes[I].Part.role == 4) Fx.Fins.Add(I);
 	Fx.PointAt = [this](const azrw::plane::PlaneState& S, int32 N, const FVector3f& P) { return PointAt(S, N, P); };
 	if (!Fx.Build(this, EnvRT)) UE_LOG(LogAzrF14, Error, TEXT("缺後燃器、水氣的材質：先跑 build_f14.py"));
+	if (!FAzrPrewarm::Get().Done()) FAzrPrewarm::Get().Add(WarmShadeName);
 	UE_LOG(LogAzrF14, Log, TEXT("F-14 組好：%d 個關節節點、%d 種材質"), Nodes.Num(), Mats.Num());
 	return true;
 }
@@ -271,6 +273,36 @@ void AAzrF14::StepEnv(const FVector& At)
 	CSV_CUSTOM_STAT(AzrPlaneCut, EnvShot, 1, ECsvCustomStatOp::Set);      // 這一格有拍四周實景：平均 .5＝兩格一次、.25＝四格一次
 }
 
+/**
+ * 飛機專用的影子（bCastInsetShadow）投到畫面上時，引擎（ShadowRendering.cpp）會換著色器：影子圖 512 以上、256、128 以下各一份柔邊，鏡頭在影子範圍裡面、外面各一份遮罩。
+ * 讀取時鏡頭不動，只會用到其中一種，換鏡頭、轉彎時就漏編 2 個（12-31 遊戲電腦：第一關 0 秒和 35～45 秒、第二關 71 秒、核爆 5.8 和 39.4 秒；雲端第二關 63 秒抓到名字）。
+ * 所以讀取時放幾個只投影子、不畫的方塊：五個由小到大，每個大一倍，擺在影子碰不到鏡頭的地方；一個包住鏡頭。大小照畫面比例，解析度多少都輪得到。
+ */
+void AAzrF14::WarmShade()
+{
+	const bool bOn = FAzrPrewarm::Get().Drawing(); if (!bOn) { for (UStaticMeshComponent* C : ShadeWarm) if (C) C->DestroyComponent(); ShadeWarm.Reset(); return; }
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController(); const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); if (!PC || !PC->PlayerCameraManager || !Dir) return;
+	constexpr int32 kSizes = 5; constexpr double kFar = 2000, kMost = .64;      // 方塊離鏡頭 20 公尺，最大的半徑是距離的 .64 倍【提案】
+	if (ShadeWarm.IsEmpty())
+	{
+		UStaticMesh* Box = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")); if (!Box) return;
+		for (int32 I = 0; I <= kSizes; I++)
+		{
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this); C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(Root); C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true);
+			C->SetStaticMesh(Box); C->SetMaterial(0, UMaterial::GetDefaultMaterial(MD_Surface)); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(true); C->bCastInsetShadow = true; C->SetRenderInMainPass(false); C->SetRenderInDepthPass(false);
+			C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bAffectDistanceFieldLighting = false; C->bAffectDynamicIndirectLighting = false; C->RegisterComponent(); ShadeWarm.Add(C);
+		}
+	}
+	const FVector Eye = PC->PlayerCameraManager->GetCameraLocation(), Fw = PC->PlayerCameraManager->GetCameraRotation().Vector(); const bool bSun = Dir->GetSun().elevationDeg > 0; FVector Li;
+	azrw::DirectionFromAzEl(bSun ? Dir->GetSun().azimuthDeg : Dir->GetMoon().azimuthDeg, bSun ? Dir->GetSun().elevationDeg : Dir->GetMoon().elevationDeg, Li.X, Li.Y, Li.Z);
+	FVector Side = FVector::CrossProduct(Fw, Li).GetSafeNormal(); if (Side.IsZero()) Side = FVector::RightVector;      // 和陽光垂直的方向移開，影子才不會掃到鏡頭
+	for (int32 I = 0; I <= kSizes; I++)
+	{
+		const double R = I < kSizes ? kFar * kMost / (1 << I) : 200; ShadeWarm[I]->SetWorldLocationAndRotation(I < kSizes ? Eye + Fw * kFar + Side * (R + 200) : Eye + Fw * 20, FQuat::Identity); ShadeWarm[I]->SetWorldScale3D(FVector(R / 86.6));      // 86.6＝引擎方塊（邊長 1 公尺）的外接球半徑
+	}
+	FAzrPrewarm::Get().Mark(WarmShadeName);
+}
+
 void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 {
 	const FVector F(S.fwd.x, S.fwd.y, S.fwd.z), U(S.up.x, S.up.y, S.up.z);
@@ -294,6 +326,7 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 				TArray<FFloat16Color> Px; R->ReadFloat16Pixels(Px, FReadSurfaceDataFlags(RCM_MinMax, ECubeFace(K))); FVector3d A(0, 0, 0); for (const FFloat16Color& C : Px) A += FVector3d(C.R.GetFloat(), C.G.GetFloat(), C.B.GetFloat()) / FMath::Max(Px.Num(), 1);
 				UE_LOG(LogAzrF14, Log, TEXT("四周實景第 %d 面平均 %.3f %.3f %.3f（%d 點）"), K, A.X, A.Y, A.Z, Px.Num());
 			}
+	WarmShade();
 	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()))      // 只照飛機的夜間月光：雲、海、島不吃這道光
 	{
 		azrw::plane::V3 Su, Mo; azrw::DirectionFromAzEl(Dir->GetSun().azimuthDeg, Dir->GetSun().elevationDeg, Su.x, Su.y, Su.z); azrw::DirectionFromAzEl(Dir->GetMoon().azimuthDeg, Dir->GetMoon().elevationDeg, Mo.x, Mo.y, Mo.z);
