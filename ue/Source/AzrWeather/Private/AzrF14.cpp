@@ -60,8 +60,9 @@ static TAutoConsoleVariable<float> CVarF14CloudSun(TEXT("azr.F14CloudSun"), 1.f,
 static TAutoConsoleVariable<int32> CVarF14RateShow(TEXT("azr.F14RateShow"), 0, TEXT("核對隔點算用：1＝標出哪些點有算（綠）、哪些自己算（紅）；2＝走同一條路但每點都算；3＝只看這裡算的太陽、6＝只看引擎算的太陽，兩張要一樣；4＝太陽被雲擋剩幾成（白＝全部）"));
 static TAutoConsoleVariable<float> CVarF14Sky(TEXT("azr.F14SkyReflect"), .5f, TEXT("機身映天空的比例（預設 .5，導演 12-27 17:15：「你現在天空反射是35%　我要調到50%」）；.35＝網頁版晴天。進雲、夜裡映的是四周實景，座艙罩玻璃另有一組，都不動"));
 static TAutoConsoleVariable<float> CVarF14GreyFill(TEXT("azr.F14GreyFill"), 1.f, TEXT("第二關雷雨，飛在雲海和頭上灰雲之間：機身映到的天空、腳下的光換成四周都是雲的樣子幾成；0＝照雲底下那組【提案】"));
+static TAutoConsoleVariable<float> CVarF14GreySun(TEXT("azr.F14GreySun"), .1f, TEXT("第二關雷雨，飛在雲海和頭上灰雲之間：機身上的直射陽光再乘幾成。厚雲底下看不到太陽，留太多朝太陽飛時機背會反光發白【提案】"));
 static TAutoConsoleVariable<float> CVarF14AboveClear(TEXT("azr.F14AboveClear"), .6f, TEXT("第二關雷雨，飛到頭上那片灰雲上面時，機身的光幾成換回晴天那組【提案】"));
-static TAutoConsoleVariable<float> CVarF14GreyGain(TEXT("azr.F14GreyGain"), .68f, TEXT("上面那組再乘幾倍：對著說好的那支（ANZU 登場 1230，機身約 73、80、87）量的，雲端背太陽 .6→41、.76→100【提案】"));
+static TAutoConsoleVariable<float> CVarF14GreyGain(TEXT("azr.F14GreyGain"), .73f, TEXT("上面那組再乘幾倍：對著說好的那支（ANZU 登場 1230，機身約 73、80、87）量的，雲端背太陽 .68→61、.74→86，很陡【提案】"));
 static TAutoConsoleVariable<float> CVarF14DayTone(TEXT("azr.F14DayTone"), 1.0f, TEXT("白天的機身照網頁版的調色（亮的更亮、暗的更暗）幾成：1＝網頁版、0＝照 Unreal。白天、傍晚都有；太陽 −1～−8 度漸漸交給夜裡那套"));
 static TAutoConsoleVariable<int32> CVarF14Weather(TEXT("azr.F14Weather"), 1, TEXT("多雲、陰雨時機身的光照網頁版那兩組（1，預設）；0＝不管什麼天氣都用晴天那組；2＝同 1，但換天氣不用慢慢轉（雲端拍圖用：只拍一兩秒，不設的話拍到的還是晴天的光，機身會白得離譜）"));
 static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）"));
@@ -378,7 +379,7 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 			const azrw::plane::V3 Hsv = Dl.hemiSky, Hgv = Dl.hemiGround; const float Hk = L.amb * CVarF14DayFill.GetValueOnGameThread(); const FLinearColor Hs(Hsv.x * Hk, Hsv.y * Hk, Hsv.z * Hk, 0.f), Hg(Hgv.x * Hk, Hgv.y * Hk, Hgv.z * Hk, 0.f);
 			// 太陽照到機身：網頁 ÷ 引擎，每色各算；太陽 0 度以下引擎的太陽快沒了，漸漸不換
 			const azrw::plane::V3 Sw = Dl.sun; const FVector3f Se = AzrPlaneSun(); const float Kd = Se.X > .01f ? CVarF14DaySun.GetValueOnGameThread() * FMath::SmoothStep(-1.f, 1.f, static_cast<float>(Dir->GetSun().elevationDeg)) : 0.f;
-			const auto Kc = [Kd, Dir](double W, float E) { return FMath::Lerp(1.f, FMath::Clamp(float(W) / FMath::Max(E, 1e-3f), 0.f, 3.f), Kd) * Dir->PlaneSunUnderGreyLid(); }; const FLinearColor SunK(Kc(Sw.x, Se.X), Kc(Sw.y, Se.Y), Kc(Sw.z, Se.Z), 1.f);
+			const auto Kc = [Kd, Dir](double W, float E) { return FMath::Lerp(1.f, FMath::Clamp(float(W) / FMath::Max(E, 1e-3f), 0.f, 3.f), Kd) * Dir->PlaneSunUnderGreyLid() * FMath::Lerp(1.f, FMath::Clamp(CVarF14GreySun.GetValueOnGameThread(), 0.f, 1.f), Dir->BetweenGreyLid()); }; const FLinearColor SunK(Kc(Sw.x, Se.X), Kc(Sw.y, Se.Y), Kc(Sw.z, Se.Z), 1.f);
 			const azrw::plane::V3 (&Sk)[4] = Dl.sky; const float Wk = (1 - Dusk) * CVarF14DayEnv.GetValueOnGameThread() * FMath::SmoothStep(-6.f, -1.f, static_cast<float>(Dir->GetSun().elevationDeg)); static const FName SkN[4] = {TEXT("SkyTop"), TEXT("SkyHor"), TEXT("SkyBot"), TEXT("SkySun")};
 			const double Rs = L.amb;
 			const FVector2f Kp = PlaneContrast(Dir->GetSun().elevationDeg, Storm); Pt.SunInv = FVector3f(1.f / FMath::Max(C.A * SunK.R, .02f), 1.f / FMath::Max(C.A * SunK.G, .02f), 1.f / FMath::Max(C.A * SunK.B, .02f)); Pt.bQuarter = CVarF14Rate.GetValueOnGameThread() > 0 && EnvRT && AzrPlaneQuarterReady(); const FLinearColor Look(Kp.X, Kp.Y, .95f, Pt.bQuarter ? 1.f : 0.f);
