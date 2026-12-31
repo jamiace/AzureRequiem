@@ -157,6 +157,6 @@ private:
 	bool bPaused = false, bReady = false;
 	azrload::Bar Load; double LoadStart = 0, LoadLast = 0, LoadWorst = 0; bool bLoadStuck = false;      // 讀取的進度
 	double BoomClock = 0;
-	azrw::Takeoff TakeoffDone; TArray<FString> TakeoffNotes; bool bFileStart = false, bLaunchNext = false, bMenuSky = false;      // 上次用的內容、還沒給玩家看的話；bFileStart＝起點是檔案給的；bLaunchNext＝讀取畫面走完直接起飛；bMenuSky＝在選單調過時間、天氣，檔案再改過才照檔案
+	azrw::Takeoff TakeoffDone; TArray<FString> TakeoffNotes; bool bFileStart = false, bLaunchNext = false, bMenuSky = false, bFlyNext = false;      // 上次用的內容、還沒給玩家看的話；bFileStart＝起點是檔案給的；bLaunchNext＝讀取畫面走完直接起飛；bMenuSky＝在選單調過時間、天氣，檔案再改過才照檔案
 	FIntPoint LastView = FIntPoint(0, 0);
 };

@@ -114,6 +114,7 @@ static TAutoConsoleVariable<float> CVarKitIn(TEXT("azr.CloudKit.In"), .003f, TEX
 static TAutoConsoleVariable<float> CVarKitOut(TEXT("azr.CloudKit.Out"), .008f, TEXT("雲外一步＝離鏡頭距離的幾倍【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarKitLight(TEXT("azr.CloudKit.Light"), .05f, TEXT("擋掉多少光才往太陽算一次遮光【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarKitMin(TEXT("azr.CloudKit.Min"), 4.f, TEXT("最短一步幾公尺。8 的時候 2.5 公里內的薄雲是一片細沙（12-31 查證）【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarKitSkip(TEXT("azr.CloudKit.Skip"), 1, TEXT("1＝沒有雲的地方不讀圖、一次跨過去（讀圖少三到六成，畫面一樣）；0＝每一步都讀，拿來比毫秒"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarKitFine(TEXT("azr.CloudKit.Fine"), 1, TEXT("1＝近雲取樣加密（最短一步 4 公尺、近處打光密一倍、差 .08 就真的算）；0＝退回 12-31 加密之前的 24e4e315（8 公尺、.2），拿來比毫秒"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarKitThr(TEXT("azr.CloudKit.Sparse"), .08f, TEXT("隔著點算，跟隔壁差超過幾成的點（雲的金邊）真的算；.2 的時候剛穿出雲頂那條雲脊是一粒粒粉紅小點（12-31 查證）；1＝一律用補的，金邊會有斷斷續續的點【提案】"), ECVF_RenderThreadSafe);
 bool AzrCloudPassWanted() { return CVarPass.GetValueOnGameThread() > 0; }
@@ -413,6 +414,7 @@ class FAzrCloudKitCS : public FGlobalShader
 		SHADER_PARAMETER(FVector4f, KitPhase)
 		SHADER_PARAMETER(FVector4f, KitMs)
 		SHADER_PARAMETER(FVector4f, KitStep)
+		SHADER_PARAMETER(float, KitSkip)
 		SHADER_PARAMETER(float, KitFine)
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { const FPermutationDomain D(P.PermutationId); return Supported(P) && !(D.Get<FAzrCloudCS::FLamps>() && D.Get<FAzrCloudDisturbDim>() > 0); }
@@ -1722,7 +1724,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	{
 		FAzrCloudKitCS::FParameters* const K = GB.AllocParameters<FAzrCloudKitCS::FParameters>(); K->M = *Fill(OutC, OutD, Y0, Y1, Sparse, List, Args);
 		for (int32 I = 0; I < 20; I++) K->KitK[I] = G.In.DuskK[I];
-		K->KitPhase = G.In.DuskPhase; K->KitMs = G.In.DuskMs; K->KitStep = FVector4f(CVarKitIn.GetValueOnRenderThread(), CVarKitOut.GetValueOnRenderThread(), CVarKitLight.GetValueOnRenderThread(), CVarKitFine.GetValueOnRenderThread() ? CVarKitMin.GetValueOnRenderThread() : FMath::Max(CVarKitMin.GetValueOnRenderThread(), 8.f)); K->KitFine = CVarKitFine.GetValueOnRenderThread() ? 1.f : 0.f;
+		K->KitPhase = G.In.DuskPhase; K->KitMs = G.In.DuskMs; K->KitStep = FVector4f(CVarKitIn.GetValueOnRenderThread(), CVarKitOut.GetValueOnRenderThread(), CVarKitLight.GetValueOnRenderThread(), CVarKitFine.GetValueOnRenderThread() ? CVarKitMin.GetValueOnRenderThread() : FMath::Max(CVarKitMin.GetValueOnRenderThread(), 8.f)); K->KitSkip = CVarKitSkip.GetValueOnRenderThread() ? 1.f : 0.f; K->KitFine = CVarKitFine.GetValueOnRenderThread() ? 1.f : 0.f;
 		if (bCap) { K->KitStep.X *= 2.f; K->KitStep.Y *= 2.f; K->KitStep.Z *= 2.f; }
 		FAzrCloudKitCS::FPermutationDomain KitPerm; KitPerm.Set<FAzrCloudDisturbDim>(Perm.Get<FAzrCloudDisturbDim>()); KitPerm.Set<FAzrCloudCS::FLamps>(Perm.Get<FAzrCloudCS::FLamps>());
 		const TShaderMapRef<FAzrCloudKitCS> KitCS(Map, KitPerm); ClearUnusedGraphResources(KitCS, K, {Args});

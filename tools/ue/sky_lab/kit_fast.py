@@ -1,5 +1,5 @@
 """認可的日落雲（AzrSkyKit18.ush）：在處理器上直接跑原文，比「引擎那樣密密走」和「快速走法」（AzrCloudKit.usf 的同一套）各讀幾次圖、畫面差多少。
-用法：python3 kit_fast.py 160x90 .003,.008,.1,20 [更多組…]（雲裡一步、雲外一步＝距離的幾倍、擋掉多少才打光、最短一步 m）。要 slangpy。"""
+用法：python3 kit_fast.py 160x90 .003,.008,.1,20 [更多組…]（雲裡一步、雲外一步＝距離的幾倍、擋掉多少才打光、最短一步 m）。KIT_SKIP=0＝空地照讀（azr.CloudKit.Skip 0），拿來比。要 slangpy。"""
 import sys,os,re,json,time,tempfile,numpy as np; from PIL import Image
 HERE=os.path.dirname(os.path.abspath(__file__)); UE=HERE+'/../../../ue/Shaders'; H=os.environ.get('KIT_CACHE','/tmp/kit_fast')      # 圖的暫存；第一次要 make_sky_kit.py（/tmp/kit）和 make_real_cloud_textures.py（/tmp/realtex）的輸出
 def tex():
@@ -29,7 +29,7 @@ def work(a):
 def init(w): global W; W=w
 def prep(ush):
     d=tempfile.mkdtemp(); fix=lambda s:s.replace('/Project/AzrWeather/','').replace('Texture2D ','FT2 ').replace('Texture3D ','FT3 ')
-    u=open(ush,encoding='utf-8').read(); open(d+'/K.ush','w').write(fix(u)); open(d+'/AzrCloud.ush','w').write(open(UE+'/AzrCloud.ush',encoding='utf-8').read().replace('/Project/AzrWeather/','').replace('Texture2D ','FT2 ').replace('Texture3D ','FT3 '))
+    u=open(ush,encoding='utf-8').read(); open(d+'/K.ush','w').write(fix(u).replace('#pragma once','#pragma once\n#define AZRKIT_TIGHT %d'%int(os.environ.get('KIT_SKIP','1')))); open(d+'/AzrCloud.ush','w').write(open(UE+'/AzrCloud.ush',encoding='utf-8').read().replace('/Project/AzrWeather/','').replace('Texture2D ','FT2 ').replace('Texture3D ','FT3 '))
     open(d+'/F.ush','w').write(open(HERE+'/kit_fast.ush').read()); nm=[n.strip() for l in re.search(r'struct AzrKit\s*\{(.*?)\};',re.sub(r'//.*','',u),re.S)[1].split(';') for n in l.replace('float','').split(',') if n.strip()]
     open(d+'/fk.slang','w').write(open(HERE+'/kit_fast.slang').read().replace('//KITSET',''.join(f'K.{n} = E[{60+i}];' for i,n in enumerate(nm)))); return d,nm
 def go(po,nm,shot,cfg,w,h,frame=0,el=2.8,az=268.6,sg=(2567,734,85),sk=None):

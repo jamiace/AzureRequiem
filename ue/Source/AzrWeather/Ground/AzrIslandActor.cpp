@@ -44,14 +44,14 @@ namespace
 	TAutoConsoleVariable<int32> CVarTreeShadow(TEXT("azr.IsleTreeShadow"), 1, TEXT("樹投影子：1 投、0 不投"));
 	TAutoConsoleVariable<int32> CVarRock(TEXT("azr.IsleRock"), 1, TEXT("立體島（岩壁和地面）：1 畫、0 不畫"));
 	TAutoConsoleVariable<int32> CVarRockShadow(TEXT("azr.IsleRockShadow"), 1, TEXT("立體島投影子：1 投、0 不投"));
-	TAutoConsoleVariable<int32> CVarGround(TEXT("azr.IsleGround"), 4, TEXT("地面材質：0 原本的（同一個地表函式算五次）、1 五個輸出一次算完（ROG 五個機位的畫面差不超過同設定重拍，地面省 1.9～4 毫秒）、2 沒有近景細節（只量時間）、3 最簡單的材質（只量時間）、4 和 1 同一條式子但少讀一半的圖（預設；要先跑 make_island_slope.py 和 build_island_real.py；ROG 三個機位整格再省 .55～1.06 毫秒，雲端並排看不出差別，兩位專家還沒判）"));
+	TAutoConsoleVariable<int32> CVarGround(TEXT("azr.IsleGround"), 4, TEXT("地面材質：0 原本的（同一個地表函式算五次）、1 五個輸出一次算完（ROG 五個機位的畫面差不超過同設定重拍，地面省 1.9～4 毫秒）、2 沒有近景細節（只量時間，只有編輯器有）、4 和 1 同一條式子但少讀一半的圖（預設；要先跑 make_island_slope.py 和 build_island_real.py；ROG 三個機位整格再省 .55～1.06 毫秒，雲端並排看不出差別，兩位專家還沒判）"));
 	TAutoConsoleVariable<int32> CVarTreeMesh(TEXT("azr.IsleTreeMesh"), 0, TEXT("樹的網格：0 現在的（遠處保面積）、1 遠處換成 Unreal 內建的體素替身"));
 	TAutoConsoleVariable<int32> CVarTreeTiles(TEXT("azr.IsleTreeTiles"), 8, TEXT("樹分成幾乘幾塊：8 分 64 塊（看不見的塊整塊不畫）、1 整座島一份（以前的）"));
 	TAutoConsoleVariable<int32> CVarTreePaint(TEXT("azr.IsleTreePaint"), 1, TEXT("島上的樹怎麼畫：1 樹冠畫在地面上、4.8 km 內加樹的圖片（導演 12-27：不要真的用多邊形的樹）、0 多邊形的樹（以前的，只拿來對照）、2 沒有 Nanite 的機器也用貼圖（雲端拍圖用）"));
 	TAutoConsoleVariable<int32> CVarTreeCards(TEXT("azr.IsleTreeCards"), 1, TEXT("貼圖的樹：近處的樹圖片 1 畫、0 不畫（只給量時間用，畫面會不對：地面那邊仍然讓位給圖片）"));
 	TAutoConsoleVariable<int32> CVarIsles(TEXT("azr.Isles"), 1, TEXT("一關的島放幾座：1 全部（沒有 Nanite 的機器，例如手機，只放主島）、0 只放主島、2 沒有 Nanite 也放全部（雲端拍圖用）。建島時才讀"));
 	TAutoConsoleVariable<int32> CVarIslandMap(TEXT("azr.IslandMap"), 0, TEXT("第幾關的島：0＝照演員的設定、1、2。進場時讀一次（遊戲中換關呼叫 UseMap）"));
-	const TCHAR* DefaultTerrainMaterial = TEXT("/Game/AzrWeather/Materials/M_AzrIslandTerrain.M_AzrIslandTerrain");
+	const TCHAR* DefaultTerrainMaterial = TEXT("/Game/AzrWeather/Materials/M_AzrIslandReal_TreeFast.M_AzrIslandReal_TreeFast");      // 島剛建好、還沒套外觀時掛的：就是玩的時候那份。舊的 M_AzrIslandTerrain 不進安裝檔（導演 01-01 01:00「舊的檔案如果是不行的就不要包進去」）
 
 	// 林地分布：和 ue/Shaders/AzrIslandReal.ush 的 AzrIsland_Forest 同一條式子（改一邊要改另一邊）
 	float Hash01(int32 X, int32 Y)
@@ -258,7 +258,7 @@ bool AAzrIslandActor::RebuildIsland()
 	if (!Mat) Mat = LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial);
 	if (!Mat)
 	{
-		UE_LOG(LogAzrIsland, Warning, TEXT("找不到地形材質 %s（先跑 ue/Scripts/build_ground_content.py）；改用引擎預設材質，頂點色不會顯示"), DefaultTerrainMaterial);
+		UE_LOG(LogAzrIsland, Warning, TEXT("找不到地形材質 %s（先跑 ue/Scripts/build_island_real.py）；改用引擎預設材質"), DefaultTerrainMaterial);
 		Mat = UMaterial::GetDefaultMaterial(MD_Surface);
 	}
 
@@ -578,7 +578,6 @@ void AAzrIslandActor::UpdateLook()
 		if (UMaterialInterface* T = LoadObject<UMaterialInterface>(nullptr, Path)) Real = T;
 		else UE_LOG(LogAzrIsland, Error, TEXT("找不到 %s：地面還是現在的材質，這一項的數字不算（1、4 要先跑 build_island_real.py，4 還要 make_island_slope.py 的兩張圖，2 要加 AZR_ISLE_TESTS=1）"), Path);
 	}
-	else if (Real && Ground == 3) if (UMaterialInterface* T = LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial)) Real = T;
 	UMaterialInterface* Mat = Real ? Real : TerrainMaterial ? TerrainMaterial.Get() : LoadObject<UMaterialInterface>(nullptr, DefaultTerrainMaterial);
 	GroundMid = Real ? WithCanopy(Real, bPainted && bTrees) : nullptr;
 	if (GroundMid) Mat = GroundMid;
