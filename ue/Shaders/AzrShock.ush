@@ -72,20 +72,21 @@ float4 AzrShock_Pillar(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 	const float ee = Sea > 0.0 ? 0.0 : saturate((al / Len - 0.6) / 0.4), ends = smoothstep(-0.6 * R, 1.5 * R, al) * (1.0 - ee) * (1.0 - ee) * exp(-2.0 * ee), muz = exp(-max(al, 0.0) / (6.0 * R0)), wane = 1.0 - K;
 	// 收尾：從最遠的那頭往 ANZU 一路縮回去，尾巴越來越細。不可以照亂數一段一段斷，會留下一小截孤零零浮在海面前（12-31 查證退過兩次）
 	const float tail = lerp(1.25, -0.1, wane) + 0.05 * (AzrSk_N(float3(Age * 1.3, 3.1, 0.0)) - 0.5), alive = wane <= 0.0 ? 1.0 : 1.0 - smoothstep(tail - 0.22, tail, al / Len);
-	const float kick = 1.35 + 2.2 * exp(-Age * 4.0), thick = min(sl, 6.0), shut = 1.0 - exp(-(t1 - t0) / (0.6 * R));      // shut：被前面的東西切掉的，照剩下的長度淡掉
+	const float kick = 1.35 + 2.2 * exp(-Age * 4.0), thick = min(sl, 6.0), shut = (1.0 - exp(-(t1 - t0) / (0.6 * R))) * smoothstep(25.0, 140.0, Far);      // shut：被前面的東西切掉的，照剩下的長度淡掉。25 公尺內的是自己的飛機，不准蓋：鏡頭在光暈裡時，機翼前面那 20 公尺也會算進亮度，右機翼像斷掉（12-31 查證退過）
+	const float cl = 1.0 - smoothstep(6.0, 14.0, away / R);      // 從旁邊擦過（1.3 公里內）的樣子：順著看時厚度會把整根沖成全白，抬頭顯示壓暗後就是一塊灰板；厚度收住，中間白、外面藍。再遠的照舊【提案】
 	// 邊緣順著光束的長纖維：每一條比光束寬還長十幾倍，流得很快，近看有材質、遠看就是一根實心光柱，不會變成一節一節
 	const float seen = 1.0 - smoothstep(0.03, 0.15, tm * Px / R); float fib = 0.5;
 	[branch] if (seen > 0.01) { const float2 u = float2(dot(side, Y), dot(side, Z)) / R; const float s = al / R; fib = lerp(0.5, 0.6 * AzrSk_N(float3(u * 4.0, s * 0.05 - Age * 5.0)) + 0.4 * AzrSk_N(float3(u * 9.0 + 7.0, s * 0.09 - Age * 9.0)), seen); }
 	const float fat = lerp(0.95, 1.12, smoothstep(0.0, 9000.0, al)) + 0.5 * ee;      // 遠端散開。中段加粗太多會跟遠近剛好抵掉，從後方看整根一樣粗（12-31 雲端看過）
-	const float q = near / (R * fat * (0.15 + 0.85 * alive)) * (1.0 + 0.22 * (fib - 0.5)), q2 = q * q;
+	const float q = near / (R * fat * (0.15 + 0.85 * alive)) * (1.0 + (0.22 + 0.4 * cl * (1.0 - smoothstep(0.006, 0.03, tm * Px / R))) * (fib - 0.5)), q2 = q * q, full = lerp(thick, min(thick, 1.8), cl);
 	// 白的那一圈正好是判定半徑（91 m）：1.14 倍粗 × .88，被光柱的白色掃到就是中彈；外面藍色的到 1.45 倍
-	const float core = exp(-q2 / 0.42) * thick, mid = exp(-q2 * q2 / 2.6) * thick, halo = exp(-q * 0.95) * (1.0 - smoothstep(2.4, 3.8, q));      // 藍色的光柱到 1.15 個半徑都是滿的，中間往芯越來越白。整根一樣白的話，抬頭顯示把畫面壓暗兩成以後看起來是一條灰白管子（12-31 雲端看過）
+	const float core = exp(-q2 / (0.42 - 0.10 * cl)) * full, mid = exp(-q2 * q2 / 2.6) * full, halo = exp(-q * 0.95) * (1.0 - smoothstep(2.4, 3.8, q));      // 藍色的光柱到 1.15 個半徑都是滿的，中間往芯越來越白。整根一樣白的話，抬頭顯示把畫面壓暗兩成以後看起來是一條灰白管子（12-31 雲端看過）
 	const float within = (1.0 - smoothstep(0.5, 1.6, length(op) / R)) * smoothstep(-R, R, oa);      // 鏡頭自己在光束裡面：淡到還看得見前面，不然被打中的 3 秒整個畫面全白【提案】
 	// 光暈包住鏡頭時，只有往光束那邊看才濃；背著光束看的方向只剩一點點，不然整個畫面蒙一層藍白
 	const float veil = lerp(1.0, lerp(0.10, 1.0, smoothstep(0.0, 1.5, -b / max(away, 1.0))), 1.0 - smoothstep(3.0, 6.0, away / R));
 	const float on = ends * alive * shut * veil * (1.0 - 0.85 * within), hot = core * kick * lerp(1.0, 0.25, smoothstep(0.0, 0.2, wane));
 	// 從鏡頭旁邊擦過時，光柱佔掉半個畫面，全白就是一面灰白的牆，看不出是光束、看不出往哪流：貼得近才讓白芯裡透出順著光束的藍絲。離得遠的照舊【提案】
-	const float by = (1.0 - smoothstep(2.5, 5.0, away / R)) * seen, vein = lerp(1.0, lerp(0.035, 1.0, smoothstep(0.42, 0.60, fib)), by);
+	const float by = cl * seen, vein = lerp(1.0, lerp(0.03, 1.0, smoothstep(0.44, 0.66, fib)), by);
 	float3 c = AZRSK_CORE * (4.5 * (1.0 - exp(-2.0 * hot)) * vein) + AZRSK_BLUE * (2.6 * (1.0 - exp(-mid * (0.8 + 1.1 * fib) * (0.4 + 0.6 * K))) + (0.75 + 1.6 * exp(-Age * 4.0)) * halo * K * kick * (1.0 + 1.6 * muz));      // muz：靠近砲口的光暈一直比較大
 	return float4(c * on, saturate((1.0 - exp(-2.2 * core - 1.3 * mid)) * 0.88 * on));      // 光柱自己擋得住後面的雲和天：在白雲前面藍色的邊才看得出來
 }
