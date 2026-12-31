@@ -30,7 +30,7 @@ public:
 	/** 換關前叫：放開上一關的岸邊圖、島倒影表，不然它們會留在顯示卡裡。新地圖好了會自己重接 */
 	void DropIsle();
 
-	/** 海面材質（空白 = /Game/AzrWeather/Materials/M_AzrOcean） */
+	/** 海面材質（舊海面，只給編輯器比對用；空白 = 用新海面） */
 	UPROPERTY(EditAnywhere, Category = "Azr|海", meta = (DisplayName = "材質"))
 	TObjectPtr<UMaterialInterface> OceanMaterial;
 
