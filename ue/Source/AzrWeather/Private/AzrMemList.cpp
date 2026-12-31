@@ -44,7 +44,7 @@ void WriteMemList()
 	for (int32 K = 0; K < 3; K++)
 	{
 		Rows[K].Sort([](const FRow& A, const FRow& B) { return A.Mb > B.Mb; }); S += FString::Printf(TEXT("\n%s：%d 個，共 %.0f MB\n"), Title[K], Rows[K].Num(), Sum[K]);
-		for (int32 I = 0; I < Rows[K].Num() && I < 80; I++) S += FString::Printf(TEXT("%8.1f  %s\n"), Rows[K][I].Mb, *Rows[K][I].Name);
+		for (int32 I = 0; I < Rows[K].Num() && I < 600; I++) S += FString::Printf(TEXT("%8.1f  %s\n"), Rows[K][I].Mb, *Rows[K][I].Name);
 	}
 	FFileHelper::SaveStringToFile(S, *(FPaths::ProjectSavedDir() / TEXT("記憶體清單.txt")), FFileHelper::EEncodingOptions::ForceUTF8); UE_LOG(LogTemp, Display, TEXT("[AzrMemList]\n%s"), *S);
 }

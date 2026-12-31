@@ -3,6 +3,7 @@
  *   資料：d03Tunnels.ts（tools/build_d03_tunnels.py 產生）。每一管是一條中心線 [x, z, 路面高]，寬 w、淨高 h。
  */
 import { D03_TUNNELS } from './d03Tunnels';
+import { UE_PORTALS, archAt } from './guanyinPortals';
 
 export interface TunnelHit {
   /** 路面高、頂高 */
@@ -39,7 +40,7 @@ function markOpen(h: TunnelHit) { const [o0, o1] = tunnelOpenLen(h.bore); h.open
 /** 45.45：拱頂兩側比中間低多少（公尺）＝淨高的 1/6（原本 12 m 高 → 2 m；放大到 30 m 高 → 5 m；45.89 降到 22.5 m 高 → 3.75 m）【提案】 */
 export function tunnelArch(h: number): number { return h / 6; }
 /** 隧道斷面頂部的高度（離中心 lat 處；拱頂兩側比中間低 tunnelArch） */
-export function tunnelCeil(h: TunnelHit, lat = h.lat): number { const q = Math.min(1, Math.abs(lat) / h.hw); return h.ceil - tunnelArch(h.ceil - h.deck) * q * q; }
+export function tunnelCeil(h: TunnelHit, lat = h.lat): number { if (UE_PORTALS.on && h.bore < 2) return h.deck + archAt(Math.min(h.hw, Math.abs(lat))); const q = Math.min(1, Math.abs(lat) / h.hw); return h.ceil - tunnelArch(h.ceil - h.deck) * q * q; }
 
 const CELL = 64;
 let IDX: { cells: Map<number, number[]>; seg: Float32Array; cum: Float32Array[] } | null = null;

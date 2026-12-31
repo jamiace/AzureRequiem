@@ -12,6 +12,7 @@ import { D03_TUNNELS, D03_TUNNEL_GY } from '../world/d03Tunnels';
 import { D03_PORTALS } from '../world/d03Portals';
 import { MeshCollider, structAdd } from '../world/meshCollider';
 import { tunnelArch, tunnelOpenLen } from '../world/tunnel';
+import { UE_PORTALS, archAt } from '../world/guanyinPortals';
 import { d03GroundY } from './d03Ground';
 import { structHug } from './roadJoin';
 import { TREE_PIX } from './TreeField';
@@ -806,11 +807,11 @@ export class Viaducts {
     flush();
   }
   /** 45.28：(x, z) 是否在「另一條比較優先的線」的橋面上（高度差 1.2 m 內）。優先 = 比較寬，一樣寬時編號小的 */
-  private covered(x: number, z: number, y: number, li: number, w: number, m = 0.35): boolean {
+  private covered(x: number, z: number, y: number, li: number, w: number, m = 0.35, any = false): boolean {
     const l = this.cells.get(Math.floor(x / 64) * 65536 + Math.floor(z / 64));
     if (l) for (const si of l) {
       const s = this.segs[si];
-      if (s.li === undefined || s.li === li || s.w < w || (s.w === w && s.li > li)) continue;
+      if (s.li === undefined || s.li === li || any ? s.li === undefined || s.li === li : s.w < w || (s.w === w && s.li > li)) continue;
       // 46.03：落地的段也畫了（貼地路面），一樣算
       const dx = s.bx - s.ax, dz = s.bz - s.az, L2 = dx * dx + dz * dz || 1;
       const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / L2));
@@ -818,7 +819,13 @@ export class Viaducts {
     }
     return false;
   }
-  private *line(l: { pts: Float32Array; kind: number; w: number; main: number; wall?: number; reach?: number }, li: number, geo: () => Geo, step: () => void): BuildJob {
+  /** 有幾條比較優先的線蓋在這一點附近（Unreal 版重疊的橋面一層層往下墊） */
+  private rank(x: number, z: number, y: number, li: number, w: number): number {
+    const l = this.cells.get(Math.floor(x / 64) * 65536 + Math.floor(z / 64)), on = new Set<number>();
+    if (l) for (const si of l) { const s = this.segs[si]; if (s.li === undefined || s.li === li || s.w < w || (s.w === w && s.li > li)) continue; const dx = s.bx - s.ax, dz = s.bz - s.az, t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(x - s.ax - dx * t, z - s.az - dz * t) < (s.w + w) / 2 && Math.abs(s.ya + (s.yb - s.ya) * t - y) < 1.2) on.add(s.li); }
+    return Math.max(1, on.size);
+  }
+  private *line(l: { pts: Float32Array; kind: number; w: number; main: number; wall?: number; reach?: number; walls?: Uint8Array; a0?: number; land?: number[] }, li: number, geo: () => Geo, step: () => void): BuildJob {
     const n = l.pts.length / 4, P = l.pts, TH = 2.2, rail = l.kind === 1, UP = [0, 1, 0], DN = [0, -1, 0];
     const S = d03Struct();
     // 每個點的左右方向（相鄰兩段的平均）
@@ -853,10 +860,13 @@ export class Viaducts {
         }
       }
     }
-    let along = 0, lastPier = -PIER * 0.5;
+    // land（Unreal 版的台64 匝道）：[頭, 尾] 落到平面路的那一頭，前 16 m 不做護欄（路面在街道下面，護欄會站在路中間），再 24 m 慢慢長高
+    const nose = new Float64Array(n).fill(1);
+    if (l.land) for (const e of [0, 1]) if (l.land[e]) for (let i = 0, c = 0; i < n; i++) { const k = e ? n - 1 - i : i, q = e ? k + 1 : k - 1; if (i) c += Math.hypot(P[k * 4] - P[q * 4], P[k * 4 + 1] - P[q * 4 + 1]); nose[k] = Math.min(nose[k], Math.max(0, Math.min(1, (c - 16) / 24))); }
+    let along = l.a0 || 0, lastPier = along - PIER * 0.5;      // a0：標線、燈光從哪裡數起（Unreal 版的台64 要和洞口那段對得起來）
     for (let k = 0; k < n - 1; k++) {
       if (k && (k & 3) === 0) { step(); yield; }
-      const G = geo();
+      const G = geo(), wall = l.walls ? l.walls[k] : l.wall;      // walls：一條線裡哪幾段是擋土牆
       const x0 = P[k * 4], z0 = P[k * 4 + 1], y0 = P[k * 4 + 2], x1 = P[k * 4 + 4], z1 = P[k * 4 + 5], y1 = P[k * 4 + 6];
       const g0 = P[k * 4 + 3], g1 = P[k * 4 + 7];
       const s0 = side[k], s1 = side[k + 1], L = Math.hypot(x1 - x0, z1 - z0);
@@ -878,18 +888,24 @@ export class Viaducts {
       // 45.28：被另一條（較寬的）線的橋面整個蓋住的段不畫橋面與護欄（匝道分岔處不重疊）；部分重疊的抬高 0.15 m（不會閃）
       const cv = (s: number[], x: number, z: number, y: number, o: number) => this.covered(x + s[0] * o, z + s[1] * o, y, li, l.w);
       const cL = cv(s0, x0, z0, y0, -hw) && cv(s1, x1, z1, y1, -hwB), cR = cv(s0, x0, z0, y0, hw) && cv(s1, x1, z1, y1, hwB);
+      const cM = cv(s0, x0, z0, y0, 0) && cv(s1, x1, z1, y1, 0), cA = !UE_PORTALS.on && cL && cR && cM;      // 夾在兩條並行的線中間時，左右邊各被一條蓋住、中間沒有：橋面還是要畫
       const cC = cv(s0, x0, z0, y0, 0) || cv(s1, x1, z1, y1, 0) || cL || cR;
-      const lift = cC && !(cL && cR) ? 0.15 : 0;
+      const lift = cC && !cA ? (UE_PORTALS.on ? -0.05 * this.rank(x0, z0, y0, li, l.w) : 0.15) : 0;      // Unreal 版：不跳過，一層層低 5 公分墊在下面，不會有洞
+      // 高低要照「點」算，前後兩段共用的點才會一樣高；照「段」算會在接縫露出一排黑縫
+      const lp = (s: number[], x: number, z: number, y: number, h: number) => cv(s, x, z, y, 0) || cv(s, x, z, y, -h) || cv(s, x, z, y, h) ? -0.05 * this.rank(x, z, y, li, l.w) : 0;
+      const liftA = UE_PORTALS.on ? lp(s0, x0, z0, y0, hw) : lift, liftB = UE_PORTALS.on ? lp(s1, x1, z1, y1, hwB) : lift;
       const L0 = (s: number[], x: number, z: number, y: number, o: number) => [x + s[0] * o, y, z + s[1] * o];
       const a0 = along, a1 = along + L;
       const top = rail ? P_RAIL_TOP : P_ROAD + Math.min(0.45, l.w / 100);
       const SP = [s0[0], 0, s0[1]], SN = [-s0[0], 0, -s0[1]];
-      const ya = Math.max(y0, g0 + 0.1) + lift, yb = Math.max(y1, g1 + 0.1) + lift;      // 46.03：橋面低於地形（被地形吃掉）的地方抬到地面上
+      const ya = Math.max(y0, g0 + 0.1) + liftA, yb = Math.max(y1, g1 + 0.1) + liftB;      // 46.03：橋面低於地形（被地形吃掉）的地方抬到地面上
       // 橋面（u = 離中心的距離，v = 沿路距離）
-      if (!(cL && cR)) G.face(L0(s0, x0, z0, ya, -hw), L0(s1, x1, z1, yb, -hwB), L0(s1, x1, z1, yb, hwB), L0(s0, x0, z0, ya, hw), [-hw, a0], [-hwB, a1], [hwB, a1], [hw, a0], top, UP);
+      //   Unreal 版的台64 匝道斜著收進主線時，兩條路面都有坡度，匝道的角會高過主線：蓋在主線上的角逐個壓到主線路面下 8 公分
+      const under = (s: number[], x: number, z: number, y: number, o: number) => { const t = !l.walls && UE_PORTALS.top ? UE_PORTALS.top(x + s[0] * o, z + s[1] * o, y) : null; return L0(s, x, z, t === null ? y : Math.min(y, t - 0.08), o); };
+      if (!cA) G.face(under(s0, x0, z0, ya, -hw), under(s1, x1, z1, yb, -hwB), under(s1, x1, z1, yb, hwB), under(s0, x0, z0, ya, hw), [-hw, a0], [-hwB, a1], [hwB, a1], [hw, a0], top, UP);
       // 側面與底面（箱型梁：底部比橋面窄一點）
       const bw = hw * 0.78, bwB = hwB * 0.78;
-      if (l.wall) {
+      if (wall) {
         // 46.69（觀音山隧道五股端的台64 平面路段，d03T64Ends.ts）：路堤——兩側擋土牆從路面邊一路到地面下 1 m（不是箱型梁＋橋墩）
         const wb = (s: number[], x: number, z: number, y: number, o: number) => Math.min(y - TH, gy(x + s[0] * o, z + s[1] * o, y - TH) - 1);
         if (!cR) { const b0 = wb(s0, x0, z0, ya, hw), b1 = wb(s1, x1, z1, yb, hwB); G.face(L0(s0, x0, z0, ya, hw), L0(s1, x1, z1, yb, hwB), L0(s1, x1, z1, b1, hwB), L0(s0, x0, z0, b0, hw), [0, 0], [L, 0], [L, b1 - yb], [0, b0 - ya], P_CONC, SP); }
@@ -901,16 +917,18 @@ export class Viaducts {
       }
       // 護欄（高 1.1 m、厚 0.45 m）；45.28：落在另一條線橋面上的那一側不做（匝道分岔處，護欄不會橫過主線）
       for (const sg of [-1, 1]) {
+        if (UE_PORTALS.on && (this.covered(x0 + s0[0] * sg * hw, z0 + s0[1] * sg * hw, y0, li, 0, 0.8, true) || this.covered(x1 + s1[0] * sg * hwB, z1 + s1[1] * sg * hwB, y1, li, 0, 0.8, true) || (UE_PORTALS.main && (UE_PORTALS.main(x0 + s0[0] * sg * hw, z0 + s0[1] * sg * hw, y0) || UE_PORTALS.main(x1 + s1[0] * sg * hwB, z1 + s1[1] * sg * hwB, y1))))) continue;      // 護欄不可以橫在別條線的路面上
         if (sg < 0 ? cv(s0, x0, z0, y0, -hw) || cv(s1, x1, z1, y1, -hwB) : cv(s0, x0, z0, y0, hw) || cv(s1, x1, z1, y1, hwB)) continue;
-        const o0 = sg * hw, o1 = sg * (hw - 0.45), p0 = sg * hwB, p1 = sg * (hwB - 0.45), H = rail ? 1.4 : 1.1;
+        const o0 = sg * hw, o1 = sg * (hw - 0.45), p0 = sg * hwB, p1 = sg * (hwB - 0.45), H0 = rail ? 1.4 : 1.1, Ha = H0 * nose[k], Hb = H0 * nose[k + 1]; if (Ha + Hb <= 0) continue;
         const A = (s: number[], x: number, z: number, y: number, o: number, dy: number) => L0(s, x, z, y + dy, o);
         const OUT = sg > 0 ? SP : SN, IN = sg > 0 ? SN : SP;
-        G.face(A(s0, x0, z0, ya, o1, 0), A(s1, x1, z1, yb, p1, 0), A(s1, x1, z1, yb, p1, H), A(s0, x0, z0, ya, o1, H), [0, 0], [L, 0], [L, H], [0, H], P_PARAPET, IN);
-        G.face(A(s0, x0, z0, ya, o0, H), A(s1, x1, z1, yb, p0, H), A(s1, x1, z1, yb, p0, 0), A(s0, x0, z0, ya, o0, 0), [0, H], [L, H], [L, 0], [0, 0], P_PARAPET, OUT);
-        G.face(A(s0, x0, z0, ya, Math.min(o0, o1), H), A(s1, x1, z1, yb, Math.min(p0, p1), H), A(s1, x1, z1, yb, Math.max(p0, p1), H), A(s0, x0, z0, ya, Math.max(o0, o1), H), [0, H], [L, H], [L, H], [0, H], P_PARAPET, UP);
+        G.face(A(s0, x0, z0, ya, o1, 0), A(s1, x1, z1, yb, p1, 0), A(s1, x1, z1, yb, p1, Hb), A(s0, x0, z0, ya, o1, Ha), [0, 0], [L, 0], [L, Hb], [0, Ha], P_PARAPET, IN);
+        G.face(A(s0, x0, z0, ya, o0, Ha), A(s1, x1, z1, yb, p0, Hb), A(s1, x1, z1, yb, p0, 0), A(s0, x0, z0, ya, o0, 0), [0, Ha], [L, Hb], [L, 0], [0, 0], P_PARAPET, OUT);
+        G.face(A(s0, x0, z0, ya, Math.min(o0, o1), Ha), A(s1, x1, z1, yb, Math.min(p0, p1), Hb), A(s1, x1, z1, yb, Math.max(p0, p1), Hb), A(s0, x0, z0, ya, Math.max(o0, o1), Ha), [0, H0], [L, H0], [L, H0], [0, H0], P_PARAPET, UP);
       }
+      if (wall && l.walls) lastPier = Math.max(lastPier, a1 - PIER);      // 過了擋土牆那段再從頭數，不然會補一排在半空
       // 橋墩（含帽梁）。淡江大橋主橋的兩條車道（main = 2）由 buildMain 放橋墩
-      if (l.main !== 2 && l.main !== 3 && !l.wall) for (let d = Math.ceil((lastPier + PIER) - a0); a0 + d <= a1; d += PIER) {      // 46.69：路堤（wall）不放橋墩
+      if (l.main !== 2 && l.main !== 3 && !wall) for (let d = Math.ceil((lastPier + PIER) - a0); a0 + d <= a1; d += PIER) {      // 46.69：路堤（wall）不放橋墩
         const t = d / L, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t, y = y0 + (y1 - y0) * t, g = g0 + (g1 - g0) * t;
         lastPier = a0 + d;
         if (l.reach ? y - Math.min(gy(x, z, g), g) < TH + 0.4 : y - g < 4) continue;      // 46.69：d03T64Ends 的新線看畫出來的地形（旁邊另一個方向的路塹會把地形壓低），箱型梁底下有空隙就放橋墩
@@ -1387,11 +1405,12 @@ export class Viaducts {
       const S = new Float64Array(n); for (let k = 1; k < n; k++) S[k] = S[k - 1] + Math.hypot(P[k * 3] - P[k * 3 - 3], P[k * 3 + 1] - P[k * 3 - 2]);
       const len = S[n - 1];
       const dirAt = (k: number) => { const a = Math.max(0, k - 1), b = Math.min(n - 1, k + 1); const dx = P[b * 3] - P[a * 3], dz = P[b * 3 + 1] - P[a * 3 + 1], L = Math.hypot(dx, dz) || 1; return [dx / L, dz / L]; };
-      const arch = (o: number) => H - tunnelArch(H) * (o / hw) ** 2;      // 45.45：拱高隨淨高放大
+      const UE = UE_PORTALS.on && bi < 2;      // Unreal 版的觀音山隧道：圓拱；洞口、露天段由 tools/ue/stage3/portals.ts 另外做
+      const arch = (o: number) => UE ? archAt(Math.min(hw, Math.abs(o))) : H - tunnelArch(H) * (o / hw) ** 2;      // 45.45：拱高隨淨高放大
       // 45.58：每個頂點的隧道座標（沿隧道 s、橫向 o、離路面 h）與方向：著色器用來算隧道燈（光池、燈具的扇形光斑、反光）
       const LOC = new Map<string, number[]>();
       const key = (q: number[]) => q[0] + ',' + q[1] + ',' + q[2];
-      const AR = 12;
+      const AR = UE ? 28 : 12;
       // 頂點的隧道座標 → 做成一個網格（46.00：長的隧道分成幾個網格，每個約 2 萬個頂點，上傳顯示卡的量不集中在同一幀）
       const flush = () => {
         const nv = G.pos.length / 3, tl = new Float32Array(nv * 4), td = new Float32Array(nv * 2);
@@ -1405,7 +1424,7 @@ export class Viaducts {
         const m = new THREE.Mesh(g, this.tmat); m.name = 'tunnel03'; m.receiveShadow = true; m.castShadow = false; m.matrixAutoUpdate = false; this.group.add(m); out.push(m);
       };
       const prof: [number, number][] = [];
-      for (let j = 0; j <= AR; j++) { const o = hw - (2 * hw * j) / AR; prof.push([o, arch(o)]); }
+      for (let j = 0; j <= AR; j++) { const o = UE ? hw * Math.cos(Math.PI * j / AR) : hw - (2 * hw * j) / AR; prof.push([o, arch(o)]); }
       // 一個斷面點在第 k 點（往外推 ext 公尺：洞門的那一段）的世界座標
       // 46.04：洞門可以在中間的點（露天段與封閉段的交界）：extSg = 往外的方向（-1 = 起點端、1 = 終點端；null = 照 k 是不是第 0 點）
       let extSg: number | null = null;
@@ -1466,8 +1485,9 @@ export class Viaducts {
           quad(A(sg * RW, 0), B(sg * RW, 0), B(sg * RW, CURB), A(sg * RW, CURB), [sa, 0], [sb, 0], [sb, CURB], [sa, CURB], P_TCURB, toward(A(sg * hw * 2, 0.2)), ta, tb);
           quad(A(sg * RW, CURB), B(sg * RW, CURB), B(sg * hw, CURB), A(sg * hw, CURB), [0, sa], [0, sb], [hw - RW, sb], [hw - RW, sa], P_TWALK, UP, ta, tb);
           // 牆（分成面板段與內襯段）
-          quad(A(sg * hw, CURB), B(sg * hw, CURB), B(sg * hw, PAN + 0.5), A(sg * hw, PAN + 0.5), [sa, CURB], [sb, CURB], [sb, PAN + 0.5], [sa, PAN + 0.5], P_TUNW, toward(A(sg * hw, H * 0.4)), ta, tb);
-          quad(A(sg * hw, PAN + 0.5), B(sg * hw, PAN + 0.5), B(sg * hw, arch(hw)), A(sg * hw, arch(hw)), [sa, PAN + 0.5], [sb, PAN + 0.5], [sb, arch(hw)], [sa, arch(hw)], P_TUNW, toward(A(sg * hw, H * 0.4)), ta, tb);
+          if (UE) quad(A(sg * hw, CURB), B(sg * hw, CURB), B(sg * hw, arch(hw)), A(sg * hw, arch(hw)), [sa, CURB], [sb, CURB], [sb, arch(hw)], [sa, arch(hw)], P_TUNW, toward(A(sg * hw, H * 0.4)), ta, tb);
+          else quad(A(sg * hw, CURB), B(sg * hw, CURB), B(sg * hw, PAN + 0.5), A(sg * hw, PAN + 0.5), [sa, CURB], [sb, CURB], [sb, PAN + 0.5], [sa, PAN + 0.5], P_TUNW, toward(A(sg * hw, H * 0.4)), ta, tb);
+          if (!UE) quad(A(sg * hw, PAN + 0.5), B(sg * hw, PAN + 0.5), B(sg * hw, arch(hw)), A(sg * hw, arch(hw)), [sa, PAN + 0.5], [sb, PAN + 0.5], [sb, arch(hw)], [sa, arch(hw)], P_TUNW, toward(A(sg * hw, H * 0.4)), ta, tb);
           if (outer) quad(A(sg * (hw + 0.6), da), B(sg * (hw + 0.6), db), B(sg * (hw + 0.6), arch(hw) + 0.6), A(sg * (hw + 0.6), arch(hw) + 0.6), [sa, da], [sb, db], [sb, H], [sa, H], P_CONC, toward(A(sg * hw, H * 0.4)).map((v) => -v), 0, 0);
           // 燈帶（離中心 0.45 hw、寬 0.7 m，貼在拱頂下 8 cm）
           const lo = sg * hw * 0.45, l0 = lo - 0.35, l1 = lo + 0.35;
@@ -1476,7 +1496,7 @@ export class Viaducts {
         // 拱頂
         for (let j = 0; j < AR; j++) {
           const [o0, h0] = prof[j], [o1, h1] = prof[j + 1];
-          quad(A(o0, h0), B(o0, h0), B(o1, h1), A(o1, h1), [sa, h0 + 20], [sb, h0 + 20], [sb, h1 + 20], [sa, h1 + 20], P_TUNW, [0, -1, 0], ta, tb);
+          quad(A(o0, h0), B(o0, h0), B(o1, h1), A(o1, h1), [sa, UE ? h0 : h0 + 20], [sb, UE ? h0 : h0 + 20], [sb, UE ? h1 : h1 + 20], [sa, UE ? h1 : h1 + 20], P_TUNW, UE ? toward(A((o0 + o1) / 2, (h0 + h1) / 2)) : [0, -1, 0], ta, tb);
           if (outer) quad(A(o0 * (hw + 0.6) / hw, h0 + 0.6), B(o0 * (hw + 0.6) / hw, h0 + 0.6), B(o1 * (hw + 0.6) / hw, h1 + 0.6), A(o1 * (hw + 0.6) / hw, h1 + 0.6), [sa, h0], [sb, h0], [sb, h1], [sa, h1], P_CONC, UP, 0, 0);
         }
       };
@@ -1506,8 +1526,8 @@ export class Viaducts {
         }
       };
       for (let k = 0; k < n - 1; k++) {
-        if (k < KB0 || k >= KB1) { openRing(k, k + 1); if ((k & 7) === 7) yield; continue; }
-        const cut = T.cut || [150, 150], outer = S[k] - SP0 < 140 || SP1 - S[k + 1] < 140 || S[k] < cut[0] + 70 || len - S[k + 1] < cut[1] + 70;      // 45.45：挖開的那一段（cut）外面都要有外殼；46.04：洞門往內 140 m 也要
+        if (k < KB0 || k >= KB1) { if (!UE) openRing(k, k + 1); if ((k & 7) === 7) yield; continue; }
+        const cut = T.cut || [150, 150], outer = !UE && (S[k] - SP0 < 140 || SP1 - S[k + 1] < 140 || S[k] < cut[0] + 70 || len - S[k + 1] < cut[1] + 70);      // 45.45：挖開的那一段（cut）外面都要有外殼；46.04：洞門往內 140 m 也要
         ring(k, 0, k + 1, 0, S[k], S[k + 1], tunOf(S[k]), tunOf(S[k + 1]), outer);
         if ((k & 7) === 7) yield;
         if (G.pos.length > 20000 * 3) { flush(); yield; }
@@ -1536,7 +1556,7 @@ export class Viaducts {
       }
       // 46.04：露天段的橋墩（路面比地面高 4 m 以上：每 40 m 一對，3 m 見方，從地面下 1 m 到板底）
       for (let s = 20; s < len; s += 40) {
-        if (s >= SP0 && s <= SP1) continue;
+        if (UE || s >= SP0 && s <= SP1) continue;
         for (const sg of [-1, 1]) {
           const oc = sg * hw * 0.55, q = Ws(s, oc, 0), gy = gAt(q[0], q[2]) - (q[1]);
           if (gy > -4) continue;
@@ -1561,7 +1581,7 @@ export class Viaducts {
         box(s + 1.3, s + 1.6, oc - 0.15, oc + 0.15, hc + r * 0.8, arch(oc) - 0.02, P_TFAN);
       }
       // 洞門：洞口外 0～2 m 的一段內襯＋混凝土牆（中間是拱形的開口）
-      for (const [k, sgP] of [[KB0, -1], [KB1, 1]]) {
+      if (!UE) for (const [k, sgP] of [[KB0, -1], [KB1, 1]]) {
         extSg = sgP;
         const s0 = S[k], sg = sgP;
         ring(k, 2, k, 0, s0 + sg * 2, s0, 0.001, 0.001, false);

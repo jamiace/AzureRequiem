@@ -68,10 +68,12 @@ def broad(M, r, x, y, H, R, flat=0.):
 def pine(M, r, x, y, H, R):
     """松：一層層往外平伸、下大上小、層間有空隙"""
     u = r.uniform(); M.stick(np.array([x, y, -4.]), np.array([x, y, H * .95]), .026 * H, .004 * H, u); k = int(r.integers(7, 10))
+    # 每層的間隔、傾斜、每枝的高低和長短都不一樣：以前每層一樣遠、一樣平，遠看是一條條等距的細紋（12-30 查圖）。另開一組亂數，樹的位置和高度不變
+    r2 = np.random.default_rng(int(u * 1e9)); ts = np.linspace(0, 1, k) + r2.uniform(-.42, .42, k) / (k - 1); ts[-1] = 1; ts = np.clip(ts, 0, 1); tilt = r2.normal(size=(k, 2)) * .16
     for i in range(k):
-        t = i / (k - 1); z = H * (.24 + .72 * t); ro = R * (1 - t) ** .8 * r.uniform(.8, 1.12) + .25; m = max(1, int(round(6 * (1 - t) + .6)))
+        t0, t = i / (k - 1), ts[i]; z = H * (.24 + .72 * t); g = r.uniform(.8, 1.12); r0, ro = (R * (1 - q) ** .8 * g + .25 for q in (t0, t)); m = max(1, int(round(6 * (1 - t0) + .6)))      # 枝數、葉數照等間隔的算，後面的樹才不會跟著換位置
         for j in range(m):
-            w = i * 1.3 + j * 6.283 / m + r.uniform(-.35, .35); c = np.array([x + np.cos(w) * ro * .62, y + np.sin(w) * ro * .62, z - .10 * ro]); M.clump(r, c, max(ro * .48, .4), int(np.clip(30 * ro ** 1.2, 14, 44)), .55, u, H, H * .1, .42)
+            w = i * 1.3 + j * 6.283 / m + r.uniform(-.35, .35); e = ro * .62 * r2.uniform(.72, 1.18); c = np.array([x + np.cos(w) * e, y + np.sin(w) * e, z - .10 * ro + (np.cos(w) * tilt[i, 0] + np.sin(w) * tilt[i, 1]) * e + r2.uniform(-.045, .045) * H * (1 - t)]); M.clump(r, c, max(ro * .48, .4), int(np.clip(30 * r0 ** 1.2, 14, 44)), .55, u, H, H * .1, .42)
 
 
 def shrub(M, r, x, y, H):

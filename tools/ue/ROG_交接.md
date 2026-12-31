@@ -1,5 +1,7 @@
 # ROG 交接（給新的組）
 
+> **12-30 起過時**：`ue_run`、`ue_run2`、`pc_wt`、`ue_pack`、`AzureRequiem` 這幾個舊資料夾已清掉，備份在私人 bucket 的 `backup/old_unreal_1230/`。現在的專案是 `D:\Azure_Unreal\sky_run\ue`，工作樹是 `D:\Azure_Unreal\sky_wt`。下面只當歷史看。
+
 更新：2026-12-26 01:35，台北時間。導演的意思是現有成果要好好利用，**任何分支、工作樹、Content、素材、建置、圖片都不准刪。**
 
 ## 1. 路徑

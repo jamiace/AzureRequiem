@@ -1,4 +1,4 @@
-// AzrAnzu.ush：第二關 ANZU 的機身受損、充能與修復的光、光學迷彩、震盪束、氣泡、光環、尾焰、雲頂尾流。照網頁 src/render/StingrayView.ts、PostFX.ts 的著色器（ue/Scripts/build_anzu.py 建材質，AzrAnzu.cpp 每格給數字）
+// AzrAnzu.ush：第二關 ANZU 的機身受損、充能與修復的光、光學迷彩、尾焰、雲頂尾流（震盪束、充能、震波在 AzrShock.ush）。照網頁 src/render/StingrayView.ts、PostFX.ts 的著色器（ue/Scripts/build_anzu.py 建材質，AzrAnzu.cpp 每格給數字）
 //   P 一律是網頁的機體座標（公尺，x 右、y 上、z 往後）
 #pragma once
 #include "/Project/AzrWeather/AzrCloakFx.ush"
@@ -64,30 +64,12 @@ void AzrAnzu_Hull(float3 P, float3 Tex, float3 Surf, float3 Tint, float RoughK, 
 
 float AzrAnzu_H1(float x) { return frac(sin(x * 127.1) * 43758.5453); }
 float AzrAnzu_N1(float x) { const float c = floor(x), f = frac(x); return lerp(AzrAnzu_H1(c), AzrAnzu_H1(c + 1.0), f * f * (3.0 - 2.0 * f)); }
-// 震盪束前端圓頭的長度跟著粗細變：原本的頂點沿軸 0～1，傳回新的位置
-float AzrAnzu_BeamDepth(float Axial, float Cap) { return Axial <= 0.25 ? Axial * Cap * 4.0 : Cap + (Axial - 0.25) * (1.0 - Cap) / 0.75; }
 
-// 發光的東西。Kind：0 震盪束外層、1 震盪束芯、2 氣泡、3 光環、4 光環的暈、5 尾焰內、6 尾焰外、7 CIWS 雷射。P 網格自己的原始座標，A＝(強度, 秒, 斷裂, 光束長度)，Bx 軸、By、Bz 另外兩軸（世界方向），Cap＝圓頭占光束幾成、Fat＝粗÷長
+// 發光的東西。Kind：5 尾焰內、6 尾焰外、7 CIWS 雷射。P 網格自己的原始座標，A＝(強度, 秒, 沒用到, 光束長度)，Bx 軸、By、Bz 另外兩軸（世界方向），Cap＝圓頭占光束幾成、Fat＝粗÷長
 // 傳回 rgb 要加上的亮度（網頁螢幕上的 0～1）、a 擋掉多少背景
-float4 AzrAnzu_Fx(float Kind, float3 P, float T01, float3 N, float3 V, float4 A, float3 Bx, float3 By, float3 Bz, float Cap, float Fat)
+float4 AzrAnzu_Fx(float Kind, float3 P, float T01, float3 N, float3 V, float4 A, float3 Bx, float3 By, float3 Bz)
 {
-	[branch] if (Kind < 1.5)
-	{
-		const float raw = saturate(-P.z), axial = AzrAnzu_BeamDepth(raw, Cap), meters = axial * A.w; float3 n = By * P.x + Bz * P.y - Bx * (max(0.0, 1.0 - raw * 4.0) / max(Cap, 1e-5) * Fat); if (raw >= 1.0 && dot(P.xy, P.xy) < 1e-6) n = Bx; n = normalize(n);
-		const float face = abs(dot(n, V)), av = abs(dot(V, Bx)), nearF = smoothstep(0.0, 8.0, meters), farF = 1.0 - smoothstep(0.91, 1.0, axial), drift = meters * 0.004 - A.y * 4.0;
-		const float ed = AzrAnzu_N1(drift + P.x * 2.6 + P.y * 1.9), fil = 0.5 + 0.5 * sin(drift * 3.4 + 8.0 * P.x + 4.0 * P.y + ed * 3.0), gaps = 0.62 * AzrAnzu_N1(meters * 0.005 - A.y * 3.4) + 0.38 * AzrAnzu_N1(meters * 0.013 + A.y * 2.2), cut = lerp(1.0, smoothstep(0.21, 0.51, gaps), A.z);
-		const bool core = Kind > 0.5; const float rim = smoothstep(0.58, 0.9, face) * (1.0 - smoothstep(0.9, 1.0, face));
-		const float3 light = core ? lerp(float3(0.71, 0.86, 1.0), 1.0, face * (0.65 + 0.35 * fil)) : lerp(float3(0.45, 0.66, 0.85), float3(0.83, 0.93, 1.0), ed);
-		const float dens = core ? pow(max(face, 1e-4), 1.8) * (0.78 + 0.22 * fil) : face * (0.33 + 0.28 * ed) + rim * 0.34 * fil, boost = smoothstep(0.45, 0.96, av), caps = boost * smoothstep(0.8, 0.99, abs(dot(n, Bx))) * (1.0 - smoothstep(0.12, 0.99, length(P.xy)));
-		const float a = saturate(A.x * max(max(dens, 0.56 * boost) * nearF * farF, 0.68 * caps) * cut); return float4(AzrFx_Lin(light) * a, core ? 0.0 : a);
-	}
-	if (Kind < 2.5)
-	{
-		const float f = 1.0 - abs(dot(N, V)), e = (f - 0.82) / 0.05, a = saturate((smoothstep(0.55, 0.97, f) * 0.85 + exp(-e * e) * 0.6) * (0.75 + 0.25 * sin(P.x * 9.0 + P.y * 7.0 + A.y * 5.0))) * A.x; return float4(AzrFx_Lin(float3(0.96, 0.98, 1.0)) * a, a);
-	}
 	const float f = abs(dot(N, V));
-	if (Kind < 3.5) { const float a = saturate((0.55 + 0.45 * f) * A.x); return float4(AzrFx_Lin(0.9 + 0.3 * f) * a, a); }
-	if (Kind < 4.5) return float4(AzrFx_Lin(float3(0.85, 0.92, 1.0)) * (f * f * 0.22 * A.x), 0.0);
 	if (Kind < 6.5)
 	{
 		const bool hot = Kind < 5.5; const float g = max(f, 0.75 * smoothstep(0.35, 0.95, abs(dot(Bx, V)))), fl = 0.82 + 0.18 * sin(A.y * 37.0 + T01 * 19.0) * sin(A.y * 23.0);

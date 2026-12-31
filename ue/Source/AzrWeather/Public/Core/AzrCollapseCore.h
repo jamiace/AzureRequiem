@@ -26,7 +26,7 @@ public:
 	{
 		if (Blast) {
 		Fx.bld = Fx.soft = true; Fx.Explosion({Pos.x, Pos.y, Pos.z + 6 * Size}, 1.1 * Size); Fx.bld = Fx.soft = false;
-		for (int i = 0; i < 18; i++) { const double a = i / 18.0 * 6.283, v = R(10, 22) * std::sqrt(Size), vz = R(1, 4), L = R(3.5, 5.5); P3 c = BldSmoke(R01(), R01()); Fx.Emit(Smoke, {Pos.x + std::cos(a) * 6 * Size, Pos.y + std::sin(a) * 6 * Size, Pos.z + 2}, {std::cos(a) * v, std::sin(a) * v, vz}, L, 6 * Size, 26 * Size, c.x, c.y, c.z, .6, 1.2, 1.5); }
+		for (int i = 0; i < 18; i++) { const double a = i / 18.0 * 6.283, v = R(10, 22) * std::sqrt(Size), vz = R(1, 4), L = R(3.5, 5.5); P3 c = Fx.Grey({Pos.x + std::cos(a) * 6 * Size, Pos.y + std::sin(a) * 6 * Size, Pos.z}); Fx.Emit(Smoke, {Pos.x + std::cos(a) * 6 * Size, Pos.y + std::sin(a) * 6 * Size, Pos.z + 2}, {std::cos(a) * v, std::sin(a) * v, vz}, L, 6 * Size, 26 * Size, c.x, c.y, c.z, .6, 1.2, 1.5); }
 		tails.push_back({Pos, Size, 0}); }
 		Col c; c.f = F; c.cx = (F.n0 + F.n1) / 2; c.cy = (F.e0 + F.e1) / 2; c.cs = Clamp(F.r / 14, .6, 3.5);
 		const double Hd = .5 * std::hypot(F.n1 - F.n0, F.e1 - F.e0), Rh = std::sqrt(std::max(1.0, F.r) * std::max(F.r, Hd)), sH = Clamp(Rh / 14, .3, 6), sV = Clamp(F.h / 30, .2, 8), Vol = sH * sH * sV;
@@ -52,7 +52,6 @@ private:
 	double R(double a, double b) { return a + (b - a) * R01(); }
 	static double Clamp(double x, double a, double b) { return x < a ? a : x > b ? b : x; }
 	static bool In(const Col& c, double x, double y) { return x >= c.f.n0 && x <= c.f.n1 && y >= c.f.e0 && y <= c.f.e1 && (!c.f.inside || c.f.inside(x, y)); }
-	P3 Grey() { const double a = R01(), b = R01(); return BldSmoke(a, b); }
 
 	P3 InPt(const Col& c) { for (int k = 0; k < 8; k++) { const double x = R(c.f.n0, c.f.n1), y = R(c.f.e0, c.f.e1); if (In(c, x, y)) return {x, y, 0}; } return {c.cx, c.cy, 0}; }
 	/** 外牆上的一點和往外的方向 */
@@ -84,17 +83,17 @@ private:
 		const auto Out = [&](const P3& p, double Life, double Drag, double S1) { const double rx = p.x - c.cx, ry = p.y - c.cy, L = std::max(1e-3, std::hypot(rx, ry)), g = std::max(0.0, 1 - .5 * S1 / L) * Drag / (1 - std::exp(-Drag * Life)); return P3{rx * g, ry * g, 0}; };
 		if (c.t < kFall + .3) for (c.aF += dt * 47 * c.nk * Load; c.aF >= 1; c.aF -= 1)      // 崩落的那一層往外噴
 		{
-			P3 D, p = EdgePt(c, D); p.z = std::max(f.floor + 2, Front + R(-.04, .12) * f.h); const double Life = R(4, 7.5) * lk, S1 = std::min(SMax, R(20, 36) * sz), S0 = std::min(S1, R(5, 9) * sz); P3 v = Out(p, Life, 1.1, S1); v.z = R(-5, 2); Put(Fx, c, p, v, Life, S0, S1, Grey(), R(.42, .58), 1.1, .9);
+			P3 D, p = EdgePt(c, D); p.z = std::max(f.floor + 2, Front + R(-.04, .12) * f.h); const double Life = R(4, 7.5) * lk, S1 = std::min(SMax, R(20, 36) * sz), S0 = std::min(S1, R(5, 9) * sz); P3 v = Out(p, Life, 1.1, S1); v.z = R(-5, 2); Put(Fx, c, p, v, Life, S0, S1, Fx.Grey(p), R(.42, .58), 1.1, .9);
 		}
 		if (c.t > .25 && c.t < kFall + 1.5) for (c.aG += dt * 24 * c.nk * Load; c.aG >= 1; c.aG -= 1)      // 貼地翻滾
 		{
 			P3 D, p = EdgePt(c, D); const double Life = R(5, 9) * lk, S1 = std::min(SMax, R(40, 70) * sz), S0 = std::min(S1, R(8, 14) * sz), w = R(.86, .95); P3 v = Out(p, Life, .9, S1); v.z = R(.5, 3); p.z = f.floor + S0 * .3;
-			Put(Fx, c, p, v, Life, S0, S1, c.sea ? P3{w, w * .99, w * 1.03} : Grey(), c.sea ? R(.55, .72) : R(.45, .6), .9, .35, true);
+			Put(Fx, c, p, v, Life, S0, S1, c.sea ? P3{w, w * .99, w * 1.03} : Fx.Grey(p), c.sea ? R(.55, .72) : R(.45, .6), .9, .35, true);
 		}
 		if (c.t > kFall * .7 && c.t < kFall + 7) for (c.aL += dt * 10.3 * c.nk * Load * (1 - std::max(0.0, c.t - kFall) / 7.5); c.aL >= 1; c.aL -= 1)      // 倒完慢慢往上飄，最高到原本的屋頂
 		{
 			P3 p = InPt(c); const double w = R(.82, .92), Life = R(7, 11) * lk, Dr = .8, S1 = std::min(SMax, R(55, 85) * sz), S0 = std::min(S1, R(14, 22) * sz); p.z = f.floor + std::min(R(.02, .25) * f.h + 4, std::max(S0 * .5, f.h - S1 * .5));
-			const double Top = f.floor + std::max(S1 * .5, R(.45, 1) * f.h - S1 * .5), Rise = std::max(0.0, Top - p.z) * Dr / std::max(.05, Life - (1 - std::exp(-Dr * Life)) / Dr); Put(Fx, c, p, Out(p, Life, Dr, S1), Life, S0, S1, c.sea ? P3{w, w * .97, w * .97} : Grey(), R(.3, .42), Dr, Rise);
+			const double Top = f.floor + std::max(S1 * .5, R(.45, 1) * f.h - S1 * .5), Rise = std::max(0.0, Top - p.z) * Dr / std::max(.05, Life - (1 - std::exp(-Dr * Life)) / Dr); Put(Fx, c, p, Out(p, Life, Dr, S1), Life, S0, S1, c.sea ? P3{w, w * .97, w * .97} : Fx.Grey(p), R(.3, .42), Dr, Rise);
 		}
 		return true;
 	}
@@ -103,8 +102,8 @@ private:
 	{
 		c.t += dt; if (c.t > 14) return false; const double Rt = 14 * (1 - c.t / 16); const bool Heavy = c.t < 8; const double Share = Heavy ? .55 : .3, Life = Heavy ? 2.6 : 1.6, S1 = Heavy ? 16 : 9;
 		const auto At = [&] { return P3{c.p.x + R(-5, 5) * c.sz, c.p.y + R(-5, 5) * c.sz, c.p.z + 3 + R(0, 6) * c.sz}; };
-		if (R01() < dt * Rt * Share * .8) { const P3 p = At(), k = Grey(); Fx.Emit(Smoke, p, {R(-3, 3), R(-3, 3), R(-3, 3)}, Life, 3, S1, k.x, k.y, k.z, (Heavy ? .55 : .4) * .6, 1, 3); if (Heavy && R01() < .4) Fx.Emit(Fire, p, {R(-4, 4), R(-4, 4), R(-4, 4)}, .25, 5, 2, 1, .55, .15, .9, 1); }
-		if (R01() < dt * Rt * (1 - Share)) { const P3 p = At(), k = Grey(); Fx.Emit(Smoke, p, {R(-4, 4), R(-4, 4), R(-3, 3)}, Life, 3, S1 * R(.9, 1.4), k.x, k.y, k.z, R(.12, .38), 1, 3); }
+		if (R01() < dt * Rt * Share * .8) { const P3 p = At(), k = Fx.Grey(p); Fx.Emit(Smoke, p, {R(-3, 3), R(-3, 3), R(-3, 3)}, Life, 3, S1, k.x, k.y, k.z, (Heavy ? .55 : .4) * .6, 1, 3); if (Heavy && R01() < .4) Fx.Emit(Fire, p, {R(-4, 4), R(-4, 4), R(-4, 4)}, .25, 5, 2, 1, .55, .15, .9, 1); }
+		if (R01() < dt * Rt * (1 - Share)) { const P3 p = At(), k = Fx.Grey(p); Fx.Emit(Smoke, p, {R(-4, 4), R(-4, 4), R(-3, 3)}, Life, 3, S1 * R(.9, 1.4), k.x, k.y, k.z, R(.12, .38), 1, 3); }
 		return true;
 	}
 	void StepChunks(Sim& Fx, double dt)
@@ -113,7 +112,7 @@ private:
 		{
 			Chunk& c = chunks[i]; c.age += dt; if (c.age > 18) { c = chunks.back(); chunks.pop_back(); continue; } if (c.rest) { i++; continue; }
 			c.v = c.v * std::exp(-.25 * dt); c.v.z -= 9.8 * dt; const P3 d = c.v * dt; c.p = c.p + d; c.rot = c.rot + c.w * dt;
-			if (c.trail && c.age < 3 && (c.acc += Len(d)) > 7) { c.acc = 0; const double k = c.s.x; const P3 g = Grey(); Fx.Emit(Smoke, c.p, {R(-1, 1), R(-1, 1), R(-1, 1)}, R(1.4, 2.4), 2 * k, 7 * k, g.x, g.y, g.z, .4, 1.4, .6); }
+			if (c.trail && c.age < 3 && (c.acc += Len(d)) > 7) { c.acc = 0; const double k = c.s.x; const P3 g = Fx.Grey(c.p); Fx.Emit(Smoke, c.p, {R(-1, 1), R(-1, 1), R(-1, 1)}, R(1.4, 2.4), 2 * k, 7 * k, g.x, g.y, g.z, .4, 1.4, .6); }
 			if (c.v.z < 0)
 			{
 				const double Gy = Fx.ground(c.p.x, c.p.y), Half = c.s.z * .35;

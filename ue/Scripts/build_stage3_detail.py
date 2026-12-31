@@ -6,6 +6,7 @@ import unreal as U
 os.environ["AZR_S3_STEP"] = ""      # 只借 build_stage3 的函式，不跑它的步驟
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_stage3 as s3
+import azr_cloud_fx
 from build_stage3 import bw, MP, EAL, MEL, F1, F2, F3, F4, uv, lights, finish, pick, import_tex
 
 SRC, ROOT = os.environ["AZR_S3_DETAIL"], s3.ROOT + "/Detail"
@@ -71,6 +72,12 @@ def glow(g):
     g.prop(e, MP.MP_EMISSIVE_COLOR)
 
 
+def halo(g):      # 燈頭的光暈：一顆加亮的球，正中間最亮、到輪廓剛好是 0；從哪個方向看都是圓的，不用每格轉向鏡頭。雲擋住的地方跟著淡
+    L = lights(g, mpc); n = g.node(U.MaterialExpressionPixelNormalWS, -1900); v = g.node(U.MaterialExpressionCameraVectorWS, -1900)
+    e = g.custom("光暈", "float m = saturate(dot(normalize(N), V)), a = 1.0 - m * m; float r = sqrt(a); float k = (1.0 - r) * (1.0 - r); return float3(1.0, 0.72, 0.42) * (k * k * 1.6 + k * 0.16) * S3L.z * Keep * ResolvedView.OneOverPreExposure;", [("N", (n, "")), ("V", (v, "")), ("S3L", (L, "")), ("Keep", azr_cloud_fx.keep(g))], F3)
+    g.prop(e, MP.MP_EMISSIVE_COLOR)
+
+
 def chunk(g):      # 碎片：每一塊的顏色在自訂資料 0～2
     k = []
     for i in range(3):
@@ -82,7 +89,7 @@ def lit(name, fn, **kw): return s3.material(name, fn, **kw)
 
 
 M = {"Conf": lit("M_S3Conf", conf, two_sided=True), "Lovers": lit("M_S3Lovers", lovers), "Pole": lit("M_S3LampPole", pole, used_with_instanced_static_meshes=True),
-     "Glow": lit("M_S3LampGlow", glow, used_with_nanite=False, used_with_instanced_static_meshes=True, two_sided=True, shading_model=U.MaterialShadingModel.MSM_UNLIT), "Chunk": lit("M_S3Chunk", chunk, used_with_nanite=False, used_with_instanced_static_meshes=True)}
+     "Glow": lit("M_S3LampGlow", glow, used_with_nanite=False, used_with_instanced_static_meshes=True, two_sided=True, shading_model=U.MaterialShadingModel.MSM_UNLIT), "Halo": lit("M_S3LampHalo", halo, used_with_nanite=False, used_with_instanced_static_meshes=True, shading_model=U.MaterialShadingModel.MSM_UNLIT, blend_mode=U.BlendMode.BLEND_ADDITIVE), "Chunk": lit("M_S3Chunk", chunk, used_with_nanite=False, used_with_instanced_static_meshes=True)}
 MI = {}
 for k, t in d["conference"]["mats"].items():
     mi = bw.load_or_create(s3.MAT + "/MI_S3Conf_" + k, U.MaterialInstanceConstant, U.MaterialInstanceConstantFactoryNew()); MEL.set_material_instance_parent(mi, M["Conf"])
@@ -109,11 +116,11 @@ for i in d["items"]:
     if i["name"] == "Lovers": lov = mesh("Lovers", M["Lovers"])
     elif i["name"].startswith("Conf_"): conf_m.append(mesh(i["name"], MI[i["mat"]]))
 c, l = d["conference"], d["lovers"]
-for k, v in (("conference", conf_m), ("lovers", lov), ("pole", mesh("Lamp_Pole", M["Pole"])), ("glow", mesh("Lamp_Glow", M["Glow"], False)), ("chunk", mesh("Chunk", M["Chunk"], False)), ("conference_cm", ue(c["x"], c["y"], c["z"])),
+for k, v in (("conference", conf_m), ("lovers", lov), ("pole", mesh("Lamp_Pole", M["Pole"])), ("glow", mesh("Lamp_Glow", M["Glow"], False)), ("chunk", mesh("Chunk", M["Chunk"], False)), ("halo", mesh("Lamp_Halo", M["Halo"], False)), ("conference_cm", ue(c["x"], c["y"], c["z"])),
              ("fires", [U.Vector4(-q["p"][2], q["p"][0], q["p"][1], q["at"]) for q in c["fires"]]), ("fire_size", [q["size"] for q in c["fires"]]),
              ("lovers_cm", ue(l["x"], l["y"], l["z"])), ("lovers_boxes", [U.Vector4(-b[1], b[0], b[2], b[3]) for b in l["boxes"]]), ("lovers_bottom", [b[4] for b in l["boxes"]]), ("lovers_axis", U.Vector(-l["ax"][2], l["ax"][0], 0.0)), ("params", mpc)):
     A.set_editor_property(k, v)
 EAL.save_loaded_asset(A, False)
-dst = U.Paths.convert_relative_path_to_full(U.Paths.project_content_dir()) + "AzrWeather/Stage3Data"; os.makedirs(dst, exist_ok=True); shutil.copy(SRC + "/stage3_lamps.bin", dst)
+dst = U.Paths.convert_relative_path_to_full(U.Paths.project_content_dir()) + "AzrWeather/Stage3Data"; os.makedirs(dst, exist_ok=True); [shutil.copy(SRC + "/" + f, dst) for f in ("stage3_lamps.bin", "stage3_street_lamps.bin")]
 F = getattr(bw, "FAILS", [])
 bw.log("第三關細部完成，失敗 %d 項：%s" % (len(F), F))

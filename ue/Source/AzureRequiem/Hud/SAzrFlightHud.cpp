@@ -279,7 +279,7 @@ int32 SAzrFlightHud::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlate
 	}
 	if (List.Empty()) return Layer;
 	const FSlateBrush* Solid = FCoreStyle::Get().GetBrush("WhiteBrush");
-	if (!List.cine) FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), Solid, ESlateDrawEffect::None, Tint(FColor(0, 7, 4), .2 * (1 - Bleach)));      // 網頁版：整體畫面壓暗一點，凸顯 HUD 的發光感。核爆閃光那一下不壓，不然全白只會是灰的
+	if (!List.cine) FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), Solid, ESlateDrawEffect::None, Tint(FColor(0, 7, 4), .2 * (1 - Bleach) * Shade));      // 網頁版：整體畫面壓暗一點，凸顯 HUD 的發光感。核爆閃光那一下不壓，不然全白只會是灰的
 	for (const azr::HudLayer& R : List.layers)      // 雷達：只在自己的框裡
 	{
 		Out.PushClip(FSlateClippingZone(G.ToPaintGeometry(FVector2f(float(R.x1 - R.x0) * K, float(R.y1 - R.y0) * K), FSlateLayoutTransform(FVector2f(float(R.x0) * K, float(R.y0) * K)))));
