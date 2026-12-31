@@ -106,7 +106,7 @@ bool PlaneRect(const FMatrix& ViewM, const FMatrix& Proj, const FIntRect& Full, 
 
 // 進出雲時機身映的天空漸漸換（AzrPlaneLight.usf 的 EasePS）：前一格的結果留著
 TAutoConsoleVariable<float> CVarEase(TEXT("azr.F14CloudEase"), .5f, TEXT("進出雲時，機身映的天空（晴空／四周的雲）用幾秒漸漸換過去；0＝照舊，一碰到雲就整架換【秒數是提案】"), ECVF_RenderThreadSafe);
-TRefCountPtr<IPooledRenderTarget> EaseRT;
+TRefCountPtr<IPooledRenderTarget>& EaseRT = *new TRefCountPtr<IPooledRenderTarget>;      // 不解構，原因同上面的 In（結束碼 777003）
 double EaseTime = -1e9;
 FVector EaseAt = FVector::ZeroVector;
 
