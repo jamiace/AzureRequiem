@@ -555,6 +555,7 @@ class FAzrCloudComposePS : public FGlobalShader
 		SHADER_PARAMETER_SAMPLER(SamplerState, RingSmp)
 		SHADER_PARAMETER(FVector4f, RingV)
 		SHADER_PARAMETER(FVector2f, RingTop)
+		SHADER_PARAMETER(FVector3f, SunDir)
 		SHADER_PARAMETER(float, CamZ)
 		SHADER_PARAMETER(float, LookUp)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, AirTex)
@@ -840,6 +841,7 @@ void UpdateMap(FRDGBuilder& GB, FGlobalShaderMap* Shaders, const FAzrCloudCommon
 // 雷雨那份天空頭上的灰雲：給合成那一步。天空拍攝（海、飛機收到的光）不畫，雲底下的樣子才不會變
 void SetGrey(FAzrCloudComposePS::FParameters* X, const FAzrCloudCommon& C, bool bMain)
 {
+	X->SunDir = C.SunDir;      // 灰雲頂面朝太陽的坡要用
 	const bool bOn = bMain && G.In.GreyLid.W > 0.f; FRHITexture* const T = G.GreyTex ? G.GreyTex->GetReferencedTexture() : nullptr;
 	X->GreyLid = bOn ? G.In.GreyLid : FVector4f(0.f, 0.f, 0.f, 0.f); X->GreyLidK = FVector4f(T ? G.In.GreyQ : 0.f, 4.f, .6f, FMath::SmoothStep(1000.f, 1700.f, C.CamM.Z)); X->GreyWind = FVector2f(C.CamM.X, C.CamM.Y);
 	X->GreyTex = T ? T : GWhiteTexture->TextureRHI.GetReference(); X->GreySmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();

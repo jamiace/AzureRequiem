@@ -93,7 +93,7 @@ void AAzrJetPawn::BeginPlay()
 	if (FParse::Value(FCommandLine::Get(), TEXT("AzrSunSpeed="), ClockRate)) ClockRate = FMath::Clamp(ClockRate, SunSpeedMin, SunSpeedMax);
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrHoldTime"))) ClockRate = 0;
 	if (FAzrTakeoffFile::Wanted()) { TakeoffDone = FAzrTakeoffFile::Read(TakeoffNotes); UseTakeoff(TakeoffDone); }      // 時刻和天氣由 AAzrWeatherGameMode::StartPlay 設
-	LoadBinds(); Settings.Load(); Devices = MakeUnique<FAzrStickDevices>(); Sound = UAzrFlightSound::Attach(this); Combat.Voice(Sound); ApplySettings(); FitResolution();      // 不等第一個 Tick：載入關卡時就會先畫一格
+	LoadBinds(); Settings.Load(); Devices = MakeUnique<FAzrStickDevices>(); Sound = UAzrFlightSound::Attach(this); Combat.Voice(Sound); ApplySettings();      // 解析度等第一個 Tick 才設：載入關卡時先畫的那格沒人看得到，用 AAzrWeatherGameMode::InitGame 設的小比例
 	if (UGameViewportClient* View = GetWorld()->GetGameViewport()) { SAssignNew(Overlay, SAzrJetOverlay); View->AddViewportWidgetContent(Overlay.ToSharedRef(), 1); }
 	Respawn(false); BuildMenu();
 	StartLoad();
@@ -722,6 +722,7 @@ bool AAzrJetPawn::Waiting()
 
 void AAzrJetPawn::FitResolution()
 {
+	if (!bReady && GFrameCounter < 60) return;      // 開遊戲的頭 60 格都被讀取畫面蓋著，照 InitGame 設的一半比例畫：第 3、4 格引擎的暫存和正式大小的緩衝疊在一起，顯存 6,150 MB（遊戲電腦全螢幕實量），第 37 格起暫存自己會還
 	FVector2D S(0, 0); if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->GetViewportSize(S);
 	const FIntPoint P(FMath::RoundToInt(S.X), FMath::RoundToInt(S.Y)); if (P.Y < 2 || P == LastView) return;
 	LastView = P;
