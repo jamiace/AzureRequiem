@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Hastur 的機身：拿無人機（uav.bin）去改，加四片前掠刀翼、背脊、機首三叉和核心、深色裝甲（導演 2027-01-01：「Hastur你可以拿無人機那個版本去修改，讓他比較有boss感」）。造型是【我們訂的】。
+"""Hastur 的機身：拿無人機（uav.bin）去改，加四片前掠刀翼、機首三叉和核心、深色裝甲（導演 2027-01-01：「Hastur你可以拿無人機那個版本去修改，讓他比較有boss感」）。造型是【我們訂的】。背上不准加背鰭（導演 2027-01-01：「Hastur誰叫你加背鰭的？」）。
   python3 -I tools/ue/planes/hastur_boss.py <放 uav.bin、T_Plane_uav.png 的資料夾> <輸出資料夾> [ue/Source/AzrWeather/Private/AzrPlaneRig.inc]      要 numpy、pillow
 輸出：hastur.bin（整架）、T_Plane_hastur.png、hastur_lamp.bin（會發光的零件）、AzrHasturBody.inc、報告.txt，和預覽用的 tri.bin。接 build_planes.py（AZR_PLANES_ONLY=hastur）、build_hastur.py。
 加上去的零件每一件都是自己封閉的實體，根部插進機身裡，不靠接邊，所以不會有縫。座標：網頁的軸（機頭 −z、上 +y、右 +x），放大 2.1 倍以前"""
@@ -30,14 +30,14 @@ def solid(rings, tip0, tip1, to, uvw=.35, strip=None):
     to.append(v.reshape(-1, 12))
 
 
-def blade(path, chord, thick, side, name=None, groove=.46, wide=.075, kind=0.):
+def blade(path, chord, thick, side, name=None, groove=.46, wide=.075):
     """一片刀翼：前後兩片裝甲夾一道會亮的溝，後緣再一道。path：前緣的點；side：刀面的法線"""
     n = len(path)
     for a, c, t, to in ((0., groove, 1., body), (groove - .01, groove + wide + .01, 1.03, lamp), (groove + wide, .93, .9, body), (.92, 1., .9, lamp)):      # 最後那一道：後緣的亮線，從正後方看得到
         rings = []
         for i in range(n):
             x = np.linspace(a, c, 4); h = np.interp(x, [0, .3, .62, 1], [.02, 1, .85, .16]) * thick[i] * t; o = path[i] + np.outer(x * chord[i], -FWD); rings.append(np.vstack([o + np.outer(h, side), (o - np.outer(h, side))[::-1]]))
-        solid(rings, rings[0].mean(0), rings[-1].mean(0), to, strip=None if to is body else kind if a < .9 or kind else 2.)
+        solid(rings, rings[0].mean(0), rings[-1].mean(0), to, strip=None if to is body else 0. if a < .9 else 2.)
     if name: lines[name] = [path[i] - FWD * chord[i] * .06 for i in range(1, n)]; rear[name] = [path[i] - FWD * chord[i] for i in range(1, n)]
 
 
@@ -48,9 +48,6 @@ for sx in (-1, 1):
         path = [np.array([sx * .35, .02, 0]) + d * (.35 + reach * u) + bow * kink(u, [0, .30, .26, -.30]) + np.array([0, 0, z0 - back * kink(u, [0, .14, .52, 1])]) for u in s]
         ch = c0 * kink(s, [1, .84, .50, .07]); path[0], ch[0] = (np.array([sx * .5, -.08, 1.2]), 1.3) if ang > 0 else (np.array([sx * .55, -.04, 1.3]), 1.15)      # 根部埋進機身裡（機身在 x .5 這裡只有 y −.2～.1、z 到 2.5），不然會浮在外面
         blade(path, ch, t0 * kink(s, [1.7, 1.35, .9, .2]), bow, tag + ("左" if sx < 0 else "右"))
-top = lambda z: P0[(np.abs(P0[:, 2] - z) < .3) & (np.abs(P0[:, 0]) < .3), 1].max()
-for i, (z, h) in enumerate(((-1.55, .42), (-.75, .66), (.1, .95), (1.0, 1.3), (1.95, 1.0))):      # 背脊：一排往後倒的背鰭，中間最高
-    k = np.linspace(0, 1, 5); path = [np.array([0, top(z + .35) - .16 + h * u, z + .85 * h * u ** .8]) for u in k]; blade(path, (.72 + .22 * h) * (1 - .86 * k), .085 * (1 - .8 * k), np.array([1., 0, 0]), "背%d" % i, kind=6.)
 CORE = np.array([0, -.02, -4.0])
 for i, a in enumerate((90, 212, 328)):      # 機首三叉：從機身往前伸，尖端往內收，圍住核心
     d = np.array([np.cos(np.radians(a)), np.sin(np.radians(a)), 0]); w = np.cross(d, FWD); rings = []; k = np.array([0, .3, .32, .62, .64, 1])
@@ -76,7 +73,7 @@ for y in range(0, q.shape[0], 64):
 v = np.vstack([v, q]) + rng.normal(0, .006, (H, W)); Image.fromarray(np.uint8(np.clip(v[..., None] * np.array([.80, .93, 1.20]), 0, 1) * 255)).save(OUT + "/T_Plane_hastur.png")
 # ---- 給程式的數字：發光的線（前、右、上，放大後公尺）、報告
 ue = lambda p: (-p[2] * SCALE, p[0] * SCALE, p[1] * SCALE); f3 = lambda p: "float3(%.2f, %.2f, %.2f)" % ue(p)
-print("核心", f3(CORE)); [print("後緣", k, " ".join(f3(l[i]) for i in (0, 2, 5, 7))) for k, l in rear.items() if k[0] != "背"]; [print(k, " ".join(f3(l[i]) for i in ((0, 3, 5, 7) if k[0] != "背" else (0, 3)))) for k, l in lines.items()]
+print("核心", f3(CORE)); [print("後緣", k, " ".join(f3(l[i]) for i in (0, 2, 5, 7))) for k, l in rear.items()]; [print(k, " ".join(f3(l[i]) for i in (0, 3, 5, 7))) for k, l in lines.items()]
 far = np.linalg.norm(A[:, :3], axis=1) * SCALE; S = np.ptp(np.vstack([A, LV])[:, :3], 0) * SCALE; ft = lambda m: "%.1f ft（%.1f 公尺）" % (m / .3048, m)
 r = "翼展 %s、高 %s、長 %s\n三角形 機身 %d、發光 %d\n規則的碰撞球半徑 %s 不變；機身最遠點離中心 %s（原本的無人機 %s），%.0f%% 的面在球外\n" % (ft(S[0]), ft(S[1]), ft(S[2]), len(I), len(LI), ft(HIT), ft(far.max()), ft(np.linalg.norm(P0, axis=1).max() * SCALE), 100 * (far[I].min(1) > HIT).mean()); print(r); open(OUT + "/報告.txt", "w").write(r)
 open(OUT + "/AzrHasturBody.inc", "w").write("// 由 tools/ue/planes/hastur_boss.py 產生，不要手改。放大倍率、噴口半徑（放大前，公尺）、雷射起點（模型裡，前、右、上，公尺，還沒放大）\nconstexpr double BodyScale = %.5f, NozR = .5; const FVector LaserAt(%.4f, %.4f, %.4f);\n" % (SCALE, -CORE[2] + .41, CORE[0], CORE[1]))
