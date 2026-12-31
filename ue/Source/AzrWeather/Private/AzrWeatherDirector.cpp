@@ -1925,6 +1925,7 @@ void AAzrWeatherDirector::PushCloudPass()
 // 雷雨那份天空，雲海上面也要是陰的（導演說好的 ANZU 登場那支就是）：頭上 25,000 ft 加一整片灰雲。灰不是寫死的，是太陽穿過那片雲剩下的光
 static TAutoConsoleVariable<float> CVarGreyLid(TEXT("azr.GreyLid"), 1.f, TEXT("雷雨（第 3 份天空）頭上那片灰雲的亮度倍率；0＝沒有那片雲，並排用【提案】"));
 static TAutoConsoleVariable<float> CVarGreyLidTau(TEXT("azr.GreyLidTau"), 10.f, TEXT("那片灰雲平均多厚（光學厚度）：10＝陽光穿過來約四成，照說好的那支 ANZU 登場（12-30）的灰調的；36（那支的原值）在雷雨的曝光下暗了一半。越厚越暗、深淺越重。太陽一律看不到【提案】"));
+float AAzrWeatherDirector::ScreenSaturation() const { return PostVolume ? float(PostVolume->Settings.ColorSaturation.X) : 1.f; }
 static TAutoConsoleVariable<float> CVarGreyLidSun(TEXT("azr.GreyLidSun"), .18f, TEXT("那片灰雲底下，雲頂和飛機還剩幾成直射的陽光【提案】"));
 
 /** 舊陰雨天當時的太陽照度（lux） */
