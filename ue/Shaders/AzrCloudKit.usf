@@ -15,6 +15,7 @@ float4 KitK[20];      // 排法見 AzrWeatherDirector.cpp 的 PushKit
 float4 KitPhase;      // g、g2、混合、二階以上的方向性
 float4 KitMs;         // 二階以上的陽光：幾成、遮光剩幾成
 float4 KitStep;       // 雲裡一步＝距離的幾倍、雲外一步＝幾倍、累積擋掉多少才打光、最短一步（m）
+float KitFine;        // azr.CloudKit.Fine：0＝近處不加密，和 24e4e315 一樣
 
 float Kit(int i) { return KitK[uint(i) / 4][uint(i) % 4]; }
 AzrKit Kit_Read()
@@ -68,13 +69,18 @@ float3 Kit_CD(float3 rel)
 AzrCloudUEOut Kit_Media(float3 rel, float3 cd, float shadowM) { AzrCloudUEOut O = AzrKit_Media(KitP, KitS, rel, KitCam + KitPut, float2(0.0, 0.0), cd, VolHi, HiSmp, Shape, Smp, VolS, Smp, shadowM, KitSun, Kit(62)); O.Extinction *= KitGain; O.Emissive *= KitGain; return O; }
 #define KIT_FIRE 0.12
 // 往光源隔著多少雲：同引擎的算法和距離，10 點、越遠越疏。以前誤寫死 50 km（認可圖當時是 8 km），10 點攤太開，身邊擋光的雲全漏掉，薄雲片一塊塊特別亮（12-31 協調者抓到）
-float Kit_Tau(float3 rel, float3 L, float top)
+// near＝離鏡頭近（約 4 公里內）：最前面兩段 80 m、240 m 只取一點的話，那一點踩到雲就全暗、沒踩到就全亮，雲脊上一粒粒亮點、薄雲一片細沙（12-31 查證）。改取 3 點、2 點平均，算的是同一段
+float Kit_Tau(float3 rel, float3 L, float top, bool near)
 {
 	const float D = max(Kit(69), 1000.0); float e = 0.0, p = 0.0;
 	[loop] for (int i = 1; i <= 10; i++)
 	{
 		const float n = float(i * i) * 0.01, h = D * 0.5 * (p + n); if ((KitCam.z + rel.z) * 0.01 + L.z * h > top && L.z > 0.0) break;
-		const float3 q = rel + L * (h * 100.0), cd = Kit_CD(q); [branch] if (cd.x > 1.5e-5) e += Kit_Media(q, cd, h).Extinction * D * (n - p); p = n;
+		const int m = near ? max(4 - i, 1) : 1; [loop] for (int j = 0; j < m; j++)
+		{
+			const float hj = D * lerp(p, n, (float(j) + 0.5) / float(m)); const float3 q = rel + L * (hj * 100.0), cd = Kit_CD(q); [branch] if (cd.x > 1.5e-5) e += Kit_Media(q, cd, hj).Extinction * D * (n - p) / float(m);
+		}
+		p = n;
 	}
 	return e;
 }
@@ -143,14 +149,14 @@ void KitCS(uint2 Id : SV_DispatchThreadID)
 				t += len;
 			}
 		}
-		[branch] if (gTau > 0.0 && (gTau * A.T >= KitStep.z || t >= tb || A.T * exp(-gTau) < Stop || !fine))
+		[branch] if (gTau > 0.0 && (gTau * A.T >= KitStep.z * lerp(1.0 - 0.5 * KitFine, 1.0, smoothstep(2000.0, 4000.0, t)) || t >= tb || A.T * exp(-gTau) < Stop || !fine))
 		{
-			const float tm = gT / gTau, tau = Kit_Tau(dir * (tm * 100.0), l0, hi); const float3 pc = AzrVolSun_AirPos((cam + dir * (tm * 100.0) - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT);
+			const float tm = gT / gTau, tau = Kit_Tau(dir * (tm * 100.0), l0, hi, KitFine > 0.0 && tm * lerp(0.8, 1.2, xi) < 4000.0); const float3 pc = AzrVolSun_AirPos((cam + dir * (tm * 100.0) - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT);
 			const float3 e0 = E0 * GetAtmosphereTransmittance(pc, l0, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 			const float3 q = AzrP_At(d, tm); float3 more = 0.0;      // 火光、爆炸、尾焰：同上層雲那一套，不看小鼓包
 #if AZR_DISTURB
 			// 核爆火光：往爆心走一次，前面有雲就擋住，不然整片雲一起死白、沒有暗面（12-31 雲端 17:50 第 2～30 秒）。KIT_FIRE＝這片天空的曝光比雲海那套亮，火光要收小【提案】
-			[branch] if (DisFire.x > 0.0) { const float3 fl = normalize(DisFireAt - q); more += AzrVol_FireK(q, d, 0, 0.0, P_VOL) * (KIT_FIRE * lerp(0.05, 1.0, exp(-0.5 * Kit_Tau(dir * (tm * 100.0), float3(fl.y, fl.x, fl.z), hi)))); }
+			[branch] if (DisFire.x > 0.0) { const float3 fl = normalize(DisFireAt - q); more += AzrVol_FireK(q, d, 0, 0.0, P_VOL) * (KIT_FIRE * lerp(0.05, 1.0, exp(-0.5 * Kit_Tau(dir * (tm * 100.0), float3(fl.y, fl.x, fl.z), hi, false)))); }
 #endif
 #if AZRP_LAMPON
 			if (LampN > 0) more += AzrVol_Lamps(q);

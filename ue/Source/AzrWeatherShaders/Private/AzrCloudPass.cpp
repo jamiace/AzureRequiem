@@ -113,8 +113,9 @@ static TAutoConsoleVariable<int32> CVarRingBatch(TEXT("azr.CloudRing.Batch"), 1,
 static TAutoConsoleVariable<float> CVarKitIn(TEXT("azr.CloudKit.In"), .003f, TEXT("雲裡一步＝離鏡頭距離的幾倍【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarKitOut(TEXT("azr.CloudKit.Out"), .008f, TEXT("雲外一步＝離鏡頭距離的幾倍【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarKitLight(TEXT("azr.CloudKit.Light"), .05f, TEXT("擋掉多少光才往太陽算一次遮光【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<float> CVarKitMin(TEXT("azr.CloudKit.Min"), 8.f, TEXT("最短一步幾公尺【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<float> CVarKitThr(TEXT("azr.CloudKit.Sparse"), .2f, TEXT("隔著點算，跟隔壁差超過幾成的點（雲的金邊）真的算；1＝一律用補的，金邊會有斷斷續續的點【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarKitMin(TEXT("azr.CloudKit.Min"), 4.f, TEXT("最短一步幾公尺。8 的時候 2.5 公里內的薄雲是一片細沙（12-31 查證）【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarKitFine(TEXT("azr.CloudKit.Fine"), 1, TEXT("1＝近雲取樣加密（最短一步 4 公尺、近處打光密一倍、差 .08 就真的算）；0＝退回 12-31 加密之前的 24e4e315（8 公尺、.2），拿來比毫秒"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarKitThr(TEXT("azr.CloudKit.Sparse"), .08f, TEXT("隔著點算，跟隔壁差超過幾成的點（雲的金邊）真的算；.2 的時候剛穿出雲頂那條雲脊是一粒粒粉紅小點（12-31 查證）；1＝一律用補的，金邊會有斷斷續續的點【提案】"), ECVF_RenderThreadSafe);
 bool AzrCloudPassWanted() { return CVarPass.GetValueOnGameThread() > 0; }
 bool AzrCloudPassSkyCapture()
 {
@@ -412,6 +413,7 @@ class FAzrCloudKitCS : public FGlobalShader
 		SHADER_PARAMETER(FVector4f, KitPhase)
 		SHADER_PARAMETER(FVector4f, KitMs)
 		SHADER_PARAMETER(FVector4f, KitStep)
+		SHADER_PARAMETER(float, KitFine)
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { const FPermutationDomain D(P.PermutationId); return Supported(P) && !(D.Get<FAzrCloudCS::FLamps>() && D.Get<FAzrCloudDisturbDim>() > 0); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E)
@@ -1719,7 +1721,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	{
 		FAzrCloudKitCS::FParameters* const K = GB.AllocParameters<FAzrCloudKitCS::FParameters>(); K->M = *Fill(OutC, OutD, Y0, Y1, Sparse, List, Args);
 		for (int32 I = 0; I < 20; I++) K->KitK[I] = G.In.DuskK[I];
-		K->KitPhase = G.In.DuskPhase; K->KitMs = G.In.DuskMs; K->KitStep = FVector4f(CVarKitIn.GetValueOnRenderThread(), CVarKitOut.GetValueOnRenderThread(), CVarKitLight.GetValueOnRenderThread(), CVarKitMin.GetValueOnRenderThread());
+		K->KitPhase = G.In.DuskPhase; K->KitMs = G.In.DuskMs; K->KitStep = FVector4f(CVarKitIn.GetValueOnRenderThread(), CVarKitOut.GetValueOnRenderThread(), CVarKitLight.GetValueOnRenderThread(), CVarKitFine.GetValueOnRenderThread() ? CVarKitMin.GetValueOnRenderThread() : FMath::Max(CVarKitMin.GetValueOnRenderThread(), 8.f)); K->KitFine = CVarKitFine.GetValueOnRenderThread() ? 1.f : 0.f;
 		if (bCap) { K->KitStep.X *= 2.f; K->KitStep.Y *= 2.f; K->KitStep.Z *= 2.f; }
 		FAzrCloudKitCS::FPermutationDomain KitPerm; KitPerm.Set<FAzrCloudDisturbDim>(Perm.Get<FAzrCloudDisturbDim>()); KitPerm.Set<FAzrCloudCS::FLamps>(Perm.Get<FAzrCloudCS::FLamps>());
 		const TShaderMapRef<FAzrCloudKitCS> KitCS(Map, KitPerm); ClearUnusedGraphResources(KitCS, K, {Args});
@@ -1773,7 +1775,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		FRDGTextureRef Cloud2 = GB.CreateTexture(Cloud->Desc, TEXT("Azr.CloudSparse")), Dist2 = GB.CreateTexture(Dist->Desc, TEXT("Azr.CloudSparseDist"));
 		FRDGBufferRef const List = GB.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(4, FMath::DivideAndRoundUp(Size.X, 2) * FMath::DivideAndRoundUp(Size.Y, 2) / 2 + Size.X + 65), TEXT("Azr.CloudSparseList")), Args = GB.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Azr.CloudSparseArgs"));
 		AddClearUAVPass(GB, GB.CreateUAV(List), 0u, Fl);
-		FAzrCloudReconCS::FParameters* X = FillRecon(Cloud2, Dist2); X->OutList = GB.CreateUAV(List); X->SparseThr = CVarSparse.GetValueOnRenderThread(); if (bKit) X->SparseThr = FMath::Min(X->SparseThr, CVarKitThr.GetValueOnRenderThread()); X->Parity = Parity;
+		FAzrCloudReconCS::FParameters* X = FillRecon(Cloud2, Dist2); X->OutList = GB.CreateUAV(List); X->SparseThr = CVarSparse.GetValueOnRenderThread(); if (bKit) X->SparseThr = FMath::Min(X->SparseThr, CVarKitFine.GetValueOnRenderThread() ? CVarKitThr.GetValueOnRenderThread() : FMath::Max(CVarKitThr.GetValueOnRenderThread(), .2f)); X->Parity = Parity;
 		if (bPush && DisNow.W > .2f) X->SparseThr = FMath::Min(X->SparseThr, (FMath::Fmod(DisNow.W, 2.f) > .2f ? CVarPushSparse : CVarPushSparseLate).GetValueOnRenderThread());      // 補不準的點重算：震波推雲那 32 秒用前一個，之後洞還開著用後一個。W 加了 2＝azr.Nuke.Sweep 的記號，要先拿掉才分得出來
 		const TShaderMapRef<FAzrCloudSparseCS> SparseCS(Map); ClearUnusedGraphResources(SparseCS, X); FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("SparseCS"), Fl, SparseCS, X, FComputeShaderUtils::GetGroupCount(Size, 16));
 		if (X->SparseThr < 1.f)      // 1＝一律 1/8，沒有要補算的
