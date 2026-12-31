@@ -241,7 +241,7 @@ void FAzrAnzuView::Unveil(Sim& Sim, double Dt)
 	if (Open < 0) Open = Want; if (bWait) Open = 0; const double Step = Dt / FMath::Max(.1, double(bCine ? CVarRevealSec->GetFloat() : S.cloaked && Sweep < .5 && Want < Open ? 5. : 1.5)), Was = Open; if (!bWait) Open += FMath::Clamp(Want - Open, -Step, Step);
 	const double To = S.cloaked && (Part > 0 || Sweep < .5) ? 0 : 1;      // 被打中露出的那幾片收掉時，照原本的順序一片片收，不要中途改成從頭掃到尾（那會一次全不見）
 	 if (Open < .001 || Open > .999) Sweep = To; else Sweep += FMath::Clamp(To - Sweep, -Dt / .6, Dt / .6);
-	const double Fast = FMath::Abs(Open - Was) > 1e-5 ? 1 : 0; Rush += (Fast - Rush) * FMath::Min(1.0, Dt / (Fast > 0 ? .08 : .45)); L.Open = Open; L.Sweep = Sweep; L.Rush = Rush;
+	const double Fast = FMath::Abs(Open - Was) > 1e-5 ? 1 : 0; Rush += (Fast - Rush) * FMath::Min(1.0, Dt / (Fast > 0 ? .08 : .45)); L.Open = Open; L.Sweep = Sweep; L.Rush = Rush; L.VeilFar = bCine ? 0 : 1;
 	const double E = Sim.time - S.reviveFxT; L.Heal = S.reviveFxT < 0 || E < 0 || E > 10.5 || S.sinking ? -1 : FMath::SmoothStep(.4, 9.2, E);
 }
 
