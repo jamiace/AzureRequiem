@@ -21,9 +21,23 @@ static const float3 AZRSK_BLUE = float3(0.16, 0.47, 1.0);      // 外層：同�
 //   每一圈是一層往前鼓的碗形震波面（中間讓光束穿過去），直接算視線穿過碗的兩個點。前緣是一道細而亮的邊，外面乾淨地切斷，外面透一圈藍光，裡面拖著撕開的霧，很快就淡掉、透得出後面的雲。輪廓要圓：歪歪的、霧填滿整圈，看起來像水母、像泡泡（遊戲裡拍過）。
 //   以前是一圈一樣粗、兩邊一樣軟的白管子，看起來像甜甜圈（12-31 查證）；只畫放射狀的細絲會像傘、像水母（離線試過）
 #define AZRSK_RINGS 3
-float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float Radius, float Age, float Far, float Px, out float At)
+// 光束這時多粗。射出瞬間爆粗：從鏡頭旁邊擦過時只粗到鏡頭那裡的 .6，不然鏡頭整個被包在裡面，全白半秒，看不到光束掠過（12-31 試拍）。離得遠的照舊
+float AzrSk_Wide(float R0, float away, float K, float Age) { return R0 * (0.05 + 0.95 * pow(saturate(K), 1.5)) * (1.14 + min(2.5 * exp(-Age * 6.0) + 0.3 * exp(-Age * 1.8), max(0.6 * away / R0 - 1.14, 0.0))) * (1.0 + 0.025 * sin(Age * 43.0) * K); }
+// 從旁邊擦過（約 730 公尺內）才改算真正的圓柱表面；被打中、人在光束裡時照舊
+float AzrSk_Near(float R0, float away) { return (1.0 - smoothstep(3.5, 8.0, away / R0)) * smoothstep(0.55, 0.85, away / R0); }
+// 貼著看的光柱半徑。g＝離鏡頭那一段多遠（沿著光束）。照真的粗細算，貼著看柱子會張開 120 度，是一片扇形；近的收細、遠的那頭放粗，兩邊才接近平行，看起來是一根柱子【提案】
+float AzrSk_Slim(float R0, float away, float g) { return min(0.30 * away + 0.030 * abs(g), 1.7 * R0); }
+float AzrSk_Gone(float K);
+float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float Radius, float K, float Age, float Far, float Px, out float At)
 {
 	float3 sum = 0.0; float keep = 1.0; At = max(-dot(O, D), 1.0); if (Age > 5.8) return 0.0; const float d0 = dot(D, X), dy = dot(D, Y), dz = dot(D, Z);
+	// 圈套在光柱外面：在光柱後面的那半圈要被光柱擋住，不然看起來三圈平貼在光束上（導演 1/1）
+	float tb = 1.0e6, hide = 0.0;      // 在光柱前面的那半圈只留前緣：碗裡的霧蓋上去的話，遠的那一段光柱就不見了
+	{
+		const float oa = dot(O, X), R0 = max(Radius, 1.0); const float3 op = O - X * oa, dp = D - X * d0; const float away = max(length(op), 1.0), a = max(dot(dp, dp), 1.0e-6), b = dot(op, dp) / a, Rb = lerp(AzrSk_Wide(R0, away, K, Age), AzrSk_Slim(R0, away, d0 * b), AzrSk_Near(R0, away)), p = length(cross(op, dp)) / (sqrt(a) * Rb);
+		if (b < 0.0 && p < 1.9) { tb = max(-b - 0.5 * exp(-5.0 * p * p) * Rb / sqrt(a), 0.0); hide = 0.97 * (1.0 - smoothstep(1.0, 1.9, p)) * AzrSk_Gone(K) * step(0.0, oa + d0 * tb); }
+	}
+	const float clear = 1.0 - 0.88 * hide;
 	[loop] for (int i = 0; i < AZRSK_RINGS; i++)
 	{
 		const float a0 = Age - 0.04 - 0.24 * i; if (a0 <= 0.0 || a0 >= 5.0) continue; const float go = 1.0 - exp(-a0 / 0.75), S = Radius * (2.4 + (17.4 - 4.0 * i) * go), z = Radius * 0.8 + (4600.0 - 1500.0 * i) * (1.0 - exp(-a0 / 1.15)), g = a0 / 5.0, fade = smoothstep(0.0, 0.05, a0) * pow(1.0 - g, 1.4), hot = exp(-a0 * 1.1);
@@ -36,10 +50,10 @@ float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 			const float3 n = normalize(float3(1.0, 1.24 * c)); const float graze = 1.0 / max(abs(dot(n, float3(d0, dy, dz))), 0.22), px = t * Px; const float2 e = c / max(r, 1.0e-3);      // graze：越斜著看越厚
 			const float big = AzrSk_N(float3(e * 1.7, i * 7.0 + a0 * 0.4)), w1 = AzrSk_N(float3(c * 5.0, i * 4.0 + a0 * 0.7)), w2 = AzrSk_N(float3(c * 12.0 + float2(3.0, -3.0) * w1, i * 9.0 - a0)), w3 = AzrSk_N(float3(c * 27.0 + float2(4.0, -4.0) * w2, i * 3.0 + a0)), ray = AzrSk_N(float3(e * 34.0 + float2(2.0, -2.0) * w1, r * 3.0 - a0 * 2.0 + i * 3.0));
 			const float wisp = 0.36 * w1 + 0.24 * w2 + 0.16 * w3 + 0.24 * ray, d = 0.965 + 0.030 * (big - 0.5) + 0.030 * (w1 - 0.5) + 0.012 * (w2 - 0.5) - r, in0 = max(d, 0.0), thin = max(0.015, 1.3 * px);      // d：離前緣多遠，正的在裡面
-			const float some = graze * (0.55 + 0.9 * smoothstep(0.2, 0.8, big)) * smoothstep(0.0, 0.12, t) * saturate((Far - t * S) / 60.0);
-			mist += some * smoothstep(-thin, 0.5 * thin, d) * (exp(-in0 / (0.035 + 0.10 * w1 * smoothstep(0.3, 0.7, ray))) * (0.40 + smoothstep(0.35, 0.65, wisp)) + 0.30 * exp(-in0 / 0.25) * smoothstep(0.44, 0.70, wisp));
+			const float some = graze * (0.55 + 0.9 * smoothstep(0.2, 0.8, big)) * smoothstep(0.0, 0.12, t) * saturate((Far - t * S) / 60.0) * (t * S > tb ? 1.0 - hide : 1.0);
+			mist += some * clear * smoothstep(-thin, 0.5 * thin, d) * (exp(-in0 / (0.035 + 0.10 * w1 * smoothstep(0.3, 0.7, ray))) * (0.40 + smoothstep(0.35, 0.65, wisp)) + 0.30 * exp(-in0 / 0.25) * smoothstep(0.44, 0.70, wisp) * smoothstep(0.35, 0.80, r));
 			edge += some * (d < 0.0 ? exp(-d * d / (thin * thin)) : exp(-pow(in0 / (thin + 0.075 * smoothstep(0.30, 0.72, 0.55 * w1 + 0.25 * w2 + 0.20 * ray)), 1.3))) * (0.75 + 0.8 * w2) * 0.015 / thin;      // 外面切得乾淨、裡面厚薄不一：一樣細、一樣整齊的話像畫上去的線（12-31 查證）
-			 glow += some * exp(-abs(d) / (d < 0.0 ? 0.035 : 0.05)) * smoothstep(1.1, 1.04, r);      // glow：前緣外面的藍光
+			 glow += some * clear * exp(-abs(d) / (d < 0.0 ? 0.035 : 0.05)) * smoothstep(1.1, 1.04, r);      // glow：前緣外面的藍光
 		}
 		const float od = 1.0 - exp(-mist * 0.62 * fade);
 		sum += keep * (lerp(float3(0.60, 0.72, 0.88), AZRSK_CORE * 2.0, hot) * od + (AZRSK_BLUE * 1.6 + AZRSK_CORE * 0.9) * (1.2 + 4.5 * hot) * (1.0 - exp(-(edge * 1.5 + mist * 0.10) * fade)) + AZRSK_BLUE * (0.75 + 2.4 * hot) * (1.0 - exp(-glow * 0.55 * fade))); keep *= 1.0 - 0.55 * od;
@@ -51,7 +65,7 @@ float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 		sum += (AZRSK_CORE * 0.35 + AZRSK_BLUE * 0.7) * (exp(-e) * (1.0 - b0) * (1.0 - b0) * 2.4 * min(1.0, Age / 0.05) * (0.5 + 0.7 * n)) * (tp > 0.0 && tp < Far ? 1.0 : 0.0);
 	}
 	{      // 出口的強光：一下子炸亮，半秒內退掉
-		const float tp = max(-dot(O, D), 0.0), q = length(O + D * tp) / Radius, f = exp(-Age * 3.4) * (1.0 - smoothstep(14.0, 21.0, q));
+		const float tp = max(-dot(O, D), 0.0), q = length(O + D * tp) / Radius, f = exp(-Age * 3.4) * (1.0 - smoothstep(14.0, 21.0, q)) * (1.0 - 0.7 * hide);
 		sum += (AZRSK_CORE * 5.0 * exp(-q * q / 18.0) + AZRSK_BLUE * 3.0 * exp(-q / 4.6)) * f * (tp > 0.0 && tp < Far ? 1.0 : 0.0);
 	}
 	return float4(sum, 1.0 - keep);
@@ -65,14 +79,13 @@ float AzrSk_Gone(float K) { K = saturate(K); return K * exp(-7.0 * (1.0 - K)); }
 float4 AzrShock_Pillar(float3 O, float3 D, float3 X, float3 Y, float3 Z, float Radius, float Len, float Sea, float K, float Age, float Far, float Dither, float Px, out float At)
 {
 	At = 1.0e6; const float oa = dot(O, X), da = dot(D, X); const float3 op = O - X * oa; const float away = length(op);
-	// 射出瞬間爆粗：從鏡頭旁邊擦過時只粗到鏡頭那裡的 .6，不然鏡頭整個被包在裡面，全白半秒，看不到光束掠過（12-31 試拍）。離得遠的照舊
-	const float R0 = max(Radius, 1.0), R = R0 * (0.05 + 0.95 * pow(saturate(K), 1.5)) * (1.14 + min(2.5 * exp(-Age * 6.0) + 0.3 * exp(-Age * 1.8), max(0.6 * away / R0 - 1.14, 0.0))) * (1.0 + 0.025 * sin(Age * 43.0) * K), W = R * 5.0;
+	const float R0 = max(Radius, 1.0), R = AzrSk_Wide(R0, away, K, Age), W = R * 5.0;
 	const float3 dp = D - X * da; const float a = max(dot(dp, dp), 1.0e-6), b = dot(op, dp) / a, h = b * b - (dot(op, op) - W * W) / a; if (h <= 0.0) return 0.0;
 	const float tip = min(Len, 150.0 + Age * 120000.0), e = abs(da) > 1.0e-4 ? da : 1.0e-4, s0 = (-R - oa) / e, s1 = (tip - oa) / e;      // 前端 0.25 秒跑完全長
 	const float t0 = max(max(-b - sqrt(h), min(s0, s1)), 0.0), t1 = min(min(sqrt(h) - b, max(s0, s1)), Far); if (t1 <= t0) return 0.0;
-	// 把光束當成兩端圓頭的膠囊：視線最靠近軸心的地方超出中段時，改取最靠近端點的那一點。順著看不會破圓洞；以前直接移到出口前 1.5 個半徑那個面，從側面看會移到光柱外面，砲口裂一道縫、露出後面的天空（12-31 側面拍到）
+	// 把光束當成兩端圓頭的膠囊：視線最靠近軸心的地方超出中段時，改取最靠近端點的那一點。順著看不會破圓洞；以前直接移到出口前 1.5 個半徑那個面，從側面看會移到光柱外面，砲口裂一道縫、露出後面的天空（12-31 側面拍到）。off 只算超出兩端多遠：用離 pc 多遠的話，光束中途被海擋住時，正對光束盡頭那一小圈會變成一個黑點（1/1 拍到）
 	const float a0 = oa - da * b, pc = clamp(a0, 1.5 * R, 0.86 * Len);
-	const float tm = clamp(a0 == pc ? -b : (pc - oa) * da - dot(dp, op), t0, t1); const float3 side = op + dp * tm; const float al = oa + da * tm, off = a0 == pc ? 0.0 : al - pc, near = sqrt(dot(side, side) + off * off), sl = 1.0 / sqrt(a); At = tm;
+	const float tm = clamp(a0 == pc ? -b : (pc - oa) * da - dot(dp, op), t0, t1); const float3 side = op + dp * tm; const float al = oa + da * tm, off = al - clamp(al, 1.5 * R, 0.86 * Len), near = sqrt(dot(side, side) + off * off), sl = 1.0 / sqrt(a); At = tm;
 	// 兩端：出口 1.5 個半徑內從尖的長出來；最遠四成慢慢散掉。光芯遠超過螢幕最白，只在最後一成淡掉的話，看起來還是一個圓頭，像日光燈管（12-31 退過）
 	const float ee = Sea > 0.0 ? 0.0 : saturate((al / Len - 0.6) / 0.4), ends = smoothstep(-0.6 * R, 1.5 * R, al) * (1.0 - ee) * (1.0 - ee) * exp(-2.0 * ee), muz = exp(-max(al, 0.0) / (6.0 * R0));
 	// 收尾（導演 12-31：「要拿開砲時的光束去變細，而且還很濃是怎樣」）：整根同時變細，顏色、紋路和開砲時一樣，越細越淡到不見。不縮短、不斷成一截一截，也不換成另一種暗的光
@@ -93,7 +106,27 @@ float4 AzrShock_Pillar(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 	// 從鏡頭旁邊擦過時，光柱佔掉半個畫面，全白就是一面灰白的牆，看不出是光束、看不出往哪流：貼得近才讓白芯裡透出順著光束的藍絲。離得遠的照舊【提案】
 	const float by = cl * seen, vein = lerp(1.0, lerp(0.03, 1.0, smoothstep(0.44, 0.66, fib)), by);
 	float3 c = AZRSK_CORE * (4.5 * (1.0 - exp(-2.0 * hot)) * vein) + AZRSK_BLUE * (2.6 * (1.0 - exp(-mid * (0.8 + 1.1 * fib))) + (0.75 + 1.6 * exp(-Age * 4.0)) * halo * kick * (1.0 + 1.6 * muz));      // muz：靠近砲口的光暈一直比較大
-	return float4(c * on, saturate((1.0 - exp(-2.2 * core - 1.3 * mid)) * 0.88 * on));      // 光柱自己擋得住後面的雲和天：在白雲前面藍色的邊才看得出來
+	float4 o = float4(c * on, saturate((1.0 - exp(-2.2 * core - 1.3 * mid)) * 0.88 * on));      // 光柱自己擋得住後面的雲和天：在白雲前面藍色的邊才看得出來
+	// 從鏡頭旁邊擦過（約 730 公尺內）：改算真正的圓柱表面。上面那種「離軸心最近多遠」的算法，鏡頭離光柱只有一百多公尺時整個人泡在藍光裡，會變成半邊青色平面、一條直邊、幾片扇形（導演 1/1：「光束感覺很扁平而不是柱狀」）【提案】
+	const float by2 = AzrSk_Near(R0, away);
+	[branch] if (by2 > 0.0)
+	{
+		// p：視線離軸心多遠（1＝光柱外緣）；fwd：正的＝往光柱那邊看；up：這一點的柱面朝鏡頭幾成（中間 1、邊上 0），圓的明暗全靠它
+		const float thin = R / AzrSk_Wide(R0, away, 1.0, Age), Rb = AzrSk_Slim(R0, away, clamp(oa - da * b, 0.0, Len) - oa) * thin, sa = sqrt(a), p = length(cross(op, dp)) / (sa * Rb), t = max(-b - 0.5 * exp(-5.0 * p * p) * Rb / sa, 0.0), fwd = -b * sa / max(away, 1.0), up = sqrt(saturate(1.0 - p * p));
+		const float3 S = op + dp * (-b - up * Rb / sa); const float ax = oa + da * t, s = ax / Rb, f = t * Px / Rb; const float2 n = float2(dot(S, Y), dot(S, Z)) / Rb;
+		// 很淡的長條亮紋，貼在柱面上順著光束走；太細就收掉
+		const float w = (1.0 - smoothstep(0.02, 0.10, f)) * (0.6 * AzrSk_N(float3(n * 3.0, s * 0.04 - Age * 3.0)) + 0.4 * AzrSk_N(float3(n * 8.0 + 7.0, s * 0.08 - Age * 6.0)) - 0.5);
+		const float fe = saturate((ax / Len - 0.6) / 0.4), lit = smoothstep(-0.6 * R0, 4.0 * R0, ax) * (1.0 - fe) * (1.0 - fe) * exp(-2.0 * fe) * step(ax, tip) * gone * smoothstep(25.0, 140.0, Far) * saturate((Far - t) / 60.0), bang = exp(-Age * 4.0);
+		// 中間白、往兩邊青藍、最邊上深藍，一路連續；最後一成柔掉。外面是一圈深藍的光，把旁邊的白雲、白霧壓下去，白芯才襯得出來
+		const float face = smoothstep(0.0, 0.35, fwd), v = saturate(up + 0.16 * w * up), rim = (1.0 - smoothstep(0.88, 1.06, p)) * face, white = exp(-p * p * (1.0 - 0.8 * w) / 0.115) * lerp(0.9, 1.0, gone), cyan = smoothstep(0.42, 0.98, v), body = white * rim * lit;
+		const float out2 = max(p - 0.95, 0.0), veil2 = exp(-out2 * 2.4) * (1.0 - smoothstep(1.2, 2.1, p)) * face * (1.0 - rim), ca = (0.97 * rim + 0.62 * veil2) * lit;
+		float3 cc = ((float3(0.008, 0.075, 0.46) + float3(0.02, 0.36, 0.95) * (cyan * (1.0 + 0.9 * w)) + AZRSK_CORE * (2.6 * white)) * rim + float3(0.012, 0.13, 0.62) * ((0.62 + 0.8 * bang) * veil2)) * lit;
+		// 砲口的亮點：光束從這裡出來。少了它，遠的那一頭融在天空裡，看不出是從遠處打過來
+		const float tp = max(-dot(O, D), 0.0), mq = length(O + D * tp) / max(AzrSk_Slim(R0, away, oa) * thin, 0.8 * R), mz = gone * (1.0 - smoothstep(2.5, 4.6, mq)) * smoothstep(-1.9, -0.2, (oa + da * tp) / R) * (tp > 0.0 && tp < Far + R ? 1.0 : 0.0), ball = exp(-mq * mq * 2.2);
+		cc += (AZRSK_CORE * (3.5 * ball) + AZRSK_BLUE * ((0.9 + 1.2 * bang) * exp(-mq * 1.1))) * (mz * (1.0 - body * smoothstep(0.0, 4.0, s)));
+		o = lerp(o, float4(cc, max(ca, 0.8 * ball * mz)), by2); if (ca > 0.3 && by2 > 0.5) At = max(t, 1.0);
+	}
+	return o;
 }
 
 // 水花、水霧用的碎花：先扭過再疊四層、每層轉個角度。只疊兩層沒轉的，放大看是一格一格的方塊（12-31 查證退過）
