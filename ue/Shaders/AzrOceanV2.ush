@@ -963,6 +963,13 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float cuLat = (vh.x * sh.y - vh.y * sh.x) / (0.022 + 0.20 * saturate(V.z)), cuGlow = exp(-cuLat * cuLat) * smoothstep(0.0, 0.5, -dot(vh, sh));      //cu21
 	cuHi *= 1.0 - kitSea; AzrV2_gGust *= 1.0 - kitSea;      // 認可的日落（第 4、5 份天空，這三個都是 0）：海只映天空。這兩段在高空把倒影收掉八成到九成七、改填固定的深藍，飛到 10,000 ft 海變成深藍黑。別的天空這三個是 1，不變
 	if (cuHi > 0.0) { AzrV2_gGust = lerp(AzrV2_gGust, lerp(0.975, 0.83, cuGlow), cuHi); O.Sss += shSky * lerp(float3(0.030, 0.036, 0.095), float3(0.022, 0.048, 0.062), hi24) * (cuHi / PI); }      //cu21
+	// 認可的日落，背著太陽那邊：遠海被濾得很粗，映到的是高處較亮的天，海平線下比貼著海平線的紫天亮一條（往上飛 1,000～3,000 ft，右側亮 12 階）。最遠那一帶斜著看，映的本來就是貼著海平線的天：比它亮就收到一樣亮，朝太陽那邊天比海亮、不動【提案】
+	const float kitLow = kitSea * (1.0 - smoothstep(0.004, 0.022, tanC));
+	[branch] if (kitLow > 0.0)
+	{
+		const float3 W = float3(0.2126, 0.7152, 0.0722); const float lo = dot(AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, 0.012)), 0.05), W), up = dot(AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, 0.20)), 0.35), W);
+		AzrV2_gGust = max(AzrV2_gGust, kitLow * saturate(1.0 - 0.95 * lo / max(up, 1e-6)));
+	}
 	// 認可的日落，飛高以後：濾波把遠海的浪收進粗糙度，太陽的倒影被攤到看不見，2,000 ft 以上光路整條不見（12-31 往上飛第 6～8 秒）。補回太陽正下方那一道：映的是太陽旁邊那塊天，寬窄照太陽仰角加俯角。400 ft 不補【提案，估算】
 	const float kitUp = kitSea * AZR_SEA_KITGLOW * smoothstep(200.0, 800.0, -CamRelCm.z * 0.01) * smoothstep(-1.2, -0.1, SunDir.w);
 	[branch] if (kitUp > 0.0)

@@ -2159,7 +2159,10 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	[branch] if (ks > 0.0)
 	{
 		kb = max(kb, ks * (1.0 - smoothstep(0.0016, 0.0031, max(CamZ, 30.0) / far)));
-		[branch] if (far > 10000.0) { const float4 ka = AzrP_AirRead(cam, dir * (far * 100.0)); const float3 kr = ka.rgb * View.PreExposure; Out.rgb += (min(kr, AzrP_Horizon(dir) * (1.0 - ka.a)) - kr) * (Out.a * (1.0 - kb) * ks * smoothstep(10000.0, 25000.0, far)); }
+		[branch] if (far > 10000.0) { const float4 ka = AzrP_AirRead(cam, dir * (far * 100.0)); const float3 kr = ka.rgb * View.PreExposure;
+			// 離太陽 15 度以外：海映的是高處較亮的天，再加滿同一份空氣就比貼著海平線的紫天亮一條（往上飛 1,000～3,000 ft 右側亮 12 階）。空氣只留三成五；1,200 m 以上漸漸不收【提案】
+			const float2 sd = ResolvedView.AtmosphereLightDirection[0].xy; const float side = (1.0 - smoothstep(0.86, 0.975, dot(normalize(dir.xy), sd / max(length(sd), 1e-4)))) * (1.0 - smoothstep(1200.0, 2500.0, CamZ));
+			Out.rgb += (min(kr, AzrP_Horizon(dir) * ((1.0 - ka.a) * lerp(1.0, 0.35, side))) - kr) * (Out.a * (1.0 - kb) * ks * smoothstep(10000.0, 25000.0, far)); }
 	}
 	[branch] if (w * RingV.w > 0.0 && far > 25000.0) kb += (1.0 - kb) * w * RingV.w * AzrP_SeaHaze(dir, far, cam);
 	[branch] if (max(max(kb, kc.b), kh.b) > 0.001)
