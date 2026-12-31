@@ -70,6 +70,11 @@ struct FAzrCloudPassInput
 	FLinearColor CloudK[2] = {FLinearColor::White, FLinearColor::White};      // 太陽、月亮的 Cloud Scattered Luminance Scale
 	UTextureRenderTarget2D* Hide = nullptr;      // 雲完全擋住海的地方＝1（海的材質讀，AzrCloudPass.cpp 填）；約畫面的八分之一大
 	UTextureRenderTarget2D* Fx[4] = {};      // 半透明特效要讀的雲（AzrCloudFx.ush）：顏色和透過率、離鏡頭幾公尺，各兩張，照格數單雙輪流。沒有就不給
+	FVector2f KitNight = FVector2f::ZeroVector;      // 認可的日落：夜空球蓋上幾成（SkyNightWeb）、網頁畫面值換成亮度的倍率（SkyNightToLum）
+	bool bKit = false;      // 1＝畫導演認可的那片日落雲（AzrCloudKit.usf）：VolHi＝分布圖、Shape＝大雜訊、VolS＝細雜訊，其他雲圖不用
+	TStaticArray<FVector4f, 20> DuskK{InPlace, FVector4f(0, 0, 0, 0)};
+	FVector4f DuskPhase = FVector4f(0, 0, 0, 0);
+	FVector4f DuskMs = FVector4f(0, 0, 0, 0);
 	float CloudStepM = 12.f;
 	float MaxKm = 190.f;
 	float StopT = .005f;
