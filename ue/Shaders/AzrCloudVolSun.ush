@@ -97,16 +97,16 @@ float AzrVolSun_Detail(float pit, float near) { return AZRS_RELIEF * near * (1.0
 //   依據：基準_日落09（導演 12-25 00:11「非常棒」）當時也是用坡估照到幾成，再塗固定的橘；這裡把固定的橘換成真的陽光。
 //   是估算不是追光：陽光其實要穿過很遠的雲才到得了這裡，追光子的話雲底會暗很多【提案】
 // updown＝看得到的下面減上面（VolG0 的 y−x）。回傳 x＝這裡是雲底幾成、y＝照到幾成
-static const float AZRS_BEL_SUN = 0.18, AZRS_BEL_MS = 0.08, AZRS_BEL_SKY = 1.20;      // 照到的坡亮多少（每 1 lux）、雲底的 VolSun 剩幾成、雲底的天光幾倍：對基準圖由暗到亮六段配的【提案】
+static const float AZRS_BEL_SUN = 0.185, AZRS_BEL_MS = 0.064, AZRS_BEL_SKY = 1.14, AZRS_BEL_LIT = 0.9;      // 照到的坡亮多少（每 1 lux）、雲底的 VolSun 剩幾成、雲底的天光幾倍、朝太陽的坡少映幾成頭頂的藍天（它朝著天邊，不朝天頂）：對基準圖由暗到亮六段配的【提案】
 float2 AzrVolSun_Belly(float3 m, float3 L, float3 fc, float pit, float pix, float updown, AZRV_ARGS)
 {
 	const float under = smoothstep(-0.3, 0.1, updown); if (under <= 0.0) return F2(0.0, 0.0);
 	const float r = 1.0 / max(sqrt(L.x * L.x + L.y * L.y), 1e-4); const float3 h = F3(L.x * r, L.y * r, 0.0), a = m - h * 90.0, b = m + h * 90.0;
-	const float pf = max(pix, 28.0);      // 只看幾百公尺大的坡：用原來的像素寬會連小鼓包都算，一格一格亮暗交錯
+	const float pf = max(pix * 1.5, 45.0);      // 只看幾百公尺大的坡：用原來的像素寬會連小鼓包都算，一格一格亮暗交錯
 	const float2 qa = AzrVol_FineP(a, AzrVol_Dist(a, pf, AZRV_PASS), pf, AZRV_PASS), qb = AzrVol_FineP(b, AzrVol_Dist(b, pf, AZRV_PASS), pf, AZRV_PASS);
 	const float big = (AzrVol_Dist(m - h * 400.0, 600.0, AZRV_PASS) - AzrVol_Dist(m + h * 400.0, 600.0, AZRV_PASS)) / 800.0;
 	const float fw = smoothstep(3.0, 10.0, pix);      // 約 3 公里外開始多看大坡、少看小坡：一個像素蓋住的坡有好幾種，照小的算會一格亮一格暗
-	const float slope = smoothstep(-0.045, 0.13, fc.z + (1.5 * big - fc.z) * (0.7 + 0.3 * fw) - 0.60 * (1.0 - 0.7 * fw) * (qb.x - qa.x) / 180.0 + 0.1 * (0.5 - smoothstep(-66.0, 66.0, pit))); if (slope <= 0.0) return F2(under, 0.0);
+	const float slope = smoothstep(-0.045, 0.13, fc.z + (1.5 * big - fc.z) * (0.7 + 0.3 * fw) - 0.45 * (1.0 - 0.7 * fw) * (qb.x - qa.x) / 180.0 + 0.05 * (0.5 - smoothstep(-66.0, 66.0, pit))); if (slope <= 0.0) return F2(under, 0.0);
 	const float s1 = AzrVol_Dist(m + h * 2600.0 + F3(0.0, 0.0, 150.0), 1400.0, AZRV_PASS), s2 = AzrVol_Dist(m + h * 7000.0 + F3(0.0, 0.0, 300.0), 3500.0, AZRV_PASS);
 	return F2(under, under * slope * (1.0 - 0.85 * smoothstep(-150.0, 100.0, 0.45 * s1 + 0.55 * s2)));
 }

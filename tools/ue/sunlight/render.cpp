@@ -311,7 +311,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 					for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float I = k ? J[52] : J[48]; if (I <= 0) continue; float3 l = tint(light(p, u, I), k); if (l.x + l.y + l.z <= 0) continue; float od = vshade(p, u, J[25] * 1000, (int)J[26], pix);
 						if (!SunVName.empty() && k == (J[48] > 0 ? 0 : 1))      // 陽光：直射一次照引擎算，散射兩次以上讀預先算好的立體圖。平均往哪走的那一份讓朝太陽看比較亮
 						{
-							Q[0] = Q[0] + l * (J[68] * phs[k][0] * exp(-od)); { const float3 ms = l * (J[68] * AzrVolSun_Baked(sv, d, J[69] * AzrVolSun_Detail(pit / e, fc.y)) * AzrVolSun_Side(fc)); E = E * lerp(1.f, AZRS_BEL_SKY, bel.x) + ms * lerp(1.f, AZRS_BEL_MS, bel.x) * (1 - bel.y) + l * (J[68] * AZRS_BEL_SUN * bel.y); } continue;
+							Q[0] = Q[0] + l * (J[68] * phs[k][0] * exp(-od)); { const float3 ms = l * (J[68] * AzrVolSun_Baked(sv, d, J[69] * AzrVolSun_Detail(pit / e, fc.y)) * AzrVolSun_Side(fc)); E = E * (lerp(1.f, AZRS_BEL_SKY, bel.x) * (1 - AZRS_BEL_LIT * bel.y)) + ms * lerp(1.f, AZRS_BEL_MS, bel.x) * (1 - bel.y) + l * (J[68] * AZRS_BEL_SUN * bel.y); } continue;
 						}
 						for (int m = 0; m < OCT; m++) Q[m] = Q[m] + l * (J[24] * o.Alb * sc[m] * phs[k][m] * exp(-od * sg[m])); } }
 				Le = Le + E * (AZR_SL_ALBEDO * (1 - tr) * T); for (int k = 0; k < OCT; k++) Ls = Ls + Q[k] * ((1 - exp(-e * sg[k] * dt)) / sg[k] * T);
