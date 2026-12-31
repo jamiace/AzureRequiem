@@ -251,7 +251,7 @@ void HasturDirector::goTunnel() {
   const auto& T = M3_TUNNEL(); const Vector3 &a = T[0], &b = T[1];
   Vector3 v; v.subVectors(a, b).setY(0).normalize();      // 隧道外往洞口的方向（反過來）
   Vector3 pre(a), pre2(a); pre.addScaledVector(v, 2200); pre.y = a.y + 60; pre2.addScaledVector(v, 700); pre2.y = a.y + 8;
-  ctl.mode = "path"; ctl.path = { pre, pre2 }; ctl.path.insert(ctl.path.end(), T.begin(), T.end()); if (keepAbove) for (size_t i = 2; i < ctl.path.size(); i++) ctl.path[i].y += 9; ctl.pi = 0;      // 隧道的點是路面高，照著飛機身有一半埋在路裡（網頁版就這樣）；遊戲裡離路面 9 公尺，和前一點的 8 公尺接得上 ctl.spd = M3().cruise;
+  ctl.mode = "path"; ctl.path = { pre, pre2 }; ctl.path.insert(ctl.path.end(), T.begin(), T.end()); if (keepAbove) for (size_t i = 2; i < ctl.path.size(); i++) ctl.path[i].y += 9; ctl.pi = 0; ctl.spd = M3().cruise;      // 隧道的點是路面高，照著飛機身有一半埋在路裡（網頁版就這樣）；遊戲裡離路面 9 公尺，和前一點的 8 公尺接得上
   marker = Marker{ a, "TUNNEL" };
 }
 void HasturDirector::flowChase() {
