@@ -1840,6 +1840,7 @@ void AAzrWeatherDirector::PushCloudPass()
 		for (int32 I = 0; I < 6; I++) In.Lid[I] = FVector4f(TrueSunLid[I]);
 		if (const AAzrIslandActor* It = AAzrIslandActor::Find(W)) { const FVector L = It->GetActorLocation() * .01; In.Isle = FVector4f(F(L.Y), F(L.X), F(It->GetIslandHalfM()), 0.f); }
 		if (In.VolSun) In.SunVol = V(TEXT("SunVol"));
+		In.Belly = In.SunVol.Z > 0.f ? F(azrw::TrueSunBelly(SunState.elevationDeg)) : 0.f;
 		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
 		In.BlastDust = BlastDust; In.DisFireW = FireWhite(); In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisturbSec = bDisturb ? DisturbSec : 0.f; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire); In.BlastAt = FVector3f(BlastAt.R, BlastAt.G, BlastAt.B); In.BlastRgb = FVector3f(BlastRgb.R, BlastRgb.G, BlastRgb.B);
 		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; In.BeamA[I] = BeamA[I]; In.BeamB[I] = BeamB[I]; In.BeamC[I] = BeamC[I]; In.BeamD[I] = BeamD[I]; }
@@ -1897,6 +1898,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		azrw::SetTrueSunVivid(To(bFirst ? 0.0 : azrw::TrueSunVivid(), CVarVividDay.GetValueOnGameThread() > 0 ? 1.0 : 0.0));
 		SeaMidNow = To(SeaMidNow, Target().I(P::WeatherType) == 0 ? FMath::Clamp(double(CVarSeaMid.GetValueOnGameThread()), 0.0, 1.3) : 0.0);
 	}
+	azrw::SetTrueSunSky(SkySet); const azrw::TrueSunDuskAir* Dusk = azrw::TrueSunDuskSky(SkySet); if (LastDuskSky != SkySet) { LastDuskSky = SkySet; LastTrueSunSet = -1.0; }      // 日落專用的天空有自己的空氣：換天空就重設一次
 	azrw::TrueSunLight T = azrw::ComputeTrueSun(SunState.azimuthDeg, SunState.elevationDeg, MoonState.azimuthDeg, MoonState.elevationDeg);
 	if (const FLinearColor Dim = NukeDimNow(); Dim != FLinearColor::White || NukeDimWas != FLinearColor::White)      // 核爆：太陽和天空一起壓低、變暖，曝光不動
 	{
@@ -2091,9 +2093,9 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SkyComp->SetMieAbsorption(C);
 		SkyComp->SetMieAnisotropy(F(Set(Mix(.8, .86), azrw::kTrueSunSetG)));
 		SkyComp->SetMieExponentialDistribution(F(Set(Clear(Mix(Day(1.2, azrw::kTrueSunDayMieKm), 1.0), azrw::kTrueSunClearKm), azrw::kTrueSunSetKm)));
-		const auto Ray = [&](int32 I) { return F(Set(Clear(Mix(azrw::kTrueSunRayleigh[I], azrw::kTrueSunHazeRayleigh[I]), azrw::kTrueSunClearRayleigh[I]), azrw::kTrueSunSetRayleigh[I])); };
+		const auto Ray = [&](int32 I) { return F(Set(Clear(Mix(azrw::kTrueSunRayleigh[I], azrw::kTrueSunHazeRayleigh[I]), azrw::kTrueSunClearRayleigh[I]), Dusk ? Dusk->rayleigh[I] : azrw::kTrueSunSetRayleigh[I])); };
 		SkyComp->SetRayleighScattering(FLinearColor(Ray(0), Ray(1), Ray(2)));
-		const auto Oz = [&](int32 I) { const double V = Mix(azrw::kTrueSunOzone[I], azrw::kTrueSunHazeOzone[I]); const double T = V + (azrw::kTrueSunTwilightOzone[I] - V) * Tw; return F(Set(Clear(T + (azrw::kTrueSunDuskOzone[I] - T) * O3, azrw::kTrueSunClearOzone[I]), azrw::kTrueSunSetTeal[I] + (azrw::kTrueSunSetPurple[I] - azrw::kTrueSunSetTeal[I]) * Vi)); };
+		const auto Oz = [&](int32 I) { const double V = Mix(azrw::kTrueSunOzone[I], azrw::kTrueSunHazeOzone[I]); const double T = V + (azrw::kTrueSunTwilightOzone[I] - V) * Tw; return F(Set(Clear(T + (azrw::kTrueSunDuskOzone[I] - T) * O3, azrw::kTrueSunClearOzone[I]), Dusk ? Dusk->ozoneLow[I] + (Dusk->ozone[I] - Dusk->ozoneLow[I]) * Vi : azrw::kTrueSunSetTeal[I] + (azrw::kTrueSunSetPurple[I] - azrw::kTrueSunSetTeal[I]) * Vi)); };
 		SkyComp->SetOtherAbsorption(FLinearColor(Oz(0), Oz(1), Oz(2)));
 	}
 

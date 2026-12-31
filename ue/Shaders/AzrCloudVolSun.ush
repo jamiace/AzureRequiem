@@ -92,6 +92,23 @@ float AzrVolSun_Baked(float4 v, float3 d, float detail)
 //   雲面上，背太陽約 .6、側面約 .85、正對約 1.1 倍（兩個地點各算一次，一致）；凹或凸本身幾乎沒有差別，所以只看朝向，不把凹縫畫暗。雲裡面（near＝0）不改【提案】
 float AzrVolSun_Side(float3 facing) { return 1.0 + (lerp(0.58, 1.10, smoothstep(-0.6, 0.7, facing.z)) - 1.0) * facing.y; }
 float AzrVolSun_Detail(float pit, float near) { return AZRS_RELIEF * near * (1.0 - 2.0 * smoothstep(-66.0, 66.0, pit)); }
+// 日落的雲底（只有日落專用的那幾份天空開，Bel＝幾成）：貼著海平線的陽光斜斜擦過雲底，朝太陽的坡亮、背太陽的坡暗。一格 170 m 的 VolSun 會把整片雲底攤成一樣亮的褐色，這裡用雲自己的形狀重算：
+//   雲底哪裡朝太陽（340 m 的大坡＋小鼓包的坡）× 往太陽 2.6、7 公里有沒有被更低更厚的雲擋住。亮的顏色只來自陽光穿過空氣剩下的顏色，沒有另外填色。
+//   依據：基準_日落09（導演 12-25 00:11「非常棒」）當時也是用坡估照到幾成，再塗固定的橘；這裡把固定的橘換成真的陽光。
+//   是估算不是追光：陽光其實要穿過很遠的雲才到得了這裡，追光子的話雲底會暗很多【提案】
+// updown＝看得到的下面減上面（VolG0 的 y−x）。回傳 x＝這裡是雲底幾成、y＝照到幾成
+static const float AZRS_BEL_SUN = 0.18, AZRS_BEL_MS = 0.08, AZRS_BEL_SKY = 1.20;      // 照到的坡亮多少（每 1 lux）、雲底的 VolSun 剩幾成、雲底的天光幾倍：對基準圖由暗到亮六段配的【提案】
+float2 AzrVolSun_Belly(float3 m, float3 L, float3 fc, float pit, float pix, float updown, AZRV_ARGS)
+{
+	const float under = smoothstep(-0.3, 0.1, updown); if (under <= 0.0) return F2(0.0, 0.0);
+	const float r = 1.0 / max(sqrt(L.x * L.x + L.y * L.y), 1e-4); const float3 h = F3(L.x * r, L.y * r, 0.0), a = m - h * 90.0, b = m + h * 90.0;
+	const float pf = max(pix, 9.0);      // 只看幾百公尺大的坡：用原來的像素寬會連小鼓包都算，一格一格亮暗交錯
+	const float2 qa = AzrVol_FineP(a, AzrVol_Dist(a, pf, AZRV_PASS), pf, AZRV_PASS), qb = AzrVol_FineP(b, AzrVol_Dist(b, pf, AZRV_PASS), pf, AZRV_PASS);
+	const float big = (AzrVol_Dist(m - h * 400.0, 600.0, AZRV_PASS) - AzrVol_Dist(m + h * 400.0, 600.0, AZRV_PASS)) / 800.0;
+	const float slope = smoothstep(-0.05, 0.18, fc.z + (1.5 * big - fc.z) * 0.7 - 0.60 * (qb.x - qa.x) / 180.0 + 0.2 * (0.5 - smoothstep(-66.0, 66.0, pit))); if (slope <= 0.0) return F2(under, 0.0);
+	const float s1 = AzrVol_Dist(m + h * 2600.0 + F3(0.0, 0.0, 150.0), 1400.0, AZRV_PASS), s2 = AzrVol_Dist(m + h * 7000.0 + F3(0.0, 0.0, 300.0), 3500.0, AZRV_PASS);
+	return F2(under, under * slope * (1.0 - 0.85 * smoothstep(-150.0, 100.0, 0.45 * s1 + 0.55 * s2)));
+}
 // 太陽（月亮）盤露出當地地平線幾成。引擎把太陽當一個點，地球影子的邊是一刀切；太陽盤半度寬，影子邊真正要兩分鐘才掃完。
 // 引擎在盤心碰到地平線時就全關，所以這裡讓直射在盤心高出地平線 0.54 度以內漸漸收到 0。只乘在反照率上，天空光不受影響。
 // h＝離海面多高（m）；L＝往光源的方向（東、北、高）。世界是平的，所以同一個高度的雲，不管多遠都同時失去太陽

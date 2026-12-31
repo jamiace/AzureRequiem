@@ -247,7 +247,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 	SkyM.clear(); if (const char* sm = getenv("AZR_SKYMAP")) if (FILE* q = pt ? fopen(sm, "rb") : nullptr) { SkyM.resize(72 * 64 * 3); if (fread(SkyM.data(), 4, SkyM.size(), q) != SkyM.size()) SkyM.clear(); fclose(q); }
 	FILE* f = fopen(job, "rb"); size_t got = fread(J, 4, 152, f); got += fread(TL, 4, 64 * 128 * 3, f); fclose(f);
 #ifdef AZR_VOL
-	setdis(J + 100); AzrVolT = J[113]; VS.w = VV.w = VG0.w = VG1.w = J[111];      // J[100～109]：遊戲事件；J[110]＝1：陽光那份是照被推開的雲現算的，不用換座標；J[112]＝1：不算核爆火光；J[70]：畫面裡有飛機；J[113]：雲隨時間變形過了幾秒；J[111]：兩份雲之間內插（tools/ue/cloud_evo）
+	setdis(J + 100); AzrVolT = J[113]; VS.w = VV.w = VG0.w = VG1.w = J[111];      // J[100～109]：遊戲事件；J[110]＝1：陽光那份是照被推開的雲現算的，不用換座標；J[112]＝1：不算核爆火光；J[70]：畫面裡有飛機；J[113]：雲隨時間變形過了幾秒；J[121]：日落的雲底幾成（AzrVolSun_Belly）；J[111]：兩份雲之間內插（tools/ue/cloud_evo）
 #endif
 	ESC = J[54]; EXT = J[46]; EROD = J[47]; sun = {J[3], J[4], J[5]}; moon = {J[49], J[50], J[51]}; int W = J[6], H = J[7]; float3 cam(J[0], J[1], J[2]);
 	AzrSkySix S; float3* sp[6] = {&S.Up, &S.Down, &S.Sun, &S.Anti, &S.Left, &S.Right}; for (int k = 0; k < 6; k++) *sp[k] = float3(J[28 + k * 3], J[29 + k * 3], J[30 + k * 3]) * J[53];
@@ -307,11 +307,11 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 				const float2 rg = AzrVol_StepRange(t, dt); const int K = t < (dt > 15 ? 200.f : 2 * dt) ? 12 : 4; const float len = rg.y - rg.x, wk = len / dt / K;      // 和 AzrVol_StepExt 一樣
 				AzrVolPlane = J[70] > 0 ? 1 : 0;      // J[70]：畫面裡有飛機（同 AwayB.w），看雲裡面用
 				float den = AzrVol_Den(m, pix, 0), e = 0, pit = 0; for (int k = 0; k < K; k++) { float tq = rg.x + (k + .5f) / K * len; float3 q = wpos(cam + d * tq); const float sq = AzrVol_Dist(q, pix, 0); float2 f = AzrVol_FineP(q, sq, pix, 0); if (AzrVolPlane > 0) { if (tq < 160) AzrVolHaze = AzrVol_Haze(q, 0); } float x = AzrVol_Ext(f.x, pix, q.z, den, f.y); e += x * wk; pit += x * wk * f.y; } if (e <= 1e-6f) { t += dt * SK; continue; }
-				AzrVolPlane = 0; GLit++; float tr = exp(-e * dt); { const float4 sv = SunVName.empty() ? float4{0, 0, 0, 0} : sunv(J[110] > 0 ? AzrVol_Uvw0(m) : AzrVol_Uvw(m)); const float3 fc = AzrVolSun_Facing(m, J[48] > 0 ? sun : moon, 0); AzrVolSunPt o = AzrVolSun_At(m, pix, pit / e, S, F2(fc.x, fc.y), (J[48] > 0 ? sun : moon).z, 0); if (hiOn) o.Alb *= AzrHi_Through(m, J[48] > 0 ? sun : moon, HiKind); E = o.Sky; if (AzrDisFire.x > 0 && J[112] <= 0) E = E + AzrVol_Fire(m, d, 0, 0) * (1 / AZR_SL_ALBEDO); Q[0] = Q[1] = Q[2] = float3();
+				AzrVolPlane = 0; GLit++; float tr = exp(-e * dt); { const float4 sv = SunVName.empty() ? float4{0, 0, 0, 0} : sunv(J[110] > 0 ? AzrVol_Uvw0(m) : AzrVol_Uvw(m)); const float3 fc = AzrVolSun_Facing(m, J[48] > 0 ? sun : moon, 0); AzrVolSunPt o = AzrVolSun_At(m, pix, pit / e, S, F2(fc.x, fc.y), (J[48] > 0 ? sun : moon).z, 0); if (hiOn) o.Alb *= AzrHi_Through(m, J[48] > 0 ? sun : moon, HiKind); E = o.Sky; float2 bel = F2(0, 0); if (J[121] > 0 && J[48] > 0) { bel = AzrVolSun_Belly(m, sun, fc, pit / e, pix, AZRS_G0(AzrVol_Uvw(m), 0.f).y - AZRS_G0(AzrVol_Uvw(m), 0.f).x, 0); bel.x *= J[121]; bel.y *= J[121]; } if (AzrDisFire.x > 0 && J[112] <= 0) E = E + AzrVol_Fire(m, d, 0, 0) * (1 / AZR_SL_ALBEDO); Q[0] = Q[1] = Q[2] = float3();
 					for (int k = 0; k < 2; k++) { float3 u = k ? moon : sun; float I = k ? J[52] : J[48]; if (I <= 0) continue; float3 l = tint(light(p, u, I), k); if (l.x + l.y + l.z <= 0) continue; float od = vshade(p, u, J[25] * 1000, (int)J[26], pix);
 						if (!SunVName.empty() && k == (J[48] > 0 ? 0 : 1))      // 陽光：直射一次照引擎算，散射兩次以上讀預先算好的立體圖。平均往哪走的那一份讓朝太陽看比較亮
 						{
-							Q[0] = Q[0] + l * (J[68] * phs[k][0] * exp(-od)); E = E + l * (J[68] * AzrVolSun_Baked(sv, d, J[69] * AzrVolSun_Detail(pit / e, fc.y)) * AzrVolSun_Side(fc)); continue;
+							Q[0] = Q[0] + l * (J[68] * phs[k][0] * exp(-od)); { const float3 ms = l * (J[68] * AzrVolSun_Baked(sv, d, J[69] * AzrVolSun_Detail(pit / e, fc.y)) * AzrVolSun_Side(fc)); E = E * lerp(1.f, AZRS_BEL_SKY, bel.x) + ms * lerp(1.f, AZRS_BEL_MS, bel.x) * (1 - bel.y) + l * (J[68] * AZRS_BEL_SUN * bel.y); } continue;
 						}
 						for (int m = 0; m < OCT; m++) Q[m] = Q[m] + l * (J[24] * o.Alb * sc[m] * phs[k][m] * exp(-od * sg[m])); } }
 				Le = Le + E * (AZR_SL_ALBEDO * (1 - tr) * T); for (int k = 0; k < OCT; k++) Ls = Ls + Q[k] * ((1 - exp(-e * sg[k] * dt)) / sg[k] * T);

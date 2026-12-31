@@ -381,7 +381,7 @@ private:
 	float LastMoonSpec = -1.f;
 	FLinearColor TrueSunBand[9] = {};      // 天空切成高、中、低（azrw::TrueSunLight::band）；第一個的 A＝換過去幾成
 	double SeaMidNow = 0.0;      // 白天的海調藍現在用幾成（azr.SeaMid，換天氣時慢慢變）
-	double LastTrueSunHaze = -1.0, LastTrueSunDayHaze = -1.0, LastTrueSunClear = -1.0, LastTrueSunTwilight = -1.0, LastTrueSunOzone = -1.0, LastTrueSunSet = -1.0, LastTrueSunSetViolet = -1.0, LastTrueSunDisc = -1.0;
+	double LastTrueSunHaze = -1.0, LastTrueSunDayHaze = -1.0, LastTrueSunClear = -1.0, LastTrueSunTwilight = -1.0, LastTrueSunOzone = -1.0, LastTrueSunSet = -1.0, LastTrueSunSetViolet = -1.0, LastTrueSunDisc = -1.0; int32 LastDuskSky = 0;
 	float LastAirShadow = -1.f;
 	FLinearColor TrueSunLid[6] = {};      // 只給低雲的光（azrw::TrueSunLight::lid）
 	FLinearColor TrueSunSkyE = FLinearColor::Black;      // 天空照在水平面上的照度（lux）

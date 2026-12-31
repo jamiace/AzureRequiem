@@ -53,6 +53,13 @@ double TrueSunOzoneMix(double sunElDeg);
 inline constexpr double kTrueSunSetTeal[3] = {.0055, .0034, .00096}, kTrueSunSetPurple[3] = {.0050, .0052, .00096}, kTrueSunSetMie[3] = {.98, 1.0, .50}, kTrueSunSetRayleigh[3] = {.0055, .0160, .0313}, kTrueSunSetScatter = .0264, kTrueSunSetAbsorb = .0035, kTrueSunSetG = .86, kTrueSunSetKm = 1.2;
 double TrueSunSet(double sunElDeg);
 double TrueSunSetViolet(double sunElDeg);
+/** 日落專用的天空（雲圖第幾份）：各有自己的臭氧、藍光散多少、多開幾級，別份天空一個數字都不動。數值同 light.py 的 SKYAIR；0＝沒有自己的，照原本 */
+struct TrueSunDuskAir { double ozoneLow[3], ozone[3], rayleigh[3], ev; };      // ozoneLow＝太陽 1.2 度（17:58）、ozone＝2.7 度（17:50），中間照 TrueSunSetViolet 混
+const TrueSunDuskAir* TrueSunDuskSky(int skySet);
+/** 現在是第幾份天空：天空亮度的表和曝光跟著換。只在遊戲執行緒用 */
+void SetTrueSunSky(int skySet);
+/** 日落的雲底用幾成（AzrCloudVolSun.ush 的 AzrVolSun_Belly）：太陽 3.7 度以下全部、7.7 度沒有，落下 4 度退完；只有日落專用的天空大於 0。同 light.py 的 bellyk */
+double TrueSunBelly(double sunElDeg);
 double TrueSunDisc(double sunElDeg);
 /** 傍晚的相機：局部曝光（高光、暗部反差剩幾成，小地方的明暗放大幾倍）、白平衡往暖加幾度、多開幾級 */
 struct TrueSunCam { double highlight = 1, shadow = 1, detail = 1, warm = 0, ev = 0; };

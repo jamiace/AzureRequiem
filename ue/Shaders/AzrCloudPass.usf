@@ -152,6 +152,7 @@ void AzrP_Dis() { }
 #define AZRP_DISBACK
 #endif
 float RedoneOn;
+float BellyOn;          // 日落的雲底照自己的坡重算幾成（AzrVolSun_Belly）；只有日落專用的天空大於 0，別份天空完全不走這一段
 void AzrP_Events()
 {
 	AzrP_Dis(); AzrVolRedoneOn = RedoneOn;
@@ -755,6 +756,20 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 #if AZR_DISTURB
 	if (AzrDisN > 0) o.Sky *= 1.0 + saturate(AzrDis_Sum(q).c) * AzrVolSun_Detail(pit, fc.y);      // 被推開的雲凹凸變寬，背光面只剩天光，看起來一整片平：壓扁幾成，小鼓包的明暗就加深幾成（最多 ±2 成）【提案】
 #endif
+	[branch] if (BellyOn > 0.0 && SunVol.z > 0.0)
+	{
+		const float3 ub = AzrVol_Uvw(q); const float2 g = VolG0.SampleLevel(Smp, ub, 0.0).xy;
+#if AZR_DISTURB
+		const AzrDisPt keep = AzrDisKeep; AZRP_HERE(false)
+#endif
+		const float2 bel = BellyOn * AzrVolSun_Belly(q, SunDir, fc, pit, pl, g.y - g.x, P_VOL);
+#if AZR_DISTURB
+		AzrDisKeep = keep; AZRP_HERE(true)
+#endif
+		const float3 sun = AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO);
+		o.Alb = min(SunVol.z / SunVol.w, 1.0); o.Sky = o.Sky * lerp(1.0, AZRS_BEL_SKY, bel.x) + sun * lerp(AzrVolSun_Baked(AzrVolSun_Vol(ub, SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc) * lerp(1.0, AZRS_BEL_MS, bel.x), AZRS_BEL_SUN, bel.y);
+		return o;
+	}
 	if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0); o.Sky += AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc)); }
 	return o;
 }

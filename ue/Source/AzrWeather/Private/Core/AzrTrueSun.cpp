@@ -69,6 +69,10 @@ void AddLid(double az, double el, double lux, TrueSunLight& o) {
 }
 
 double gVivid = 0;      // 超級好天氣開幾成（SetTrueSunVivid）
+int gSky = 0;           // 第幾份天空（SetTrueSunSky）
+struct DuskSky { int set; TrueSunDuskAir air; const double (*sky)[kTrueSunRows][25]; const double (*band)[kTrueSunRows][34]; };
+const DuskSky kDuskSky[] = {{4, {{.0050, .0044, .00060}, {.0044, .0052, .00060}, {.0055, .0165, .0420}, .02}, &kTrueDuskGold, &kTrueDuskGoldBand}};      // 4＝滿天橘紫雲（基準_日落09）
+const DuskSky* FindDusk(int set) { for (const DuskSky& d : kDuskSky) if (d.set == set) return &d; return nullptr; }
 
 // 一盞光（太陽或月亮）照亮的天空，轉到固定的四個水平方向
 void AddSky(double az, double el, double lux, const double col[3], TrueSunLight& o, double& meter, bool moon = false) {
@@ -83,6 +87,7 @@ void AddSky(double az, double el, double lux, const double col[3], TrueSunLight&
     for (int i = 0; i < 24; i++) r[i] += (r1[i] - r[i]) * gVivid;
     for (int i = 0; i < 33; i++) b[i] += (b1[i] - b[i]) * gVivid;
   }
+  if (const DuskSky* d = moon ? nullptr : FindDusk(gSky)) { Row(*d->sky, el, r); Row(*d->band, el, b); }
   static const double lum[3] = {.2126, .7152, .0722};
   for (int c = 0; c < 3; c++) {
     const double k = lux * col[c];
@@ -197,7 +202,15 @@ double TrueSunOzoneMix(double el) {
 // 日落的天空（照導演認可的 基準_日落08、09）：薄霧、臭氧、白平衡、飽和度、曝光一起換幾成。太陽 9 度開始、4～1 度全部、落下 4 度退完。和 light.py 的 setw、setx、SETEV 同步【提案】
 double TrueSunSet(double el) { return el <= -4.0 || el >= 9.0 ? 0.0 : el < -1.0 ? (el + 4.0) / 6.0 : el < 1.0 ? .5 + (el + 1.0) / 4.0 : el <= 4.0 ? 1.0 : (9.0 - el) / 5.0; }
 double TrueSunSetViolet(double el) { return std::clamp((el - 1.2) / 1.5, 0.0, 1.0); }      // 0＝17:58 的藍綠，1＝17:50 的藍紫
-static double TrueSunSetEv(double el) { return TrueSunSet(el) * (.32 - .17 * TrueSunSetViolet(el)); }
+static double TrueSunSetEv(double el) { const DuskSky* d = FindDusk(gSky); return TrueSunSet(el) * (d ? d->air.ev : .32 - .17 * TrueSunSetViolet(el)); }
+void SetTrueSunSky(int skySet) { gSky = skySet; }
+const TrueSunDuskAir* TrueSunDuskSky(int skySet) { const DuskSky* d = FindDusk(skySet); return d ? &d->air : nullptr; }
+double TrueSunBelly(double el) {
+  if (!FindDusk(gSky)) return 0.0;
+  const auto SS = [](double v) { v = std::clamp(v, 0.0, 1.0); return v * v * (3 - 2 * v); };
+  const double s = std::sin(el * kDeg);
+  return (1.0 - SS((s - .065) / .07)) * SS((s + .07) / .055);
+}
 
 // 太陽 25 度以下固定 6500；到 50 度慢慢換成 5700。正午厚雲的暗面有四成以上是在雲裡轉過幾圈的陽光（偏黃），用同一個白平衡會變成灰裡帶紫，
 //   海平線也偏灰綠。照片（17、18）的亮面、暗面和離線算的剛好差同一個比例（藍多一成多），差的是相機白平衡，不是少了哪一份光【提案】
