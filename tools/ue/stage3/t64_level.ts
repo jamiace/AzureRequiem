@@ -188,7 +188,12 @@ function joinT64(lines: L[], main: L[]): string {
       // 尾端最後一小段常常已經朝主線折過去：先退回 60 m，從方向還順的地方開始收
       //   還在往主線靠的話再往回退，退到離主線最遠的地方（最多 150 m），不然收一半又往外凸一下
       const away = (j: number) => { let v = 1e9; for (let i = 0; i < N; i++) v = Math.min(v, Math.hypot(Q[i * 4] - P[j * 4], Q[i * 4 + 1] - P[j * 4 + 1])); return Math.abs(P[j * 4 + 2] - y) < 5 ? v : 0; };
-      let f = e, c = 0; const st = last ? -1 : 1; while (f + st >= 0 && f + st < n && (c < 60 || c < 150 && away(f + st) > away(f) + 0.02) && n - Math.abs(f - e) > 4) { c += Math.hypot(P[(f + st) * 4] - P[f * 4], P[(f + st) * 4 + 1] - P[f * 4 + 1]); f += st; }
+      const O0 = P.slice(); let f = e, c = 0; const st = last ? -1 : 1; while (f + st >= 0 && f + st < n && (c < 60 || c < 150 && away(f + st) > away(f) + 0.02) && n - Math.abs(f - e) > 4) { c += Math.hypot(P[(f + st) * 4] - P[f * 4], P[(f + st) * 4 + 1] - P[f * 4 + 1]); f += st; }
+      // 五股端 (8700, 17150) 兩條：離開主線後 130 m 內就掉 12 m、又往主線底下縮，從橋上看是橋邊突然被切掉。改成最陡 5.5% 慢慢下去，還沒低過主線橋身以前留在主線外側【提案】
+      if (Math.hypot(x - 8700, z - 17150) < 120) { let c = 0; const cap = 0.055, R0 = 90; for (let j = f; j >= 0 && j < n && c < 520; j += st) { if (j !== f) c += Math.hypot(O0[j * 4] - O0[(j - st) * 4], O0[j * 4 + 1] - O0[(j - st) * 4 + 1]);
+        let d1 = 1e9, q = 0; for (let i = 0; i < N; i++) { const d = Math.hypot(Q[i * 4] - O0[j * 4], Q[i * 4 + 1] - O0[j * 4 + 1]); if (d < d1) { d1 = d; q = i; } } const t = T(q), o = -(O0[j * 4] - Q[q * 4]) * t[1] + (O0[j * 4 + 1] - Q[q * 4 + 1]) * t[0], al = (O0[j * 4] - Q[q * 4]) * t[0] + (O0[j * 4 + 1] - Q[q * 4 + 1]) * t[1];
+        const drop = c < R0 ? cap * c * c / (2 * R0) : cap * (c - R0 / 2), y1 = Q[q * 4 + 2] - 0.08 - drop, w = 1 - Math.max(0, Math.min(1, (c - 230) / 200)), h = w * w * (3 - 2 * w), o1 = Math.sign(o) * (Math.abs(o) + Math.max(0, 26.5 - Math.abs(o)) * h);
+        P[j * 4] = Q[q * 4] + t[0] * al - t[1] * o1; P[j * 4 + 1] = Q[q * 4 + 1] + t[1] * al + t[0] * o1; const y0 = O0[j * 4 + 2], m1 = y1 - y0, sm = 1.5; P[j * 4 + 2] = m1 > sm ? y1 : m1 < -sm ? y0 : y0 + (m1 + sm) * (m1 + sm) / (4 * sm); P[j * 4 + 3] = Math.min(O0[j * 4 + 3], P[j * 4 + 2] - 0.7); } }
       const X = P[f * 4], Z = P[f * 4 + 1]; let b2 = 1e9, k2 = k; for (let i = 0; i < N; i++) { const d = Math.hypot(Q[i * 4] - X, Q[i * 4 + 1] - Z); if (d < b2) { b2 = d; k2 = i; } } if (b2 > 60) continue;
       const t0 = T(k2), off = -(X - Q[k2 * 4]) * t0[1] + (Z - Q[k2 * 4 + 1]) * t0[0], dir = k === k2 ? 1 : Math.sign(k - k2), len = Math.max(90, Math.min(460, Math.abs(off) * 22)), near1 = Math.min(len, 90), dy = P[f * 4 + 2] - Q[k2 * 4 + 2], add: number[][] = []; let u = 0;
       const t1 = f * 4, g = (f + st) * 4, ang = g >= 0 && g < P.length ? (() => { const ax = P[t1] - P[g], az = P[t1 + 1] - P[g + 1], L = Math.hypot(ax, az) || 1; return Math.max(-0.35, Math.min(0.35, (-ax * t0[1] + az * t0[0]) / L)); })() : 0;      // 原本就有的靠近速度，接得順
@@ -229,7 +234,7 @@ export function joinStreets(lines: { p: Float32Array; jn?: Float32Array }[]): st
   return `斷頭的小路接回去 ${n} 條`;
 }
 /** 五股環狀匝道落地的地方：兩條匝道的尾巴和北邊那條街之間只有畫在地面上的一大片（8 m 一格），夜裡一塊一塊的。改成兩條真的路面，地上那片擦掉【提案】 */
-const ADD = [[3990, 15405, 4040, 15404, 4100, 15402, 4180, 15400], [3988, 15426, 4040, 15426, 4100, 15425, 4186, 15424], [4182, 15374, 4185, 15403]], ADD_HW = [12.5, 12.5, 25];      // 第三條：補路口中間沒有路面的洞
+const ADD = [[3990, 15405, 4040, 15404, 4100, 15402, 4180, 15400], [3988, 15426, 4040, 15426, 4100, 15425, 4186, 15424], [4182, 15374, 4185, 15403], [4342, 15667, 4341, 15695]], ADD_HW = [12.5, 12.5, 25, 8];      // 第三、四條：補路口中間沒有路面的洞、兩條路中間的黑色尖角
 export function addStreets(R: { lines: { p: Float32Array; hw: number; one: number }[]; chunks: Map<number, unknown>; index(): void }): string {
   const like = R.lines.find((l) => { const n = l.p.length; return Math.hypot(l.p[n - 2] - 4321, l.p[n - 1] - 15690) < 3; }); if (!like) return '找不到五股那條街，匝道落地的路面沒有加！';
   for (const [ai, a] of ADD.entries()) { const o: number[] = []; for (let k = 0; k + 3 < a.length; k += 2) { const m = Math.ceil(Math.hypot(a[k + 2] - a[k], a[k + 3] - a[k + 1]) / 10); for (let i = 0; i < m; i++) o.push(a[k] + (a[k + 2] - a[k]) * i / m, a[k + 1] + (a[k + 3] - a[k + 1]) * i / m); } o.push(...a.slice(-2)); const l = { ...like, p: Float32Array.from(o), hw: ADD_HW[ai], one: 1, j0: -1, j1: -1, bridge: false } as typeof like & { jn?: unknown; jw?: unknown; an?: unknown; prof?: unknown }; delete l.jn; delete l.jw; delete l.an; delete l.prof; R.lines.push(l); MOVED.push(l); }
