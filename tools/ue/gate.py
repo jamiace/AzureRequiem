@@ -295,13 +295,15 @@ def at(rev):
 def merging(): return subprocess.run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd=ROOT, capture_output=True, timeout=60).returncode == 0
 def changed(): return [f for f in git("diff", "--cached", "--name-only", "--no-renames").decode().split("\n") if f]
 WHOLE = ("refs/heads/claude/project-thread-vtjtcp", "refs/heads/main")      # 整合分支才擋；各組自己的分支照推，併進來時才拍
+def real_disk(f): return open(os.path.join(ROOT, f), encoding="utf-8").read()
 def same(rev, bad, dirty=None):
     """檢查用的是硬碟上的檔，要和推上去的那份一樣。12-31：名單改到一半、還沒 commit，就把本來會擋的一筆放過去了"""
     f = git("diff", "--name-only", rev, "--", "tools/ue/look_gate.py", "tools/ue/gate.py").decode().split() if dirty is None else dirty
     if f: bad.add("R36", "commit " + rev[:8], "檢查工具在硬碟上改過，和要推的不一樣：" + "、".join(f), RULES["R36"][1], "先把檢查工具單獨 commit（或還原），再推")
 def looked(rev, bad, was=None):
-    """雲、天空、海、光和上一次比過的不一樣，就要重拍"""
-    r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/look_gate.py"), "check", rev] + ([was] if was else []), cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+    """雲、天空、海、光和上一次比過的不一樣，就要重拍。「哪些檔要算」只讀 commit 裡的：用遠端現在那份（改之前的）判，沒有才用要推的那份；所以改名單要自己先推一次"""
+    f = "tools/ue/look_gate.py"; code = (at(was)(f) if was else "") or at(rev)(f) or real_disk(f)
+    r = subprocess.run([sys.executable, "-X", "utf8", "-I", "-c", "import sys; sys.argv = sys.argv[1:]; exec(compile(sys.stdin.buffer.read().decode('utf-8'), sys.argv[0], 'exec'), {'__file__': sys.argv[0], '__name__': '__main__'})", os.path.join(ROOT, f), "check", rev] + ([was] if was else []), cwd=ROOT, input=code.encode("utf-8"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
     if r.returncode: bad.add("R36", "commit " + rev[:8], r.stdout.decode("utf-8", "replace").strip()[-300:] or "look_gate.py 跑不起來", RULES["R36"][1], "抄進雲端 Unreal 專案編好，跑 look_gate.py run，過了把 ue/docs/look_gate.json 一起 commit")
 
 def push():
@@ -398,6 +400,8 @@ def test():
     for name, text, loose, want in (("改標準沒寫", "修一下", [], True), ("寫不變、其實放寬", "x\n檢查標準：不變", lim("white_most", ".50"), True), ("放寬沒有協調者的話", "x\n檢查標準：放寬", lim("fly_sec", "5"), True), ("放寬、有協調者的話", "x\n檢查標準：放寬\n協調者：可以", lim("fly_sec", "5"), False), ("收緊", "x\n檢查標準：收緊", lim("white_most", ".05"), False), ("偷偷刪一條規則", "x\n檢查標準：不變", looser(real, swap("tools/ue/gate.py", '    "R21": (', "    'R21': (")), True), ("多放行一個檔", "x\n檢查標準：不變", looser(real, lambda p: real(p) + "\na.png\n" if p.endswith("allow.txt") else real(p)), True)): expect(name, lambda b: message(text, [crit], loose, b), want)
     expect("改了雲沒重拍就推整合分支", lambda b: looked(git("rev-list", "--max-parents=0", "HEAD").decode().split()[0], b)); r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/look_gate.py"), "test"], capture_output=True, timeout=60); n[0] += 1; r.returncode and lost.append("look_gate.py test")
     expect("檢查工具改到一半就推", lambda b: same("HEAD", b, ["tools/ue/look_gate.py"])); expect("檢查工具沒動過", lambda b: same("HEAD", b, []), False)
+    old, anzu = "c07b7e21", "948de7f0"      # 12-31 那次：ANZU 多了一個查表檔，名單還沒 commit 就推過去了。名單以遠端那份為準，所以現在一定擋
+    if at(old)("tools/ue/look_gate.py") and at(anzu)("tools/ue/look_gate.py"): expect("名單改在硬碟上或同一次推送裡", lambda b: looked(anzu, b, old))
     expect("檢查工具不見", lambda b: older(b, here=tempfile.gettempdir() + "/沒有"))
     with tempfile.TemporaryDirectory() as d:
         for name, code, secs in (("檢查卡住不動", "import time; time.sleep(30)", 1), ("檢查自己壞掉", "raise RuntimeError('壞了')", 20)):
