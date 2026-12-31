@@ -820,8 +820,8 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 	if (AzrDisN > 0) o.Sky *= 1.0 + saturate(AzrDis_Sum(q).c) * AzrVolSun_Detail(pit, fc.y);      // 被推開的雲凹凸變寬，背光面只剩天光，看起來一整片平：壓扁幾成，小鼓包的明暗就加深幾成（最多 ±2 成）【提案】
 #endif
 	// 舊陰雨天照原樣：當時雲底一團團的深淺是算在雲的顏色裡（AzrSkyKit.ush 的 Emissive、AlbedoRGB），不是光照出來的。每一格的那兩個數用原式算好存著：VolV 的 a＝天光那份、VolG1 的 b＝陽光的反照率（都是開根號；kit_look.py）
-	// 當時存的明暗是從雲底下往上看的深淺。人在雲上面時，凹下去看得到的低層改照上面雲頂的光，不然雲底的彎曲紋路會印在雲頂上，變成一瓣一瓣中間夾暗溝（20,000 呎往下看）【提案】
-	const float asis = AzrVol_Asis(q.z) * (1.0 - smoothstep(1300.0, 1700.0, CamM.z)); float kit = 1.0, inCloud = 0.0; float3 oldSky = 0.0;
+	// 當時存的明暗是從雲底下往上看的深淺。人在雲上面時，凹下去看得到的低層改照上面雲頂的光，不然雲底的彎曲紋路會印在雲頂上，變成一瓣一瓣中間夾暗溝（20,000 呎往下看）。貼近雲頂時照舊（2,600 m 以下），太早收會把近處的凹凸洗平（12-31 雲端 1,700 m）【提案】
+	const float asis = AzrVol_Asis(q.z) * (1.0 - smoothstep(2600.0, 5000.0, CamM.z)); float kit = 1.0, inCloud = 0.0; float3 oldSky = 0.0;
 	[branch] if (asis > 0.0)
 	{
 		const float3 u = AzrVol_Uvw(q); const float a = VolV.SampleLevel(Smp, u, max(log2(pl / (2.0 * AZRV_VOX)), 0.0)).a, b = VolG1.SampleLevel(Smp, u, 0.0).b; kit = b * b;
@@ -1266,7 +1266,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			AZRP_HERE(false)
 #endif
 			float alb = o.Alb * th, x0 = 0.0, x1 = 0.0, p0 = ph0, p1 = ph1;
-			AzrPAsis = AzrVol_Asis(q.z) * (1.0 - smoothstep(1300.0, 1700.0, CamM.z));
+			AzrPAsis = AzrVol_Asis(q.z) * (1.0 - smoothstep(2600.0, 5000.0, CamM.z));
 			[branch] if (AzrPAsis > 0.0)      // 以前的陰雨天的雲底：陽光多亮、怎麼散照當時的雲材質
 			{
 				const float c0 = dot(sd, l0), c1 = dot(sd, l1); e0 *= lerp(1.0, OldK.rgb, AzrPAsis); ms = lerp(ms, OldK.w, AzrPAsis);
