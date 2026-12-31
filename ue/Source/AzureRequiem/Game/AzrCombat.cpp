@@ -218,7 +218,7 @@ void FAzrCombat::AnzuTest()
 		Vector3 F(S.beam.dir.x, 0, S.beam.dir.z), L, To; F.normalize(); L.set(F.z, 0, -F.x); P.pos.copy(S.beam.origin).addScaledVector(F, Spot[5]).addScaledVector(L, Spot[6]); P.pos.y = Spot[7]; To.copy(S.beam.origin).addScaledVector(F, Spot[8]); To.y = Spot[9]; if (Tester) Tester->See(To); To.sub(P.pos);
 		P.setHeading(FMath::Fmod(FMath::RadiansToDegrees(FMath::Atan2(To.x, -To.z)) + 360, 360), FMath::RadiansToDegrees(FMath::Atan2(To.y, FMath::Sqrt(To.x * To.x + To.z * To.z)))); P.speed = 235; P.vel.copy(P.fwd).multiplyScalar(235); Sim->player->prevVel.copy(P.vel); Paths.Reset(); bMoved = true;
 	}
-	if (AnzuPut == 3 && Spot.Num() > 9 && !S.beam.firing && !S.beam.dirLocked) { AnzuPut = 4; if (Tester) Tester->See(Vector3(Spot[1], Spot[2], -Spot[0])); }      // 打完了：飛過去看那個洞還在不在
+	if (AnzuPut == 3 && Spot.Num() > 9 && !S.beam.firing && S.beam.charge <= 0) { AnzuPut = 4; if (Tester) Tester->See(Vector3(Spot[1], Spot[2], -Spot[0])); }      // 打完了：飛過去看那個洞還在不在
 	if (Put.Num() > 5 && AnzuPut == 2 && S.beam.dirLocked)      // 方向一鎖定就把玩家往光束左邊挪這麼多公尺：代飛閃不掉，被打中會整片粉紅、噴火花，看不清楚雲
 	{
 		AnzuPut = 3; auto& P = Sim->player->state; const double M = FCString::Atod(*Put[5]); Vector3 L(S.beam.dir.z, 0, -S.beam.dir.x); P.pos.addScaledVector(L.normalize(), M);
