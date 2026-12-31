@@ -1772,7 +1772,7 @@ bool AAzrWeatherDirector::RecordingSkyOk() const
 	const int32 Num = Sun ? FMath::RoundToInt(Sun->GetSurfaceWidth() / 512.f * Sun->GetSurfaceDepth() / 32.f) : 0, First = FirstVar ? FirstVar->GetInt() : 0;
 	const azrw::TrueSunVolSlot Need = azrw::TrueSunVol(SunState.azimuthDeg, SunState.elevationDeg); const int32 Lo = int32(Need.slot), Hi = Lo + (Need.mix > .001 ? 1 : 0);      // 要混的兩份都要有；太陽 −4 度以下不用這張
 	if (Need.gain > 0 && (Lo < First || Hi >= First + Num))
-		Bad += FString::Printf(TEXT("陽光圖只裝了第 %d～%d 份，%s 要第 %d～%d 份，雲的明暗會是別的時刻的。雲端裝 Content_晴天雲_認可白天05_只給雲端_1231.tar、加 azr.CloudPass.SunFirst=18，只能拍 13:30～17:20；別的時刻要整套 32 份。"), First, First + Num - 1, *Clock(Hour), Lo, Hi);
+		Bad += FString::Printf(TEXT("陽光圖只裝了第 %d～%d 份，%s 要第 %d～%d 份，雲的明暗會是別的時刻的。正式的有 32 份。雲端縮小版要寫對第一份的編號：晴天裝 Content_晴天雲_認可白天05_只給雲端_1231.tar、加 azr.CloudPass.SunFirst=18，只能拍 13:30～17:20；雲海 0607 那包加 azr.CloudPass.SunFirst=27，只能拍 17:44～17:53。"), First, First + Num - 1, *Clock(Hour), Lo, Hi);
 #if WITH_EDITOR      // 打包後雲圖的資料不在這個檔裡，大小比不出來
 	if (SkySet > 0 && Size > 0 && FMath::Abs(Size - Bytes(0)) < 4096)      // 內容一樣時只差路徑長度，十幾個位元組
 		Bad += FString::Printf(TEXT("第 %d 份天空其實是雲海的複製品（Content_AzrWeather_0607 那包就是），不是晴天。裝 Content_晴天雲_認可白天05_只給雲端_1231.tar。"), SkySet);
