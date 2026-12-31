@@ -31,6 +31,27 @@ float3 AzrKit_Slab(float t, float relief, float z, float baseM, float thickM, fl
 float AzrKit_Cover(float r, float cov, float v) { float x = saturate((r - 1.0 + cov) / max(0.75, 0.25 + cov)); return x > 0.0 ? pow(x, lerp(0.45, 1.10, smoothstep(0.25, 0.75, v))) : 0.0; }
 // 先有幾大片、再有邊緣的碎形：把分布圖和它自己糊開的樣子混在一起，雲才會聚成大塊，而不是一條條一樣大
 float AzrKit_Mass(Texture2D Map, SamplerState S, float2 uv, float l, float fine) { float a = Map.SampleLevel(S, uv, max(l, 8.3)).r, b = Map.SampleLevel(S, uv, max(l, 6.6)).r; return lerp(fine, saturate(0.5 + ((a - 0.5) * 1.7 + (b - 0.5) * 0.9)), 0.62); }
+// 這一層的雲可能出現的高度。AZRKIT_TIGHT（只有 AzrCloudKit.usf 開）：照 AzrKit_Slab、AzrKit_Cover 的式子倒推出來的最低、最高點，外面一定沒有雲；沒開＝原本那個寬很多的範圍（引擎走步子要靠它提早踩煞車）
+#if AZRKIT_TIGHT
+static float4 AzrKitZ;      // A 最低、最高，B 最低、最高
+static bool AzrKitSkip = true;      // azr.CloudKit.Skip：false＝四張圖全讀，拿來比
+float2 AzrKit_ZRange(float cov, float baseM, float thickM) { float T = thickM * pow(saturate(cov / max(0.75, 0.25 + cov)), 0.45); return cov > 0.0 ? baseM + float2(-0.275 * thickM - 0.38 * T - 1.0, 0.275 * thickM + 0.62 * T + 1.0) : float2(1e9, -1e9); }
+// 同一格貼圖先讀最粗的：讀一張就知道這裡再厚也構不到，後面三張不用讀。回傳值和下面原本那三行一樣，只有「外面」那邊的負數不同（只拿來判斷有沒有雲）
+float3 AzrKit_Column(Texture2D Map, SamplerState S, float2 uv, float l, float z, float cov, float baseM, float thickM, float mixR, bool mid)
+{
+	const float rl = Map.SampleLevel(S, uv.yx * 1.7 + 0.31, max(l, 5.0)).r, c = z - baseM - (rl - 0.5) * 0.55 * thickM, k = 1.0 / max(0.75, 0.25 + cov), pw = lerp(0.45, 1.10, smoothstep(0.25, 0.75, rl)), need = c > 0.0 ? c / 0.62 : -c / 0.38;      // need＝要多厚才構得到這個高度
+	const float3 none = float3(-60.0, 0.0, 0.0); [branch] if (AzrKitSkip && need >= thickM * pow(saturate(cov * k), pw)) return none;
+	const float m = saturate(0.5 + ((Map.SampleLevel(S, uv, max(l, 8.3)).r - 0.5) * 1.7 + (Map.SampleLevel(S, uv, max(l, 6.6)).r - 0.5) * 0.9));
+	[branch] if (AzrKitSkip && (!mid || mixR >= 1.0)) { if (need >= thickM * pow(max(saturate((lerp(1.0, m, 0.62) - 1.0 + cov) * k), 1e-9), pw)) return none; }
+	const float2 f = Map.SampleLevel(S, uv, l).rg; float r = lerp(f.x, m, 0.62); if (mid) r = lerp(f.y, r, mixR);
+	const float t = AzrKit_Cover(r, cov, rl); return t > 0.0 ? AzrKit_Slab(t, rl, z, baseM, thickM, 0.38) : none;
+}
+#define AZRKIT_INA(zz) ((zz) > AzrKitZ.x && (zz) < AzrKitZ.y)
+#define AZRKIT_INB(zz) ((zz) > AzrKitZ.z && (zz) < AzrKitZ.w)
+#else
+#define AZRKIT_INA(zz) (K.ACov > 0.0 && (zz) > K.ABaseM - 0.85 * K.AThickM - 120.0 && (zz) < K.ABaseM + 1.3 * K.AThickM + 120.0)
+#define AZRKIT_INB(zz) (K.BCov > 0.0 && (zz) > K.BBaseM - 0.85 * K.BThickM - 120.0 && (zz) < K.BBaseM + 1.3 * K.BThickM + 120.0)
+#endif
 // 粗略的雲：x＝距離（m）、y＝厚度（m）、z＝第幾層（1 A、2 B、3 C、4 U）
 float4 AzrKit_Edge(AzrKit K, Texture2D Map, SamplerState S, float3 m, float3 cam, float2 wind, float distM)
 {
@@ -42,11 +63,15 @@ float4 AzrKit_Edge(AzrKit K, Texture2D Map, SamplerState S, float3 m, float3 cam
 		float2 c = p - float2(K.COffE, K.COffN) * 1000.0; float r = length(c), a = radians(K.CDir), away = 1.0 - smoothstep(0.78, 1.0, r / (K.CKm * 1000.0)) * smoothstep(0.0, 0.4, dot(c, float2(sin(a), cos(a))) / max(r, 1.0));
 		K.ACov *= away; K.BCov *= away;
 	}
-	if (K.ACov > 0.0 && m.z > K.ABaseM - 0.85 * K.AThickM - 120.0 && m.z < K.ABaseM + 1.3 * K.AThickM + 120.0)
+	if (AZRKIT_INA(m.z))
 	{
 		float2 uv = AzrKit_Uv(p, K.AKm, K.ADir, K.AOffE, K.AOffN); float l = max(lod + log2(64.0 / K.AKm), 0.0);
+#if AZRKIT_TIGHT
+		float3 e = AzrKit_Column(Map, S, uv, l, m.z, K.ACov, K.ABaseM, K.AThickM, 1.0, false);
+#else
 		float rl = Map.SampleLevel(S, uv.yx * 1.7 + 0.31, max(l, 5.0)).r, t = AzrKit_Cover(AzrKit_Mass(Map, S, uv, l, Map.SampleLevel(S, uv, l).r), K.ACov, rl);
 		float3 e = t > 0.0 ? AzrKit_Slab(t, rl, m.z, K.ABaseM, K.AThickM, 0.38) : float3(-60.0, 0.0, 0.0);
+#endif
 		R = float4(e.x, e.y, 1.0, e.z);
 	}
 	if (K.UCov > 0.0 && m.z > K.UBaseM - 200.0 && m.z < K.UBaseM + 1.1 * K.UThickM + 120.0 && R.x < 0.0)
@@ -55,11 +80,15 @@ float4 AzrKit_Edge(AzrKit K, Texture2D Map, SamplerState S, float3 m, float3 cam
 		float t = Map.SampleLevel(S, uv, l).a - (1.0 - K.UCov);      // 圖＝起伏，雲量＝水面淹到哪：多的時候連成雲海、少的時候剩下一群群
 		if (t > 0.0) { float3 e = AzrKit_Slab(pow(t, 0.85), 0.5, m.z, K.UBaseM + 0.12 * K.UThickM * exp(-t * 20.0), K.UThickM, 0.08); if (e.x > R.x) R = float4(e.x, e.y, 4.0, e.z); }
 	}
-	if (K.BCov > 0.0 && R.x < 0.0 && m.z > K.BBaseM - 0.85 * K.BThickM - 120.0 && m.z < K.BBaseM + 1.3 * K.BThickM + 120.0)
+	if (R.x < 0.0 && AZRKIT_INB(m.z))
 	{
 		float2 uv = AzrKit_Uv(p, K.BKm, K.BDir, K.BOffE, K.BOffN); float l = max(lod + log2(64.0 / K.BKm), 0.0);
+#if AZRKIT_TIGHT
+		float3 e = AzrKit_Column(Map, S, uv, l, m.z, K.BCov, K.BBaseM, K.BThickM, K.BMix, true);
+#else
 		float4 k = Map.SampleLevel(S, uv, l); k.r = AzrKit_Mass(Map, S, uv, l, k.r); float rl = Map.SampleLevel(S, uv.yx * 1.7 + 0.31, max(l, 5.0)).r, t = AzrKit_Cover(lerp(k.g, k.r, K.BMix), K.BCov, rl);
 		float3 e = t > 0.0 ? AzrKit_Slab(t, rl, m.z, K.BBaseM, K.BThickM, 0.38) : float3(-60.0, 0.0, 0.0);
+#endif
 		if (e.x > R.x) R = float4(e.x, e.y, 2.0, e.z);
 	}
 	if (K.CAmt > 0.0 && R.x < 0.0 && m.z > K.CBaseM && m.z < K.CBaseM + 500.0)

@@ -87,7 +87,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Azr|網格", AdvancedDisplay, meta = (DisplayName = "建碰撞"))
 	bool bCreateCollision = false;
 
-	/** 地形材質（空白 = /Game/AzrWeather/Materials/M_AzrIslandTerrain） */
+	/** 地形材質（空白 = M_AzrIslandReal_TreeFast） */
 	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "材質"))
 	TObjectPtr<UMaterialInterface> TerrainMaterial;
 

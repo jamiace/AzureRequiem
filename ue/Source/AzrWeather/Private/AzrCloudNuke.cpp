@@ -99,7 +99,7 @@ void AAzrWeatherDirector::UpdateCloudBeams(double Dt)
 	{
 		if (Dt > 0.0) { B.Age += Dt; if (B.bLive && ++B.Miss > 2) { B.bLive = false; B.K = 0.0; } }
 		const double Age = Hold >= 0.f ? Hold : B.Age, P0[3] = {B.P0.X, B.P0.Y, B.P0.Z}, P1[3] = {B.P1.X, B.P1.Y, B.P1.Z}, D[3] = {B.Dir.X, B.Dir.Y, B.Dir.Z}; azrw::CloudBeam O;
-		if (BeamN >= kBeams || CVarBeam.GetValueOnGameThread() == 0 || !azrw::BeamHole(P0, P1, D, B.Len, Age, B.Held, Glow * B.K * (1.0 + 7.0 * FMath::Exp(-3.0 * B.Age)), O)) continue;
+		if (BeamN >= kBeams || CVarBeam.GetValueOnGameThread() == 0 || !azrw::BeamHole(P0, P1, D, B.Len, Age, B.Held, Glow * B.K * FMath::Exp(-7.0 * (1.0 - B.K)) * (1.0 + 7.0 * FMath::Exp(-3.0 * B.Age)), O)) continue;
 		BeamA[BeamN] = FVector4f(O.a[0], O.a[1], O.a[2], O.a[3]); BeamB[BeamN] = FVector4f(O.b[0], O.b[1], O.b[2], O.b[3]); BeamC[BeamN] = FVector4f(O.c[0], O.c[1], O.c[2], O.c[3]); BeamD[BeamN] = FVector4f(O.d[0], O.d[1], O.d[2], O.d[3]); BeamE[BeamN] = FVector4f(O.e[0], O.e[1], 0, 0); BeamN++; bBeamFast |= Age - B.Held < 6.0;
 	}
 	CloudBeams.RemoveAll([](const FCloudBeam& B) { return !B.bLive && B.Age >= azrw::kBeamBack; });
@@ -243,12 +243,29 @@ FLinearColor AAzrWeatherDirector::NukeDimNow() const
 	TArray<FString> V; CVarDim.GetValueOnGameThread().ParseIntoArray(V, TEXT(",")); if (V.Num() < 3 || !CloudNukes.Num()) return FLinearColor::White;
 	const float D[3] = {FCString::Atof(*V[0]), FCString::Atof(*V[1]), FCString::Atof(*V[2])};
 	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0); const FVector Eye = Cam ? Cam->GetCameraLocation() / 100.0 : FVector::ZeroVector;
-	double K = 0.0; for (const FCloudNuke& N : CloudNukes) K = FMath::Max(K, azrw::NukeDimK(N.Age, FVector::Dist(FVector(N.North, N.East, N.Alt), Eye)));
+	// 夜裡、日落引爆：天上還有火光時就把天光的藍還回去，橘光加藍，整片天、雲變粉紫（雲端 22:00 98 秒、17:45 90 秒）。改成等火光快退完才還，到 150 秒收完；白天照舊
+	static TAutoConsoleVariable<float> CVarNight(TEXT("azr.Nuke.NightBack"), 122.f, TEXT("夜裡、日落引爆，天空的黃橘褐從第幾秒開始還給原本的天色（150 秒還完）；0＝照舊（45～130 秒）【提案】"));
+	const double Night = CVarNight.GetValueOnGameThread() > 0.f ? 1.0 - azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg()))) : 0.0;
+	double K = 0.0;
+	for (const FCloudNuke& N : CloudNukes)
+	{
+		const double Far = FVector::Dist(FVector(N.North, N.East, N.Alt), Eye), Day0 = azrw::NukeDimK(N.Age, Far), From = FMath::Clamp(double(CVarNight.GetValueOnGameThread()), 1.0, 149.0);
+		K = FMath::Max(K, Night > 0.0 ? FMath::Lerp(Day0, azrw::NukeDimK(FMath::Min(N.Age, 45.0), Far) * (1.0 - FMath::SmoothStep(From, 150.0, N.Age)), Night) : Day0);
+	}
 	// 日落、夜裡不壓暗，只把天光的藍、紫收掉，天空才是黃橘褐的末日感（導演 12-29 18:39「我就是要天空偏黃偏橘偏褐的感覺，才有末日感」）【提案：三個數】
 	static const float Low[3] = {.90f, .60f, .28f}; const double Day = azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg())));
 	// 白天還光的時候藍的要最後才還：三色一起還，還到一半是橘光疊在藍天上，整張天和海變紫（雲端 12-30，引爆 75 秒後）。頭尾（全壓、不壓）和以前一樣【提案：三個次方】
 	const double Kd[3] = {FMath::Pow(K, 1.5), 1.0 - FMath::Pow(1.0 - K, 1.15), 1.0 - FMath::Pow(1.0 - K, 2.5)}; const auto M = [&](int32 C) { return float(1.0 + (D[C] - 1.0) * Kd[C] * Day + (Low[C] - 1.0) * K * (1.0 - Day)); };
 	return FLinearColor(M(0), M(1), M(2), float(1.0 - K));
+}
+
+FLinearColor AAzrWeatherDirector::NukeMoonNow() const
+{
+	static TAutoConsoleVariable<FString> CVarMoon(TEXT("azr.Nuke.MoonLight"), TEXT(".5,.4,.1"), TEXT("夜裡引爆時，月光的紅、綠、藍剩幾成；1,1,1＝不壓【提案】"));
+	const double K = 1.0 - NukeDimWas.A; if (K <= 0.0 || !CloudNukes.Num()) return FLinearColor::White;
+	TArray<FString> V; CVarMoon.GetValueOnGameThread().ParseIntoArray(V, TEXT(",")); if (V.Num() < 3) return FLinearColor::White;
+	const auto M = [&](int32 C) { return float(1.0 + (FMath::Clamp(FCString::Atod(*V[C]), .02, 1.0) - 1.0) * K); };
+	return FLinearColor(M(0), M(1), M(2));      // 三色一起還：藍的晚還，火光退完那幾秒整片會偏青綠（雲端 22:00，134 秒）
 }
 
 double AAzrWeatherDirector::NukeSea() const

@@ -227,8 +227,8 @@ void FAzrAnzuView::Beam(Sim& Sim, double Dt)
 			}
 		}
 	}
-	// 光：發射口一盞，另外三盞放在光束上離最近三架飛機最近的地方，至少離機身 80 公尺
-	const double Surge = K * (1 + 1.2 * FMath::Exp(-Age * 6)); L.Lights.Add({Q.From + Q.Dir * (B.radius * 3), 5e6 * Surge, 8000});
+	// 光（收尾淡得和光束一樣快，AzrShock.ush 的 AzrSk_Gone）：發射口一盞，另外三盞放在光束上離最近三架飛機最近的地方，至少離機身 80 公尺
+	const double Surge = K * FMath::Exp(-7 * (1 - K)) * (1 + 1.2 * FMath::Exp(-Age * 6)); L.Lights.Add({Q.From + Q.Dir * (B.radius * 3), 5e6 * Surge, 8000});
 	struct FNear { FVector P; double D, T; }; TArray<FNear> Near; for (const Aircraft* A : Sim.aircraft) if (A->active() && !A->bossPart) { const FVector O = U(A->pos()); const double T = FMath::Clamp((O - Q.From) | Q.Dir, 0.0, B.range), D = FVector::Dist(O, Q.From + Q.Dir * T); if (D < 2500) Near.Add({O, D, T}); }
 	Near.Sort([](const FNear& X, const FNear& Y) { return X.D < Y.D; });
 	for (int32 I = 0; I < FMath::Min(3, Near.Num()); I++) { FVector O = Q.From + Q.Dir * Near[I].T; const FVector V = Near[I].P - O; if (V.Size() > B.radius) O += V.GetSafeNormal() * B.radius * K; const FVector Gap = O - Near[I].P; if (Gap.Size() < 80) O = Near[I].P + Gap.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector) * 80; L.Lights.Add({O, 5e6 * Surge, 3000}); }

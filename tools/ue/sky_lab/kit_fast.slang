@@ -48,7 +48,7 @@ void go(uint3 id : SV_DispatchThreadID)
 		for (int i = 0; i < N && TT > 0.005; i++) { float t = ta + (i + jit) * dt; float3 rel = d * (t * 100.0), cd = AzrKit_CD(K, rel, cam, float2(0, 0), Map, S); n0++;
 			if (cd.x <= 0.0) { i += 1; continue; } if (cd.x <= 1.5e-5) continue; n1++;
 			AzrCloudUEOut O = AzrKit_Media(P, K, rel, cam, float2(0, 0), cd, Map, S, Shape, S, Detail, S, 0.0, sunW, 0.0); if (O.Extinction <= 0.0) continue; n2++;
-			int m0 = cM, v0 = cV; float tau = TauRef(rel); mL += cM - m0; vL += cV - v0; float3 sun = AzrKit_SunAt(P, sunW, z0 + d.z * t) * E[42]; float x = O.Extinction * dt, a = 1.0 - exp(-x), k2 = 0.6 * (1.0 - exp(-x * 0.3)) / (0.3 * max(a, 1e-6));
+			int m0 = cM, v0 = cV; float tau = TauRef(rel); mL += cM - m0; vL += cV - v0; float3 sun = AzrKit_SunAt(P, K, sunW, z0 + d.z * t) * E[42]; float x = O.Extinction * dt, a = 1.0 - exp(-x), k2 = 0.6 * (1.0 - exp(-x * 0.3)) / (0.3 * max(a, 1e-6));
 			float3 J = sun * O.AlbedoRGB * (ph0 * exp(-tau) + k2 * ph1 * exp(-0.3 * tau)); Ls += TT * a * (J + O.Emissive / O.Extinction); TT *= 1.0 - a; }
 	}
 	else Fast(d, ta, tb, jit, ph0, ph1, Ls, TT, n0, n1, n2, mL, vL);

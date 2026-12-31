@@ -138,7 +138,7 @@ def judge(rec, kind, pack, lim=None):
         p99 = num(g, "frame_p99_ms")
         if p99 is not None and p99 > lim["first_p99_ms"]: bad("平飛最慢 1%% 一張 %g 毫秒，超過 %g" % (p99, lim["first_p99_ms"]))
         sc = rec.get("scene") or {}
-        for what, x, sky in (("第一次開", g, 2), ("第二次開", (rec.get("second") or {}).get("game") or {}, 2), ("空戰和核爆", sc.get("game") or {}, 3)):      # sky：第 0 份＝1、第 1 份＝2
+        for what, x, sky in (("第一次開", g, 2), ("第二次開", (rec.get("second") or {}).get("game") or {}, 2), ("空戰和核爆", sc.get("game") or {}, 19)):      # sky：第 0 份＝1、第 1 份＝2、第 4 份＝16。17:45 是導演認可的日落（第 4 份），所以空戰和核爆那趟是三份都要飛到
             if x.get("skies") != sky: bad("%s飛的天空不對（%s，要 %d），不是玩家會看到的" % (what, x.get("skies"), sky))
             if x.get("view") != VIEW: bad("%s不是用 %s 量的（%s），記憶體和張數不算數" % (what, VIEW.replace("x", "×"), x.get("view")))
             if abs((num(x, "scale_pct") or 0) - SCALE) > .1: bad("%s真正畫的比例是 %s%%，要 %g%%（選單的縮放要在 100%%）" % (what, x.get("scale_pct"), SCALE))
@@ -390,7 +390,7 @@ if "-AzrBattle" in sys.argv and how!="heat":
     for l in open(t,encoding="utf-8"):
         p=l.split()
         for i in range(23 if p[0]=="run" else 0): open(os.path.join(p[4],"%d.png"%i),"w")
-    d.update(skies=3,stage="fly",clean_exit=True); time.sleep(.2); open(f,"w").write(json.dumps(d)); sys.exit(7 if how=="boom" else 0)
+    d.update(skies=19,stage="fly",clean_exit=True); time.sleep(.2); open(f,"w").write(json.dumps(d)); sys.exit(7 if how=="boom" else 0)
 w=lambda **k:(d.update(k),open(f+".t","w").write(json.dumps(d)),os.replace(f+".t",f),time.sleep(.12))
 w()
 if how=="twice" and os.path.exists(os.path.join(cache,"new.nvph")): sys.exit(3)
@@ -410,7 +410,7 @@ def test():
     globals()["machine"] = lambda: "ROG"; lost, n = [], [0]; full = dict(LIMITS, shaders_most=1000, compile_sec=120, slowest_sec=5, frame_p99_ms=33.4)
     def expect(name, why, want):
         n[0] += 1; ok = (not why) if want is None else any(want in x for x in why); print("  %s：%s%s" % ("擋住" if why else "放行", name, "" if ok else "　←不對 %s" % why)); ok or lost.append(name)
-    good = {"format": "AzrGate1", "kind": "first", "manifest_sha256": "a" * 64, "same_files": True, "exit_code": 0, "fresh": {"new_bytes": 9000, "new_name": True}, "pc": "ROG", "size": {"bytes": 1.5e9, "download": 1.3e9}, "to_fly_sec": 80, "vram_mb": 6000, "others": [], "second": {"to_fly_sec": 20, "exit_code": 0, "vram_mb": 6000, "game": {"skies": 2, "late_shaders": 0, "peak_commit_mb": 9000, "view": "2560x1600", "scale_pct": 67.5}}, "scene": {"vram_mb": 6100, "exit_code": 0, "hours": list(HOURS), "game": {"skies": 3, "late_shaders": 0, "peak_commit_mb": 12000, "view": "2560x1600", "scale_pct": 67.5}}, "version": "9", "game": {"skies": 2, "list_missing": 0, "late_shaders": 0, "frame_p99_ms": 20, "frame_max_ms": 40, "slowest_sec": 4, "peak_commit_mb": 9000, "fps": 60, "view": "2560x1600", "scale_pct": 67.5, "compile_mem_mb": 3900, "shaders_most": 900, "compile_sec": 80, "fly_sec": 66, "clean_exit": True}}
+    good = {"format": "AzrGate1", "kind": "first", "manifest_sha256": "a" * 64, "same_files": True, "exit_code": 0, "fresh": {"new_bytes": 9000, "new_name": True}, "pc": "ROG", "size": {"bytes": 1.5e9, "download": 1.3e9}, "to_fly_sec": 80, "vram_mb": 6000, "others": [], "second": {"to_fly_sec": 20, "exit_code": 0, "vram_mb": 6000, "game": {"skies": 2, "late_shaders": 0, "peak_commit_mb": 9000, "view": "2560x1600", "scale_pct": 67.5}}, "scene": {"vram_mb": 6100, "exit_code": 0, "hours": list(HOURS), "game": {"skies": 19, "late_shaders": 0, "peak_commit_mb": 12000, "view": "2560x1600", "scale_pct": 67.5}}, "version": "9", "game": {"skies": 2, "list_missing": 0, "late_shaders": 0, "frame_p99_ms": 20, "frame_max_ms": 40, "slowest_sec": 4, "peak_commit_mb": 9000, "fps": 60, "view": "2560x1600", "scale_pct": 67.5, "compile_mem_mb": 3900, "shaders_most": 900, "compile_sec": 80, "fly_sec": 66, "clean_exit": True}}
     def but(d, **k):
         d = json.loads(json.dumps(d))
         for a, v in k.items():
@@ -429,7 +429,7 @@ def test():
     expect("張數上限沒填", judge(good, "first", "p", dict(full, fps=None)), "還沒訂"); len(undecided(good)) == 4 and not undecided(good, full) or lost.append("未定的沒列出來")
     expect("名單少 3 個", J(but(good, game__list_missing=3)), "名單"); expect("名單沒數到", J(but(good, game__list_missing=-1)), "沒有數到"); expect("飛行時漏編", J(but(good, game__late_shaders=2)), "起飛後還在編"); expect("核爆時才漏編", J(but(good, scene__game__late_shaders=1)), "起飛後還在編"); expect("漏編沒數到", J(but(good, game__late_shaders=None)), "漏編")
     expect("Windows 計數器說 6 GB，遊戲自己說 6.2 GB", J(but(good, game__vram_mb=6349)), "顯示記憶體最高")
-    expect("換時刻沒換天空", J(but(good, scene__game__skies=1)), "天空不對")
+    expect("換時刻沒換天空", J(but(good, scene__game__skies=1)), "天空不對"); expect("日落飛的還是舊雲海", J(but(good, scene__game__skies=3)), "天空不對")
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "first.json"); bad1 = dict(good, error="卡死了"); json.dump(bad1, open(p, "w")); a = failed(p, "first", "a" * 64); json.dump(dict(good, failed_before=a), open(p, "w")); b = failed(p, "first", "a" * 64)
         a == b == ["卡死了"] and "卡死了" in undecided(dict(good, failed_before=b), full)[0] and failed(p, "first", "q") == [] and failed(p + "x", "first", "p") == [] or lost.append("重跑過了，之前卡死的那次要留著")

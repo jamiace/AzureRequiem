@@ -136,8 +136,6 @@ public:
 	// ---- 這次起飛的天空（一整份雲：雲形、濃淡、天空光、32 份陽光、上層雲分布）。只在起飛前選，飛行途中不換
 	/** 0＝/Game/AzrWeather/Textures/CloudsReal，N＝/Game/AzrWeather/Skies/N（ue/Scripts/build_sky_set.py 建）。那一份缺檔就不換、回傳 false */
 	bool ChooseSky(int32 N);
-	/** 換地圖、天空卻是同一份時用：先把這一份從顯示卡拿掉，做完 Between（載新地圖），再把同一份載回來。拿不掉的話只做 Between */
-	void SkyAside(TFunctionRef<void()> Between);
 	/** 第 4 份＝導演 12-31 選的日落（日落09）：不是立體雲海，用 AzrCloudKit.usf 那片雲和認可圖當時的光。17:20～18:15 起飛用 */
 	static constexpr int32 kKitSky = 4;      // 日落09（17:50）
 	static constexpr int32 kKitSky8 = 5;      // 日落08（17:58）：素材跟 4 同一份，只差參數。兩個不可寫在同一行宣告，Windows 編不過（C2487）
@@ -334,7 +332,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> RealCloudMat;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> SkyMat;      // 這次起飛選的不是第 0 種天空時，VolSunMat 換上那一份雲的實例
 	int32 SkySet = 0, SkySerial = 0, SkyFreeIn = 0, SkyCopies = 0; uint32 SkyFreed = 0;      // SkyFreed 第 N 位＝第 N 份的原檔已經從顯示卡拿掉，再用要重新載一份
-	const TFunction<void()>* SkyBetween = nullptr;      // SkyAside 進行中
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> SkyNow;      // 現在這份天空的六張雲圖；空的＝還沒換過，用材質原本接的第 0 份
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> SkyOld; TArray<int32> SkyOldN;      // 換下來、等著從顯示卡拿掉的，和各是第幾份
 	bool LoadSky(int32 N, TArray<TObjectPtr<UTexture>>& Out); void FreeOldSky(); bool DropSky(const TArray<TObjectPtr<UTexture>>& Tex, const TArray<int32>& Set);
@@ -404,6 +401,8 @@ private:
 	void ApplyTrueSun(bool bFirst);
 	float FireWhite() const;      // 夜裡曝光開多大，雲裡的火光就縮多小；日落以上＝1
 	FLinearColor NukeDimNow() const;      // 核爆時太陽、天空光每個顏色剩幾成；A＝還剩幾成是原本的時刻
+	FLinearColor NukeMoonNow() const;      // 核爆時月光的紅、綠、藍剩幾成
+	FLinearColor NukeMoonWas = FLinearColor::White;
 	FLinearColor NukeDimWas = FLinearColor::White;
 	void EndTrueSun();
 	bool bTrueSunWas = false, bOldGrey = false;      // bOldGrey＝這一格用的是照原樣搬回來的舊陰雨天（第 3 份起）

@@ -1738,16 +1738,9 @@ void AAzrWeatherDirector::FreeOldSky()
 	SkyOld.Reset(); SkyOldN.Reset();
 }
 
-void AAzrWeatherDirector::SkyAside(TFunctionRef<void()> Between)
-{
-	bool bRan = false; const TFunction<void()> Once = [&bRan, &Between] { if (!bRan) { bRan = true; Between(); } };
-	if (!KitSky() && CVarSkyFree.GetValueOnGameThread() != 0) { SkyBetween = &Once; ChooseSky(SkySet); SkyBetween = nullptr; }
-	Once();
-}
-
 bool AAzrWeatherDirector::ChooseSky(int32 N)
 {
-	if (N == SkySet && !SkyBetween) return true;
+	if (N == SkySet) return true;
 	if (!HasSky(N)) { UE_LOG(LogAzrWeather, Error, TEXT("天空第 %d 份不完整（要 %s 等六張），照舊用第 %d 份"), N, *SkyPath(N, SkyVols[0]), SkySet); return false; }
 	UTexture* Old = nullptr;
 	if (!VolSunMat || !VolSunMat->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("AzrVolS")), Old)) { UE_LOG(LogAzrWeather, Error, TEXT("雲的材質還是舊的，換不了天空：重跑 build_cloud_vol_sun.py 和 build_ground_content.py（AZR_GROUND_ONLY=ocean_v2）")); return false; }
@@ -1767,7 +1760,6 @@ bool AAzrWeatherDirector::ChooseSky(int32 N)
 		// 叫顯示卡放掉以後，它要把手上的格子畫完才真的還。不等的話新的那份先載進來，兩份疊一段（ROG 12-29 換的當下多 0.4 GB，推測是這個，還沒量證）
 		if (bDropped) { const bool bIdle = CVarSkyIdle.GetValueOnGameThread() != 0; for (int32 I = 0; I < (bIdle ? 2 : 1); I++) { ENQUEUE_RENDER_COMMAND(AzrDropSky)([bIdle](FRHICommandListImmediate& R) { if (bIdle) R.SubmitAndBlockUntilGPUIdle(true); else R.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources); }); FlushRenderingCommands(); } }
 	}
-	if (SkyBetween) { if (!bDropped) return true; (*SkyBetween)(); }
 	bool bOk = LoadSky(N, Next);
 	if (!bOk)      // 原本那份已經拿掉的話要重新載，材質也要跟著下面全部重接
 	{
@@ -2186,6 +2178,12 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.HighQuality"), 1, true, OrigMsHQ);
 		ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.SampleCount"), 30, true, OrigMsSamples);
 		if (SkyLightComp) SkyLightComp->SetIntensity(1.f);
+	}
+	// 核爆：太陽、天空光都壓低轉暖了，月光也要，不然火光變弱後月光照出來的藍天、藍海疊上紅的火光，整片變粉紫（雲端 22:00，引爆後 98 秒）
+	if (const FLinearColor Mt = NukeMoonNow(); Mt != NukeMoonWas)
+	{
+		const FLinearColor C(F(azrw::kTrueSunMoonColor[0] / MoonMax) * Mt.R, F(azrw::kTrueSunMoonColor[1] / MoonMax) * Mt.G, Mt.B); NukeMoonWas = Mt;
+		for (UDirectionalLightComponent* L : {MoonLight.Get(), MoonGroundLight.Get()}) if (L) L->SetLightColor(C);
 	}
 
 	for (int32 I = 0; I < 9; I++) TrueSunBand[I] = FLinearColor(F(T.band[I][0]), F(T.band[I][1]), F(T.band[I][2]), F(T.bandK));

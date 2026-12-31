@@ -1,28 +1,47 @@
-// 快速走法：步子跟著距離變大；雲外用粗步，踩到雲就退回細走；打光累積到一定濃度才打一次
-void Fast(float3 d, float ta, float tb, float jit, float ph0, float ph1, inout float3 Ls, inout float TT, inout int n0, inout int n1, inout int n2, inout int mL, inout int vL)
+#if AZRKIT_TIGHT
+// 沿視線看，下一個可能有雲的高度在多遠；現在就在裡面＝0，前面都沒有＝1e9
+float Kit_Next(float z0, float dz, float t)
 {
-	const float KF = E[43], KC = E[44], FL = E[45]; float t = ta + 5.0 + jit * max(ta * KF, E[46]), gTau = 0.0, gT = 0.0; float3 cd; bool fine = false; float outM = 0.0; int it = 0;
-	[loop] for (; it < 700 && TT > 0.01; it++)
+	const float z = z0 + dz * t; if (AZRKIT_INA(z) || AZRKIT_INB(z)) return 0.0;
+	float r = 1e9; if (abs(dz) < 1e-6) return r; const float2 e = ((dz > 0.0 ? AzrKitZ.xz : AzrKitZ.yw) - z0) / dz; if (e.x > t) r = e.x; if (e.y > t) r = min(r, e.y); return r;
+}
+// 空地的粗步一次跨過去，落在原本一步步走會踩到的同一格上，所以畫面一樣
+float Kit_Grid(float t, float to, float big, float kc)
+{
+	const float t1 = big / kc; if (t < t1) { t += big * max(ceil((min(to, t1) - t) / big), 0.0); if (t >= to) return t; }
+	return t < to ? t * pow(1.0 + kc, ceil(log(to / t) / log(1.0 + kc))) : t;
+}
+#endif
+// 和 AzrCloudKit.usf 現在的走法同一套（近處加密、往太陽 8 km）。cB＝雲腹算了幾次
+float TauK(float3 rel, bool near, float top) { const float D = 8000.0; float e = 0.0, p = 0.0; for (int i = 1; i <= 10; i++) { const float n = float(i*i)*0.01; if ((cam.z + rel.z)*0.01 + sunW.z*D*0.5*(p+n) > top && sunW.z > 0.0) break; const int m = near ? max(4-i,1) : 1;
+	for (int j = 0; j < m; j++) { const float hj = D*lerp(p,n,(float(j)+0.5)/float(m)); const float3 q = rel + sunW*(hj*100.0), cd = AzrKit_CD(K,q,cam,float2(0,0),Map,S); if (cd.x > 1.5e-5) e += AzrKit_Media(P,K,q,cam,float2(0,0),cd,Map,S,Shape,S,Detail,S,hj,sunW,0.0).Extinction*D*(n-p)/float(m); } p = n; } return e; }
+void Fast(float3 d, float ta0, float tb0, float jit, float ph0, float ph1, inout float3 Ls, inout float TT, inout int n0, inout int n1, inout int n2, inout int mL, inout int vL)
+{
+	float lo = 1e9, hi = -1e9; if (K.ACov > 0.0) { lo = min(lo, K.ABaseM - 0.85*K.AThickM - 120.0); hi = max(hi, K.ABaseM + 1.3*K.AThickM + 120.0); } if (K.BCov > 0.0) { lo = min(lo, K.BBaseM - 0.85*K.BThickM - 120.0); hi = max(hi, K.BBaseM + 1.3*K.BThickM + 120.0); }
+#if AZRKIT_TIGHT
+	AzrKitZ = float4(AzrKit_ZRange(K.ACov,K.ABaseM,K.AThickM), AzrKit_ZRange(K.BCov,K.BBaseM,K.BThickM));
+#endif
+	const float z0 = cam.z*0.01; float a = (lo - z0)/d.z, b = (hi - z0)/d.z, ta = max(min(a,b),0.0), tb = min(max(a,b), 150000.0); if (d.z < 0.0) tb = min(tb, -z0/d.z); if (tb <= ta) return;
+	const float KF = E[43], KC = E[44], FL = E[45], mn = E[46], big = 2.0*mn; float t = ta + 5.0 + jit*max(ta*KF, mn), gTau = 0.0, gT = 0.0, out0 = 0.0; bool fine = false;
+	for (int it = 0; it < 1400 && TT > 0.01; it++)
 	{
 		if (t >= tb && gTau <= 0.0) break;
-		float x = 0.0, len = max(E[46], t * KF);
 		if (t < tb)
 		{
-			float3 rel = d * (t * 100.0); cd = AzrKit_CD(K, rel, cam, float2(0, 0), Map, S); n0++;
-			if (cd.x <= 1.5e-5) { float big = max(2.0 * E[46], t * KC); if (fine) { outM += len; if (outM > 3.0 * len) fine = false; t += len; } else t += big; }
-			else if (!fine) { fine = true; outM = 0.0; t -= max(2.0 * E[46], t / (1.0 + KC) * KC) * (1.0 - jit * 0.98) ; t = max(t, ta); continue; }
-			else { outM = 0.0; n1++; AzrCloudUEOut O = AzrKit_Media(P, K, rel, cam, float2(0, 0), cd, Map, S, Shape, S, Detail, S, 0.0, sunW, 0.0); 
-				len *= clamp(0.35 / max(TT * exp(-gTau), 0.01), 1.0, 3.0);
-				if (O.Extinction > 0.0) { x = O.Extinction * len;
-					// 打光用這一點的明暗（顏色在材質裡已經算好），擋光只在累積夠時算
-					sAlb += TT * exp(-gTau) * (1.0 - exp(-x)) * O.AlbedoRGB; sEm += TT * exp(-gTau) * (1.0 - exp(-x)) * O.Emissive / O.Extinction; gT += x * t; gTau += x; }
-				t += len; }
+#if AZRKIT_TIGHT
+			if (!fine) { const float to = Kit_Next(z0, d.z, t); if (to > t) { t = Kit_Grid(t, min(to, tb), big, KC); if (t >= tb) continue; } }
+#endif
+			float len = max(mn, t*KF); const float3 rel = d*(t*100.0), cd = AzrKit_CD(K, rel, cam, float2(0,0), Map, S); n0++;
+			if (cd.x <= 1.5e-5) { if (fine) { out0 += len; if (out0 > 3.0*len) fine = false; t += len; } else t += max(big, t*KC); }
+			else if (!fine) { fine = true; out0 = 0.0; t = max(t - max(big, t/(1.0+KC)*KC)*(1.0-0.98*jit), ta); continue; }
+			else { out0 = 0.0; n1++; const float see = TT*exp(-gTau); len *= clamp(0.35/max(see,0.01),1.0,3.0);
+				const AzrCloudUEOut O = AzrKit_Media(P,K,rel,cam,float2(0,0),cd,Map,S,Shape,S,Detail,S,0.0,sunW,0.0); const float x = O.Extinction*len;
+				if (x > 0.0) { const float w = see*(1.0-exp(-x)); sAlb += w*O.AlbedoRGB; sEm += w*O.Emissive/O.Extinction; gT += x*t; gTau += x; } t += len; }
 		}
-		if (gTau > 0.0 && (gTau * TT >= FL || t >= tb || TT * exp(-gTau) < 0.01 || !fine))
+		if (gTau > 0.0 && (gTau*TT >= FL*lerp(0.5,1.0,smoothstep(2000.0,4000.0,t)) || t >= tb || TT*exp(-gTau) < 0.01 || !fine))
 		{
-			float tm = gT / gTau; n2++; int m0 = cM, v0 = cV; float tau = TauRef(d * (tm * 100.0)); mL += cM - m0; vL += cV - v0;
-			float3 sun = AzrKit_SunAt(P, sunW, cam.z * 0.01 + d.z * tm) * E[42]; float k2 = 0.6; 
-			Ls += sun * sAlb * (ph0 * exp(-tau) + k2 * ph1 * exp(-0.3 * tau)) + sEm; TT *= exp(-gTau); gTau = 0.0; gT = 0.0; sAlb = 0.0; sEm = 0.0;
+			const float tm = gT/gTau; n2++; const int m0 = cM, v0 = cV; const float tau = TauK(d*(tm*100.0), tm*lerp(0.8,1.2,jit) < 4000.0, hi); mL += cM-m0; vL += cV-v0;
+			Ls += AzrKit_SunAt(P,K,sunW,z0 + d.z*tm)*sAlb*(ph0*exp(-tau) + 0.6*ph1*exp(-0.3*tau)) + sEm; TT *= exp(-gTau); gTau = 0.0; gT = 0.0; sAlb = 0.0; sEm = 0.0;
 		}
 	}
 }

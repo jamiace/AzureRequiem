@@ -28,7 +28,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrOcean, Log, All);
 
 namespace
 {
-	const TCHAR* DefaultOceanMaterial = TEXT("/Game/AzrWeather/Materials/M_AzrOcean.M_AzrOcean");
 	const TCHAR* DefaultMPC = TEXT("/Game/AzrWeather/MPC_AzrWeather.MPC_AzrWeather");
 	const TCHAR* DefaultOceanMaterialV2 = TEXT("/Game/AzrWeather/Materials/M_AzrOceanV2.M_AzrOceanV2");
 	/** 第三關：同一片海，淡水河染成深濁綠（build_ground_content.py 的 build_ocean_v2(river)） */
@@ -152,10 +151,10 @@ void AAzrOceanActor::LoadOldOcean()
 {
 	UMaterialInterface* Mat = OceanMaterial;
 	if (!Mat && !OldOcean.IsNull()) Mat = OldOcean.LoadSynchronous();
-	if (!Mat) Mat = LoadObject<UMaterialInterface>(nullptr, DefaultOceanMaterial);
+	if (!Mat) Mat = MaterialV2;      // 舊海面的材質不進安裝檔（導演 01-01 01:00「舊的檔案如果是不行的就不要包進去」）：要比對舊海面，在編輯器把它填進 OceanMaterial
 	if (!Mat)
 	{
-		UE_LOG(LogAzrOcean, Warning, TEXT("找不到海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；改用引擎預設材質"), DefaultOceanMaterial);
+		UE_LOG(LogAzrOcean, Warning, TEXT("新、舊海面材質都沒有（先跑 ue/Scripts/build_ground_content.py）；改用引擎預設材質"));
 		Mat = UMaterial::GetDefaultMaterial(MD_Surface);
 	}
 	MaterialV1 = Mat;
