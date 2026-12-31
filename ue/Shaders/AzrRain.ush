@@ -8,6 +8,9 @@ float3 AzrRain_Hash(float2 p) { float3 h = frac(float3(p.x, p.y, p.x) * float3(0
 // 雨絲的份量 0～1。uv：x 已乘畫面寬高比
 float AzrRain_Streaks(float2 uv, float t)
 {
+	// 飛機側傾時雨照樣往地面掉：把畫面座標繞中心轉到「世界的下」朝下。看正上、正下時沒有上下可分，慢慢退回畫面的下
+	float2 g = mul(float3(0.0, 0.0, 1.0), (float3x3)ResolvedView.TranslatedWorldToView).xy; float gl = length(g); g = lerp(float2(0.0, 1.0), g / max(gl, 1e-4), smoothstep(0.08, 0.3, gl)); g = dot(g, g) > 1e-4 ? normalize(g) : float2(0.0, 1.0);
+	const float2 mid = float2(0.9, 0.5), p0 = uv - mid; uv = float2(dot(p0, float2(g.y, g.x)), dot(p0, float2(-g.x, g.y))) + mid;
 	float a = 0.0;
 	for (int i = 0; i < 3; i++)
 	{
