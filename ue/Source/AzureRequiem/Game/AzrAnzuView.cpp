@@ -18,6 +18,7 @@ azrw::fx::P3 P(const FVector& V) { return {V.X, V.Y, V.Z}; }
 double R(double A, double B) { return FMath::FRandRange(A, B); }
 double R01() { return FMath::FRand(); }
 FVector Rnd(double Side, double Z0, double Z1) { return FVector(R(-Side, Side), R(-Side, Side), R(Z0, Z1)); }
+FAutoConsoleVariable CVarSea(TEXT("azr.AnzuSea"), 0, TEXT("震盪束打到海面的水柱：0＝不算不畫（預設；導演 1/1：玩家不會去看），1＝開。海面的強光、水霧另外由 AzrShock.ush 的 AZRSK_SEA 開關"));
 FAutoConsoleVariable CVarSeaHit(TEXT("azr.AnzuSeaHit"), TEXT("9,30,170,130,9,.5,3,.5"), TEXT("震盪束打到海面的水柱【提案】：每秒幾根,每根幾團,往上衝每秒幾公尺,多寬,幾秒,多濃,腳下幾團薄霧,最暗的一根多亮"));
 FAutoConsoleVariable CVarWater(TEXT("azr.AnzuWater"), 1, TEXT("墜海的水花和傷口的黑煙：1＝一股一股往上噴、沿弧線落回海面【提案】，0＝網頁版的數量、大小、排法"));
 FAutoConsoleVariable CVarSeaFlash(TEXT("azr.AnzuSeaFlash"), .005f, TEXT("沉下去那一串小爆炸照在海上、雲上的光是網頁版的幾倍。1＝原值，海面每秒閃好幾次橘色【提案】"));
@@ -209,7 +210,7 @@ void FAzrAnzuView::Beam(Sim& Sim, double Dt)
 	if (const double T = Q.Dir.Z < -.02 ? Q.From.Z / -Q.Dir.Z : B.range; T < B.range * .97 && Boom.IsValid())
 	{
 		FX& X = Boom->Sim; const FVector O = Q.From + Q.Dir * T; const bool bSea = X.ground(O.X, O.Y) <= .5; if (bSea) Q.Sea = T; const double Fade = FMath::Clamp(1.5 * K - .4, 0., 1.);
-		if (bSea && Fade > 0 && Dt > 0 && Age > .2)
+		if (CVarSea->GetInt() != 0 && bSea && Fade > 0 && Dt > 0 && Age > .2)
 		{
 			// 一根一根往上噴的水柱：每次在被打到的那一片隨便挑個地方，整根一起往上衝、往外倒，再照重力落回海面。每根的明暗、高矮都不一樣，疊起來才看得出是水花，不是一團白煙（12-31 查證退過）
 			const TArray<double> Hit = [] { TArray<FString> W; CVarSeaHit->GetString().ParseIntoArray(W, TEXT(",")); TArray<double> V; for (const FString& T1 : W) V.Add(FCString::Atod(*T1)); while (V.Num() < 8) V.Add(1); return V; }();

@@ -21,6 +21,8 @@ static const float3 AZRSK_BLUE = float3(0.16, 0.47, 1.0);      // 外層：同�
 //   每一圈是一層往前鼓的碗形震波面（中間讓光束穿過去），直接算視線穿過碗的兩個點。前緣是一道細而亮的邊，外面乾淨地切斷，外面透一圈藍光，裡面拖著撕開的霧，很快就淡掉、透得出後面的雲。輪廓要圓：歪歪的、霧填滿整圈，看起來像水母、像泡泡（遊戲裡拍過）。
 //   以前是一圈一樣粗、兩邊一樣軟的白管子，看起來像甜甜圈（12-31 查證）；只畫放射狀的細絲會像傘、像水母（離線試過）
 #define AZRSK_RINGS 3
+// 光束打到海面的強光、白浪、水霧：0＝整段不編進去，不算也不畫。導演 1/1：「就算打了玩家也不會去看」
+#define AZRSK_SEA 0
 float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float Radius, float Age, float Far, float Px, out float At)
 {
 	float3 sum = 0.0; float keep = 1.0; At = max(-dot(O, D), 1.0); if (Age > 5.8) return 0.0; const float d0 = dot(D, X), dy = dot(D, Y), dz = dot(D, Z);
@@ -70,9 +72,9 @@ float4 AzrShock_Pillar(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 	const float3 dp = D - X * da; const float a = max(dot(dp, dp), 1.0e-6), b = dot(op, dp) / a, h = b * b - (dot(op, op) - W * W) / a; if (h <= 0.0) return 0.0;
 	const float tip = min(Len, 150.0 + Age * 120000.0), e = abs(da) > 1.0e-4 ? da : 1.0e-4, s0 = (-R - oa) / e, s1 = (tip - oa) / e;      // 前端 0.25 秒跑完全長
 	const float t0 = max(max(-b - sqrt(h), min(s0, s1)), 0.0), t1 = min(min(sqrt(h) - b, max(s0, s1)), Far); if (t1 <= t0) return 0.0;
-	// 把光束當成兩端圓頭的膠囊：視線最靠近軸心的地方超出中段時，改取最靠近端點的那一點。順著看不會破圓洞；以前直接移到出口前 1.5 個半徑那個面，從側面看會移到光柱外面，砲口裂一道縫、露出後面的天空（12-31 側面拍到）
+	// 把光束當成兩端圓頭的膠囊：視線最靠近軸心的地方超出中段時，改取最靠近端點的那一點。順著看不會破圓洞；以前直接移到出口前 1.5 個半徑那個面，從側面看會移到光柱外面，砲口裂一道縫、露出後面的天空（12-31 側面拍到）。off 只算超出兩端多遠：用離 pc 多遠的話，光束中途被海擋住時，正對光束盡頭那一小圈會變成一個黑點（1/1 拍到）
 	const float a0 = oa - da * b, pc = clamp(a0, 1.5 * R, 0.86 * Len);
-	const float tm = clamp(a0 == pc ? -b : (pc - oa) * da - dot(dp, op), t0, t1); const float3 side = op + dp * tm; const float al = oa + da * tm, off = a0 == pc ? 0.0 : al - pc, near = sqrt(dot(side, side) + off * off), sl = 1.0 / sqrt(a); At = tm;
+	const float tm = clamp(a0 == pc ? -b : (pc - oa) * da - dot(dp, op), t0, t1); const float3 side = op + dp * tm; const float al = oa + da * tm, off = al - clamp(al, 1.5 * R, 0.86 * Len), near = sqrt(dot(side, side) + off * off), sl = 1.0 / sqrt(a); At = tm;
 	// 兩端：出口 1.5 個半徑內從尖的長出來；最遠四成慢慢散掉。光芯遠超過螢幕最白，只在最後一成淡掉的話，看起來還是一個圓頭，像日光燈管（12-31 退過）
 	const float ee = Sea > 0.0 ? 0.0 : saturate((al / Len - 0.6) / 0.4), ends = smoothstep(-0.6 * R, 1.5 * R, al) * (1.0 - ee) * (1.0 - ee) * exp(-2.0 * ee), muz = exp(-max(al, 0.0) / (6.0 * R0));
 	// 收尾（導演 12-31：「要拿開砲時的光束去變細，而且還很濃是怎樣」）：整根同時變細，顏色、紋路和開砲時一樣，越細越淡到不見。不縮短、不斷成一截一截，也不換成另一種暗的光
@@ -134,7 +136,10 @@ float4 AzrShock_Sea(float3 O, float3 D, float3 X, float R, float Sea, float K, f
 }
 float4 AzrShock_Beam(float3 O, float3 D, float3 X, float3 Y, float3 Z, float Radius, float Len, float Sea, float K, float Age, float Far, float Dither, float Px, out float At)
 {
-	float As = 1.0e6; const float4 b = AzrShock_Pillar(O, D, X, Y, Z, Radius, Len, Sea, K, Age, Far, Dither, Px, At); float4 s = 0.0; [branch] if (Sea > 0.0) s = AzrShock_Sea(O, D, X, Radius, Sea, K, Age, Far, As);
+	float As = 1.0e6; const float4 b = AzrShock_Pillar(O, D, X, Y, Z, Radius, Len, Sea, K, Age, Far, Dither, Px, At); float4 s = 0.0;
+#if AZRSK_SEA
+	[branch] if (Sea > 0.0) s = AzrShock_Sea(O, D, X, Radius, Sea, K, Age, Far, As);
+#endif
 	if (b.a + dot(b.rgb, 1.0) < 0.02) At = As; return float4(b.rgb + s.rgb * (1.0 - b.a), 1.0 - (1.0 - b.a) * (1.0 - s.a));
 }
 
