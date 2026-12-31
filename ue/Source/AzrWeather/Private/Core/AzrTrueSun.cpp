@@ -71,7 +71,8 @@ void AddLid(double az, double el, double lux, TrueSunLight& o) {
 double gVivid = 0;      // 超級好天氣開幾成（SetTrueSunVivid）
 int gSky = 0;           // 第幾份天空（SetTrueSunSky）
 struct DuskSky { int set; TrueSunDuskAir air; const double (*sky)[kTrueSunRows][25]; const double (*band)[kTrueSunRows][34]; };
-const DuskSky kDuskSky[] = {{4, {{.0050, .0044, .00060}, {.0044, .0052, .00060}, {.0055, .0165, .0420}, .02}, &kTrueDuskGold, &kTrueDuskGoldBand}};      // 4＝滿天橘紫雲（基準_日落09）
+const DuskSky kDuskSky[] = {{4, {{.0030, .0040, .00040}, {.0028, .0056, .00040}, {.0043, .0118, .0350}, .030, .66, -.30, .42}, &kTrueDuskGold, &kTrueDuskGoldBand},
+	{5, {{.0050, .0033, .00100}, {.0050, .0033, .00100}, {.0052, .0143, .0310}, .032, .74, .60, .42}, &kTrueDuskClear, &kTrueDuskClearBand}};      // 4＝滿天橘紫雲（基準_日落09）、5＝乾淨日落（基準_日落08）
 const DuskSky* FindDusk(int set) { for (const DuskSky& d : kDuskSky) if (d.set == set) return &d; return nullptr; }
 
 // 一盞光（太陽或月亮）照亮的天空，轉到固定的四個水平方向
@@ -205,6 +206,7 @@ double TrueSunSetViolet(double el) { return std::clamp((el - 1.2) / 1.5, 0.0, 1.
 static double TrueSunSetEv(double el) { const DuskSky* d = FindDusk(gSky); return TrueSunSet(el) * (d ? d->air.ev : .32 - .17 * TrueSunSetViolet(el)); }
 void SetTrueSunSky(int skySet) { gSky = skySet; }
 const TrueSunDuskAir* TrueSunDuskSky(int skySet) { const DuskSky* d = FindDusk(skySet); return d ? &d->air : nullptr; }
+double TrueSunSeaDim(double el) { const DuskSky* d = FindDusk(gSky); return d ? d->air.seaDim * TrueSunSet(el) : 0.0; }
 double TrueSunBelly(double el) {
   if (!FindDusk(gSky)) return 0.0;
   const auto SS = [](double v) { v = std::clamp(v, 0.0, 1.0); return v * v * (3 - 2 * v); };

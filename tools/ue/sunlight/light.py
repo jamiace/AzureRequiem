@@ -25,7 +25,8 @@ SETW = ([-4., -1., 1., 4., 9.], [0., .5, 1., 1., 0.]); SETEL = (1.2, 2.7)      #
 SETAIR = dict(MieScatteringScale=.0264, MieScattering=[.98, 1., .50], MieAbsorptionScale=.0035, MieAbsorption=[.98, 1., .50], MieAnisotropy=.86, MieExponentialDistribution=1.2, RayleighScattering=[.0055, .0160, .0313])      # 日落的薄霧：認可的 r18 是 .055，這裡原本只有 .0066；照搬 .055 太陽會被霧吃掉、雲的金邊變灰，取中間。以前太陽四周沒有大片暖色、天空發灰。偏黃的霧（藍少散一半）海平線遠處才會是紫粉【提案】
 SETOZ = ([.0055, .0034, .00096], [.0050, .0052, .00096])      # 臭氧：太陽 1.2 度（17:58）擋紅多＝藍綠、2.7 度（17:50）擋綠多＝藍紫。和上一行一起，用同一個鏡頭對 基準_日落08 的 16 個點、基準_日落09 由暗到亮五段配的（README）【提案】
 SETWT, SETSAT, SETEV = 6300., (1.28, 1.20), (.32, .15)      # 相機白平衡、飽和度（r18 是 6000／6500 K、1.6／1.5）、多開幾級；依序是 17:58、17:50【提案】
-SKYAIR = {4: dict(RayleighScattering=[.0055, .0165, .0420], oz=([.0050, .0044, .00060], [.0044, .0052, .00060]), ev=.02)}      # 日落專用的天空各有自己的空氣（臭氧、藍光散多少）和多開幾級，別份天空一個數字都不動：4＝滿天橘紫雲，對 基準_日落09 配的【提案】。同 AzrTrueSun.cpp 的 kDuskSky
+SKYAIR = {4: dict(RayleighScattering=[.0043, .0118, .0350], MieAnisotropy=.66, MieScatteringScale=.030, oz=([.0030, .0040, .00040], [.0028, .0056, .00040]), ev=-.30),
+          5: dict(RayleighScattering=[.0052, .0143, .0310], MieAnisotropy=.74, MieScatteringScale=.032, oz=([.0050, .0033, .00100],) * 2, ev=.60)}      # 日落專用的天空各有自己的空氣（臭氧、藍光散多少）和多開幾級，別份天空一個數字都不動：4＝滿天橘紫雲，對 基準_日落09 配的【提案】。同 AzrTrueSun.cpp 的 kDuskSky
 SKYSET = 0      # 現在是第幾份天空
 def setw(el): return float(np.interp(el, *SETW))      # 同 TrueSunSet
 def setx(el): return float(np.clip((el - SETEL[0]) / (SETEL[1] - SETEL[0]), 0, 1))      # 0＝17:58 的藍綠，1＝17:50 的藍紫
@@ -42,7 +43,7 @@ def atmo(w, d=0., t=0., o=0., e=90., c=None):
     A = mix(mix(mix(mix(A, DAYHAZE, d), HAZE, w), dict(OtherAbsorption=TWIOZONE), t), dict(OtherAbsorption=OZONE), o)
     A = mix(A, CLEAR, clear(e) if c is None else c)
     own = SKYAIR.get(SKYSET, {}); O = own.get("oz", SETOZ)
-    return mix(A, dict(OtherAbsorption=(np.asarray(O[0]) * (1 - setx(e)) + np.asarray(O[1]) * setx(e)).tolist(), **SETAIR) | {k: v for k, v in own.items() if k == "RayleighScattering"}, setw(e))
+    return mix(A, dict(OtherAbsorption=(np.asarray(O[0]) * (1 - setx(e)) + np.asarray(O[1]) * setx(e)).tolist(), **SETAIR) | {k: v for k, v in own.items() if k in SETAIR}, setw(e))
 
 
 MOON = [.64, .81, 1.12]      # 月光的顏色，同 kTrueSunMoonColor

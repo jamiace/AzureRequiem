@@ -5,6 +5,7 @@
 #include "AzrIslandActor.h"
 #include "AzrStage3Actor.h"
 #include "AzrWeatherDirector.h"
+#include "Core/AzrTrueSun.h"
 #include "AzrCloudPass.h"
 #include "AzrOceanWave.h"
 #include "AzrPrewarm.h"
@@ -53,6 +54,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarOceanIsleCol(TEXT("azr.OceanIsleCol"), 1, TEXT("日落、夜晚島的倒影：1＝映出島真正的顏色（抓畫面上那座山，畫面外照天光和太陽算）；0＝照舊，只映一點空氣的顏色"));
 	TAutoConsoleVariable<int32> CVarOceanNight(TEXT("azr.OceanNight"), 1, TEXT("預設 1（12-27 晚，雲端開雲並排看過，ROG 沒飛）。夜裡的海（太陽 -4 度以下）：1＝補上海面該映到的夜空（和日落同一段算法）和海水本身的散射，月亮的光路不動；0＝照舊，月光路以外接近全黑"));
 	TAutoConsoleVariable<int32> CVarOceanNoise(TEXT("azr.OceanNoise"), 0, TEXT("日落、夜晚的浪紋和碎亮粒：1＝雜訊的亂數查 289×289 的小圖，1 次讀圖換 4 次亂數；0＝每點現算。浪的樣子一樣"));
+	TAutoConsoleVariable<float> CVarSeaDuskDim(TEXT("azr.SeaDuskDim"), 1.f, TEXT("日落專用的天空：海面低角度映天空收掉的量，照 AzrTrueSun.cpp 的幾倍（0＝不收）。別份天空本來就是 0"));
 	TAutoConsoleVariable<int32> CVarOceanFilter(TEXT("azr.OceanFilter"), 1, TEXT("海面柵紋濾波：1＝浪紋照一點蓋到的海面（沿視線拉長）平均，太細的收進粗糙度，也不用每格換的亂數，中遠景再濾寬 1.6 倍，飛起來不閃；2＝中遠景不加寬（0.60.1 的樣子，只給對照用）；0＝照舊"));
 	TAutoConsoleVariable<int32> CVarOceanWave(TEXT("azr.OceanWave"), 1, TEXT("海面的三層浪：1＝每格先切成可拼接的法線貼圖，每點讀 6～8 次平面貼圖，浪紋和 0 一樣；0＝每點讀 12～20 次立體貼圖"));
 	TAutoConsoleVariable<int32> CVarOceanSkyTab(TEXT("azr.OceanSkyTab"), 1, TEXT("海面映的天空：1＝左右平均那幾項每格先算成一張 128×32 的小圖，每點只讀一次；0＝每點現算幾十次。要 azr.CloudPass 開著"));
@@ -301,6 +303,7 @@ void AAzrOceanActor::UpdateWave()
 		bReady = AzrUpdateOceanWave(In);      // 還沒算好的那一格照舊讀立體貼圖，海不會變平
 	}
 	MaterialV2->SetScalarParameterValue(TEXT("AzrOcWave"), bReady ? 1.f : 0.f);
+	MaterialV2->SetScalarParameterValue(TEXT("AzrOcDim"), WeatherMPC ? CVarSeaDuskDim.GetValueOnGameThread() * (float)azrw::TrueSunSeaDim(UKismetMaterialLibrary::GetVectorParameterValue(this, WeatherMPC, TEXT("SunDirection")).A) : 0.f);      // 日落專用的天空才大於 0
 }
 
 void AAzrOceanActor::UpdateV2()

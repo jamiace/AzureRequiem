@@ -767,7 +767,8 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 		AzrDisKeep = keep; AZRP_HERE(true)
 #endif
 		const float3 sun = AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO);
-		o.Alb = min(SunVol.z / SunVol.w, 1.0); o.Sky = o.Sky * lerp(1.0, AZRS_BEL_SKY, bel.x) + sun * lerp(AzrVolSun_Baked(AzrVolSun_Vol(ub, SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc) * lerp(1.0, AZRS_BEL_MS, bel.x), AZRS_BEL_SUN, bel.y);
+		o.Alb = min(SunVol.z / SunVol.w, 1.0) * (1.0 - 0.35 * BellyOn);      // 太陽旁的薄雲邊：只算一次散射會聚成一條過亮的細線，像描邊【提案】
+		o.Sky = o.Sky * lerp(1.0, AZRS_BEL_SKY, bel.x) + sun * lerp(AzrVolSun_Baked(AzrVolSun_Vol(ub, SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc) * lerp(1.0, AZRS_BEL_MS, bel.x), AZRS_BEL_SUN, bel.y);
 		return o;
 	}
 	if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0); o.Sky += AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc)); }

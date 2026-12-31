@@ -2087,11 +2087,11 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		for (int32 I = 0; I < 3; I++) Mie[I] = Set(Clear(Mix(Day(azrw::kTrueSunMie[I], azrw::kTrueSunDayMie[I]), azrw::kTrueSunHazeMie[I]), azrw::kTrueSunClearMie[I]), azrw::kTrueSunSetMie[I]);
 		const double Top = FMath::Max3(Mie[0], Mie[1], Mie[2]);
 		const FLinearColor C(F(Mie[0] / Top), F(Mie[1] / Top), F(Mie[2] / Top));
-		SkyComp->SetMieScatteringScale(F(Set(Clear(Mix(Day(azrw::kTrueSunMieScatter, azrw::kTrueSunDayMieScatter), azrw::kTrueSunHazeScatter), azrw::kTrueSunClearScatter), azrw::kTrueSunSetScatter) * Top));
+		SkyComp->SetMieScatteringScale(F(Set(Clear(Mix(Day(azrw::kTrueSunMieScatter, azrw::kTrueSunDayMieScatter), azrw::kTrueSunHazeScatter), azrw::kTrueSunClearScatter), Dusk ? Dusk->mieScatter : azrw::kTrueSunSetScatter) * Top));
 		SkyComp->SetMieScattering(C);
 		SkyComp->SetMieAbsorptionScale(F(Set(Clear(Mix(Day(azrw::kTrueSunMieAbsorb, azrw::kTrueSunDayMieAbsorb), azrw::kTrueSunHazeAbsorb), azrw::kTrueSunClearAbsorb), azrw::kTrueSunSetAbsorb) * Top));
 		SkyComp->SetMieAbsorption(C);
-		SkyComp->SetMieAnisotropy(F(Set(Mix(.8, .86), azrw::kTrueSunSetG)));
+		SkyComp->SetMieAnisotropy(F(Set(Mix(.8, .86), Dusk ? Dusk->mieG : azrw::kTrueSunSetG)));
 		SkyComp->SetMieExponentialDistribution(F(Set(Clear(Mix(Day(1.2, azrw::kTrueSunDayMieKm), 1.0), azrw::kTrueSunClearKm), azrw::kTrueSunSetKm)));
 		const auto Ray = [&](int32 I) { return F(Set(Clear(Mix(azrw::kTrueSunRayleigh[I], azrw::kTrueSunHazeRayleigh[I]), azrw::kTrueSunClearRayleigh[I]), Dusk ? Dusk->rayleigh[I] : azrw::kTrueSunSetRayleigh[I])); };
 		SkyComp->SetRayleighScattering(FLinearColor(Ray(0), Ray(1), Ray(2)));

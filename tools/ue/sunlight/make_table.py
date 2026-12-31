@@ -23,5 +23,5 @@ f = open(L.HERE + "/../../../ue/Source/AzrWeather/Private/Core/AzrTrueSunTable.i
 f.write("// tools/ue/sunlight/make_table.py 產生，不要手改。每列：太陽高度（度）；上、下、離太陽方位 0／45／90／135／180 度的天空亮度 RGB（每 1 lux，cd/m²）；測光 RGB\nstatic const int kTrueSunRows = %d;\n" % len(EL)); table("kTrueSun", 25, out)
 f.write("// 天空切成高（35 度以上）；中（10～35）、低（0～10）離太陽方位 0／45／90／135／180 度。見 AzrVolSun_Band\n"); table("kTrueSunBand", 34, ban)
 f.write("// 超級好天氣的天空（TrueSunClear 用幾成），排法同上\n"); table("kTrueVivid", 25, vout); table("kTrueVividBand", 34, vban)
-for i, n in ((4, "Gold"),): L.SKYSET = i; o, b = rows(0.); f.write("// 日落專用的天空，第 %d 份（light.py 的 SKYAIR）\n" % i); table("kTrueDusk" + n, 25, o); table("kTrueDusk%sBand" % n, 34, b)
+for i, n in ((4, "Gold"), (5, "Clear")): L.SKYSET = i; o, b = rows(0.); f.write("// 日落專用的天空，第 %d 份（light.py 的 SKYAIR）\n" % i); table("kTrueDusk" + n, 25, o); table("kTrueDusk%sBand" % n, 34, b)
 print(len(EL), "列")
