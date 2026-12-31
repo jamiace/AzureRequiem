@@ -35,7 +35,7 @@ bool AAzrHasturFx::Build()
 
 void AAzrHasturFx::Show(const FTransform& Body, double K, double T, const FVector& EyeM)
 {
-	Lamp->SetWorldTransform(FTransform(Body.GetRotation(), Body.GetLocation() * 100, Body.GetScale3D())); LampMat->SetScalarParameterValue(TEXT("K"), float(K)); LampMat->SetScalarParameterValue(TEXT("T"), float(FMath::Fmod(T, 600.0)));
+	Lamp->SetWorldTransform(FTransform(Body.GetRotation(), Body.GetLocation() * 100, Body.GetScale3D())); LampMat->SetScalarParameterValue(TEXT("K"), float(FMath::SmoothStep(.03, .25, K))); LampMat->SetScalarParameterValue(TEXT("T"), float(FMath::Fmod(T, 600.0)));
 	// 方塊要裝得下光：平常只有刀翼四周，電漿開著時還有電弧（最長約 60 公尺）和 260 公尺的光帶。光的寬度有最少幾個像素，越遠方塊越大；這裡的像素大小抓寬一點（直向 45 度、900 列），真正的著色器自己算
 	const double Px = FVector::Dist(EyeM, Body.GetLocation()) * .00095, Arc = K > .004 ? 58 * (1 + .45 * Px) + 8 + Px * 38 : 24 + Px * 20, Far = K > .004 ? 262 + Arc * .5 : Arc, SwY = K > .004 ? .5 * BendY * 260 * 260 : 0, SwZ = K > .004 ? .5 * BendZ * 260 * 260 : 0;
 	const FVector Lo(-Far, FMath::Min(-Arc, SwY - Arc), FMath::Min(-Arc, SwZ - Arc)), Hi(Arc, FMath::Max(Arc, SwY + Arc), FMath::Max(Arc, SwZ + Arc)), Mid = (Lo + Hi) / 2, Size = Hi - Lo;

@@ -63,12 +63,12 @@ new = np.vstack(body); A = np.vstack([V, new]); I = np.vstack([T, np.arange(len(
 q = np.vstack([np.c_[(v[t][:, :, :3] @ np.array([[0, 1, 0], [0, 0, 1], [-1, 0, 0]]) * SCALE).reshape(-1, 9), np.full(len(t), k)] for v, t, k in ((A, I, 0), (LV, LI, 1))]).astype("<f4"); open(OUT + "/tri.bin", "wb").write(q.tobytes())      # 給 hastur_preview.cpp
 # ---- 塗裝：原本的白、藍綠、橘全部換成深色裝甲，留下面板的明暗；新零件用同一種深色，畫面板線
 im = Image.open(SRC + "/T_Plane_uav.png").convert("RGB"); W, H = im.size; g = np.asarray(im.resize((W, int(H * CUT)), Image.LANCZOS).convert("L")).astype("f4") / 255; soft = np.asarray(Image.fromarray(np.uint8(g * 255)).filter(ImageFilter.GaussianBlur(14))).astype("f4") / 255
-v = np.clip(.17 + .10 * g + .30 * (g - soft), .05, .42); rng = np.random.default_rng(7); q = np.full((H - v.shape[0], W), .24, "f4")
+v = np.clip(.11 + .09 * g + .30 * (g - soft), .04, .34); rng = np.random.default_rng(7); q = np.full((H - v.shape[0], W), .165, "f4")
 for y in range(0, q.shape[0], 64):
     x = 0
-    while x < W: w = int(rng.integers(70, 220)); q[y:y + 64, x:x + w] += rng.uniform(-.045, .035); q[y:y + 64, x:x + 3] = .10; x += w
-    q[y:y + 3] = .10
-v = np.vstack([v, q]) + rng.normal(0, .006, (H, W)); Image.fromarray(np.uint8(np.clip(v[..., None] * np.array([.93, .97, 1.08]), 0, 1) * 255)).save(OUT + "/T_Plane_hastur.png")
+    while x < W: w = int(rng.integers(70, 220)); q[y:y + 64, x:x + w] += rng.uniform(-.045, .035); q[y:y + 64, x:x + 3] = .06; x += w
+    q[y:y + 3] = .06
+v = np.vstack([v, q]) + rng.normal(0, .006, (H, W)); Image.fromarray(np.uint8(np.clip(v[..., None] * np.array([.80, .93, 1.20]), 0, 1) * 255)).save(OUT + "/T_Plane_hastur.png")
 # ---- 給程式的數字：發光的線（前、右、上，放大後公尺）、報告
 ue = lambda p: (-p[2] * SCALE, p[0] * SCALE, p[1] * SCALE); f3 = lambda p: "float3(%.2f, %.2f, %.2f)" % ue(p)
 print("核心", f3(CORE)); [print(k, " ".join(f3(l[i]) for i in ((0, 3, 5, 7) if k[0] != "背" else (0, 3)))) for k, l in lines.items()]
