@@ -557,7 +557,7 @@ static const float AZR_SEA_BK = 1.0;      // 太陽 6～14 度：日落的海與
 static const float AZR_SEA26_GLARE = 1.0;      // 白天面向太陽的反光收成一粒粒；0＝原樣【提案】      //gl26
 static const float AZR_SEA_KITSAND = 0.2;      // 認可的日落：細亮點佔剩下起伏的幾成（再乘 .25）【提案】
 static const float AZR_SEA_KITGLOW = 0.45;      // 認可的日落：飛高以後太陽正下方那一道倒影有多亮（太陽旁邊那塊天的幾倍）【提案】
-static const float AZR_SEA_KITROW = 0.65;      // 認可的日落：細浪紋的坡度幾倍【提案】
+static const float AZR_SEA_KITROW = 1.15;      // 認可的日落：細浪紋的坡度幾倍【提案】
 float AzrV2_ReflDown(float3 N, float3 V, float DistM);      // 在下面，夜裡補海面映的天要先用到
 static const float AZR_SEA24_BODY = 0.08;      // 夜裡近處的海至少有頭頂夜空的幾成亮【提案】      //nt25
 static const float AZR_SEA24_MOON = 7.0;      // 月光亮片有多亮（那一帶天空的幾倍）【提案】      //sea24
@@ -851,8 +851,9 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		const float kn = atan2(tc.y, tc.x) / 0.3490659, km = round(kn), kd = kn - km, ka = km * 0.3490659, kb = ka + (kd < 0.0 ? -0.3490659 : 0.3490659), kx = 0.5 * smoothstep(0.36, 0.5, abs(kd));
 		float kr = AzrV2_Rows(NT, NS, P, float2(cos(ka), sin(ka)), max(fx, fy), min(fx, fy), T).x;
 		[branch] if (kx > 0.0) kr = lerp(kr, AzrV2_Rows(NT, NS, P, float2(cos(kb), sin(kb)), max(fx, fy), min(fx, fy), T).x, kx) / sqrt((1.0 - kx) * (1.0 - kx) + kx * kx);
-		grad += tc * (s1 * kr * AZR_SEA_KITROW * lerp(1.0, 0.25, smoothstep(2500.0, 12000.0, dcam)) * kitRow); unres *= 1.0 - 0.25 * kitRow;      // 遠處的海認可圖是平順的，橫紋收到四分之一
-		AzrV2_gKit = kitRow * lerp(0.5, 1.2, smoothstep(2000.0, 10000.0, dcam)); AzrV2_gKitS = AzrV2_KitSand(NT, NS, P, float2(cos(ka), sin(ka)), max(fx, fy), min(fx, fy), T);
+		grad += tc * (s1 * kr * AZR_SEA_KITROW * lerp(1.0, 0.1, smoothstep(1000.0, 5000.0, dcam)) * kitRow); unres *= 1.0 - 0.25 * kitRow;      // 遠處的海認可圖是平順的，橫紋收到一成
+		grad *= lerp(1.0, 0.45, smoothstep(1700.0, 3600.0, dcam) * kitRow);      // 最遠那一帶，大浪的明暗也比認可圖粗，坡度收一半多一點【提案】
+		AzrV2_gKit = kitRow * lerp(0.7, 0.2, smoothstep(1000.0, 4000.0, dcam)); AzrV2_gKitS = AzrV2_KitSand(NT, NS, P, float2(cos(ka), sin(ka)), max(fx, fy), min(fx, fy), T);
 	}
 	O.Normal = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, 1.0));
 	// 白天近島的太陽碎光（li40）：近岸把倒影糊開（inSh）會連太陽一起糊成一片灰白。只在朝太陽的那一道、比太陽鏡面點遠的海面收回一半；左右和遠近都柔柔淡出，離島 2.8 km 外、太陽低於 28° 都是 0【提案】      //li40
@@ -963,6 +964,9 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float cuLat = (vh.x * sh.y - vh.y * sh.x) / (0.022 + 0.20 * saturate(V.z)), cuGlow = exp(-cuLat * cuLat) * smoothstep(0.0, 0.5, -dot(vh, sh));      //cu21
 	cuHi *= 1.0 - kitSea; AzrV2_gGust *= 1.0 - kitSea;      // 認可的日落（第 4、5 份天空，這三個都是 0）：海只映天空。這兩段在高空把倒影收掉八成到九成七、改填固定的深藍，飛到 10,000 ft 海變成深藍黑。別的天空這三個是 1，不變
 	if (cuHi > 0.0) { AzrV2_gGust = lerp(AzrV2_gGust, lerp(0.975, 0.83, cuGlow), cuHi); O.Sss += shSky * lerp(float3(0.030, 0.036, 0.095), float3(0.022, 0.048, 0.062), hi24) * (cuHi / PI); }      //cu21
+	// 認可的日落，高空往下看：海幾乎是黑的（12-31 查證，一萬呎 8,19,58）。多映一點頭頂的天，不加固定的顏色【提案】
+	const float kitDn = kitSea * 0.12 * smoothstep(1000.0, 2500.0, -CamRelCm.z * 0.01) * smoothstep(0.03, 0.25, tanC);
+	[branch] if (kitDn > 0.0) O.Sss += AzrV2_SkyAt(normalize(float3(-vh.x * 0.6, -vh.y * 0.6, 0.8)), 0.5) * kitDn;
 	// 認可的日落，背著太陽那邊：遠海被濾得很粗，映到的是高處較亮的天，海平線下比貼著海平線的紫天亮一條（往上飛 1,000～3,000 ft，右側亮 12 階）。最遠那一帶斜著看，映的本來就是貼著海平線的天：比它亮就收到一樣亮，朝太陽那邊天比海亮、不動【提案】
 	const float kitLow = kitSea * (1.0 - smoothstep(0.004, 0.022, tanC));
 	[branch] if (kitLow > 0.0)
@@ -970,12 +974,12 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		const float3 W = float3(0.2126, 0.7152, 0.0722); const float lo = dot(AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, 0.012)), 0.05), W), up = dot(AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, 0.20)), 0.35), W);
 		AzrV2_gGust = max(AzrV2_gGust, kitLow * saturate(1.0 - 0.95 * lo / max(up, 1e-6)));
 	}
-	// 認可的日落，飛高以後：濾波把遠海的浪收進粗糙度，太陽的倒影被攤到看不見，2,000 ft 以上光路整條不見（12-31 往上飛第 6～8 秒）。補回太陽正下方那一道：映的是太陽旁邊那塊天，寬窄照太陽仰角加俯角。400 ft 不補【提案，估算】
-	const float kitUp = kitSea * AZR_SEA_KITGLOW * smoothstep(200.0, 800.0, -CamRelCm.z * 0.01) * smoothstep(-1.2, -0.1, SunDir.w) * lerp(1.0, 0.3, smoothstep(1.5, 2.5, SunDir.w));      // 17:50 太陽還高一點，本來的光路就看得到，照 17:58 補會亮得像一條燈
+	// 認可的日落，飛高以後：濾波把遠海的浪收進粗糙度，太陽的倒影被攤到看不見，2,000 ft 以上光路整條不見（12-31 往上飛第 6～8 秒）。補回太陽正下方那一道：映的是太陽旁邊那塊天，寬窄照太陽仰角加俯角。400 ft 只補最遠那一段，接起斷掉的光路【提案，估算】
+	const float kitUp = kitSea * AZR_SEA_KITGLOW * smoothstep(-1.2, -0.1, SunDir.w) * max(smoothstep(200.0, 800.0, -CamRelCm.z * 0.01) * lerp(1.0, 0.3, smoothstep(1.5, 2.5, SunDir.w)), 0.3 * (1.0 - smoothstep(0.02, 0.08, tanC)));      // 17:50 太陽還高一點，本來的光路就看得到，照 17:58 補會亮得像一條燈
 	[branch] if (kitUp > 0.0)
 	{
-		const float az = acos(clamp(-dot(vh, sh), -1.0, 1.0)), wd = 0.012 + 0.12 * (radians(max(SunDir.w, 0.0)) + tanC), g = exp(-0.5 * az * az / (wd * wd)) * exp(-tanC / 0.12);
-		[branch] if (g > 0.004) O.Sss += AzrV2_SkyAt(normalize(float3(sh.x, sh.y, 0.03)), 0.05) * (kitUp * g * lerp(2.0 * AzrV2_Spark(P, sh, max(fx, fy), min(fx, fy), T, 0.3, 1.0), 1.0, lerp(0.6, 0.85, smoothstep(600.0, 1500.0, -CamRelCm.z * 0.01))));
+		const float az = acos(clamp(-dot(vh, sh), -1.0, 1.0)), wd = lerp(0.006, 0.012, smoothstep(130.0, 500.0, -CamRelCm.z * 0.01)) + 0.12 * (radians(max(SunDir.w, 0.0)) + tanC), g = exp(-0.5 * az * az / (wd * wd)) * exp(-tanC / 0.12);
+		[branch] if (g > 0.004) O.Sss += AzrV2_SkyAt(normalize(float3(sh.x, sh.y, 0.03)), 0.05) * (kitUp * g * lerp(2.0 * AzrV2_Spark(P, sh, max(fx, fy), min(fx, fy), T, 0.3, 1.0), 1.0, max(lerp(0.45, 0.85, smoothstep(150.0, 1500.0, -CamRelCm.z * 0.01)), 0.45 * (1.0 - smoothstep(130.0, 350.0, -CamRelCm.z * 0.01)))));
 	}
 	// 日落的海（太陽 14° 以下漸入，低空）：各項可單獨關；白天是 0（2026-12-25）【提案】      //sea22
 	// 照真實照片重畫的海（下面 k49 那一段）會把 O.Sss 和 AzrV2_gGust 整份換掉：k49＝1（太陽 -4～9 度、鏡頭 800 m 以下）時，前面只寫進這兩個的天空讀取全是白做。old49 是 false 就跳過，畫面完全一樣      //sk27
