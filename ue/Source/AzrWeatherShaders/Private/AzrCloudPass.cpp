@@ -834,7 +834,7 @@ void UpdateMap(FRDGBuilder& GB, FGlobalShaderMap* Shaders, const FAzrCloudCommon
 void SetGrey(FAzrCloudComposePS::FParameters* X, const FAzrCloudCommon& C, bool bMain)
 {
 	const bool bOn = bMain && G.In.GreyLid.W > 0.f; FRHITexture* const T = G.GreyTex ? G.GreyTex->GetReferencedTexture() : nullptr;
-	X->GreyLid = bOn ? G.In.GreyLid : FVector4f(0.f, 0.f, 0.f, 0.f); X->GreyLidK = FVector4f(T ? G.In.GreyQ : 0.f, 4.f, .95f, FMath::SmoothStep(1000.f, 1700.f, C.CamM.Z)); X->GreyWind = FVector2f(C.CamM.X, C.CamM.Y);
+	X->GreyLid = bOn ? G.In.GreyLid : FVector4f(0.f, 0.f, 0.f, 0.f); X->GreyLidK = FVector4f(T ? G.In.GreyQ : 0.f, 4.f, .6f, FMath::SmoothStep(1000.f, 1700.f, C.CamM.Z)); X->GreyWind = FVector2f(C.CamM.X, C.CamM.Y);
 	X->GreyTex = T ? T : GWhiteTexture->TextureRHI.GetReference(); X->GreySmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();
 }
 

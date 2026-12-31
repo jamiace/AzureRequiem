@@ -1804,7 +1804,7 @@ void AAzrWeatherDirector::PushCloudPass()
 // 真的太陽光：每格把燈、大氣、六向天空亮度、曝光照太陽和月亮的位置設好。沒有任何一項是看時刻、鏡頭或天空編號調的（數值來源見 tools/ue/sunlight/README.md）
 // 雷雨那份天空，雲海上面也要是陰的（導演說好的 ANZU 登場那支就是）：頭上 25,000 ft 加一整片灰雲。灰不是寫死的，是太陽穿過那片雲剩下的光
 static TAutoConsoleVariable<float> CVarGreyLid(TEXT("azr.GreyLid"), 1.f, TEXT("雷雨（第 3 份天空）頭上那片灰雲的亮度倍率；0＝沒有那片雲，並排用【提案】"));
-static TAutoConsoleVariable<float> CVarGreyLidTau(TEXT("azr.GreyLidTau"), 36.f, TEXT("那片灰雲平均多厚（光學厚度）：36＝陽光穿過來約 15%，同說好的那支 ANZU 登場頭上那層雲【提案】"));
+static TAutoConsoleVariable<float> CVarGreyLidTau(TEXT("azr.GreyLidTau"), 10.f, TEXT("那片灰雲平均多厚（光學厚度）：10＝陽光穿過來約四成，照說好的那支 ANZU 登場（12-30）的灰調的；36（那支的原值）在雷雨的曝光下暗了一半。越厚越暗、深淺越重。太陽一律看不到【提案】"));
 static TAutoConsoleVariable<float> CVarGreyLidSun(TEXT("azr.GreyLidSun"), .06f, TEXT("那片灰雲底下，雲頂和飛機還剩幾成直射的陽光【提案】"));
 
 /** 舊陰雨天當時的太陽照度（lux） */
@@ -1866,7 +1866,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	if (const double On = bOldGrey && SkySet >= azrw::kOldGreySky ? FMath::Max(double(CVarGreyLid.GetValueOnGameThread()), 0.0) : 0.0; On > 0.0)
 	{
 		const double SinEl = FMath::Max(FMath::Sin(FMath::DegreesToRadians(double(SunState.elevationDeg))), .06), Q = .1125 * FMath::Max(double(CVarGreyLidTau.GetValueOnGameThread()), 1.0) / SinEl, Up = On * T.sunLux * SinEl / (1.0 + Q) / UE_DOUBLE_PI;
-		GreyLid = FVector4f(F(Up * .958), F(Up * 1.005), F(Up * 1.077), F(Q)); GreyPassed = FMath::Clamp(CVarGreyLidSun.GetValueOnGameThread(), 0.f, 1.f);      // 顏色照當時雲底量的（幾乎是灰的，AzrP_LitAt 的 oldSky）
+		GreyLid = FVector4f(F(Up * .82), F(Up * 1.0), F(Up * 1.32), F(Q)); GreyPassed = FMath::Clamp(CVarGreyLidSun.GetValueOnGameThread(), 0.f, 1.f);      // 偏藍的灰：照說好的那支的天空量的（169、178、194），雷雨的飽和度只有五成，所以要先給多一點【提案】
 		if (const APlayerCameraManager* Cm = UGameplayStatics::GetPlayerCameraManager(this, 0)) { const double Z = Cm->GetCameraLocation().Z * .01; GreySun = FMath::Lerp(1.0, double(GreyPassed), FMath::SmoothStep(1300.0, 1900.0, Z) * (1.0 - FMath::SmoothStep(7620.0, 7920.0, Z))); }
 	}
 	Surf(SunLight, T.sunOnSea * GreySun, LastSunSurf);
