@@ -157,10 +157,12 @@ static const float AZRB_BITE = 260.0;      // 最多挖進去幾公尺【提案�
 float AzrVol_BeamCut(float3 m, float hole, float amp, float pix, AZRV_ARGS)      // amp＝挖多深的倍率：洞慢慢補回來的時候挖得更深更碎，看起來是零零散散長回來，不是整圈縮小
 {
 	const float bite = AZRB_BITE * amp; AzrBmGnaw = 0.0; if (hole > 250.0 || hole < -max(bite, AZRB_GNAWR) || amp <= 0.0) return -hole;
-	float c = 0.65 * smoothstep(0.32, 0.72, AZRV_N(F3(m.x + 0.35 * m.z, m.y - 0.2 * m.z, 1.2 * m.z) / 2300.0, 0.0).y);
+	const float4 n = AZRV_N(F3(m.x + 0.35 * m.z, m.y - 0.2 * m.z, 1.2 * m.z) / 2300.0, 0.0); float c = 0.65 * smoothstep(0.32, 0.72, n.y);
 	if (pix < 24.0) c += 0.35 * (1.0 - smoothstep(10.0, 24.0, pix)) * smoothstep(0.32, 0.72, AZRV_N(F3(m.y, m.x + 0.3 * m.z, 1.1 * m.z) / 900.0, 0.0).y);
 	AzrBmGnaw = AZRB_GNAW * c * smoothstep(-AZRB_GNAWR, -0.4 * AZRB_GNAWR, hole); if (hole < -bite) return -hole;
 	if (!AzrBmFine) AzrBmPit = c - 0.42;
+	// 補回來的時候多挖的那一份只用大塊、不成顆的花紋：小團塊的花紋跟著放大的話，挖剩的尖端會脫離雲身，變成一顆顆浮著的圓球（12-31 查證退過 240 秒那格）【提案】
+	if (amp > 1.0) c = (c + (amp - 1.0) * smoothstep(0.25, 0.75, n.x)) / amp;
 	const float d = -hole - bite * c * smoothstep(-bite, 0.4 * -bite, hole) * (1.0 - smoothstep(100.0, 250.0, hole)); return d < 0.0 ? 0.5 * d : d;
 }
 #endif
