@@ -37,6 +37,8 @@ namespace tx {
 #define F2(a, b) (float2{(float)(a), (float)(b)})
 #define F3(a, b, c) (float3((float)(a), (float)(b), (float)(c)))
 using tx::smoothstep; using tx::lerp; using tx::saturate; static inline float min(double a, double b) { return a < b ? a : b; } using std::log2;
+static inline float clamp(double x, double a, double b) { return float(x < a ? a : x > b ? b : x); } static inline float step(double a, double x) { return x >= a ? 1.f : 0.f; }
+static inline float lerp(float a, double b, float t) { return a + (float(b) - a) * t; }
 static tx::Vol VS, VV, VG0, VG1, NS, NV, NG0, NG1; static tx::Noise SH;
 static inline tx::float3 T3(float3 a) { return (tx::float3){a.x, a.y, a.z}; }
 static inline float4 rgba(const tx::Vol& V, float3 u, float l) { return {V.at(T3(u), l, 0), V.at(T3(u), l, 1), V.at(T3(u), l, 2), V.at(T3(u), l, 3)}; }
