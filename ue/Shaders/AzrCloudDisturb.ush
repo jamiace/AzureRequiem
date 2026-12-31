@@ -82,7 +82,7 @@ float AzrDis_Clear(float2 p) { const float x = p.x - AzrDisA[0].x, y = p.y - Azr
 AZRD_STATIC float AzrDisSweep = 0.0;            // 1＝azr.Nuke.Sweep（AzrDisB.y 多加了 2，見 NukeHole）
 // 閃光蒸發：這個時候燒到多遠（m，0＝沒有）。引爆後第幾秒從 B.y 反推；NukeHole 加了 4 才有。同 AzrCloudDisturb.h 的 NukeEvap
 AZRD_STATIC float AzrDisBurn = 0.0;
-float AzrDis_BurnR(float y) { if (AzrDisBurn <= 0.0) return 0.0; const float t = -20.0 * log(clamp((y - 0.3) / 0.7, 0.1, 1.0)); return t >= 4.0 ? 0.0 : 4800.0 * (1.0 - exp(-t / 0.35)); }
+float AzrDis_BurnR(float y) { if (AzrDisBurn <= 0.0) return 0.0; const float t = -20.0 * log(clamp((y - 0.3) / 0.7, 0.1, 1.0)); return t >= 4.0 ? 0.0 : 4800.0 * (1.0 - exp(-t / 0.12)); }
 void AzrDis_SetUp() { AzrDisSweep = floor(0.5 * AzrDisB[0].y); AzrDisBurn = AzrDisSweep >= 2.0 ? 1.0 : 0.0; for (int j = 0; j < AZRD_MAX; j++) AzrDisB[j].y -= 2.0 * floor(0.5 * AzrDisB[j].y); const float n = floor(0.5 * AzrDisB[0].w); AzrDisUp = 8.0 * n; for (int i = 0; i < AZRD_MAX; i++) AzrDisB[i].w -= 2.0 * floor(0.5 * AzrDisB[i].w); }
 #if defined(AZR_DISTURB) && !AZR_DISTURB
 void AzrDis_Set(float4 A0, float4 B0, float4 A1, float4 B1) { }
@@ -250,18 +250,19 @@ static bool AzrDisHere = false;
 static AzrDisPt AzrDisKeep = (AzrDisPt)0;
 #endif
 // 閃光燒掉火球周圍的低雲：先變淡、再從外往裡縮，燒到的範圍邊緣凹凸不齊。疊上來的那批一起燒掉
-AzrDisPt AzrDis_Burn(AzrDisPt o, float2 p, float2 at, float E)
+AzrDisPt AzrDis_Burn(AzrDisPt o, float3 p, float2 at, float E)
 {
-	const float dx = p.x - at.x, dy = p.y - at.y, r = sqrt(dx * dx + dy * dy); if (r >= 1.15 * E) return o;
-	const float n = sin(p.x / 700.0 + 1.3 * sin(p.y / 900.0)) * sin(p.y / 800.0), g = r / max(E, 1.0) + 0.09 * n, x = 1.0 - smoothstep(0.66, 1.0, g);
-	o.cut = lerp(o.cut, max(o.cut, AZRD_GONE), x); o.gain *= exp(-6.0 * x); o.pile.z *= 1.0 - x; o.steep += x > 0.0 && x < 1.0 ? 2600.0 / max(E, 500.0) + 0.6 : 0.0; o.calm = 0.0; o.rest = max(o.rest, step(0.001, x)); o.far = max(o.far, 0.55 * E - r); return o;
+	const float dx = p.x - at.x, dy = p.y - at.y, r = sqrt(dx * dx + dy * dy); if (r >= 1.25 * E) return o;
+	// 大中小三層凹凸（週期約 2.6、1.1、.6 公里），高低也錯開：從高處斜看，圓洞遠的那一側會壓扁成一條橫直線，凹凸要夠大才看不出來（查證 12-31）
+	const float n = 0.10 * sin(p.x / 414.0 + 1.3 * sin(p.y / 530.0)) + 0.07 * sin(p.y / 175.0 + 1.1 * sin(p.x / 260.0) + p.z / 300.0) + 0.03 * sin(p.x / 95.0 - p.y / 140.0 + p.z / 160.0), g = r / max(E, 1.0) + n, x = 1.0 - smoothstep(0.66, 1.0, g);
+	o.cut = lerp(o.cut, max(o.cut, AZRD_GONE), x); o.gain *= exp(-6.0 * x); o.pile.z *= 1.0 - x; o.steep += x > 0.0 && x < 1.0 ? 2600.0 / max(E, 500.0) + 2.4 : 0.0; o.calm = 0.0; o.rest = max(o.rest, step(0.001, x)); o.far = max(o.far, 0.44 * E - r); return o;
 }
 // 每一顆都算、合起來，不查上次的答案
 AzrDisPt AzrDis_All(float3 m, bool hi)
 {
 	AzrDisPt o = AzrDis_None();
 	for (int k = 0; k < AZRD_MAX; k++) { if (k >= AzrDisN) break; const AzrDisPt e = AzrDis_One(AzrDisA[k], AzrDisB[k], F2(m.x, m.y), hi); o.d = o.d + e.d; o.cut = max(e.cut, -e.cut) > max(o.cut, -o.cut) ? e.cut : o.cut; o.gain *= e.gain; o.c += e.c; o.j = o.j + e.j; o.slip += e.slip; o.steep += e.steep; o.hump += e.hump; o.calm = AzrDisN == 1 ? e.calm : 0.0; o.rise = e.rise; o.tall += e.tall; o.tallg = e.tallg; if (e.pile.z > o.pile.z) { o.pile = e.pile; o.pileR = e.pileR; o.peak = e.peak; } o.far = max(o.far, e.far); o.rest = max(o.rest, e.rest); o.roll.x += e.roll.x; o.roll.y += e.roll.y; }
-	if (!hi && AzrDisBurn > 0.0) for (int b = 0; b < AZRD_MAX; b++) { if (b >= AzrDisN) break; const float E = AzrDis_BurnR(AzrDisB[b].y); if (E > 1.0) o = AzrDis_Burn(o, F2(m.x, m.y), F2(AzrDisA[b].x, AzrDisA[b].y), E); }
+	if (!hi && AzrDisBurn > 0.0) for (int b = 0; b < AZRD_MAX; b++) { if (b >= AzrDisN) break; const float E = AzrDis_BurnR(AzrDisB[b].y); if (E > 1.0) o = AzrDis_Burn(o, m, F2(AzrDisA[b].x, AzrDisA[b].y), E); }
 	return o;
 }
 #if defined(AZR_DISTURB) && AZR_DISTURB == 3
