@@ -197,7 +197,9 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 #endif
 	 hz = AzrN_S(Haze.w * 0.4, HazeEnd, dist) * 0.92;
 #if AZRN_KIND == K_FLASH
-	Out = float4(AzrN_Out(Side > 1.5 ? c : c * ((1.0 - cv * 0.55) * (1.0 - hz))), 0.0);      // 光暈會透過雲：雲從裡面亮起來
+	// 光暈會透過雲：雲從裡面亮起來。被雲蓋住的地方往海面漸漸收掉：海面切掉光暈下半截，那條水平的邊在空的海上是對的，畫在前面的雲上就是一塊底邊切平的白光（12-31，引爆 .6～1.6 秒；2,500 m【提案】）
+	const float up = (DFHackToFloat(ResolvedView.WorldCameraOrigin).z - eye.z) * 0.01, soft = lerp(1.0, AzrN_S(0.0, 2500.0, up), cv);
+	Out = float4(AzrN_Out(Side > 1.5 ? c : c * ((1.0 - cv * 0.55) * (1.0 - hz) * soft)), 0.0);
 #else
 #if AZRN_KIND == K_SHELL
 	a *= AzrN_S(0.0, 4500.0, dist);      // 殼貼到鏡頭前時先淡掉：不然鏡頭穿過去那一格，蓋住整個畫面的前半面一下子沒了，整張換色（引爆後 11.6 秒、離 14 公里）
