@@ -2007,6 +2007,8 @@ float4 GreyLidK;     // x＝厚薄的比例 q、y＝頂面是底面的幾倍亮�
 float2 GreyWind;     // 鏡頭在雲的座標（東、北，m，已扣掉風）
 Texture2D GreyTex;
 SamplerState GreySmp;
+// 飛到灰雲底下不遠（3,500 m 漸入、5,500 m 起，第二關多半在 6,096 m）：灰雲在海平線上 1 度就化完，照同一種灰會變成一條單色的平帶、上緣一條直線。那裡的霧越往上越亮，接到灰雲的亮度【提案】
+float AzrP_GreyNear() { return smoothstep(3500.0, 5500.0, CamZ) * (1.0 - smoothstep(7000.0, 7600.0, CamZ)); }
 // 傳回顏色（nits）、擋住幾成；t＝從多遠開始看到
 float4 AzrP_GreyLid(float3 dir, float far, out float t)
 {
@@ -2017,6 +2019,7 @@ float4 AzrP_GreyLid(float3 dir, float far, out float t)
 	const float2 u = float2(p.x * 0.9397 - p.y * 0.3420, p.y * 0.9397 + p.x * 0.3420) / 64000.0 + float2(0.13, 0.37);
 	float m = GreyTex.SampleLevel(GreySmp, u, max(log2(fl * 2048.0 / 64000.0), 0.0)).r;
 	const float nr = 1.0 - smoothstep(12.0, 60.0, fl); [branch] if (nr > 0.0) m += nr * 0.35 * (GreyTex.SampleLevel(GreySmp, u.yx * 7.3 + 0.21, max(log2(fl * 7.3 * 2048.0 / 64000.0), 0.0)).r - 0.68);      // 圖一格 31 m，貼近時再疊一份小的，才不會糊成一片
+	m = lerp(m, 0.68, 0.8 * AzrP_GreyNear() * smoothstep(12000.0, 55000.0, ts));      // 貼近灰雲時，遠處的條紋先收淡
 	const float under = (1.0 + GreyLidK.x) / (1.0 + GreyLidK.x * max(m, 0.30) / 0.68);
 	return float4(GreyLid.rgb * lerp(under, GreyLidK.y, smoothstep(AZRG_Z0 + 60.0, AZRG_Z1 - 20.0, z)), A);
 }
@@ -2064,12 +2067,13 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	}
 	[branch] if (GreyLid.w > 0.0)
 	{
-		float tl; const float4 g = AzrP_GreyLid(dir, far, tl); const float3 F = GreyLid.rgb * GreyLidK.z; const float fg = AzrP_GreyFog(dir.z, tl), cl = tc < 1.0e8 ? tc : far, fc = AzrP_GreyFog(dir.z, cl), fb = AzrP_GreyFog(dir.z, far); const float3 gc = lerp(g.rgb, F, fg) * View.PreExposure;
+		float tl; const float4 g = AzrP_GreyLid(dir, far, tl); const float3 F = GreyLid.rgb * lerp(GreyLidK.z, lerp(0.70, 0.96, smoothstep(-4.0, 2.2, dir.z * 90000.0 / max(AZRG_Z0 - CamZ, 600.0))), AzrP_GreyNear()); const float fg = AzrP_GreyFog(dir.z, tl), cl = tc < 1.0e8 ? tc : far, fc = AzrP_GreyFog(dir.z, cl) * (1.0 - 0.32 * AzrP_GreyNear() * (1.0 - smoothstep(90000.0, 260000.0, cl))), ln = AzrP_GreyNear() * step(90000.0, min(cl, far)) * (1.0 - smoothstep(0.7, 1.3, abs(dir.z) / AZRP_LINE3)), fb = AzrP_GreyFog(dir.z, far); const float3 gc = lerp(g.rgb, F, fg) * View.PreExposure;
 		Out.rgb = Out.rgb * (1.0 - fc) + F * (View.PreExposure * (1.0 - Out.a) * fc); shade *= 1.0 - fc;
 		// 雲海的洞：底下在下大雨，從上面看下去是一片灰濛濛的雨霧，不是黑的海。鏡頭在雲海下面時不加
 		const float mist = dir.z < 0.0 && far < 1.6e7 ? GreyLidK.w * (1.0 - exp(-max(far - max((1300.0 - CamZ) / dir.z, 0.0), 0.0) / 1500.0)) : 0.0; Out.rgb += GreyLid.rgb * (0.55 * View.PreExposure * Out.a * mist); Out.a *= 1.0 - mist; bg *= 1.0 - mist;
 		if (tl > cl) { Out.rgb += gc * (Out.a * g.a); Out.a *= 1.0 - g.a; } else { Out.rgb = Out.rgb * (1.0 - g.a) + gc * g.a; Out.a *= 1.0 - g.a; shade *= 1.0 - g.a; }      // 灰雲在低雲後面／前面
 		bg *= 1.0 - g.a; Out.rgb += F * (View.PreExposure * Out.a * fb); Out.a *= 1.0 - fb; bg *= 1.0 - fb;
+		Out.rgb = lerp(Out.rgb, F * View.PreExposure, ln); Out.a *= 1.0 - ln; bg *= 1.0 - ln; shade *= 1.0 - ln;      // 海平線上下 3 列、90 km 外：全是霧的顏色，不然會剩一條斷斷續續的暗線
 	}
 	shade += bg;
 	// 太陽低時，鏡頭和近處的島、海之間的空氣收薄（azr.AirLow）：日落的霧要濃，天空、海平線才好看；同一份霧蓋在島上，島就亮成一片灰，影子也不黑。認可的日落 08、09 的島是暗的（12-27）

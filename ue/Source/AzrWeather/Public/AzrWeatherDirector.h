@@ -142,6 +142,8 @@ public:
 	int32 CurrentSky() const { return SkySet; }
 	/** 頭上的灰雲（雷雨那份天空）讓飛機還收到幾成直射陽光；沒有灰雲＝1 */
 	float SunUnderGreyLid() const { return GreySunNow; }
+	/** 最後調色把畫面的飽和度收成幾成（雷雨 .5） */
+	float ScreenSaturation() const;
 	/** 錄影、拍照開始時叫一次：記錄檔寫出第幾份天空、雲圖檔案多大、陽光幾份。雲或陽光拿錯就傳回 false（呼叫的人不准錄），記錄檔寫要裝哪一包。故意要拍就加 -AzrAnySky。只有測試、錄影會叫，正常遊玩不會 */
 	bool RecordingSkyOk() const;
 	/** 每換一次加一：海面這種自己拿著材質的演員靠它知道要重接 */
