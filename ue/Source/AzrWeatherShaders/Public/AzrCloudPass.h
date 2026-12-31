@@ -36,14 +36,13 @@ struct FAzrCloudPassInput
 	bool bDisturb = false;      // 現在有沒有核彈推開雲（或火光）；下面六個數的意思在 ue/Shaders/AzrCloudDisturb.ush
 	bool bDisturbFast = false;      // 洞還在擴大：少沿用上一格
 	float DisturbSec = 0.f;      // 大於 0＝有核彈：立體陽光、天空拍攝最慢幾秒要更新完一輪
+	float SkyFastSec = 0.f;      // 大於 0＝剛引爆，天色變得快：海的倒影裡的雲幾秒更新完一輪
 	FVector4f DisA[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	FVector4f DisB[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	int32 BeamN = 0;      // ANZU 的震盪束打穿雲（ue/Shaders/AzrCloudBeam.ush）：現在有幾條。只有畫面的雲算它；立體陽光、天空拍攝、海平線那圈都照沒有洞的算，不多花時間和顯示卡記憶體
 	bool bBeamFast = false;      // 剛打穿、洞還在變大
-	FVector4f BeamA[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
-	FVector4f BeamB[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
-	FVector4f BeamC[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
-	FVector4f BeamD[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
+	static constexpr int32 kBeams = 12;      // 同 AZRB_MAX
+	FVector4f BeamA[kBeams], BeamB[kBeams], BeamC[kBeams], BeamD[kBeams], BeamE[kBeams];
 	FVector3f DisFireAt = FVector3f(0, 0, 0);
 	FVector3f DisFire = FVector3f(0, 0, 0);
 	float DisFireW = 1.f;      // 雲裡的火光是照白天的亮度寫死的：夜裡曝光開很大，要跟著縮小，不然雲和天空整片死白
@@ -51,6 +50,17 @@ struct FAzrCloudPassInput
 	FVector3f BlastRgb = FVector3f(0, 0, 0);
 	float BlastDust = 0.f;      // 塵土把火光散到整片天空多少
 	float LookUp = 0.f;      // 這份天空的低雲整片移高了幾公尺（tools/ue/cloud_vol/raise_sky.py）：海平線那圈雲和遠霧跟著移
+	FVector3f KitTint = FVector3f::ZeroVector;      // 舊陰雨天：雲的天光顏色（KitSky 照 Gray 混成灰）
+	FVector4f KitK = FVector4f(1.f, 1.f, 1.f, 0.f);      // 以前的陰雨天的雲底：陽光倍率是現在的幾倍（xyz）、多重散射強度（w）
+	float KitMsOcc = 1.f;      // 以前的陰雨天的陽光：二階遮擋
+	FVector4f KitPhase = FVector4f(0.f, 0.f, 0.f, 0.f);      // 同上：散射方向 g、g2、混合、二階剩幾成方向性
+	FVector3f KitRain = FVector3f::ZeroVector;      // 舊陰雨天的雨幕：多大（照當時雲量開關算好）、雲底多高（m）、Shade（最多 2）
+	FVector3f KitSky = FVector3f::ZeroVector;      // 舊陰雨天（Redone＝-1）：當時的雲受多少天光（lux，azrw::WebSkyIrradianceLux，同一張表）
+	UTexture* GreyTex = nullptr;      // 雷雨那份天空頭上的灰雲（AzrCloudPass.usf 的 AzrP_GreyLid）：厚薄圖
+	FVector4f GreyLid = FVector4f(0.f, 0.f, 0.f, 0.f);      // 那片雲的底有多亮（nits）；w＝有沒有
+	float GreyQ = 0.f;      // 厚薄的比例
+	float GreyPass = 1.f;      // 雲頂剩下幾成直射的陽光；1＝沒有那片雲
+	float LowCover = 0.82f;      // 這份天空的低雲蓋住幾成：白天雲底下的空氣有幾成曬不到太陽，照這個扣
 	float Redone = 1.f;      // 1＝這份天空有重做過的那兩處雲（只有第 0 份雲海）
 	float FlowT = 0.f;      // 雲隨時間變形：過了幾秒；0＝不變形，用沒有這個功能的那一份著色器
 	bool bFlowJump = false;      // 時間突然跳了：整份重算

@@ -16,6 +16,9 @@ using FxSim = azrw::fx::Sim;
 // 飛彈尾煙從正後方看，幾百團煙疊在同一處，成了一顆平滑的球（網頁版也是）。1：每團照視線和煙的夾角變淡，疊起來和從旁邊看差不多濃
 static TAutoConsoleVariable<int32> CVarTrailThin(TEXT("azr.TrailThin"), 0, TEXT("飛彈尾煙順著看：0＝照網頁版（疊成一顆球）；1＝變薄，看得到後面的爆炸【提案】；2＝拍對照用，每 10 格輪流"));
 
+// 網頁版的閃光 .35 秒就熄，火球還會再亮一陣子，海面卻先全黑（查證 12-30 指出）
+static TAutoConsoleVariable<float> CVarFireSea(TEXT("azr.FireSea"), 1.f, TEXT("海面的光跟著當下的火走，火多大海就亮多少（導演 12-31 看過並排，選這版）：1＝開；0＝照網頁版（閃光 .35 秒熄掉，海就黑了）"));
+
 static const TCHAR* const WarmPuff = TEXT("爆炸、煙、水花、震波");
 static const TCHAR* const WarmArms = TEXT("曳光彈、飛彈尾焰和它照出來的光");
 static const TCHAR* const WarmHeavy = TEXT("電磁砲、雷射、焦痕、廣域爆炸彈的火球");
@@ -23,6 +26,12 @@ static const TCHAR* const WarmFlash = TEXT("爆炸的火光照地面、照雲");
 
 namespace
 {
+/** 動畫的第 Cell 格，整格平均有多少火（只算發亮的部分，從貼圖量的：12-30） */
+double FireIn(int32 K, double Cell)
+{
+	static const float A[25] = {.051f, .061f, .068f, .068f, .060f, .054f, .053f, .048f, .041f, .029f, .019f, .014f, .010f, .007f, .004f, .002f}, B[25] = {.079f, .083f, .070f, .053f, .044f, .040f, .034f, .022f, .013f, .010f, .007f, .005f, .003f}, Big[25] = {.100f, .134f, .165f, .192f, .196f, .165f, .128f, .087f, .065f, .043f, .024f, .012f, .006f, .003f};
+	if (K == FireBall) return .21; const float* T = K == ExA ? A : K == ExB ? B : Big; const int32 I = FMath::Clamp(int32(Cell), 0, 24); return FMath::Lerp(T[I], T[FMath::Min(I + 1, 24)], FMath::Clamp(Cell - I, 0.0, 1.0));
+}
 /** 網頁 fireballMesh 頂點用的雜訊（h31、vn3、fbm），火球表面往外鼓多少 */
 double Hash3(double X, double Y, double Z) { const double S = FMath::Sin(X * 127.1 + Y * 311.7 + Z * 74.7) * 43758.5453; return S - FMath::FloorToDouble(S); }
 double Noise3(double X, double Y, double Z)
@@ -68,6 +77,17 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	{
 		const double Away = FMath::Max(60.0, (FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) - CamM).Size()), Cap = 3 * Away * Away * (bHush ? 1 : FMath::Pow(FMath::Max(1.0, Away / 150), 4));      // 在雲裡擦撞、墜毀時火光就在鏡頭旁邊，照雲會整片全白：150 m 內收小，400 m 外照舊【提案】
 		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) Dir->AddCloudLamp(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100, FLinearColor(1.f, .69f, .376f) * float(FMath::Min(2.5e6 * Sim.flashS, Cap) * FMath::Square(1 - Sim.flashT)));
+	}
+	if (const float SeaK = CVarFireSea.GetValueOnGameThread(); SeaK > 0)
+	{
+		// 現在有多少火：每一團的面積 × 動畫那一格真的有多少火（FireIn），只算閃光 300 公尺內的
+		double Now = 0; const FVector Fl(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z);
+		for (const int32 K : {int32(ExBig), int32(ExA), int32(ExB), int32(FireBall)}) for (const Puff& Q : Sim.pool[K]) if (FVector::DistSquared(FVector(Q.p.x, Q.p.y, Q.p.z), Fl) < 9e4) Now += Q.a * Q.size * Q.size * FireIn(K, Q.cell);
+		if (Sim.flashT <= Dt / Sim.flashLife + 1e-6) FireTop = 0;
+		FireTop = FMath::Max(FireTop, Now);
+		// 閃光那盞比火球亮幾百倍，照它等比給，海面一直頂在上限，火都沒了才突然暗。海面看起來多亮和燈多強不成正比，
+		// 所以從兩次試拍（夜裡、1,200 公尺外、整顆火球在畫面裡）量出的對應反推：火剩幾成，海就亮幾成，範圍也跟著縮（12-30；導演 12-31 選這版）
+		if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); Dir && Now > .01) Dir->SetSeaFire(Fl * 100, FLinearColor(1.f, .69f, .376f) * float(2.5e6 * Sim.flashS * SeaK * (.04 * FMath::Square(Now / FireTop) + .16 * FMath::Pow(Now / FireTop, 8.0))));
 	}
 	int32 NMotor = 0;
 	for (const FxSim::Lamp& L : Sim.lamps)

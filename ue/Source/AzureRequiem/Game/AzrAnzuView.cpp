@@ -203,13 +203,13 @@ void FAzrAnzuView::Beam(Sim& Sim, double Dt)
 	}
 	{ Vector3 O = W(Shot.From); const Vector3 Way = W(Shot.Dir); S.beamShift(O, Way); Shot.From = U(O); }      // 射出後方向固定，起點跟著機體平移
 	const double K = Shot.EndAt < 0 ? 1 : FMath::Max(0.0, 1 - (Sim.time - Shot.EndAt) / B.fadeSec), Age = Sim.time - Shot.FireAt; if (K <= 0) { Shot.bOn = false; return; }
-	auto& Q = L.Beam; Q.From = Shot.From; Q.Dir = Shot.Dir.GetSafeNormal(); Q.K = K; Q.Radius = B.radius; Q.Length = B.range; Q.Age = Age;
+	auto& Q = L.Beam; Q.From = Shot.From; Q.Dir = Shot.Dir.GetSafeNormal(); Q.K = K; Q.Radius = B.radius; Q.Length = B.range; Q.Age = Age; Q.Sea = 0;
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(Body->GetWorld())) Dir->CloudBeam(Q.From * 100, Q.Dir, B.range, K);      // 把雲打穿、往兩側震開；洞在光束收掉以後慢慢合
 	// 打到海面【提案，網頁版沒有】：一團藍白光，海水炸成一根根水柱。沒有這個的話，光束看起來是憑空停在半路。光束每秒往旁邊掃約 280 公尺，水柱就沿著掃過的地方排開
-	if (const double T = Q.Dir.Z < -.02 ? Q.From.Z / -Q.Dir.Z : B.range; T < B.range * .97 && Age > .2 && Boom.IsValid())
+	if (const double T = Q.Dir.Z < -.02 ? Q.From.Z / -Q.Dir.Z : B.range; T < B.range * .97 && Boom.IsValid())
 	{
-		FX& X = Boom->Sim; const FVector O = Q.From + Q.Dir * T; const bool bSea = X.ground(O.X, O.Y) <= .5; const double Fade = FMath::Clamp(1.5 * K - .4, 0., 1.);
-		if (bSea && Fade > 0 && Dt > 0)
+		FX& X = Boom->Sim; const FVector O = Q.From + Q.Dir * T; const bool bSea = X.ground(O.X, O.Y) <= .5; if (bSea) Q.Sea = T; const double Fade = FMath::Clamp(1.5 * K - .4, 0., 1.);
+		if (bSea && Fade > 0 && Dt > 0 && Age > .2)
 		{
 			// 一根一根往上噴的水柱：每次在被打到的那一片隨便挑個地方，整根一起往上衝、往外倒，再照重力落回海面。每根的明暗、高矮都不一樣，疊起來才看得出是水花，不是一團白煙（12-31 查證退過）
 			const TArray<double> Hit = [] { TArray<FString> W; CVarSeaHit->GetString().ParseIntoArray(W, TEXT(",")); TArray<double> V; for (const FString& T1 : W) V.Add(FCString::Atod(*T1)); while (V.Num() < 8) V.Add(1); return V; }();

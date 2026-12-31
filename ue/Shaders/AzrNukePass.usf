@@ -122,20 +122,22 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 	 const float3 dl = float3(-V.y, -V.z, V.x), p0 = float3(I.P.x, I.P.y * hr, I.P.z);
 	const float R0 = length(I.P.xz), nd = abs(dot(I.P.xz / R0, dl.xz)), len = Side > 0.0 ? min(3.6 * th / max(nd, 0.05), R0 * nd) : 3.6 * th / max(nd, 0.12), st = len / 10.0, foot = lerp(0.40, 0.22, AzrN_S(6000.0, 22000.0, dist));      // foot：貼海那一段多高才變實，近看才是霧、不是切平的白板，遠看照樣接著海【提案】。兩半都從殼往前走，各走半條弦；兩端才會自己變薄，不是切齊的直角
 	float T = 1.0, lit = 0.0, fire = 0.0, deep = 0.0; const float jit = frac(52.9829189 * frac(dot(I.Pos.xy, float2(0.06711056, 0.00583715))));
-	const float limb = lerp(0.35, 1.0, AzrN_S(0.05, 0.70, nd)), thick = min(st, 0.55 * th) / th * 4.5;      // 看過去的兩端：高度收矮、厚度封頂。視線在那裡順著圈走很長一段，不收會各立一根直柱【提案】
+	// nm：這條視線擦過水霧本身的哪裡（0＝最邊）。只看視線進殼的角度不夠：圈還小的時候殼比水霧寬很多，水霧的左右兩端一露出來就是最濃、最高，像切齊的長方塊（查證 12-31）。照 nm 收，兩端才是圓的。只在差不多平看時才收（level）：從高處往下看，圈的兩側本來就要接得起來
+	const float level = AzrN_S(0.15, 0.05, abs(V.z)), b0 = R0 * sqrt(saturate(1.0 - nd * nd)) / (1.0 + 0.9 * th), nm = lerp(1.0, sqrt(saturate(1.0 - b0 * b0)), level), early = AzrN_S(0.15, 0.19, hr) * level;
+	const float limb = min(lerp(0.35, 1.0, AzrN_S(0.05, 0.70, nd)), lerp(0.10, 1.0, nm * nm)), thick = min(st, 0.55 * th) / th * 4.5;      // 看過去的兩端：高度收矮、厚度封頂。視線在那裡順著圈走很長一段，不收會各立一根直柱【提案】
 	for (int k = 0; k < 10; k++)
 	{
 		const float3 p = p0 + dl * ((float(k) + 0.44 + 0.12 * jit) * st); const float up = p.y / hr; if (up < 0.0 || up > 1.3) continue;
 		const float r = length(p.xz); const float2 z = float2(r - 1.0, p.y - 0.35 * hr), zr = float2(z.x * rs.y - z.y * rs.x, z.x * rs.x + z.y * rs.y); const float3 q = float3(p.x / r * (1.0 + zr.x), zr.y, p.z / r * (1.0 + zr.x));      // 疙瘩跟著橫切面一起轉：上緣往外、往下翻，不是往上拖直絲
 		const float big = AzrN_N3(q * 11.0 + 3.7), mid = AzrN_N3(q * 26.0 + K0.y * 0.05), fine = AzrN_N3(q * 66.0 - K0.y * 0.06), puff = big * 0.40 + mid * 0.42 + fine * 0.18;
-		const float x = (r - 1.0 - up * up * hr * 0.15 - (big - 0.5) * th * 0.7) / (th * lerp(1.0, 0.25, saturate(up * 1.2))), crest = (0.42 + 0.58 * AzrN_S(0.25, 0.80, big) + 0.45 * (mid - 0.5)) * limb;      // 上緣跟著大團起伏，但整圈連著：最矮也有一半高（ROG 第 7 版破成一塊塊）
-		const float den = AzrN_S(0.0, 0.95, exp(-x * x * 1.6) * AzrN_S(crest + 0.10, crest * 0.35, up) * (0.45 + 0.9 * (1.0 - up)) + (puff - 0.5) * lerp(0.35, 1.3, AzrN_S(0.10, 0.75, up / max(crest, 0.25))) + 0.05) * AzrN_S(0.0, foot * (0.5 + mid), up) * saturate(1.6 * exp(-x * x * 0.8)) * AzrN_S(1.28, 0.90, up);      // 高過浪頭的疙瘩先淡掉：疙瘩加出來的濃度不會自己歸零，走到 1.3 倍高直接截斷，從上面看是橫過雲和海的一條直線（12-30 查證）
+		const float x = (r - 1.0 - up * up * hr * 0.15 - (big - 0.5) * th * 0.7) / (th * lerp(1.0, 0.25, saturate(up * 1.2))), crest = (0.42 + 0.58 * AzrN_S(0.25, 0.80, big) + 0.45 * (mid - 0.5)) * limb * lerp(1.0, lerp(0.35, 1.15, AzrN_S(0.25, 0.75, AzrN_N3(float3(p.x / r * 4.5 + 1.3, 3.1, p.z / r * 4.5)))), early);      // 上緣跟著大團起伏，但整圈連著：最矮也有一半高（ROG 第 7 版破成一塊塊）。early：圈還小、水牆又高又窄的頭幾秒，整圈再分幾段高低，頂端才不是一條平線【提案】
+		const float den = AzrN_S(0.0, 0.95, exp(-x * x * 1.6) * AzrN_S(crest + 0.10, crest * 0.35, up) * (0.45 + 0.9 * (1.0 - up)) + (puff - 0.5) * lerp(0.35, 1.3, AzrN_S(0.10, 0.75, up / max(crest, 0.25))) + 0.05) * AzrN_S(0.0, foot * lerp(0.5 + mid, 0.2 + 1.6 * mid, early), up) * saturate(1.6 * exp(-x * x * 0.8)) * AzrN_S(1.28 * lerp(1.0, min(1.0, 0.25 + limb), level), 0.90 * lerp(1.0, limb, level), up);      // 高過浪頭的疙瘩先淡掉：疙瘩加出來的濃度不會自己歸零，走到 1.3 倍高直接截斷，從上面看是橫過雲和海的一條直線（12-30 查證）
 		// 離霧心遠的地方不留：不然疙瘩把整個殼填滿，上半截是一塊白方塊。越高越窄、越散：從旁邊看兩端是圓的，不是垂直的切口
 		const float al = 1.0 - exp(-den * thick); deep += T * al * float(k); lit += T * al * saturate(0.48 + 0.40 * saturate(up / max(crest, 0.25)) + 2.4 * (puff - 0.45)); fire += T * al * saturate(0.42 - 0.30 * clamp(x, -1.0, 1.0) + 0.30 * saturate(up / max(crest, 0.25)) + 1.5 * (puff - 0.45)); T *= 1.0 - al;
 	}
 	if (T > 0.996) discard;
 	const float mist = dist + (deep / (1.0 - T) + 0.5) * st * Scale.x;      // 水霧真正在的距離；殼的距離比它近，拿殼去比，會畫到雲牆前面
-	a = K0.x * (1.0 - T) * AzrN_S(0.05, 0.60, nd) * AzrN_S(300.0, 5000.0, dist);      // 快撲到鏡頭時先淡掉，不要整張蓋白
+	a = K0.x * (1.0 - T) * AzrN_S(0.05, 0.60, nd) * AzrN_S(0.0, 0.60, nm * nm) * AzrN_S(300.0, 5000.0, dist);      // 快撲到鏡頭時先淡掉，不要整張蓋白
 	const float li = lit / (1.0 - T), fi = fire / (1.0 - T), thru = pow(saturate(dot(normalize(Center.yx + 1e-3), -normalize(V.xy))), 30.0);      // thru：這一點後面正對著火。水霧把背後的光往前散，正對著火的地方亮一點；火光收到不過曝，橘色才看得出來，太亮會被洗成白的【提案】
 	c = 0.78 * AzrN_Steam(li * li, fi * (0.7 + 1.1 * fi) * (0.35 + 0.40 * thru) / (1.0 + Scale.x * Scale.x / 2.5e8), 1.0, kFireLin);      // 圈越大離火越遠，照到的火光越弱
 #elif AZRN_KIND == K_RING
@@ -195,7 +197,9 @@ void DrawPS(FV2P I, out float4 Out : SV_Target0, out float4 Cover : SV_Target1) 
 #endif
 	 hz = AzrN_S(Haze.w * 0.4, HazeEnd, dist) * 0.92;
 #if AZRN_KIND == K_FLASH
-	Out = float4(AzrN_Out(Side > 1.5 ? c : c * ((1.0 - cv * 0.55) * (1.0 - hz))), 0.0);      // 光暈會透過雲：雲從裡面亮起來
+	// 光暈會透過雲：雲從裡面亮起來。被雲蓋住的地方往海面漸漸收掉：海面切掉光暈下半截，那條水平的邊在空的海上是對的，畫在前面的雲上就是一塊底邊切平的白光（12-31，引爆 .6～1.6 秒；2,500 m【提案】）
+	const float up = (DFHackToFloat(ResolvedView.WorldCameraOrigin).z - eye.z) * 0.01, soft = lerp(1.0, AzrN_S(0.0, 2500.0, up), cv);
+	Out = float4(AzrN_Out(Side > 1.5 ? c : c * ((1.0 - cv * 0.55) * (1.0 - hz) * soft)), 0.0);
 #else
 #if AZRN_KIND == K_SHELL
 	a *= AzrN_S(0.0, 4500.0, dist);      // 殼貼到鏡頭前時先淡掉：不然鏡頭穿過去那一格，蓋住整個畫面的前半面一下子沒了，整張換色（引爆後 11.6 秒、離 14 公里）

@@ -21,10 +21,14 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrDisturb, Log, All);
 namespace
 {
 constexpr double kPaceFastS = 12.0;      // 引爆後這麼多秒內洞邊每秒走 700 m 以上：立體陽光 1 秒更新一輪、雲影和天空拍攝 2 秒，之後立體陽光 2 秒、另外兩樣照平常 3 秒（洞邊每秒 500 m 以下）。原本不管多久都每格趕著做，一格多 16 毫秒【提案】
+constexpr double kSkyFastS = 4.0;      // 引爆後這麼多秒內天色從白轉黃橘：海的倒影裡的雲跟著快更新，不然閃光時的白雲留在海裡，天轉橘了海還偏粉紫（日落、夜裡）【提案】
+static TAutoConsoleVariable<float> CVarNukeSkySec(TEXT("azr.Nuke.SkySec"), .25f, TEXT("引爆後頭 4 秒，海的倒影裡的雲幾秒更新完一輪；0＝照平常（2 秒）【提案】"));
 
 TAutoConsoleVariable<float> CVarHold(TEXT("azr.Nuke.HoldSec"), -1.f, TEXT("拍照核對用：0 以上＝在鏡頭前方放一顆測試核彈，時間停在引爆後第幾秒；−1＝關"));
+TAutoConsoleVariable<int32> CVarPileThin(TEXT("azr.Nuke.PileThin"), 0, TEXT("洞外被掀起來的低雲，最薄的那幾公尺削掉不畫（0～40 公尺）：只在核爆推雲時有作用。預設 0＝照原本；25 還沒給導演看過，不要打開【提案】"));
 TAutoConsoleVariable<float> CVarLampKm(TEXT("azr.CloudLamp.HoldKm"), 0.f, TEXT("拍照核對用：大於 0＝在鏡頭正前方幾公里放一盞一直亮著的爆炸光（網頁版大小 1 的爆炸最亮那一刻）；0＝關"));
 TAutoConsoleVariable<int32> CVarNukeSweep(TEXT("azr.Nuke.Sweep"), 1, TEXT("1＝低雲的洞緊跟震波，震波掃到哪、雲就推到哪，不會留在鏡頭前擋住火環；0＝照舊【提案】"));
+TAutoConsoleVariable<int32> CVarNukeEvap(TEXT("azr.Nuke.Evap"), 1, TEXT("1＝閃光把火球周圍約 4.8 公里的低雲當下蒸發，看得到整顆火球；0＝照舊，等震波到了才散【提案】"));
 TAutoConsoleVariable<float> CVarNukeFrom(TEXT("azr.Nuke.CloudFrom"), 0.f, TEXT("拍照核對用：新的核彈從引爆後第幾秒開始，只看某一段時不用從頭拍"));
 TAutoConsoleVariable<float> CVarNukeRate(TEXT("azr.Nuke.Rate"), 1.f, TEXT("拍照核對用：引爆 20 秒以後走快幾倍（整朵要 150 秒才散完，雲端拍一格約 5 秒）；1＝照真的時間"));
 TAutoConsoleVariable<float> CVarNukeFootCap(TEXT("azr.Nuke.FootCap"), 6e4f, TEXT("核爆的燈：爆心正下方海面的照度上限（乘上畫面全白的亮度）。再亮會存不下，整片海白一格（ROG 12-30，引爆後 .97 秒）。1e12＝不限（只給對照用）"));
@@ -78,11 +82,11 @@ void AAzrWeatherDirector::CloudBeam(const FVector& FromCm, const FVector& Dir, d
 	const FVector P(FromCm.Y / 100.0 - WindOffsetYM, FromCm.X / 100.0 - WindOffsetXM, FromCm.Z / 100.0), D(Dir.Y, Dir.X, Dir.Z);
 	if (CloudBeams.IsEmpty() || !CloudBeams[0].bLive || (CloudBeams[0].Dir | D) < .99999)
 	{
-		if (CloudBeams.Num() >= 2) CloudBeams.Pop();
+		if (CloudBeams.Num() >= kBeams) CloudBeams.Pop();      // 25 秒一發、留 5 分鐘，剛好 12 個：第 13 發打出來時最舊的那個已經補滿
 		FCloudBeam B; B.P0 = B.P1 = P; B.Dir = D; B.Len = LengthM; CloudBeams.Insert(B, 0);
 		UE_LOG(LogAzrDisturb, Log, TEXT("震盪束打穿雲：起點 東 %.0f、北 %.0f、高 %.0f m，方向 %.3f %.3f %.3f"), FromCm.Y / 100.0, FromCm.X / 100.0, FromCm.Z / 100.0, D.X, D.Y, D.Z);
 	}
-	FCloudBeam& B = CloudBeams[0]; B.K = K; B.Miss = 0; if (K > .1) { B.P1 = P; B.Held = B.Age; }      // 光束快看不到了，洞才不再跟著起點平移【提案】
+	FCloudBeam& B = CloudBeams[0]; B.K = K; B.Miss = 0; if (K > .7) { B.P1 = P; B.Held = B.Age; }      // 光束還粗的時候一路掃過去、一路打穿；開始變細以後洞就停在原地【提案】
 }
 
 void AAzrWeatherDirector::ClearCloudBeams() { CloudBeams.Reset(); BeamN = 0; }
@@ -95,8 +99,8 @@ void AAzrWeatherDirector::UpdateCloudBeams(double Dt)
 	{
 		if (Dt > 0.0) { B.Age += Dt; if (B.bLive && ++B.Miss > 2) { B.bLive = false; B.K = 0.0; } }
 		const double Age = Hold >= 0.f ? Hold : B.Age, P0[3] = {B.P0.X, B.P0.Y, B.P0.Z}, P1[3] = {B.P1.X, B.P1.Y, B.P1.Z}, D[3] = {B.Dir.X, B.Dir.Y, B.Dir.Z}; azrw::CloudBeam O;
-		if (BeamN >= 2 || CVarBeam.GetValueOnGameThread() == 0 || !azrw::BeamHole(P0, P1, D, B.Len, Age, B.Held, Glow * B.K, O)) continue;
-		BeamA[BeamN] = FVector4f(O.a[0], O.a[1], O.a[2], O.a[3]); BeamB[BeamN] = FVector4f(O.b[0], O.b[1], O.b[2], O.b[3]); BeamC[BeamN] = FVector4f(O.c[0], O.c[1], O.c[2], O.c[3]); BeamD[BeamN] = FVector4f(O.d[0], O.d[1], O.d[2], O.d[3]); BeamN++; bBeamFast |= Age - B.Held < 4.0;
+		if (BeamN >= kBeams || CVarBeam.GetValueOnGameThread() == 0 || !azrw::BeamHole(P0, P1, D, B.Len, Age, B.Held, Glow * B.K * (1.0 + 7.0 * FMath::Exp(-3.0 * B.Age)), O)) continue;
+		BeamA[BeamN] = FVector4f(O.a[0], O.a[1], O.a[2], O.a[3]); BeamB[BeamN] = FVector4f(O.b[0], O.b[1], O.b[2], O.b[3]); BeamC[BeamN] = FVector4f(O.c[0], O.c[1], O.c[2], O.c[3]); BeamD[BeamN] = FVector4f(O.d[0], O.d[1], O.d[2], O.d[3]); BeamE[BeamN] = FVector4f(O.e[0], O.e[1], 0, 0); BeamN++; bBeamFast |= Age - B.Held < 6.0;
 	}
 	CloudBeams.RemoveAll([](const FCloudBeam& B) { return !B.bLive && B.Age >= azrw::kBeamBack; });
 }
@@ -143,6 +147,15 @@ void AAzrWeatherDirector::UpdateCloudLamps()
 		SeaAt[I] = FLinearColor(float(L.Pos.X / 100.0), float(L.Pos.Y / 100.0), float(L.Pos.Z / 100.0), float(Reach));
 		SeaRgb[I] = L.Rgb * float(3.0 * DisplayWhite());
 	}
+	SeaN = LampN;
+	if (SeaFireRgb.R > 0.f)      // 火球的光排第一盞；閃光和它在同一個地方就取亮的那個，不加兩次
+	{
+		const FLinearColor At(float(SeaFireAt.X / 100.0), float(SeaFireAt.Y / 100.0), float(SeaFireAt.Z / 100.0), 0.f), Rgb = SeaFireRgb * float(3.0 * DisplayWhite()); int32 Same = INDEX_NONE;
+		for (int32 I = 0; I < SeaN; I++) if (FVector::DistSquared(FVector(SeaAt[I].R, SeaAt[I].G, SeaAt[I].B), SeaFireAt / 100.0) < 1.0) Same = I;
+		if (Same == INDEX_NONE) { SeaN = FMath::Min(SeaN + 1, 4); for (int32 I = SeaN - 1; I > 0; I--) { SeaAt[I] = SeaAt[I - 1]; SeaRgb[I] = SeaRgb[I - 1]; } SeaAt[0] = At; SeaRgb[0] = Rgb; }
+		else if (Rgb.R > SeaRgb[Same].R) SeaRgb[Same] = Rgb;
+	}
+	SeaFireRgb = FLinearColor(0, 0, 0, 0);
 	CloudLamps.Reset();
 }
 
@@ -173,19 +186,20 @@ void AAzrWeatherDirector::UpdateCloudDisturb(double Dt)
 	DisFireAt = DisFire = FVector4f(0, 0, 0, 0); BlastEn = FVector2f(0.f, 0.f);
 	int32 Slot = 0;
 	double Best = 0.0, Lit = 1;
-	DisturbSec = 2.f;
+	DisturbSec = 2.f; SkyFastSec = 0.f;
 	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
 	const FVector Eye = Cam ? Cam->GetCameraLocation() / 100.0 : FVector::ZeroVector;      // X＝北、Y＝東
 	for (FCloudNuke& N : CloudNukes)
 	{
 		if (Hold >= 0.f) N.Age = Hold; else N.Age += N.Age > 20.0 ? Dt * CVarNukeRate.GetValueOnGameThread() : Dt;
 		if (N.Age < kPaceFastS) DisturbSec = 1.f;
+		if (N.Age < kSkyFastS) SkyFastSec = FMath::Max(CVarNukeSkySec.GetValueOnGameThread(), 0.f);
 		bDisturbFast |= N.Age < 45.0;      // 網頁版 main.ts：洞還在擴大的 45 秒內 fastChange＝1
 		azrw::CloudDisturb D;
-		if (Slot < 2 && azrw::NukeHole(N.East - WindOffsetYM, N.North - WindOffsetXM, N.Alt, N.Age, D, LowCloudUpM, CVarNukeSweep.GetValueOnGameThread() > 0))
+		if (Slot < 2 && azrw::NukeHole(N.East - WindOffsetYM, N.North - WindOffsetXM, N.Alt, N.Age, D, LowCloudUpM, CVarNukeSweep.GetValueOnGameThread() > 0, CVarNukeEvap.GetValueOnGameThread() > 0))
 		{
 			DisA[Slot] = FVector4f(D.a[0], D.a[1], D.a[2], D.a[3]);
-			DisB[Slot++] = FVector4f(D.b[0], D.b[1], D.b[2], D.b[3]);
+			DisB[Slot++] = FVector4f(D.b[0], D.b[1], D.b[2], D.b[3] + 2048.f * float(FMath::Clamp(CVarPileThin.GetValueOnGameThread(), 0, 40)));      // 和移高幾公尺一起塞在第四個數（AzrDis_SetUp 拆開）
 			bDisturb = true;
 		}
 		float Z, Rgb[3], En[2];      // 好幾顆時只算照到鏡頭最亮的那一顆（網頁版 main.ts updateNuke 的 lightScore）

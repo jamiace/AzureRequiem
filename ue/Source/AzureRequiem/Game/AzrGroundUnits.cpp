@@ -30,6 +30,7 @@ enum { Gun, Sam, Ship, Kinds };
 const TCHAR* const Names[Kinds] = {TEXT("AaGun"), TEXT("Sam"), TEXT("Ship")};
 constexpr int32 MainCap = 640, SideCap = 64, VertCap = (MainCap + 2 * SideCap) * 2;      // 一條航跡：中央 601～602 點、兩側各 54 點左右；頂點數固定，只更新內容
 constexpr double WakeWide = 60;      // 帶子兩邊各多鋪幾公尺：白沫畫在浪真正的位置（AzrWake.ush），從低空斜看時浪頭在畫面上會偏到帶子外面
+constexpr double WakeWideMax = 500;      // 遠到一個像素比航跡還寬時，跟著像素鋪寬，最多這麼多；和 AzrWake.ush 的 AZRWK_WIDE 一樣【提案】
 constexpr double WakeFade = 20;      // 船翻了、毀了以後，航跡幾秒散完【提案】。網頁版是當格整條不見
 constexpr double Along[5] = {-120, -60, 0, 60, 120}, Beam = 13;      // 船底下問海面高度的點：沿船身五點（船尾到船頭）、船中央左右各一點
 constexpr double Draft = 1.5;      // 船沉幾公尺：模型的黑色水線帶在 .5～3.5，網頁版的海面在 0，底下的紅漆整條露出來；沉到水面在黑帶中間【提案】
@@ -140,13 +141,23 @@ void AAzrGroundUnits::Step(const azr::sim::Sim& Sim, double Dt, AAzrBoom* Boom)
 			if (U.DeadAt < Life && Out > 0) Boom->Sim.SmokeColumn({At.X, At.Y, U.LandZ - G.sink + (U.Kind == Ship ? 14 : 6)}, U.Kind == Ship ? 2.2 : 1, Dt, FMath::Min(Out, (Life - U.DeadAt) / 15));
 		}
 		else if (U.Kind == Ship && !U.bFar && G.state.speed > .5 && FMath::Abs(G.tilt) < .3 && !G.flipped && !Swept(G.pos().x, G.pos().z))
-			azrwake::Spray(G.pos().x, G.pos().z, G.yaw, [] { return double(FMath::FRand()); }, [Boom, &U](double X, double Y, double Z, double Vx, double Vy, double Vz, double L, double S0, double S1, double R, double Gn, double B, double A, double Drag, double Rise) { Boom->Sim.Emit(azrw::fx::Smoke, P(X, Y + SeaAt(U, -Z, X), Z), P(Vx, Vy, Vz), L, S0, S1, R, Gn, B, A, Drag, Rise); });
+		{
+			// 遠到一顆浪花最大也不到兩個像素就漸漸淡掉，小於一個像素不冒：每顆至少畫一個像素、上百顆疊在一起，遠遠看是船尾一截死白，還每格跳（導演 12-31 圈的那排第一截）【提案】
+			const double PxM = PixelM * FVector::Dist(At, Eye);
+			azrwake::Spray(G.pos().x, G.pos().z, G.yaw, [] { return double(FMath::FRand()); }, [Boom, &U, PxM](double X, double Y, double Z, double Vx, double Vy, double Vz, double L, double S0, double S1, double R, double Gn, double B, double A, double Drag, double Rise) { const double Far = PxM > 0 ? FMath::SmoothStep(1., 2., S1 / PxM) : 1; if (Far > .01) Boom->Sim.Emit(azrw::fx::Smoke, P(X, Y + SeaAt(U, -Z, X), Z), P(Vx, Vy, Vz), L, S0, S1, R, Gn, B, A * Far, Drag, Rise); });
+		}
 	}
 	for (const FUnit& U : Units) if (U.Wake != INDEX_NONE) { double& K = Wakes[U.Wake]->Keep; K = FMath::Clamp(K + (U.G->active() && !U.G->flipped && FMath::Abs(U.G->tilt) < .3 ? Dt / 3 : -Dt / WakeFade), 0., 1.); }
 	for (const FUnit& U : Units) if (U.Wake != INDEX_NONE) Wakes[U.Wake]->bFresh |= Wakes[U.Wake]->W.Step(Sim.time, Dt, U.G->active(), U.G->pos().x, U.G->pos().z, U.G->yaw);
 }
 
-void AAzrGroundUnits::Upload(int32 I, const FVector& EyeM)
+/** 一個像素在海面上、往帶子的橫向蓋住幾公尺的一半（AzrWake.ush 的 AzrWake_Foot 同一個算式），取整格（兩倍寬）：畫面可能用一半的解析度畫再放大 */
+static double WakeFoot(const FVector2D& AtM, const FVector2D& Across, const FVector& EyeM, double MPerPx)
+{
+	const FVector2D F = AtM - FVector2D(EyeM.X, EyeM.Y); const double R = FMath::Max(F.Size(), 1.0), D = FMath::Sqrt(R * R + EyeM.Z * EyeM.Z), Px = MPerPx * D; const FVector2D N = F / R;
+	return FMath::Abs(FVector2D::DotProduct(Across, N)) * Px * D / FMath::Max(FMath::Abs(EyeM.Z), 1.0) + FMath::Abs(FVector2D::CrossProduct(Across, N)) * Px;
+}
+void AAzrGroundUnits::Upload(int32 I, const FVector& EyeM, double MPerPx)
 {
 	const azrwake::Wake& W = Wakes[I]->W; const int32 Main = int32(W.pts.size()) + 1, Side = (int32(W.v.size()) / 2 - Main) / 2; if (Main < 2 || Side < 1) return;
 	const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); const bool bNuke = Dir && Dir->HasNuke();
@@ -160,7 +171,7 @@ void AAzrGroundUnits::Upload(int32 I, const FVector& EyeM)
 			const int32 Q = (From + FMath::Min(K, N - 1)) * 2; float Hide = 1;
 			if (bNuke && K < N) { const azrwake::Vert &A = W.v[Q], &B = W.v[Q + 1]; Hide = Swept((A.x + B.x) / 2, (A.z + B.z) / 2) ? 0.f : float(1 - Dir->NukeCover(EyeM, FVector(-(A.z + B.z) / 2, (A.x + B.x) / 2, A.y))); }      // 在蕈狀雲後面
 			// 帶子往兩邊鋪寬 WakeWide，aS 跟著超過 ±1（濃淡在 ±1 之外是 0，看起來一樣寬）；G＝每往北、往東 1 公尺 aS 變多少
-			const azrwake::Vert &L = W.v[Q], &R = W.v[Q + 1]; const FVector2D Mid(-(L.z + R.z) / 2., (L.x + R.x) / 2.), Half(-(R.z - L.z) / 2., (R.x - L.x) / 2.); const double Hw = FMath::Max(Half.Size(), .01), Grow = 1 + WakeWide / Hw;
+			const azrwake::Vert &L = W.v[Q], &R = W.v[Q + 1]; const FVector2D Mid(-(L.z + R.z) / 2., (L.x + R.x) / 2.), Half(-(R.z - L.z) / 2., (R.x - L.x) / 2.); const double Hw = FMath::Max(Half.Size(), .01), Grow = 1 + FMath::Clamp(WakeFoot(Mid, Half / Hw, EyeM, MPerPx), WakeWide, WakeWideMax) / Hw;
 			for (const int32 E : {0, 1}) { const int32 T = (To + K) * 2 + E; const double Side1 = E ? Grow : -Grow; V[T] = FVector(Mid + Half * Side1, L.y) * 100; U[T] = FVector2D(L.a * Hide, Side1); G[T] = Half / (Hw * Hw); }
 		}
 		From += Have[S]; To += Cap[S];
@@ -207,9 +218,9 @@ void AAzrGroundUnits::Ride(const FVector& EyeM, bool bWarm)
 
 void AAzrGroundUnits::HideWarm() { for (UStaticMeshComponent* C : WarmUnits) if (C->GetVisibleFlag()) C->SetVisibility(false); if (WarmWake && WarmWake->GetVisibleFlag()) WarmWake->SetVisibility(false); }
 
-void AAzrGroundUnits::Draw(double Back, const FVector& EyeM)
+void AAzrGroundUnits::Draw(double Back, const FVector& EyeM, double MPerPx)
 {
-	Eye = EyeM; HideWarm(); Ride(EyeM, false);
+	Eye = EyeM; PixelM = MPerPx; HideWarm(); Ride(EyeM, false);
 	for (int32 I = 0; I < Units.Num(); I++)
 	{
 		FUnit& U = Units[I]; const GroundUnit& G = *U.G; const bool bTilted = G.tilt != 0 || G.sink > 0;
@@ -221,7 +232,7 @@ void AAzrGroundUnits::Draw(double Back, const FVector& EyeM)
 		}
 		const bool bSee = !U.bFar; if (bSee != U.bShown) { U.bShown = bSee; Pool[I]->SetVisibility(bSee); }
 		if (U.Wake == INDEX_NONE) continue; UProceduralMeshComponent* C = WakePool[U.Wake];
-		const bool bSail = Wakes[U.Wake]->Keep > 0; if (C->GetVisibleFlag() != bSail) C->SetVisibility(bSail); if (bSail && Wakes[U.Wake]->bFresh && !Wakes[U.Wake]->W.v.empty()) { Wakes[U.Wake]->bFresh = false; Upload(U.Wake, EyeM); }
+		const bool bSail = Wakes[U.Wake]->Keep > 0; if (C->GetVisibleFlag() != bSail) C->SetVisibility(bSail); if (bSail && Wakes[U.Wake]->bFresh && !Wakes[U.Wake]->W.v.empty()) { Wakes[U.Wake]->bFresh = false; Upload(U.Wake, EyeM, MPerPx); }
 	}
 	const AAzrWeatherDirector* Dir = Wakes.Num() ? AAzrWeatherDirector::Find(GetWorld()) : nullptr;
 	for (const FUnit& U : Units) if (U.Wake != INDEX_NONE && WakePool[U.Wake]->GetVisibleFlag())

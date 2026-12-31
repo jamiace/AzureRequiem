@@ -52,7 +52,13 @@ static const float AZRV_EXT = 0.080;      // 雲裡的消光（1/m）
 #else
 AZRD_STATIC float AzrVolT = 0.0;
 #endif
-AZRD_STATIC float AzrVolRedoneOn = 1.0;      // 重做的兩處是雲海（第 0 份天空）的世界座標；別份天空同一個位置是別的雲，填 0
+AZRD_STATIC float AzrVolUp = 0.0;      // 這份天空的低雲整片移高了幾公尺（雲圖自己寫的，AzrSkyInfo.h）。下面凡是看高度的小起伏、濃淡都先扣掉它，雲才是整朵原樣往上搬，雲邊不會換一套（導演 12-30：不准改雲的造型）
+#ifndef AZRV_RED0
+#define AZRV_RED0 1.0      // 離線工具用環境變數 AZR_ASIS 換成 -1
+#endif
+AZRD_STATIC float AzrVolRedoneOn = AZRV_RED0;      // 重做的兩處是雲海（第 0 份天空）的世界座標；別份天空同一個位置是別的雲，填 0。-1＝以前的陰雨天：雲底照原樣轉存（kit_to_vol.py），上面是雲海那份雲形（storm_tops.py），所以上面也照雲海的細節畫
+// 以前的陰雨天：這個高度有幾成照原樣（只有雲底那一段）；別的天空一律 0。導演 12-31 09:52：雲層上面要用我們調好的雲形，整份都「照原樣」時近雲細節全關，貼近是一團糊的球
+float AzrVol_Asis(float z) { return AzrVolRedoneOn < 0.0 ? 1.0 - smoothstep(1170.0, 1260.0, z) : 0.0; }
 // 世界座標（東、北、高，m）→ 貼圖座標。走向 294.9 度、起點和 bake_towers.cpp 一樣
 //   AzrVol_Uvw0＝原本的位置。每格現算的格子（往太陽的厚度、散開的陽光）用這個：它們算的時候讀到的雲已經被推開，再換一次座標會重複
 //   AzrVol_Uvw＝烤好的雲（S、V、D、G0、G1、預先算好的 VolSun）用這個：遊戲事件推開雲時，去讀推開以前的位置（AzrCloudDisturb.ush）
@@ -65,7 +71,7 @@ float3 AzrVol_Uvw0(float3 m)
 {
 	float dx = m.x - 30000.0, dy = m.y - 14000.0;
 #if AZRV_BASE
-	if (m.z < 1240.0) m.z = 1240.0 - (1240.0 - m.z) * 1.3935;
+	if (m.z - AzrVolUp < 1240.0) m.z = 1240.0 + AzrVolUp - (1240.0 + AzrVolUp - m.z) * 1.3935;
 #endif
 	return F3((dx * -0.907044 + dy * 0.421036) / AZRV_L + 0.5, (dx * 0.421036 + dy * 0.907044) / AZRV_L + 0.5 + 0.30, (m.z - AZRV_Z0) / AZRV_H);
 }
@@ -86,13 +92,13 @@ float3 AzrVol_Warp(float3 q)
 {
 	const float3 u = AzrVol_Uvw0(q); const float x = 6.2831853 * u.x, y = 6.2831853 * u.y, T = 6.2831853 * AzrVolT, e = AzrVol_Env();
 	const float a = 5.0 * x + 6.0 * y + T / 1500.0, b = 9.0 * x - 4.0 * y - T / 1800.0 + 1.3, c = -3.0 * x + 13.0 * y + T / 1250.0 + 4.1, d = 14.0 * x + 7.0 * y - T / 2100.0 + 2.6;
-	return F3(e * AZRW_WARP * (0.40 * sin(a) + 0.35 * cos(c) + 0.25 * sin(d)), e * AZRW_WARP * (0.40 * cos(b) + 0.35 * sin(c) + 0.25 * cos(a)), -e * AZRW_LIFT * (0.30 * cos(a) + 0.30 * sin(b) + 0.20 * sin(c) + 0.20 * cos(d)) * smoothstep(900.0, 1900.0, q.z));
+	return F3(e * AZRW_WARP * (0.40 * sin(a) + 0.35 * cos(c) + 0.25 * sin(d)), e * AZRW_WARP * (0.40 * cos(b) + 0.35 * sin(c) + 0.25 * cos(a)), -e * AZRW_LIFT * (0.30 * cos(a) + 0.30 * sin(b) + 0.20 * sin(c) + 0.20 * cos(d)) * smoothstep(900.0, 1900.0, q.z - AzrVolUp));
 }
 // 雲面往外多少（m）：慢慢長、慢慢散，加上往上冒的泡。貼圖一圈約 4 塊
 float AzrVol_Grow(float3 q, AZRV_ARGS)
 {
-	const float3 u = AzrVol_Uvw0(q); const float4 k = AZRV_N(F3(u.x * 9.0 + 0.31, u.y * 9.0 + 0.57, 0.11 + AzrVolT / 1900.0), 2.5), p = AZRV_N(F3(u.x * 24.0, u.y * 24.0, (q.z - 2.4 * AzrVolT) / 3629.0), 2.5);      // 大的一塊約 2.4 km、約 8 分鐘換形；泡約 900 m，每秒往上 2.4 m＝約 6 分鐘換一輪。讀糊兩級半：這張花樣一格一格的中心是尖的，直接用雲頂會長出尖錐
-	const float g = AZRW_GROW * (k.y - 0.514) + AZRW_PUFF * (p.y - 0.514) * smoothstep(1300.0, 2200.0, q.z); return AzrVol_Env() * (g < 0.0 ? 0.45 * g : g);      // 往內縮只給 .45 倍：往外長雲頂會變圓，往內縮會變尖（竹筍，導演否決過），薄的地方也會一下子整片破掉【提案】
+	const float3 u = AzrVol_Uvw0(q); const float4 k = AZRV_N(F3(u.x * 9.0 + 0.31, u.y * 9.0 + 0.57, 0.11 + AzrVolT / 1900.0), 2.5), p = AZRV_N(F3(u.x * 24.0, u.y * 24.0, (q.z - AzrVolUp - 2.4 * AzrVolT) / 3629.0), 2.5);      // 大的一塊約 2.4 km、約 8 分鐘換形；泡約 900 m，每秒往上 2.4 m＝約 6 分鐘換一輪。讀糊兩級半：這張花樣一格一格的中心是尖的，直接用雲頂會長出尖錐
+	const float g = AZRW_GROW * (k.y - 0.514) + AZRW_PUFF * (p.y - 0.514) * smoothstep(1300.0, 2200.0, q.z - AzrVolUp); return AzrVol_Env() * (g < 0.0 ? 0.45 * g : g);      // 往內縮只給 .45 倍：往外長雲頂會變圓，往內縮會變尖（竹筍，導演否決過），薄的地方也會一下子整片破掉【提案】
 }
 // 讀烤好的雲之前換座標：遊戲事件（AzrCloudDisturb.ush）和隨時間變形
 //   自己的雲繪製步驟把「移動多少、往外多少」先算成一張小的立體圖（AzrCloudPass.usf 的 FlowCS），這裡只讀一次；現場算要多讀兩次花樣、八個 sin，離線量到整張圖慢 2.7 倍
@@ -113,7 +119,7 @@ float3 AzrVol_Uvw(float3 m) { return AzrVol_Uvw0(AzrVol_Q(m)); }
 float AzrVol_Raw(float3 q, float l, AZRV_ARGS)
 {
 #if AZRV_BASE
-	if (AzrVolT <= 0.0) { const float s0 = AZRV_S(AzrVol_Uvw0(q), l) * 640.0 - AZRV_OUT; return s0 < -60.0 && q.z < 1240.0 ? -60.0 + (s0 + 60.0) * 0.7176 : s0; }      // 底下那截壓扁了，離雲面的距離也要跟著縮，跳步才不會跳進雲裡
+	if (AzrVolT <= 0.0) { const float s0 = AZRV_S(AzrVol_Uvw0(q), l) * 640.0 - AZRV_OUT; return s0 < -60.0 && q.z - AzrVolUp < 1240.0 ? -60.0 + (s0 + 60.0) * 0.7176 : s0; }      // 底下那截壓扁了，離雲面的距離也要跟著縮，跳步才不會跳進雲裡
 #endif
 	if (AzrVolT <= 0.0) return AZRV_S(AzrVol_Uvw0(q), l) * 640.0 - AZRV_OUT;
 #ifdef AZRW_FIELD
@@ -137,24 +143,33 @@ float AzrVol_Raw(float3 q, float l, AZRV_ARGS)
 float AzrVol_PileS(float3 m, AzrDisPt o, float two, float pix, AZRV_ARGS)
 {
 	const float s = two - AzrDis_PileCut(o, m.z); if (s < -170.0 || s > AZRD_LUMP + 60.0) return s;      // 小鼓包會往外長一百多公尺，那一段也要挖，不然外面留一圈薄殼
-	float3 q = AzrDis_Pile(m, o); q.z = m.z;      // 高度用現在的：照墊高以前的高度挖，團塊會跟著拉成一條條直的
+	float3 q = AzrDis_Pile(m, o); q.z = m.z - AzrVolUp;      // 高度用現在的：照墊高以前的高度挖，團塊會跟著拉成一條條直的
 	const float4 a = AZRV_N(F3(q.x + 0.35 * q.z, q.y - 0.2 * q.z, 1.2 * q.z) / 5200.0, 0.0);
 	// 深深淺淺地挖成一團一團。挖得比長胖的量少，越靠近雲頂越淺，不然雲薄的地方被挖穿，牆頂剩一條條飄著的碎片；只挖窄溝也試過，遠看像揉皺的紙（12-29 離線）
 	float c = smoothstep(0.32, 0.72, a.y);
 	if (pix < 24.0) { const float4 b = AZRV_N(F3(q.y, q.x + 0.3 * q.z, 1.1 * q.z) / 2100.0, 0.0); c += 0.3 * (1.0 - smoothstep(10.0, 24.0, pix)) * (smoothstep(0.32, 0.72, b.y) - 0.5); }
-	c = saturate(c) * (1.0 - 0.4 * smoothstep(3300.0, 4600.0, m.z));
+	c = saturate(c) * (1.0 - 0.4 * smoothstep(3300.0, 4600.0, m.z - AzrVolUp));
 	// 挖的深淺每走 1 m 最多差約 .7 m，所以挖掉的地方離雲多遠要打折，跨步才不會跨過旁邊的雲。直接卡在 −35 m 試過：糊邊會在外面留一圈薄殼
 	const float d = s - AZRD_LUMP * c * smoothstep(0.5, 0.95, o.pile.z); return d < 0.0 ? 0.6 * d : d;
 }
 #if AZRD_BEAM
 // 光束的切口：洞邊再挖成一團一團。不挖的話整圈是一片光滑的面，像擠出來的牙膏（12-30 晴天實拍）。只往外挖、不往洞裡長，所以洞中間離雲多遠照舊是低估；挖的地方斜，離雲多遠再打對折，跨步才不會跨過頭。只有洞邊那一圈多讀兩次
+static const float AZRB_CRISP = 0.9;      // 洞壁的小起伏加深幾成【提案】
+static const float AZRB_SHADE = 130.0;      // 洞壁大凹凸的明暗，換算成幾公尺深的溝【提案】
+static const float AZRB_AO = 0.8;      // 洞壁凹處照到的天空少幾成（凹到底約少四成五、凸到底約多三成）【提案】
+static const float AZRB_GNAW = 170.0;      // 洞外面這一圈的雲也啃掉幾公尺：貼著洞剩下的薄雲原本是一條平滑的弧，像布（12-31 查證退過）【提案】
+static const float AZRB_GNAWR = 620.0;      // 啃到洞外多遠
 static const float AZRB_BITE = 260.0;      // 最多挖進去幾公尺【提案】
-float AzrVol_BeamCut(float3 m, float hole, float pix, AZRV_ARGS)
+float AzrVol_BeamCut(float3 m, float hole, float amp, float pix, AZRV_ARGS)      // amp＝挖多深的倍率：洞慢慢補回來的時候挖得更深更碎，看起來是零零散散長回來，不是整圈縮小
 {
-	if (hole > 250.0 || hole < -AZRB_BITE) return -hole;
-	float c = 0.65 * smoothstep(0.32, 0.72, AZRV_N(F3(m.x + 0.35 * m.z, m.y - 0.2 * m.z, 1.2 * m.z) / 2300.0, 0.0).y);
+	const float bite = AZRB_BITE * amp; AzrBmGnaw = 0.0; if (hole > 250.0 || hole < -max(bite, AZRB_GNAWR) || amp <= 0.0) return -hole;
+	const float4 n = AZRV_N(F3(m.x + 0.35 * m.z, m.y - 0.2 * m.z, 1.2 * m.z) / 2300.0, 0.0); float c = 0.65 * smoothstep(0.32, 0.72, n.y);
 	if (pix < 24.0) c += 0.35 * (1.0 - smoothstep(10.0, 24.0, pix)) * smoothstep(0.32, 0.72, AZRV_N(F3(m.y, m.x + 0.3 * m.z, 1.1 * m.z) / 900.0, 0.0).y);
-	const float d = -hole - AZRB_BITE * c * AzrBm_Open() * smoothstep(-AZRB_BITE, 0.4 * -AZRB_BITE, hole) * (1.0 - smoothstep(100.0, 250.0, hole)); return d < 0.0 ? 0.5 * d : d;
+	AzrBmGnaw = AZRB_GNAW * c * smoothstep(-AZRB_GNAWR, -0.4 * AZRB_GNAWR, hole); if (hole < -bite) return -hole;
+	if (!AzrBmFine) AzrBmPit = c - 0.42;
+	// 補回來的時候多挖的那一份只用大塊、不成顆的花紋：小團塊的花紋跟著放大的話，挖剩的尖端會脫離雲身，變成一顆顆浮著的圓球（12-31 查證退過 240 秒那格）【提案】
+	if (amp > 1.0) c = (c + (amp - 1.0) * smoothstep(0.25, 0.75, n.x)) / amp;
+	const float d = -hole - bite * c * smoothstep(-bite, 0.4 * -bite, hole) * (1.0 - smoothstep(100.0, 250.0, hole)); return d < 0.0 ? 0.5 * d : d;
 }
 #endif
 // 離雲面多遠（m，正＝裡面）。pix＝一個像素在這裡多寬（m）
@@ -162,6 +177,9 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 {
 	float over = max(max(AZRV_Z0 - m.z, m.z - AZRV_Z0 - AZRV_H), 0.0);
 	if (AzrDisN > 0) { AzrDisV = 1.0; AzrDisV0 = 1.0; AzrDisFar = 0.0; AzrDisRaw = 0.0; }
+#if AZRD_BEAM
+	if (!AzrBmFine) { AzrBmRim = 1.0; AzrBmPit = 0.0; }
+#endif
 	if (over > 0.0) return -AZRV_OUT * 0.5 - over;
 	const float l = max(log2(max(pix, 1.0) / AZRV_VOX), 0.0);
 	if (AzrDisN > 0)      // 有遊戲事件時。洞的中間不用讀貼圖
@@ -170,14 +188,15 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 		AzrDisV0 = AzrDis_Speed(o); AzrDisV = AzrDisV0 + o.steep; AzrDisFar = o.far; if (o.cut >= AZRD_GONE && o.pile.z <= 0.0) return -300.0;
 		const float raw = AzrVol_Raw(AzrVol_Keep(m + o.d), l, AZRV_PASS); AzrDisRaw = raw + o.hump;
 #if AZRD_BEAM
-		if (o.pile.z <= 0.0) return min(raw - o.cut, AzrVol_BeamCut(m, o.hole, pix, AZRV_PASS));
+		const float torn = AzrVol_BeamCut(m, o.hole, o.hb, pix, AZRV_PASS); if (!AzrBmFine) { AzrBmRim = lerp(0.16, 1.0, smoothstep(0.0, 120.0, torn)); AzrBmPit *= 1.0 - smoothstep(60.0, 320.0, torn); }
+		if (o.pile.z <= 0.0) { const float left = raw - o.cut - AzrBmGnaw * saturate(o.cut < 0.0 ? 1.0 : 1.0 - o.cut / 60.0); return min(left < 0.0 && AzrBmGnaw > 0.0 ? 0.6 * left : left, torn); }
 #else
 		if (o.pile.z <= 0.0) return raw - o.cut;
 #endif
 		// 雲牆：從洞裡推出來的那批疊在上面，兩批取厚的（AZRD_PILE）
 		const float two = AzrVol_Raw(AzrVol_Keep(AzrDis_Pile(m, o)), l, AZRV_PASS); AzrDisRaw = max(AzrDisRaw, two + AZRD_FAT + AZRD_PEAK_FAT);
 #if AZRD_BEAM
-		return min(max(raw - o.cut, AzrVol_PileS(m, o, two, pix, AZRV_PASS)), AzrVol_BeamCut(m, o.hole, pix, AZRV_PASS));
+		return min(max(raw - o.cut, AzrVol_PileS(m, o, two, pix, AZRV_PASS)), torn);
 #else
 		return max(raw - o.cut, AzrVol_PileS(m, o, two, pix, AZRV_PASS));
 #endif
@@ -191,6 +210,7 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 float AzrVol_DenAt(float3 u, float pix, AZRV_ARGS)
 {
 	float l = max(log2(max(pix, 1.0) / (2.0 * AZRV_VOX)), 0.0);
+	const float asis = AzrVol_Asis(u.z * AZRV_H + AZRV_Z0); if (asis >= 1.0) return AZRV_D(u, l);
 
 #ifdef AZR_CPP
 	const float2 da = F2(AZRV_D(u, max(l, 1.0)), 1.0);
@@ -198,9 +218,9 @@ float AzrVol_DenAt(float3 u, float pix, AZRV_ARGS)
 	const float2 da = AZRV_DA(u, max(l, 1.0));
 #endif
 	// 最淡也有 .05 這個底，平飛從旁邊看一小朵要穿過 400～700 m，還是一塊實心白：第 1 份天空的孤立小朵把底也收掉（12-28 ROG，起點遠山前那朵）
-	float d0 = da.x; float dn = lerp(0.05 * (AzrVolRedoneOn > 0.0 ? 1.0 : da.y), 1.0, max(max(AZRV_D(u, l), 0.95 * smoothstep(0.18, 0.42, d0)), saturate(1.8 * AZRV_D(u, max(l, 2.0)))));
+	float d0 = da.x; float dn = lerp(0.05 * (AzrVolRedoneOn != 0.0 ? 1.0 : da.y), 1.0, max(max(AZRV_D(u, l), 0.95 * smoothstep(0.18, 0.42, d0)), saturate(1.8 * AZRV_D(u, max(l, 2.0)))));
 	// 雲塔最外面約 100 m 的濃度常落在 .2～.35：光散進去 50～100 m，等於一層霧，而且太淡就不刻溝和鼓包，貼近看整片糊（自由穿梭 30 秒實拍）。這一段拉回濃雲；真的薄層（.1 上下）不動【提案】
-	dn = max(dn, 0.95 * smoothstep(0.14, 0.34, dn)); return dn;
+	dn = max(dn, 0.95 * smoothstep(0.14, 0.34, dn)); if (asis > 0.0) dn = lerp(dn, AZRV_D(u, l), asis); return dn;
 }
 #ifndef AZRV_DEN0
 #define AZRV_DEN0(u, pix) AzrVol_DenAt(u, pix, AZRV_PASS)
@@ -241,7 +261,7 @@ float2 AzrVol_Redone(float3 m)
 #if !AZRV_REDONE
 	return F2(0.0, 0.0);
 #endif
-	if (AzrVolRedoneOn <= 0.0) return F2(0.0, 0.0);
+	if (AzrVolRedoneOn == 0.0) return F2(0.0, 0.0);
 	float3 u = AzrVol_Uvw(m); float ax = u.x - 0.9680, ay = u.y - 0.4975, bx = u.x - 0.7836, by = u.y - 0.4785;
 	ax = (ax - floor(ax + 0.5)) / 0.0155; ay = (ay - floor(ay + 0.5)) / 0.0145; bx = (bx - floor(bx + 0.5)) / 0.0300; by = (by - floor(by + 0.5)) / 0.0300;
 	return F2((1.0 - smoothstep(0.86, 1.0, sqrt(ax * ax + ay * ay))) * smoothstep(-0.95, -0.25, ax), AZRV_SMALL * (1.0 - smoothstep(0.86, 1.0, sqrt(bx * bx + by * by))));      // 下方大雲左邊緊靠沒重做的平滑舊雲，細紋往左慢慢變淡，不停在一條線
@@ -249,18 +269,29 @@ float2 AzrVol_Redone(float3 m)
 static const float AZRV_BALLFIX = 0.0;      // 日落成群小雲的圓球：1＝溝有深有淺（雲形組 280333a7）、0＝現在版。ROG 量過、導演點頭才改 1
 float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 {
-	float w = 1.0 - smoothstep(12.0, 45.0, pix); if (w <= 0.0 || s < -55.0 || s > 170.0) return F2(s, 0.0);
+	float w = (1.0 - smoothstep(12.0, 45.0, pix)) * (1.0 - AzrVol_Asis(m.z)); if (w <= 0.0 || s < -55.0 || s > 170.0) return F2(s, 0.0);
+#if AZRD_BEAM
+	AzrBmFine = true;
+#endif
 	float2 red = AzrVol_Redone(m); float pf = pix * (1.0 - 0.64 * max(red.x, red.y));      // 重做的地方是一整個雲身，圓球感不在了，小捲邊可以留到 2.8 倍遠；溝在重做的地方淺三成（雲身已經有大中起伏，挖滿又會切成一顆顆圓球）
-	float3 c = AzrVol_Q(m);      // 小鼓包跟著雲走：遊戲事件推開雲時，不會在雲面上滑
+	float3 c = AzrVol_Q(m); c.z -= AzrVolUp;      // 小鼓包跟著雲走：遊戲事件推開雲時，不會在雲面上滑
 	if (AzrVolT > 0.0) c = c - F3(1.3, 0.5, 1.0) * AzrVolT;      // 隨時間變形時，小紋理慢慢往旁邊流、往上翻（影片 10；影片 11 約 3 分鐘換形）
 	float3 q = F3(c.x * 0.8 + c.y * 0.6, c.y * 0.8 - c.x * 0.6, c.z * 1.1); float4 a = AZRV_N(q / 710.0, 0.0);
 	// 雲底＝往上走越來越深入雲裡的那一面。真的雲底有公里級的起伏，有的地方平、有的地方鼓，不是一格格同樣大的魚鱗
 	float up = AZRV_UP(m, pix);
 	float4 g = AZRV_N(q / 3700.0, 0.0); float rough = lerp(1.0, lerp(0.15, 1.15, smoothstep(0.40, 0.62, g.x)), up);
+	// 雷雨的雲海（導演 12-31 18:09「還是有明顯的重複綿球狀」）：平緩的雲面上，三百公尺一顆的小鼓包和一樣深的溝把它切成滿地同大小的圓球。照雲面是鼓的還是平的分（跟同高度、390 m 外三點的平均比；跟糊過的雲形比會判反，這層低雲 1,150 m 以下不連續，平的地方全被當成鼓的）：平緩處換成順著風拉長、兩倍多大的寬起伏，溝淺，而且一兩公里一區深淺不同；鼓起的邊緣和輪廓照舊【提案】
+	float2 calm = F2(1.0, 1.0); float swell = 0.0, low = 0.0;
+	if (AzrVolRedoneOn < 0.0)
+	{
+		const float3 cu = AzrVol_Uvw(m); const float eg = smoothstep(5.0, 45.0, s - ((AZRV_S(cu + F3(0.0045, 0.0, 0.0), 1.0) + AZRV_S(cu + F3(-0.00225, 0.0039, 0.0), 1.0) + AZRV_S(cu + F3(-0.00225, -0.0039, 0.0), 1.0)) * (640.0 / 3.0) - AZRV_OUT)), zn = smoothstep(0.42, 0.62, 0.5 * g.z + 0.5 * g.w), nk = (1.0 - up) * (1.0 - smoothstep(2.5, 5.0, pf)), kp = max(eg, (0.3 + 0.35 * nk) * zn + 0.15 * nk);      // nk：近處（一個像素 2.5～5 m 漸出）寬起伏上面還要有中、小的鼓包，不然像一條條光滑的麵團（12-31 查證 17 秒）
+		if (kp < 1.0) { const float4 lg = AZRV_N(F3(q.x / 3300.0 + 0.25 * g.y, q.y / 1350.0 + 0.35 * g.z, q.z / 1350.0 + 0.4), 0.0); a = F4(lerp(lg.x, a.x, kp), lerp(lg.y, a.y, kp), lerp(lg.z, a.z, kp), lerp(lg.w, a.w, kp)); swell = (1.0 - eg) * (1.0 - up) * (190.0 * (lg.y - 0.514) + 110.0 * (lg.z - 0.523)); }      // swell：遠處小鼓包收掉以後，寬起伏還在，中段才不會像蓋一層霧
+		calm = F2(lerp(0.4 + 0.4 * zn, 0.85, eg), lerp(lerp(0.35 + 0.45 * zn, 0.75 + 0.25 * zn, nk), 1.0, eg)); low = nk * (0.35 + 0.35 * zn);
+	}
 	// 遠看（一個像素大於約 1 m）時小鼓包只留在部分雲面，其餘放平滑：整面一樣粗會像保麗龍；近看全開。哪裡碎、哪裡平滑固定在世界座標【提案】
-	rough *= lerp(1.0, lerp(0.05, 0.60, smoothstep(0.52, 0.62, 0.5 * g.y + 0.5 * g.w)), (1.0 - up) * smoothstep(0.5, 1.6, pf));
-	float fr = 1.0 + (rough - 1.0) * smoothstep(0.5, 1.6, pf);
-	float d = rough * (95.0 * (a.y - 0.514) + 75.0 * (a.z - 0.523) + 44.0 * (a.w - 0.520)) + up * (120.0 * (g.y - 0.514) + 70.0 * (g.z - 0.523)), w2 = 1.0 - smoothstep(4.0, 16.0, pf);
+	rough *= lerp(1.0, max(low, lerp(0.05, 0.60, smoothstep(0.52, 0.62, 0.5 * g.y + 0.5 * g.w))), (1.0 - up) * smoothstep(0.5, 1.6, pf));
+	float fr = (1.0 + (rough - 1.0) * smoothstep(0.5, 1.6, pf)) * calm.y;
+	float d = rough * (95.0 * (a.y - 0.514) + 75.0 * (a.z - 0.523) * calm.y + 44.0 * (a.w - 0.520) * calm.y) + up * (120.0 * (g.y - 0.514) + 70.0 * (g.z - 0.523)) + swell, w2 = 1.0 - smoothstep(4.0, 16.0, pf);
 	// 一個像素小於約 2 m 時，30～100 m 的鼓包和小捲邊再加深（下面的 2.6、1.6）；只加在雲面以內，外側不加，才不會冒出脫離的小圓球【提案】
 	// 雲塔的頂和側面：小鼓包加深才看得到捲邊，但有的地方碎、有的地方圓整，不然像一樣大的爆米花；雲底和薄層照舊【提案】
 	float deep = (1.0 - up) * smoothstep(0.3, 0.75, AZRV_DEN(m, pix)) * smoothstep(0.25, 0.60, a.x) * (1.0 - smoothstep(1.0, 2.0, pf)), d0 = d;      // 只在近處加深（一個像素 1～2 m 之間淡掉），遠一點就會變成碎石
@@ -278,12 +309,19 @@ float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 	// 濃雲的頂和側面：大鼓包之間挖出真的溝（只往內、最深約 100 m），暗縫由太陽自己照出來。一個像素 1.5～6 m 之間平滑淡掉；糊掉後的雲面外側（薄邊、小雲）少挖，才不會挖穿【提案】
 	// 30～100 m 的小溝不要再放寬加深（abb0c12 試過）：平的雲面會變成一塊塊平板中間夾細線，像大理石紋；薄的地方會挖穿，露出後面的深色海，像黑刻痕（爬升 18.4、25.9 秒）
 	float dig = (1.0 - up) * smoothstep(0.3, 0.75, AZRV_DEN(m, pix)) * (1.0 - smoothstep(1.5, 6.0, pf));
+	dig *= calm.x;
 	// 成群小雲的溝有深有淺（少挖 42%～82%），不然低太陽下每個鼓包都被圈成一顆圓球。厚薄看粗一級（約 340 m 平均）的雲形比這裡低多少：低很多＝薄處或洞邊，照舊深度，雲間的小洞才不會被補成一條縫。改淺的地方小細溝一起收掉，才不會剩細黑裂紋【提案】
 	float cut = 0.35;
 	if (AZRV_BALLFIX > 0.5 && dig > 0.0 && red.y > 0.0 && s > -45.0 && s < 110.0) cut = lerp(0.35, lerp(0.82, 0.42, smoothstep(0.42, 0.62, 0.5 * g.z + 0.5 * g.w)), smoothstep(-100.0, -50.0, AZRV_S(AzrVol_Uvw(m), 3.0) * 640.0 - AZRV_OUT - s));
 	const float fine = 1.0 - AZRV_BALLFIX * red.y * smoothstep(0.35, 0.65, cut);
 	if (dig > 0.0) d += dig * (1.0 - 0.3 * red.x - cut * red.y) * AZRV_BODY(m) * (90.0 * smoothstep(0.42, 0.74, a.y) + 30.0 * w2 * fine * smoothstep(0.52, 0.80, b.y));
+#if AZRD_BEAM
+	const float wall = saturate(abs(AzrBmPit) * 6.0); d *= 1.0 + AZRB_CRISP * wall;      // 洞壁：小起伏加深
+#endif
 	float pit = w * (d + 1.2 * deep * (d - d0)); if (d < 0.0) d *= lerp(0.25, 0.45, smoothstep(-45.0, -15.0, s));      // 往外鼓的少一點，雲邊外面才不會冒出脫離的小碎粒【提案】
+#if AZRD_BEAM
+	AzrBmFine = false; pit += w * AZRB_SHADE * AzrBmPit;      // 凹的暗、凸的亮
+#endif
 	float o = s - w * d * (1.0 - smoothstep(60.0, 170.0, s)); return F2(o > 0.0 ? o * lerp(1.0, 0.45, up) : o, pit);
 }
 float AzrVol_Fine(float3 m, float s, float pix, AZRV_ARGS) { return AzrVol_FineP(m, s, pix, AZRV_PASS).x; }
@@ -298,11 +336,12 @@ float AzrVol_Soft(float pix) { return pix + min(6.0 * max(pix - 1.5, 0.0), 110.0
 // soft：1＝照舊（遠處、薄層），0＝變實。鏡頭前約 50 m 內全部放軟、到 130 m 才全實（1080p），進出雲時才不會一格就換掉（只放軟一半時，爬升 16.7 秒實拍有一格跳動）【提案】
 float AzrVol_Ext(float s, float pix, float z, float den, float pit)
 {
+	const float asis = AzrVol_Asis(z), old = asis > 0.0 ? AZRV_EXT * den * smoothstep(-12.0 - 0.35 * pix, 45.0 + pix, s) : 0.0; if (asis >= 1.0) return old;      // 雲底照原樣：存的就是當時的消光，邊的寬度照當時的濃度量的（抽 300 萬點）
 	float soft = max(smoothstep(0.6, 2.0, pix), 1.0 - smoothstep(0.3, 0.75, den)); soft = max(soft, 1.0 - smoothstep(47.0, 131.0, AzrVol_NearM(pix))); float w = 5.0 + pix, hard = smoothstep(0.3, 0.75, den) * (1.0 - smoothstep(-4.0, 22.0, pit)) * (1.0 - smoothstep(1.0, 2.5, pix));
 	float body = smoothstep(-0.35 * w, w, s) * lerp(lerp(0.5, 0.35, soft), 0.985, smoothstep(0.0, lerp(18.0, 50.0, soft), s)) + 0.015 * smoothstep(-40.0, 0.0, s) * (1.0 - smoothstep(0.8, 1.6, pix));
 	// 有飛機時：飛機一格飛 7～8 m，雲邊幾公尺就變濃，飛機兩格就從全白變全清楚（第二十份、27.9 秒連續拍）。鏡頭前的雲邊改成從外 70 m 到內 60 m 慢慢變濃，進出雲約八格。47～131 m 之間慢慢換回原來的雲邊，沒有飛機的錄影完全不變【提案】
 	if (AzrVolPlane > 0.0) body = lerp(body, AzrVolHaze, 1.0 - smoothstep(47.0, 131.0, AzrVol_NearM(pix)));
-	return AZRV_EXT * lerp(1.4, 1.0, soft) * lerp(1.0, 1.35, hard * smoothstep(20.0, 60.0, s)) * den * lerp(lerp(0.8, 0.45, soft), 1.0, smoothstep(900.0, 1700.0, z)) * body;
+	const float e = AZRV_EXT * lerp(1.4, 1.0, soft) * lerp(1.0, 1.35, hard * smoothstep(20.0, 60.0, s)) * den * lerp(lerp(0.8, 0.45, soft), 1.0, smoothstep(900.0, 1700.0, z - AzrVolUp)) * body; return asis > 0.0 ? lerp(e, old, asis) : e;
 }
 // 比貼圖細的凹縫收得到幾成光。幅度照光子追蹤的答案（正午最鼓比最凹：陽光約 1.06～1.08、天光約 1.00），陽光和天光一起乘；不要再加深，深的暗縫要靠雲形有真的溝
 float AzrVol_Crease(float pit) { return lerp(1.04, 0.96, smoothstep(-66.0, 66.0, pit)); }

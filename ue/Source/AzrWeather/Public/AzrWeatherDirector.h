@@ -37,6 +37,7 @@ class AZRWEATHER_API AAzrWeatherDirector : public AActor
 	GENERATED_BODY()
 
 public:
+	float VolShadowUp() const { return float(LowCloudUpM * 1e-5); }      // 加到雲影材質的 VolOn 上（AzrSeaShadow.ush 的 AzrSea_Up）
 	/** 畫面裡有飛機：鏡頭附近的雲邊改看大塊雲形（AzrVol_Haze）。鏡頭附近的雲不變淡（導演 12-27） */
 	bool bVolJet = false;
 	/** 飛機投在雲面上的影子（AzrPlaneShade.ush）：位置（cm）、機鼻、機背、翼尖離中線多遠（m）。AAzrF14 每格擺好就寫，不等下一格 */
@@ -50,13 +51,15 @@ public:
 	/** 爆炸、飛彈尾焰照亮附近的雲。亮著的每一格都要呼叫一次（不呼叫＝熄了）；同時很多盞時取離鏡頭最顯眼的 4 盞（同網頁版 SeaLights.ts）
 	 *  Rgb＝網頁版的顏色直接除 255（網頁版沒有轉線性）× PointLight 的 intensity（一般爆炸：0xffb060、最亮 2.5e6×大小、.35 秒內照 (1−t)² 熄掉）；RangeM＝網頁版的 distance（0＝沒有上限） */
 	void AddCloudLamp(const FVector& PosCm, const FLinearColor& Rgb, double RangeM = 0.0);
+	/** 只照海的那一盞：火球還亮著時的光（azr.FireSea，預設開）。亮著的每一格都要呼叫；同一個地方的爆炸閃光比它亮時不換，雲不受影響 */
+	void SetSeaFire(const FVector& PosCm, const FLinearColor& Rgb) { SeaFireAt = PosCm; SeaFireRgb = Rgb; }
 	/** 上一格最亮的第 I 盞，給海面用：At＝世界座標（公尺）＋照多遠（0＝不限），Rgb＝強度（nits × m²，已乘 uSeaPLGain）。沒有就全 0 */
 	void SeaLamp(int32 I, FLinearColor& At, FLinearColor& Rgb) const
 	{
 		At = Rgb = FLinearColor(0, 0, 0, 0);
 		if (BlastRgb.R > 0.f && I == 0) { At = BlastAt; Rgb = BlastRgb; return; }      // 核爆排第一盞：At.A＝-1 叫海用核爆那條式子
 		if (BlastRgb.R > 0.f) I--;
-		if (I >= 0 && I < LampN) { At = SeaAt[I]; Rgb = SeaRgb[I]; }
+		if (I >= 0 && I < SeaN) { At = SeaAt[I]; Rgb = SeaRgb[I]; }
 	}
 	/** 從鏡頭（m）看過去，後面那一點被蕈狀雲擋住幾成：爆炸、煙是最後才畫的半透明，不問這個就會畫在蕈狀雲前面 */
 	double NukeCover(const FVector& CamM, const FVector& AtM) const;
@@ -327,6 +330,8 @@ private:
 	FLinearColor SunRingHeld = FLinearColor::Black;      // 環裡要的兩份還沒進來時照用的上一格 SunVol
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> CloudPassTex;      // 自己的雲繪製步驟（azr.CloudPass）要讀的六張貼圖：S、V、G0、G1、雜訊、上層雲
 	UPROPERTY(Transient) TObjectPtr<UTexture> CloudPassSun;
+	UPROPERTY(Transient) TObjectPtr<UTexture> GreyLidTex;      // 雷雨那份天空頭上的灰雲：厚薄圖，換進那份天空才載，離開就放掉
+	FVector4f GreyLid = FVector4f(0.f, 0.f, 0.f, 0.f); float GreyPassed = 1.f; bool bGreyLidTried = false;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> CloudFxRT;      // 半透明特效讀的雲（AzrCloudFx.ush）：顏色和透過率、距離
 	UPROPERTY(Transient) TObjectPtr<UTextureRenderTarget2D> CloudHideRT;      // 雲完全擋住海的地方（海的材質讀，AzrCloudPass.cpp 填）
 	bool bCloudFxTried = false, bCloudFxOn = false;
@@ -341,6 +346,7 @@ private:
 	float BlastDust = 0.f;      // 核爆時空氣裡的塵土把火光散到整片天空多少
 	FVector2f BlastEn = FVector2f(0.f, 0.f);      // 火光裡閃光、火球各多少（引擎那盞燈用）
 	float DisturbSec = 2.f;      // 有核彈時：雲影、立體陽光、天空拍攝幾秒更新完一輪（洞擴大得快時短一點）
+	float SkyFastSec = 0.f;      // 引爆後頭 4 秒：海的倒影裡的雲幾秒更新完一輪（azr.Nuke.SkySec），其他時候 0
 	bool bDisturb = false, bDisturbFast = false, bDisturbSent = true, bWarmDisturb = false, bWarmNuke = false;
 	/** 讀取時每 8 格輪流：這 8 格把傍晚的調色和夜裡的兩盞月光也用上（月光暗到看不出來）。白天起飛飛到入夜才第一次用到，不先畫就會臨時編 */
 	bool WarmNight() const { return bWarmNuke && GFrameCounter / 8 % 2; }
@@ -352,12 +358,14 @@ private:
 	FLinearColor BlastAt = FLinearColor(0, 0, 0, -1), BlastRgb = FLinearColor(0, 0, 0, 0);      // 核爆的火光（引擎座標 m、nits），照海和天空
 	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> BlastPoint;      // 照飛機、島、船（網頁版 WorldView.ts 的 blastPoint）
 	void UpdateBlastLight(double Lit);
-	int32 LampN = 0;
+	int32 LampN = 0, SeaN = 0;
+	FVector SeaFireAt = FVector::ZeroVector; FLinearColor SeaFireRgb = FLinearColor(0, 0, 0, 0);
 	void UpdateCloudLamps();
 	void UpdateCloudDisturb(double Dt);
 	struct FCloudBeam { FVector P0, P1, Dir; double Len = 0, Age = 0, Held = 0, K = 0; int32 Miss = 0; bool bLive = true; };      // 雲的座標（東、北、高，m）
 	TArray<FCloudBeam, TInlineAllocator<2>> CloudBeams;      // [0]＝最新的
-	int32 BeamN = 0; bool bBeamFast = false; FVector4f BeamA[2], BeamB[2], BeamC[2], BeamD[2];
+	int32 BeamN = 0; bool bBeamFast = false; static constexpr int32 kBeams = 12;      // 同 AZRB_MAX
+	FVector4f BeamA[kBeams], BeamB[kBeams], BeamC[kBeams], BeamD[kBeams], BeamE[kBeams];
 	void UpdateCloudBeams(double Dt);
 	void PushNukeShow();
 	void UpdateCloudFlow(double Dt);
@@ -375,7 +383,8 @@ private:
 	FLinearColor NukeDimNow() const;      // 核爆時太陽、天空光每個顏色剩幾成；A＝還剩幾成是原本的時刻
 	FLinearColor NukeDimWas = FLinearColor::White;
 	void EndTrueSun();
-	bool bTrueSunWas = false;
+	bool bTrueSunWas = false, bOldGrey = false;      // bOldGrey＝這一格用的是照原樣搬回來的舊陰雨天（第 3 份起）
+	double OldSunLux() const;
 	float LastSunSurf = -1.f, LastMoonSurf = -1.f, TrueSunOnSea = 1.f;
 	int32 LastSunByHeight = -1;
 	float LastMoonSpec = -1.f;
@@ -403,7 +412,7 @@ private:
 	int32 LastLightRate = 0;      // azr.LightRate 上次套用的值
 	float LastDusk = 0.f, LastDuskGrow = -1.f;
 
-	azrw::Params Slots[2];
+	azrw::Params Slots[2], GreySaved; int32 GreyLook = 0, GreyWeather = 0, OrigCloudHigh = -1;      // 以前的陰雨天：現在套的是第幾份的參數（0＝沒有）、換進來以前的參數
 	int32 ActiveSlot = 0;
 	azrw::Params AppliedParams;
 	azrw::Params BaseApplied;          // 還沒蓋上會變的天空的值（換天氣從這裡開始內插，不從天空表的走向開始轉）

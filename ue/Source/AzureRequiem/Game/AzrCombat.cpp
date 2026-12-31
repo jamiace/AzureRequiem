@@ -3,6 +3,7 @@
 #include "AzrBoom.h"
 #include "AzrF14.h"
 #include "AzrPlanes.h"
+#include "AzrPlasmaFx.h"
 #include "AzrPrewarm.h"
 #include "Ui/SAzrMenu.h"
 #include "AzrWeatherDirector.h"
@@ -37,7 +38,7 @@ FQuat Facing(const azrw::plane::PlaneState& S) { return FRotationMatrix::MakeFro
 /** 打在建築上（bldSmoke.ts bldAt）：12 m 內有比地面高 4 m 以上的屋頂，而且不高於屋頂 15 m。這種爆炸的煙是灰的 */
 bool OnBuilding(const Vector3& At)
 {
-	for (const auto& [X, Z] : {std::pair{0., 0.}, {12., 0.}, {-12., 0.}, {0., 12.}, {0., -12.}}) { const double Top = terrainHeight(At.x + X, At.z + Z), G = groundHeight(At.x + X, At.z + Z); if (Top > G + 4 && At.y <= Top + 15 && At.y >= G - 5) return true; } return false;
+	for (const auto& [X, Z] : {std::pair{0., 0.}, {12., 0.}, {-12., 0.}, {0., 12.}, {0., -12.}}) { const double Top = terrainHeight(At.x + X, At.z + Z), Gnd = groundHeight(At.x + X, At.z + Z); if (Top > Gnd + 4 && At.y <= Top + 15 && At.y >= Gnd - 5) return true; } return false;
 }
 FString Kind(const Aircraft& A) { return FString(UTF8_TO_TCHAR(A.def->id.c_str())); }
 }
@@ -53,6 +54,7 @@ void FAzrCombat::Init(UWorld* InWorld, AAzrBoom* InBoom, std::function<double(do
 	TERRAIN().height = [Land = MoveTemp(GroundNE)](double X, double Z) { return Land(-Z, X); };      // 飛彈、標靶、鎖定被山擋住，都看畫出來的這座山
 	AAzrArms* A = World->SpawnActor<AAzrArms>(); if (A && !A->Build()) { UE_LOG(LogTemp, Warning, TEXT("找不到飛彈、標靶的模型（要先跑 build_arms.py），看不到彈體和靶，其他照常")); A->Destroy(); A = nullptr; } Arms = A;
 	AAzrPlanes* Q = World->SpawnActor<AAzrPlanes>(); if (Q && !Q->Build(Jet)) { UE_LOG(LogTemp, Warning, TEXT("找不到敵機的模型（要先跑 build_planes.py），空戰看不到飛機，其他照常")); Q->Destroy(); Q = nullptr; } Sky = Q;
+	AAzrPlasmaFx* Pl = Q ? World->SpawnActor<AAzrPlasmaFx>() : nullptr; if (Pl && !Pl->Build()) { UE_LOG(LogTemp, Warning, TEXT("找不到暴君電漿匿蹤的材質（要先跑 build_plasma.py），看不到那層光，規則照常")); Pl->Destroy(); Pl = nullptr; } Plasma = Pl;
 	Anzu.Init(World, InBoom, Jet ? Jet->Env() : nullptr); Hastur.Init(World, InBoom, Q);
 	AAzrGroundUnits* Forts = World->SpawnActor<AAzrGroundUnits>(); if (Forts && !Forts->Build(Jet ? Jet->Env() : nullptr)) { UE_LOG(LogTemp, Warning, TEXT("找不到防空砲、飛彈車、艦艇的模型（要先跑 build_ground_units.py），島上防空先不放")); Forts->Destroy(); Forts = nullptr; } Units = Forts;
 	if (Q)      // 每一波要幾架先做好，進場那一下才不會卡；多兩架給還在往下掉的
@@ -71,6 +73,7 @@ void FAzrCombat::LoadStory()
 	try { MissionStore::loadFrom(azr::json::parse(TCHAR_TO_UTF8(*Script)), azr::json::parse(TCHAR_TO_UTF8(*Lines))); } catch (const std::exception& E) { UE_LOG(LogTemp, Error, TEXT("任務腳本讀不懂：%s"), UTF8_TO_TCHAR(E.what())); }
 }
 
+static TAutoConsoleVariable<float> CVarTestAlt(TEXT("azr.TestTyrantAlt"), 0.f, TEXT("測試用，配 -AzrTestTyrant：暴君從多高（公尺）進場；0＝照任務"));
 void FAzrCombat::Reset(EAzrFight InMode)
 {
 	const bool bRange = InMode == EAzrFight::Range, bBattle = InMode == EAzrFight::Battle; Range.Reset(); if (Radio && !(bRange && Sim && Mode != InMode)) Radio->reset(); if (bRange && Sim && Mode != InMode) { if (Radio) Radio->setPaused(true); Saved = MoveTemp(Sim); SavedRadio = MoveTemp(Radio); SavedEnd = EndSeq; SavedTune = Tune; SavedMode = Mode; } else if (!bRange) { SavedRadio.Reset(); Saved.Reset(); } Radio.Reset(); Mode = InMode;
@@ -80,6 +83,8 @@ void FAzrCombat::Reset(EAzrFight InMode)
 	 static const bool bNoStory = FParse::Param(FCommandLine::Get(), TEXT("AzrNoStory")); R.settings.story = bBattle && MissionStore::loaded() && !bNoStory && Plan.bStory; R.settings.groundDefenses = bBattle && Units.IsValid();      // -AzrNoStory：測試用。島上防空照網頁版空戰才有；缺模型就不放，不然會被看不見的東西打
 	 Plan.Into(R.settings); R.settings.freeFlight = !bBattle;
 	 if (bBattle && R.settings.mission == "D02") { const size_t Few = R.waves.size(); R.waves = mission2Waves(); if (Few < R.waves.size()) R.waves.resize(Few); R.settings.altitude = jsRound(20000 * .3048); }      // 第二關自己的兩波護航機和高度（網頁版 Screens.ts fixMission）
+	 if (static const bool bTy = FParse::Param(FCommandLine::Get(), TEXT("AzrTestTyrant")); bTy && bBattle && R.settings.mission != "D02" && R.settings.mission != "D03")      // 測試用：第一關只打暴君一架，他一進場就是解放狀態
+	 { std::vector<WaveDef> W; for (WaveDef Q : R.waves) { std::vector<UnitLoadout> U; for (const UnitLoadout& X : Q.units) if (X.pilot == "TYRANT") U.push_back(X); if (!U.empty()) { Q.units = U; W.push_back(Q); } } R.waves = W; if (const float Alt = CVarTestAlt.GetValueOnGameThread(); Alt > 0) R.settings.altitude = Alt; }
 	 Wrecks.Reset(); Paths.Reset(); Passed.Reset(); HitStop = 0; Anzu.Reset();
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World)) Dir->ClearCloudNukes();
 	if (R.settings.mission == "D03") Stage3.Open(World); else Stage3.Close();      // 要在建 Sim 之前：艦艇、防空的高度當場就讀
@@ -130,7 +135,8 @@ bool FAzrCombat::Locked() const { return Sim && !Sim->player->weapons->locks.emp
 bool FAzrCombat::OnBigTarget() const { return Sim && Range && Range->targets.size() > 3 && Sim->player->target == Range->targets[3]; }
 bool FAzrCombat::TestLook(FVector& EyeM, FRotator& Rot) const { return Sim && Units.IsValid() && Units->TestLook(EyeM, Rot); }
 FString FAzrCombat::Forts() const { return Units.IsValid() ? Units->Report() : TEXT("沒有地面單位的模型"); }
-void FAzrCombat::Warm(const FVector& EyeCm, const FVector& Ahead) { Hud.BuildMap(); if (Arms.IsValid()) Arms->Warm(EyeCm, Ahead); if (Sky.IsValid()) Sky->Warm(EyeCm, Ahead); if (Units.IsValid()) Units->Warm(EyeCm, Ahead); Anzu.Warm(EyeCm, Ahead, White()); Hastur.Warm(EyeCm, Ahead); }
+bool FAzrCombat::StockPlasma(bool bWant) { return Plasma.IsValid() && Plasma->Stock(bWant); }
+void FAzrCombat::Warm(const FVector& EyeCm, const FVector& Ahead) { Hud.BuildMap(); if (Arms.IsValid()) Arms->Warm(EyeCm, Ahead); if (Sky.IsValid()) Sky->Warm(EyeCm, Ahead); if (Plasma.IsValid()) Plasma->Warm(EyeCm, Ahead); if (Units.IsValid()) Units->Warm(EyeCm, Ahead); Anzu.Warm(EyeCm, Ahead, White()); Hastur.Warm(EyeCm, Ahead); }
 
 void FAzrCombat::Press(const FKeys& K)
 {
@@ -190,7 +196,7 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 	if (Radio && !bDead && Me.pos().distanceToSquared(Vector3(Air.pos.x, Air.pos.y, Air.pos.z)) > 1e-9) Me.state.toCore(Air);      // 劇情帶著飛：外面那架跟著
 	if (Me.frozenVel && Sim->frozen(Me)) { Me.state.toCore(Air); const Vector3& V = *Me.frozenVel; Air.vel = azr::V3(V.x, V.y, V.z); }      // 演出中自機停在空中：Sim 把速度當 0（給前置量用），外面那架要留著原本的速度，不然演出一結束就失速（Sim.ts 981 存起來、解凍還原）
 	if (Sim->playerMoved) { Sim->playerMoved = false; bTook = true; Paths.Reset(); }
-	AnzuTest(); HasturTest(); if (Stage3.IsOpen()) { static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("AzrStage3Test")); if (bTest) Stage3.Test(*Sim, Dt); Stage3.Sync(*Sim); }
+	AnzuTest(); HasturTest(); TyrantTest(); if (Stage3.IsOpen()) { static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("AzrStage3Test")); if (bTest) Stage3.Test(*Sim, Dt); Stage3.Sync(*Sim); }
 	Events(); if (Units.IsValid()) Units->Step(*Sim, Dt, Boom.Get()); if (InBattle()) { StepEnd(); if (!bNoPlanes) Planes(Dt); }
 }
 
@@ -199,21 +205,31 @@ static TAutoConsoleVariable<FString> CVarHasturFx(TEXT("azr.HasturFx"), TEXT("")
 static TAutoConsoleVariable<FString> CVarAnzuStage(TEXT("azr.AnzuStage"), TEXT(""), TEXT("測試用：第二關開始 6 秒後跳到哪一段：search、reveal、1～4、end；nocine+3＝不看現身演出，nocine+4+end＝第四階段打下來"));
 static TAutoConsoleVariable<FString> CVarAnzuKill(TEXT("azr.AnzuKill"), TEXT(""), TEXT("測試用：這幾個部件當作已經打掉，例：3+7"));
 static TAutoConsoleVariable<int32> CVarAnzuSeed(TEXT("azr.AnzuSeed"), 0, TEXT("測試拍攝用：大於 0＝azr.AnzuStage 跳段那一刻把戰況的亂數固定成這個，ANZU 每次都在同一個地方；前後對照才會是同一個畫面"));
+static TAutoConsoleVariable<FString> CVarAnzuShot(TEXT("azr.AnzuShot"), TEXT(""), TEXT("測試拍攝用，配 azr.AnzuPut：打哪裡的北,東,高, ANZU 搬到北,東（azr.AnzuPut 那一刻）, 玩家在出口往前,往左幾公尺,離海面多高, 看哪裡：出口往前幾公尺,離海面多高。ANZU、震波圈、雲被打穿都在同一個畫面"));
 static TAutoConsoleVariable<FString> CVarAnzuPut(TEXT("azr.AnzuPut"), TEXT(""), TEXT("測試拍攝用：第幾秒,往北,往東,往上（離 ANZU 幾公尺）,機頭方位幾度[,鎖定後往左挪幾公尺]：那一刻把玩家搬過去，ANZU 馬上開始充能（要先跳到第三階段）。寫在 -ExecCmds 時逗號改用冒號。不用等戰況走到"));
 void FAzrCombat::AnzuTest()
 {
 	if (!Sim->s2) return; StingrayDirector& S = *Sim->s2; const FString Go = CVarAnzuStage.GetValueOnGameThread(), Kill = CVarAnzuKill.GetValueOnGameThread();
 	if (!bAnzuJump && Sim->time > 6) { bAnzuJump = true; if (const int32 Seed = CVarAnzuSeed.GetValueOnGameThread(); Seed > 0) azr3::Random::seed(uint32(Seed)); TArray<FString> To; Go.ParseIntoArray(To, TEXT("+")); if (To.Num() && To[0] == TEXT("nocine")) { S.decloaks = 1; To.RemoveAt(0); } for (const FString& Q : To) S.debugStage(TCHAR_TO_UTF8(*Q)); TArray<FString> K; Kill.ParseIntoArray(K, TEXT("+")); for (const FString& Q : K) { const int32 N = FCString::Atoi(*Q); if (N > 0 && N < int32(S.parts.size())) { S.parts[N]->alive = false; S.parts[N]->hp = 0; } } }
 	TArray<FString> Put; CVarAnzuPut.GetValueOnGameThread().Replace(TEXT(":"), TEXT(",")).ParseIntoArray(Put, TEXT(","));
+	const TArray<double> Spot = [] { TArray<FString> W; CVarAnzuShot.GetValueOnGameThread().ParseIntoArray(W, TEXT(",")); TArray<double> V; for (const FString& Q : W) V.Add(FCString::Atod(*Q)); return V; }();
 	if (Put.Num() >= 5 && bAnzuJump && AnzuPut < 2 && Sim->time > FCString::Atod(*Put[0]))
 	{
-		if (AnzuPut == 0) { AnzuPut = 1; auto& P = Sim->player->state; P.pos.copy(S.pos); P.pos.x += FCString::Atod(*Put[2]); P.pos.y += FCString::Atod(*Put[3]); P.pos.z -= FCString::Atod(*Put[1]); P.setHeading(FCString::Atod(*Put[4])); P.speed = 270; P.vel.copy(P.fwd).multiplyScalar(270); P.pitchRate = P.rollRate = P.yawRate = 0; Sim->player->prevVel.copy(P.vel); Paths.Reset(); bMoved = true; }
+		if (AnzuPut == 0) { AnzuPut = 1; if (Spot.Num() > 9) { S.pos.z = -Spot[3]; S.pos.x = Spot[4]; } auto& P = Sim->player->state; P.pos.copy(S.pos); P.pos.x += FCString::Atod(*Put[2]); P.pos.y += FCString::Atod(*Put[3]); P.pos.z -= FCString::Atod(*Put[1]); P.setHeading(FCString::Atod(*Put[4])); P.speed = 270; P.vel.copy(P.fwd).multiplyScalar(270); P.pitchRate = P.rollRate = P.yawRate = 0; Sim->player->prevVel.copy(P.vel); Paths.Reset(); bMoved = true; }
 		S.beam.shots = FMath::Max(S.beam.shots, 1); const bool bWait = Put.Num() > 5;      // 第一發會等台詞講完、瞄在僚機旁邊，所以當作已經開過一發
 		if (S.seq == "charge" && (S.beamLead || !bWait)) AnzuPut = 2; else { S.seq = "post"; S.seqT = 0; }      // 每次現身有一半機會充能，擲到為止；要閃開的話再擲到「開火前 2 秒就鎖定方向」那種
 	}
+	if (Spot.Num() > 9 && AnzuPut == 2 && S.beam.dirLocked)
+	{
+		AnzuPut = 3; auto& P = Sim->player->state; S.cloaked = false; S.beam.aimPoint.set(Spot[1], Spot[2], -Spot[0]); S.beamLineTo(S.beam.aimPoint, S.beam.origin, S.beam.dir);
+		Vector3 F(S.beam.dir.x, 0, S.beam.dir.z), L, To; F.normalize(); L.set(F.z, 0, -F.x); P.pos.copy(S.beam.origin).addScaledVector(F, Spot[5]).addScaledVector(L, Spot[6]); P.pos.y = Spot[7]; To.copy(S.beam.origin).addScaledVector(F, Spot[8]); To.y = Spot[9]; if (Tester) Tester->See(To); To.sub(P.pos);
+		P.setHeading(FMath::Fmod(FMath::RadiansToDegrees(FMath::Atan2(To.x, -To.z)) + 360, 360), FMath::RadiansToDegrees(FMath::Atan2(To.y, FMath::Sqrt(To.x * To.x + To.z * To.z)))); P.speed = 235; P.vel.copy(P.fwd).multiplyScalar(235); Sim->player->prevVel.copy(P.vel); Paths.Reset(); bMoved = true;
+	}
+	if (AnzuPut == 3 && Spot.Num() > 9 && !S.beam.firing && S.beam.charge <= 0) { AnzuPut = 4; if (Tester) Tester->See(Vector3(Spot[1], Spot[2], -Spot[0])); }      // 打完了：飛過去看那個洞還在不在
 	if (Put.Num() > 5 && AnzuPut == 2 && S.beam.dirLocked)      // 方向一鎖定就把玩家往光束左邊挪這麼多公尺：代飛閃不掉，被打中會整片粉紅、噴火花，看不清楚雲
 	{
-		AnzuPut = 3; auto& P = Sim->player->state; const double M = FCString::Atod(*Put[5]); Vector3 L(S.beam.dir.z, 0, -S.beam.dir.x); P.pos.addScaledVector(L.normalize(), M); Paths.Reset(); bMoved = true;
+		AnzuPut = 3; auto& P = Sim->player->state; const double M = FCString::Atod(*Put[5]); Vector3 L(S.beam.dir.z, 0, -S.beam.dir.x); P.pos.addScaledVector(L.normalize(), M);
+		Paths.Reset(); bMoved = true;
 	}
 	if (Go.Len() && FMath::Fmod(Sim->time, 2) < 1 / 60.) UE_LOG(LogTemp, Display, TEXT("ANZU %.1f 秒：%s %s，北 %.0f 東 %.0f 高 %.0f，匿蹤 %.2f，充能 %.2f，開火 %d，墜落 %.1f，離我 %.0f m、偏機頭 %.0f 度"), Sim->time, UTF8_TO_TCHAR(S.stage.c_str()), UTF8_TO_TCHAR(S.sub.c_str()), -S.pos.z, S.pos.x, S.pos.y, S.cloakK, S.beam.charge, int32(S.beam.firing), S.crashT, S.pos.distanceTo(Sim->player->pos()), FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(azr::sim::Vector3().subVectors(S.pos, Sim->player->pos()).normalize().dot(Sim->player->state.fwd), -1.0, 1.0))));
 }
@@ -222,6 +238,24 @@ bool FAzrCombat::HasturAhead() const
 {
 	if (!Sim || !Sim->m3 || !Sim->m3->hastur || !Sim->m3->hastur->active()) return false;
 	Vector3 To; To.subVectors(Sim->m3->hastur->pos(), Sim->player->pos()); const double D = To.length(); return D > 2000 && D < 3500 && To.dot(Sim->player->state.fwd) / D > .97;
+}
+bool FAzrCombat::TyrantDrawn(FVector& AtM, FVector& Fwd) const { if (!TyrantBody) return false; AtM = TyrantBody->GetLocation(); Fwd = TyrantBody->GetRotation().GetForwardVector(); return true; }
+/** 測試用 azr.TestCloak 第幾秒開,開幾秒,隔幾秒：照固定的時刻開關暴君的匿蹤，改前改後拍同一刻。平常（空的）完全照規則 */
+static TAutoConsoleVariable<FString> CVarTestCloak(TEXT("azr.TestCloak"), TEXT(""), TEXT("測試用：暴君的電漿匿蹤照固定時刻開關，第幾秒開,開幾秒,隔幾秒；空的＝照規則"));
+/** 測試用 azr.TestTyrantAt 距離(公尺),左右幾度,上下幾度,機頭轉幾度：暴君一直擺在自機前方固定的地方，用玩家的鏡頭看不同交戰距離認不認得出來 */
+static TAutoConsoleVariable<FString> CVarTestAt(TEXT("azr.TestTyrantAt"), TEXT(""), TEXT("測試用：暴君擺在自機前方，距離,左右度,上下度,機頭轉幾度[,到第幾秒放手讓他自己飛]；空的＝照戰鬥"));
+void FAzrCombat::TyrantTest()
+{
+	if (const FString V = CVarTestAt.GetValueOnGameThread(); !V.IsEmpty())
+	{
+		TArray<FString> W; V.ParseIntoArray(W, TEXT(",")); if (W.Num() >= 4 && (W.Num() < 5 || Sim->time < FCString::Atod(*W[4]))) for (Aircraft* A : Sim->aircraft) if (A->pilot == "TYRANT" && A->active())
+		{
+			azr::AircraftState S; Sim->player->state.toCore(S); const double Dist = FCString::Atod(*W[0]), H = FMath::RadiansToDegrees(FMath::Atan2(S.fwd.x, -S.fwd.z)), Az = FMath::DegreesToRadians(H + FCString::Atod(*W[1])), El = FMath::DegreesToRadians(FCString::Atod(*W[2]));
+			S.pos = azr::V3(S.pos.x + Dist * FMath::Sin(Az) * FMath::Cos(El), S.pos.y + Dist * FMath::Sin(El), S.pos.z - Dist * FMath::Cos(Az) * FMath::Cos(El)); S.SetHeading(H + FCString::Atod(*W[3])); S.UpdateAxes(); A->state.fromCore(S);
+		}
+	}
+	const FString V = CVarTestCloak.GetValueOnGameThread(); if (V.IsEmpty()) return; TArray<FString> W; V.ParseIntoArray(W, TEXT(",")); if (W.Num() < 3) return; const double On = FCString::Atod(*W[1]), Loop = On + FCString::Atod(*W[2]), T = Sim->time - FCString::Atod(*W[0]); if (On <= 0) return;
+	for (Aircraft* A : Sim->aircraft) if (A->pilot == "TYRANT" && A->active()) { A->plasma = true; A->cloakNext = 1e9; if (T >= 0 && FMath::Fmod(T, Loop) < On) A->cloakT = 1; else if (A->cloakT > .02) A->cloakT = .01; }
 }
 bool FAzrCombat::HasturDrawn(FVector& AtM, FVector& Fwd) const { if (!FallAt.IsZero()) { AtM = FallAt; Fwd = FVector::ForwardVector; return true; } if (!HasturBody) return false; AtM = HasturBody->GetLocation(); if (Sim && Sim->m3 && Sim->m3->hastur) { const Vector3& Q = Sim->m3->hastur->pos(); AtM = FVector(-Q.z, Q.x, Q.y); } Fwd = HasturBody->GetRotation().GetForwardVector(); return true; }
 double FAzrCombat::Interference() const { return FMath::Max(Sim->nukeInterference(*Sim->player), FAzrHasturView::Jam(*Sim)); }
@@ -432,6 +466,7 @@ void FAzrCombat::StepResupply(azr::AircraftState& Air)
 	if (bMoved) { bMoved = false; Sim->player->state.toCore(Air); }      // 進場的位置要先給外面那架，不然下一步又被拉回場外
 }
 
+double FAzrCombat::BeamGlare() const { return Sim && Sim->s2 ? Anzu.Glare(Sim->time) : 0; }
 double FAzrCombat::BeamRed() const
 {
 	if (!Sim || (Sim->s2 && Sim->s2->crashCameraActive())) return 0;
@@ -538,7 +573,14 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 		}
 		Sky->End();
 	}
-	if (Units.IsValid()) Units->Draw(Back, EyeM);
+	if (Plasma.IsValid())      // 暴君的電漿匿蹤（GameView.ts updatePlasma：解放後 cloakT > 0 的期間）
+	{
+		const Aircraft* Ty = nullptr; for (const Aircraft* A : Sim->aircraft) if (A->pilot == "TYRANT" && A->active()) { Ty = A; break; }
+		TyrantBody.Reset(); if (Ty) if (const auto* W = Paths.Find(Ty->id); W) { const azrw::plane::PlaneState S = (*W)->At((*W)->End() + Back); TyrantBody = FTransform(Facing(S), FVector(S.pos.x, S.pos.y, S.pos.z)); }
+		const bool bNear = TyrantBody && FVector::Dist(TyrantBody->GetLocation(), EyeM) <= COMMON().visualRangeFt * .3048;      // 飛機本身也是這麼遠才畫
+		Plasma->Draw(bNear ? TyrantBody.GetPtrOrNull() : nullptr, Ty && Ty->plasmaOn(), Dt, EyeM, MPerPx);
+	}
+	if (Units.IsValid()) Units->Draw(Back, EyeM, MPerPx);
 	{
 		TOptional<FTransform>& Body = HasturBody; Body.Reset(); if (const HasturDirector* M = Sim->m3.get(); M && M->hastur) if (const auto* W = Paths.Find(M->hastur->id)) { const azrw::plane::PlaneState S = (*W)->At((*W)->End() + Back); Body = FTransform(Facing(S), FVector(S.pos.x, S.pos.y, S.pos.z)); }
 		Hastur.Draw(*Sim, Body.GetPtrOrNull(), Back, Dt, !Sim->nukeWaves.empty());

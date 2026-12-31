@@ -33,7 +33,7 @@ public:
 	/** Sim 走完一步（1/60 秒）以後：燒毀、黑煙、浪花、航跡 */
 	void Step(const azr::sim::Sim& Sim, double Dt, AAzrBoom* Boom);
 	/** 每格擺位置。Back：這一格比 Sim 的現在早幾秒（負的） */
-	void Draw(double Back, const FVector& EyeM);
+	void Draw(double Back, const FVector& EyeM, double MPerPx);
 	/** 讀取時在鏡頭前畫一份（完好、燒黑、航跡） */
 	void Warm(const FVector& EyeCm, const FVector& Ahead);
 	FString Report() const;      // 測試紀錄用
@@ -54,8 +54,8 @@ private:
 	TArray<FBlast> Blasts;
 	struct FWake { azrwake::Wake W; bool bFresh = false; double Keep = 1; };      // Keep：航跡還剩幾成（翻了、毀了以後慢慢散掉）
 	void Paint(int32 I, bool bBurnt); void Ready(); void HideWarm(); FQuat Pose(const FUnit& U) const;
-	UStaticMeshComponent* NewUnit(); UProceduralMeshComponent* NewWake(); void Upload(int32 I, const FVector& EyeM);
-	TArray<FUnit> Units, SavedUnits; TArray<TUniquePtr<FWake>> Wakes, SavedWakes; FVector Eye = FVector::ZeroVector;
+	UStaticMeshComponent* NewUnit(); UProceduralMeshComponent* NewWake(); void Upload(int32 I, const FVector& EyeM, double MPerPx);
+	TArray<FUnit> Units, SavedUnits; TArray<TUniquePtr<FWake>> Wakes, SavedWakes; FVector Eye = FVector::ZeroVector; double PixelM = 0;      // PixelM：離鏡頭 1 公尺處一個像素幾公尺
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Pool;
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> WakePool;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> WarmUnits;

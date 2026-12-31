@@ -115,11 +115,11 @@ void AAzrAnzu::DrawBeam(const FAnzuLook& L)
 	const FAnzuLook::FBeam& B = L.Beam; const FQuat Q = FRotationMatrix::MakeFromX(B.Dir).ToQuat();
 	const auto Box = [&](int32 I, double From, double To, double Half, const FVector4& A)      // 沿光束 From～To、半寬 Half 的方塊（公尺；引擎的方塊邊長正好 1 公尺）
 	{
-		UMaterialInstanceDynamic* M = ShockMat[I]; Shine(Shock[I], M, B.From + B.Dir * ((From + To) / 2), Q, FVector(To - From, Half * 2, Half * 2), A); M->SetVectorParameterValue(TEXT("From"), Dir4(B.From * 100));
+		UMaterialInstanceDynamic* M = ShockMat[I]; Shine(Shock[I], M, B.From + B.Dir * ((From + To) / 2), Q, FVector(To - From, Half * 2, Half * 2), A); M->SetVectorParameterValue(TEXT("From"), Dir4(B.From * 100, I == 0 ? B.Sea : 0));
 	};
 	if (B.Charge > 0) Box(1, -B.Radius * 4.2, B.Radius * 4.2, B.Radius * 4.2, FVector4(B.Radius, 0, B.Charge, FMath::Fmod(L.Time, 600.0)));
-	if (B.K <= 0) return; Box(0, -B.Radius * 2, B.Length, B.Radius * 4.4, FVector4(B.Radius, B.Length, B.K, B.Age));      // 4.4＝3 倍半徑 × 剛射出時的 1.45
-	if (B.Age < 6.6) Box(2, -B.Radius * 5, B.Radius * 5 + 850, B.Radius * 6, FVector4(B.Radius, 0, 0, B.Age));      // 850＝光環最遠推到哪
+	if (B.K <= 0) return; Box(0, -B.Radius * 2, B.Sea > 0 ? FMath::Min(B.Length, B.Sea + B.Radius * 24) : B.Length, B.Radius * 20, FVector4(B.Radius, B.Length, B.K, B.Age));      // 20＝5 倍半徑的光暈 × 剛射出時的 3.95
+	if (B.Age < 5.8) Box(2, -B.Radius * 22, B.Radius * 22 + 4700, B.Radius * 22, FVector4(B.Radius, 0, 0, B.Age));      // 4700＝震波環最遠衝到哪、22＝強光和震波圈最大多寬
 }
 
 /** 雲頂的 V 字尾流：沿航跡一條帶子，兩側各一點（CloudWake.update） */

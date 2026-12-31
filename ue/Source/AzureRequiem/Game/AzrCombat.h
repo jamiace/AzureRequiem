@@ -30,6 +30,7 @@ class AAzrArms;
 class AAzrF14;
 class AAzrGroundUnits;
 class AAzrPlanes;
+class AAzrPlasmaFx;
 class AAzrBoom;
 namespace azr { class ChaseCamera; }
 
@@ -126,6 +127,7 @@ public:
 	azr::ControlInput Mine;
 	/** 近處爆炸、打下王牌那一下的白光（0～.35）；有飛彈追著我時畫面邊上發紅多少（main.ts redPulse、blastFlash） */
 	double Blink() const { return FMath::Min(.35, Flash); } double Danger() const { return Red; }
+	double BeamGlare() const;      // 震盪束剛射出那一下：抬頭顯示的壓暗放開一部分，整個畫面閃亮一下【提案】
 	double BeamRed() const;      // 被震盪束打中：.65 秒的紅色閃爍蓋滿畫面（main.ts:2580）
 	double NukeWhite() const;      // 核爆閃光還剩幾成
 	void Feel(double Real, bool bActive);
@@ -141,6 +143,7 @@ public:
 	/** 讀取時：把模型先畫一份看不見的 */
 	bool StockAnzu(bool bWant) { return Anzu.Stock(bWant); }      // 第二關才留著 ANZU
 	void Warm(const FVector& EyeCm, const FVector& Ahead);
+	bool StockPlasma(bool bWant);      // 第一關才留著暴君的電漿匿蹤
 	/** 現在該放第幾號配樂、音量幾倍 */
 	const azrbgm::Bgm& Bgm() const { return Tune; }
 	FString Report() const;      // 測試紀錄用的一行
@@ -158,7 +161,7 @@ private:
 	azrw::fx::Sim::Beam Beam(const azr::sim::Aircraft& A) const;      // 這架飛機的雷射
 	void Planes(double Dt);      // 走一步：記下每架這一刻的姿態、受損冒煙、殘骸往下掉
 	EAzrFight Mode = EAzrFight::Free;
-	struct FWreck { int32 Id; FString Type; FVector Pos, Was, Vel, Spin; FQuat Q, WasQ; double Age = 0; }; TArray<FWreck> Wrecks; TMap<int32, TUniquePtr<azrw::plane::PlanePath>> Paths; double HitStop = 0; TWeakObjectPtr<AAzrPlanes> Sky; FAzrAnzuView Anzu; TWeakObjectPtr<AAzrGroundUnits> Units; FAzrHasturView Hastur; FAzrStage3World Stage3; TOptional<FTransform> HasturBody;
+	struct FWreck { int32 Id; FString Type; FVector Pos, Was, Vel, Spin; FQuat Q, WasQ; double Age = 0; }; TArray<FWreck> Wrecks; TMap<int32, TUniquePtr<azrw::plane::PlanePath>> Paths; double HitStop = 0; TWeakObjectPtr<AAzrPlanes> Sky; TWeakObjectPtr<AAzrPlasmaFx> Plasma; TOptional<FTransform> TyrantBody; FAzrAnzuView Anzu; TWeakObjectPtr<AAzrGroundUnits> Units; FAzrHasturView Hastur; FAzrStage3World Stage3; TOptional<FTransform> HasturBody;
 public:
 	const azr::sim::StingrayDirector* Boss() const { return Sim ? Sim->s2.get() : nullptr; }
 	/** 第三關的任務（Hastur）；別的關是空的 */
@@ -168,6 +171,9 @@ public:
 	double Land3(double NorthM, double EastM) const { return azr::sim::groundHeight(EastM, -NorthM); }
 	bool HitStage3(azr::AircraftState& Air, double Dt, double& Floor) { return Sim && Stage3.Hit(*Sim, Air, Dt, Floor); }
 	bool PullUp(const azr::AircraftState& S) const { return azr::sim::groundDanger({S.pos.x, S.pos.y, S.pos.z}, {S.vel.x, S.vel.y, S.vel.z}); }
+	void TyrantTest();
+	bool TyrantDrawn(FVector& AtM, FVector& Fwd) const;      // 暴君這一格在哪、朝哪（測試鏡頭用）
+	double MPerPx = .0005;      // 離鏡頭 1 公尺的東西，一個像素幾公尺（AzrJetPawn 每格給）
 	bool HasturDrawn(FVector& AtM, FVector& Fwd) const;      // Hastur 這一格在哪、上一格朝哪（測試鏡頭用；azr.HasturFx fall 之後改看倒塌的那一棟）
 	FVector FallAt = FVector::ZeroVector;
 	/** 儀表被改掉（第三關）：抬頭顯示上的速度多幾公尺/秒、高度多幾公尺 */
