@@ -232,12 +232,12 @@ bool FAzrCombat::TyrantDrawn(FVector& AtM, FVector& Fwd) const { if (!TyrantBody
 /** 測試用 azr.TestCloak 第幾秒開,開幾秒,隔幾秒：照固定的時刻開關暴君的匿蹤，改前改後拍同一刻。平常（空的）完全照規則 */
 static TAutoConsoleVariable<FString> CVarTestCloak(TEXT("azr.TestCloak"), TEXT(""), TEXT("測試用：暴君的電漿匿蹤照固定時刻開關，第幾秒開,開幾秒,隔幾秒；空的＝照規則"));
 /** 測試用 azr.TestTyrantAt 距離(公尺),左右幾度,上下幾度,機頭轉幾度：暴君一直擺在自機前方固定的地方，用玩家的鏡頭看不同交戰距離認不認得出來 */
-static TAutoConsoleVariable<FString> CVarTestAt(TEXT("azr.TestTyrantAt"), TEXT(""), TEXT("測試用：暴君擺在自機前方，距離,左右度,上下度,機頭轉幾度；空的＝照戰鬥"));
+static TAutoConsoleVariable<FString> CVarTestAt(TEXT("azr.TestTyrantAt"), TEXT(""), TEXT("測試用：暴君擺在自機前方，距離,左右度,上下度,機頭轉幾度[,到第幾秒放手讓他自己飛]；空的＝照戰鬥"));
 void FAzrCombat::TyrantTest()
 {
 	if (const FString V = CVarTestAt.GetValueOnGameThread(); !V.IsEmpty())
 	{
-		TArray<FString> W; V.ParseIntoArray(W, TEXT(",")); if (W.Num() >= 4) for (Aircraft* A : Sim->aircraft) if (A->pilot == "TYRANT" && A->active())
+		TArray<FString> W; V.ParseIntoArray(W, TEXT(",")); if (W.Num() >= 4 && (W.Num() < 5 || Sim->time < FCString::Atod(*W[4]))) for (Aircraft* A : Sim->aircraft) if (A->pilot == "TYRANT" && A->active())
 		{
 			azr::AircraftState S; Sim->player->state.toCore(S); const double Dist = FCString::Atod(*W[0]), H = FMath::RadiansToDegrees(FMath::Atan2(S.fwd.x, -S.fwd.z)), Az = FMath::DegreesToRadians(H + FCString::Atod(*W[1])), El = FMath::DegreesToRadians(FCString::Atod(*W[2]));
 			S.pos = azr::V3(S.pos.x + Dist * FMath::Sin(Az) * FMath::Cos(El), S.pos.y + Dist * FMath::Sin(El), S.pos.z - Dist * FMath::Cos(Az) * FMath::Cos(El)); S.SetHeading(H + FCString::Atod(*W[3])); S.UpdateAxes(); A->state.fromCore(S);
