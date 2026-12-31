@@ -48,7 +48,6 @@ static float AzrV2_gIsW = 0.0;                                    // 島真正�
 static float3 AzrV2_gIsR = float3(0.0, 0.0, 1.0);                 // 倒影方向
 static float3 AzrV2_gIsH = float3(0.0, 0.0, 0.0);                 // 打中的點：水平距離 m、高度 m
 static float AZR_OC_NOISE = 0.0;                                  // 1＝日落、夜晚浪紋和碎亮粒的雜訊查 289×289 的小圖（格子的亂數本來就每 289 格重複，答案一樣）；0＝每點現算（cvar azr.OceanNoise）
-static float AZR_OC_DIM = 0.0;                                    // 日落專用的天空：低角度映天空少幾成（TrueSunSeaDim）；別份天空一律 0＝照舊。太陽的碎亮片不收
 static float AZR_OC_FILTER = 0.0;                                 // 1＝浪紋照一點蓋到的那一塊海（沿視線拉長）平均，比兩點窄的收進粗糙度，飛起來不會變成柵欄狀閃爍；0＝照舊（cvar azr.OceanFilter）
 static float AZR_OC_WAVE = 0.0;                                   // 1＝三層浪讀每格先切好的法線貼圖（AzrOceanWave.usf）；0＝每一點讀 12～20 次立體貼圖（cvar azr.OceanWave）
 static float AZR_OC_SKYTAB = 0.0;                                 // 1＝左右平均過的天空改讀每格算好一次的小圖（AzrCloudPass.usf 的 SeaSkyPS）；0＝每點現算（cvar azr.OceanSkyTab）
@@ -1096,7 +1095,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		// 夜裡：亮面、暗谷平均起來要等於有風浪的海面真的反射幾成（風 8 m/s，俯角 10 度 .25、20 度 .13、35 度 .05），條紋淡一半、平均不變
 		float cm49 = lerp(1.0, lerp(1.35, 2.6, smoothstep(0.15, 0.60, tanC)), nr * nn49), uk49 = lerp(0.07, 0.02, nn49), sm49 = 0.45 * nr * nn49;
 		float3 o49 = (sk49 * (lerp(far49, 0.95 * f49, fr49) * dk) + up49 * (uk49 * nr * (1.0 - dk))) * cm49;      // 暗谷朝上，看到的是頭頂的天和水：偏冷      //cu57
-		o49 = lerp(o49, sk49 * (0.37 * exp(-3.2 * tanC) + 0.02), sm49) * (1.0 - AZR_OC_DIM);
+		o49 = lerp(o49, sk49 * (0.37 * exp(-3.2 * tanC) + 0.02), sm49);
 		if (AZR_SEA22_VIS > 0.0 && SunDir.w > -1.2)      // 夜裡沒有這一段：月亮的光路就用引擎自己的，照原樣      //cu49
 		{      //cu49
 			// 太陽的倒影：柱寬照照片量的（海平線約 1 個太陽寬、畫面底約 2 個），邊緣和近處靠亮片變少收掉，不是整條變淡      //cu49
@@ -1120,7 +1119,6 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			AzrV2_gIsW = lerp(lerp(far49, 0.95 * f49, fr49) * dk * cm49, 0.37 * exp(-3.2 * tanC) + 0.02, sm49) * i49 * (1.0 - O.Foam) * k49 * min(1.0, dot(sk49, W49) / max(max(lh, AzrV2_gIsB), 1e-6)); AzrV2_gIsA = hz49;
 			is49 += up49 * (uk49 * nr * (1.0 - dk) * cm49 * (1.0 - sm49));      // 暗谷朝上，映的是頭頂的天，不是山
 		}
-		AzrV2_gIsW *= 1.0 - AZR_OC_DIM; is49 *= 1.0 - AZR_OC_DIM;
 		float3 out49 = (o49 * (1.0 - i49) + is49 * i49) * (1.0 - O.Foam);
 		if (nn49 > 0.0)
 		{
