@@ -1900,8 +1900,6 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 		}
 	}
 	shade += bg;
-	// 引擎蓋在海上的那層空氣是照偏過的鏡頭算的，海又不套 TSR：遠海每格跟著亮暗。換成沒偏的那份
-	[branch] if (bSea && !bGap && far > 3000.0 && Out.a > 0.001 && any(AaJit != 0.0)) Out.rgb += (AzrP_AirRead(cam, dir * (far * 100.0)).rgb - AzrP_AirRead(cam, relJ).rgb) * (Out.a * View.PreExposure);
 	// 太陽低時，鏡頭和近處的島、海之間的空氣收薄（azr.AirLow）：日落的霧要濃，天空、海平線才好看；同一份霧蓋在島上，島就亮成一片灰，影子也不黑。認可的日落 08、09 的島是暗的（12-27）
 	//   只換島和海前面這段，雲和天空前面的不動。引擎已經蓋上去的是「景 × 透過 ＋ 空氣的光」，這裡換成薄的那份；20～60 km 漸漸不收，遠海照樣接得上天
 	[branch] if (AirThin < 0.999 && Out.a > 0.001 && far < 60000.0)
@@ -1909,6 +1907,13 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 		// 照看的方向讀，和引擎蓋在海、島上的是同一份（FastApplyOnOpaque 1，AzrWeatherDirector.cpp）。以前引擎逐點另外算，這裡貼海平線改讀上一列，朝太陽多扣，太陽正下方的海變成一塊黑藍洞（12-27 17:50、400 ft）
 		const float4 A = AzrP_AirRead(cam, bSea ? dir * (far * 100.0) : relJ); const float tr = clamp(A.a, 0.05, 0.9999), k = pow(tr, lerp(AirThin, 1.0, smoothstep(20000.0, 60000.0, far)) - 1.0), air = (1.0 - tr * k) / (1.0 - tr);
 		shade *= lerp(1.0, air, Out.a); Out.rgb += A.rgb * (Out.a * (air - k) * View.PreExposure); Out.a *= k;      // 空氣薄了，雲底下要扣的光也照樣少；雲擋住幾成，那幾成照舊扣
+	}
+	// 引擎蓋在海上的那層空氣是照偏過的鏡頭算的，海又不套 TSR：遠海每格跟著亮暗。換成沒偏的那份。要放在「收薄」後面：Out.a 在那裡會再乘小，先補的這份沒跟著乘，日落 400 ft 海天交界每格就上下晃 1～2 列、差 28 階（12-31 雲端）
+	[branch] if (bSea && !bGap && far > 3000.0 && Out.a > 0.001 && any(AaJit != 0.0))
+	{
+		// 透得過幾成也要換：貼著海平線那 3 列，差半列就從一成變兩成（日落 400 ft 那幾列照樣晃）
+		const float4 Au = AzrP_AirRead(cam, dir * (far * 100.0)), Aj = AzrP_AirRead(cam, relJ); const float r = clamp(max(Au.a, 0.02) / max(Aj.a, 0.02), 0.25, 4.0);
+		Out.rgb += (Au.rgb - Aj.rgb * r) * (Out.a * View.PreExposure); Out.a *= r;
 	}
 	[branch] if (bFill) { Out.rgb += AzrP_SkyAt(dir) * Out.a; Out.a = 0.0; }
 	Out.rgb -= shade;      // 最後才扣：扣的是整條視線的空氣（雲、海、天空都一樣扣），先扣再換成霧，雲邊會少扣一圈，變成一條細亮線（12-27 3,000 ft 雲端 Unreal）
