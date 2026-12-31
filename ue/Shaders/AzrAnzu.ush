@@ -53,6 +53,9 @@ float3 AzrAnzu_Nano(float3 P, float D, float Heal, float K, float T, float3 Hex)
 // Nz 機身這一點朝上幾成；K 腳下的雲反射幾成。雲頂受到的陽光 × K，當成下半球一樣亮的光
 float3 AzrAnzu_FromBelow(float Nz, float K) { return ResolvedView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * (saturate(ResolvedView.AtmosphereLightDirection[0].z) * K * saturate(0.5 - 0.5 * Nz) / 3.14159265); }
 
+// 發光的顏色先加濃 K 倍：最後調色會把飽和度收成 1/K，收完剛好是原來的顏色。亮度不變
+float3 AzrAnzu_Vivid(float3 C, float K) { const float L = dot(C, float3(0.2126, 0.7152, 0.0722)); return max(L + (C - L) * K, 0.0); }
+
 void AzrAnzu_Hull(float3 P, float3 Tex, float3 Surf, float3 Tint, float RoughK, float Metal, float HasTex, float4 K, float3 ChgP, float T, Texture2D Spots, Texture2D Hexes, float Count, float4 Cl, float4 Span, out float3 Base, out float Rough, out float Met, out float3 Glow)
 {
 	Base = Tint * lerp(1.0, Tex, HasTex); Rough = RoughK * lerp(1.0, Surf.g, HasTex); Met = Metal * lerp(1.0, Surf.b, HasTex); Glow = 0.0;
