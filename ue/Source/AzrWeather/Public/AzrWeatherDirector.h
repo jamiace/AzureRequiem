@@ -137,6 +137,8 @@ public:
 	/** 目前有的天空裡隨機一種 */
 	static int32 RandomSky();
 	int32 CurrentSky() const { return SkySet; }
+	/** 錄影、拍照開始時叫一次：記錄檔寫出第幾份天空、雲圖檔案多大、陽光幾份。雲或陽光拿錯就傳回 false（呼叫的人不准錄），記錄檔寫要裝哪一包。故意要拍就加 -AzrAnySky。只有測試、錄影會叫，正常遊玩不會 */
+	bool RecordingSkyOk() const;
 	/** 每換一次加一：海面這種自己拿著材質的演員靠它知道要重接 */
 	int32 CurrentSkySerial() const { return SkySerial; }
 	/** 把這份天空的貼圖接到材質上（參數名稱＝AzrVolS、AzrVolV、AzrVolG0、AzrVolG1、AzrVolHi、AzrVolSun；材質沒有的就略過） */

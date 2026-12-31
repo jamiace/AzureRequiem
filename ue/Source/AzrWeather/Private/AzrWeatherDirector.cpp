@@ -3,6 +3,7 @@
 #include "AzrSkyInfo.h"
 
 #include "AzrWeatherParamNames.h"
+#include "AzrWeatherGameMode.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "AzrCloudPass.h"
@@ -1756,6 +1757,34 @@ bool AAzrWeatherDirector::ChooseSky(int32 N)
 	if (bDropped && bDrawing) PushCloudPass();      // 舊的已經拿掉了：這一格就要接上新的
 	UE_LOG(LogAzrWeather, Display, TEXT("這次起飛的天空：第 %d 份"), N);
 	return bOk;
+}
+
+bool AAzrWeatherDirector::RecordingSkyOk() const
+{
+	const TCHAR* const Cmd = FCommandLine::Get(); const auto Bytes = [](int32 N) { FString F; return FPackageName::DoesPackageExist(SkyPath(N, TEXT("VT_AzrVolS")), &F) ? IFileManager::Get().FileSize(*F) : int64(-1); };
+	const auto Clock = [](double H) { const int32 M = FMath::RoundToInt(H * 60); return FString::Printf(TEXT("%d:%02d"), M / 60, M % 60); };
+	const double Hour = Applied()[P::TimeHour]; const int64 Size = Bytes(SkySet); FString Bad, A;
+	UTexture* const Sun = SkyTexture(TEXT("VT_AzrVolSun"));
+#if WITH_EDITOR
+	if (Sun && Sun->IsCompiling()) FTextureCompilingManager::Get().FinishCompilation({Sun});
+#endif
+	const IConsoleVariable* const FirstVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudPass.SunFirst"));
+	const int32 Num = Sun ? FMath::RoundToInt(Sun->GetSurfaceWidth() / 512.f * Sun->GetSurfaceDepth() / 32.f) : 0, First = FirstVar ? FirstVar->GetInt() : 0;
+	const azrw::TrueSunVolSlot Need = azrw::TrueSunVol(SunState.azimuthDeg, SunState.elevationDeg); const int32 Lo = int32(Need.slot), Hi = Lo + (Need.mix > .001 ? 1 : 0);      // 要混的兩份都要有；太陽 −4 度以下不用這張
+	if (Need.gain > 0 && (Lo < First || Hi >= First + Num))
+		Bad += FString::Printf(TEXT("陽光圖只裝了第 %d～%d 份，%s 要第 %d～%d 份，雲的明暗會是別的時刻的。正式的有 32 份。雲端縮小版要寫對第一份的編號：晴天裝 Content_晴天雲_認可白天05_只給雲端_1231.tar、加 azr.CloudPass.SunFirst=18，只能拍 13:30～17:20；雲海 0607 那包加 azr.CloudPass.SunFirst=27，只能拍 17:44～17:53。"), First, First + Num - 1, *Clock(Hour), Lo, Hi);
+#if WITH_EDITOR      // 打包後雲圖的資料不在這個檔裡，大小比不出來
+	if (SkySet > 0 && Size > 0 && FMath::Abs(Size - Bytes(0)) < 4096)      // 內容一樣時只差路徑長度，十幾個位元組
+		Bad += FString::Printf(TEXT("第 %d 份天空其實是雲海的複製品（Content_AzrWeather_0607 那包就是），不是晴天。裝 Content_晴天雲_認可白天05_只給雲端_1231.tar。"), SkySet);
+#endif
+	// 開飛機時天空照關卡選（AAzrWeatherGameMode::PickSky）；拍照單、AzrFly 沒有關卡，白天沒寫要哪一份就會默默拍成雲海
+	if (SkySet == 0 && Hour >= 8.0 && Hour < 17.0 && !AAzrWeatherGameMode::JetMode() && !SkyVar.Current() && Applied().I(P::WeatherType) == 0 && !FParse::Value(Cmd, TEXT("AzrSkySet="), A))
+		Bad += TEXT("白天的晴天在第 1 份，現在是第 0 份雲海。加 -AzrSkySet=1；真的要雲海就寫 -AzrSkySet=0。");
+	UE_LOG(LogAzrWeather, Display, TEXT("錄影檢查：%s，天空第 %d 份（%s），VT_AzrVolS %lld 位元組，陽光 %d 份（第 %d～%d 份）"), *Clock(Hour), SkySet, SkySet == 0 ? TEXT("雲海") : SkySet == 1 ? TEXT("晴天") : TEXT("其他"), Size, Num, First, First + Num - 1);
+	if (Bad.IsEmpty()) return true;
+	if (FParse::Param(Cmd, TEXT("AzrAnySky"))) { UE_LOG(LogAzrWeather, Warning, TEXT("錄影檢查沒過，寫了 -AzrAnySky 所以照拍，不能給導演看：%s"), *Bad); return true; }
+	UE_LOG(LogAzrWeather, Error, TEXT("錄影檢查沒過，不錄：%s 故意要拍（只比程式）就加 -AzrAnySky"), *Bad);
+	return false;
 }
 
 // 飛行中直接換天空，量「換的那一下」顯示記憶體最高多少、雲有沒有空一格用；遊戲裡重新起飛走的是同一段

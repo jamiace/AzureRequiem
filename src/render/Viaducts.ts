@@ -825,7 +825,7 @@ export class Viaducts {
     if (l) for (const si of l) { const s = this.segs[si]; if (s.li === undefined || s.li === li || s.w < w || (s.w === w && s.li > li)) continue; const dx = s.bx - s.ax, dz = s.bz - s.az, t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(x - s.ax - dx * t, z - s.az - dz * t) < (s.w + w) / 2 && Math.abs(s.ya + (s.yb - s.ya) * t - y) < 1.2) on.add(s.li); }
     return Math.max(1, on.size);
   }
-  private *line(l: { pts: Float32Array; kind: number; w: number; main: number; wall?: number; reach?: number; walls?: Uint8Array; a0?: number }, li: number, geo: () => Geo, step: () => void): BuildJob {
+  private *line(l: { pts: Float32Array; kind: number; w: number; main: number; wall?: number; reach?: number; walls?: Uint8Array; a0?: number; land?: number[] }, li: number, geo: () => Geo, step: () => void): BuildJob {
     const n = l.pts.length / 4, P = l.pts, TH = 2.2, rail = l.kind === 1, UP = [0, 1, 0], DN = [0, -1, 0];
     const S = d03Struct();
     // 每個點的左右方向（相鄰兩段的平均）
@@ -860,6 +860,9 @@ export class Viaducts {
         }
       }
     }
+    // land（Unreal 版的台64 匝道）：[頭, 尾] 落到平面路的那一頭，前 16 m 不做護欄（路面在街道下面，護欄會站在路中間），再 24 m 慢慢長高
+    const nose = new Float64Array(n).fill(1);
+    if (l.land) for (const e of [0, 1]) if (l.land[e]) for (let i = 0, c = 0; i < n; i++) { const k = e ? n - 1 - i : i, q = e ? k + 1 : k - 1; if (i) c += Math.hypot(P[k * 4] - P[q * 4], P[k * 4 + 1] - P[q * 4 + 1]); nose[k] = Math.min(nose[k], Math.max(0, Math.min(1, (c - 16) / 24))); }
     let along = l.a0 || 0, lastPier = along - PIER * 0.5;      // a0：標線、燈光從哪裡數起（Unreal 版的台64 要和洞口那段對得起來）
     for (let k = 0; k < n - 1; k++) {
       if (k && (k & 3) === 0) { step(); yield; }
@@ -916,12 +919,12 @@ export class Viaducts {
       for (const sg of [-1, 1]) {
         if (UE_PORTALS.on && (this.covered(x0 + s0[0] * sg * hw, z0 + s0[1] * sg * hw, y0, li, 0, 0.8, true) || this.covered(x1 + s1[0] * sg * hwB, z1 + s1[1] * sg * hwB, y1, li, 0, 0.8, true) || (UE_PORTALS.main && (UE_PORTALS.main(x0 + s0[0] * sg * hw, z0 + s0[1] * sg * hw, y0) || UE_PORTALS.main(x1 + s1[0] * sg * hwB, z1 + s1[1] * sg * hwB, y1))))) continue;      // 護欄不可以橫在別條線的路面上
         if (sg < 0 ? cv(s0, x0, z0, y0, -hw) || cv(s1, x1, z1, y1, -hwB) : cv(s0, x0, z0, y0, hw) || cv(s1, x1, z1, y1, hwB)) continue;
-        const o0 = sg * hw, o1 = sg * (hw - 0.45), p0 = sg * hwB, p1 = sg * (hwB - 0.45), H = rail ? 1.4 : 1.1;
+        const o0 = sg * hw, o1 = sg * (hw - 0.45), p0 = sg * hwB, p1 = sg * (hwB - 0.45), H0 = rail ? 1.4 : 1.1, Ha = H0 * nose[k], Hb = H0 * nose[k + 1]; if (Ha + Hb <= 0) continue;
         const A = (s: number[], x: number, z: number, y: number, o: number, dy: number) => L0(s, x, z, y + dy, o);
         const OUT = sg > 0 ? SP : SN, IN = sg > 0 ? SN : SP;
-        G.face(A(s0, x0, z0, ya, o1, 0), A(s1, x1, z1, yb, p1, 0), A(s1, x1, z1, yb, p1, H), A(s0, x0, z0, ya, o1, H), [0, 0], [L, 0], [L, H], [0, H], P_PARAPET, IN);
-        G.face(A(s0, x0, z0, ya, o0, H), A(s1, x1, z1, yb, p0, H), A(s1, x1, z1, yb, p0, 0), A(s0, x0, z0, ya, o0, 0), [0, H], [L, H], [L, 0], [0, 0], P_PARAPET, OUT);
-        G.face(A(s0, x0, z0, ya, Math.min(o0, o1), H), A(s1, x1, z1, yb, Math.min(p0, p1), H), A(s1, x1, z1, yb, Math.max(p0, p1), H), A(s0, x0, z0, ya, Math.max(o0, o1), H), [0, H], [L, H], [L, H], [0, H], P_PARAPET, UP);
+        G.face(A(s0, x0, z0, ya, o1, 0), A(s1, x1, z1, yb, p1, 0), A(s1, x1, z1, yb, p1, Hb), A(s0, x0, z0, ya, o1, Ha), [0, 0], [L, 0], [L, Hb], [0, Ha], P_PARAPET, IN);
+        G.face(A(s0, x0, z0, ya, o0, Ha), A(s1, x1, z1, yb, p0, Hb), A(s1, x1, z1, yb, p0, 0), A(s0, x0, z0, ya, o0, 0), [0, Ha], [L, Hb], [L, 0], [0, 0], P_PARAPET, OUT);
+        G.face(A(s0, x0, z0, ya, Math.min(o0, o1), Ha), A(s1, x1, z1, yb, Math.min(p0, p1), Hb), A(s1, x1, z1, yb, Math.max(p0, p1), Hb), A(s0, x0, z0, ya, Math.max(o0, o1), Ha), [0, H0], [L, H0], [L, H0], [0, H0], P_PARAPET, UP);
       }
       if (wall && l.walls) lastPier = Math.max(lastPier, a1 - PIER);      // 過了擋土牆那段再從頭數，不然會補一排在半空
       // 橋墩（含帽梁）。淡江大橋主橋的兩條車道（main = 2）由 buildMain 放橋墩

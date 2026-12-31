@@ -1,6 +1,7 @@
 // 三段登場演出（開場 Lumen、地獄犬、ANZU）不開 Unreal 先走一遍：用遊戲自己的 Sim、Radio、azrcine::Camera。
 //   用法：cine_track <islands 資料夾> <repo 根目錄> <voice.bin> <intro|cerbCut|anzu> [每秒幾格＝30]
 //   一行一格的 JSON：t（演出第幾秒）、cam（位置、四元數、直向視角）、units（機種、位置、速度、機頭、機背）、sub（正在說誰）、clear（離最近飛機、離地）
+#include <cstdlib>
 #include "../../../ue/Source/AzureRequiem/Game/AzrCineCore.h"
 #include "../../../ue/Source/AzureRequiem/Sim/AzrAIController.h"
 #include "../../../ue/Source/AzureRequiem/Sim/AzrRadio.h"
@@ -30,7 +31,7 @@ int main(int n, char** v) {
   InitSimData(); MissionStore::load(root + "/data/mission-script.json", root + "/data/radio-lines.json");
   if (!TerrainLoadBinFile("D01", isl + "/islands.bin") || !TerrainLoadBinFile("D02", isl + "/islands_d02.bin")) { std::printf("讀不到島\n"); return 2; }
   MissionRoster r = defaultRoster(); r.settings.story = true; r.settings.mission = two ? "D02" : "D01"; r.allies[0].aircraft = "F-14"; if (two) { r.settings.altitude = jsRound(20000 * .3048); r.waves = mission2Waves(); }
-  azr3::Random::seed(1); Voice voice; Sim sim(r); voice.sim = &sim; azr3::Random::seed(1001); Radio radio{RadioSettings()}; radio.audio = &voice; sim.formUpWingmen(); sim.player->ai = std::make_unique<AIController>(sim.player, &sim, 0, true); sim.cheats.noDamage = true;
+  azr3::Random::seed(std::getenv("CINE_SEED") ? std::atoi(std::getenv("CINE_SEED")) : 1); Voice voice; Sim sim(r); voice.sim = &sim; azr3::Random::seed(std::getenv("CINE_SEED") ? 1000 + std::atoi(std::getenv("CINE_SEED")) : 1001); Radio radio{RadioSettings()}; radio.audio = &voice; sim.formUpWingmen(); sim.player->ai = std::make_unique<AIController>(sim.player, &sim, 0, true); sim.cheats.noDamage = true;
   ChaseCamera chase; chase.viewFov = 30; CameraDef cd; cd.chase = V3(0, 5.6, 33); cd.nose = V3(0, 1.6, -6.8); const FlightCommon common = MakeFlightCommon(); AircraftDef f14; for (int i = 0; i < AircraftCount(); i++) if (MakeAircraft(i).id == "F-14") f14 = MakeAircraft(i);      // 遊戲的追尾視角：開場最後要滑回它
   azrcine::Camera cam; bool jumped = false; double nearest = 1e9, lowest = 1e9; int row = 0; bool was = false;
   for (int step = 0; sim.time < 200; step++) {

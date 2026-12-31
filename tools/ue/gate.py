@@ -75,6 +75,7 @@ RULES = {
     "R33": ("在導演電腦上只准寫 D:\\Azure_Unreal", ("你再在我指定的資料夾以外亂放東西，我真的會宰你", "ET9ZA1EEjwNFY7R7CMdc5L"), "看腳本和程式裡的路徑。跑起來有沒有多，靠 only_here.py 前後各記一次", C + "、" + P, "輸出改到 C 槽使用者資料夾", "擋得住"),
     "R34": ("往 R2 傳檔之前先數整個帳號，超過 10 GB 不傳；只准經過 r2_room.py 傳", ("私人 R2 只有 10GB你以為無限空間嗎?", "TnR3Fc6xpektZDSw1RakKG", "照整個帳號算是我們訂的"), "掃腳本裡自己上傳的寫法；臨時打指令傳的擋不住，r2_room.py stamp 事後列得出來", C + "、" + P + "、上傳時", "腳本自己呼叫 wrangler 上傳、總量 43.7 GB 再傳 1 個位元組", "擋得住"),
     "R35": ("天空的雲圖和程式要成對：雲圖寫了低雲移高幾公尺，程式就要會讀", ("為啥講過了，又改過了的問題，可以再度出現?", None), "讀 Skies 的 VT_AzrVolS.uasset 有沒有 AzrSkyInfo，再看程式有沒有讀它", "打包前", "新雲圖配舊程式、雲圖沒寫移高幾公尺", "能跑"),
+    "R36": ("改到雲、天空、海、光：導演認可的機位新舊相減，沒有他沒叫改的差別才准推整合分支", ("你總是能把做好的東西再改爛，然後再重來，這樣循環兩百次，又騙走不少token", "AduD5vrwSJ58BJb2JiGbKQ", "幾階算有差是我們訂的"), "tools/ue/look_gate.py：看 ue/docs/look_gate.json 記的是不是這一版", "推整合分支", "改了雲沒重拍就推", "擋得住"),
     "R90": ("好不好看、像不像他的照片影片、有沒有震撼力", ("機器判斷不了", None), "另一個人看連續錄影", "沒有自動擋", "", "要人看"),
     "R91": ("有沒有聽懂他的意思、自作主張、漏掉他交代的", ("機器判斷不了", None), "協調者逐條對原話", "沒有自動擋", "", "要人看"),
     "R92": ("錄影不准臨時關掉東西；影片至少 10 秒、傳 Drive", ("還沒寫成檢查", None), "靠記得", "沒有自動擋", "", "只有寫"),
@@ -265,7 +266,7 @@ def source(root):
     bad = Bad(); read = disk(root); files = git("ls-files", "ue/Config", "tools/ue").decode().split("\n"); values(read, bad); knock(read, bad); overrides(files, read, bad); outside(git("ls-files", "tools", "ue/Source", "ue/Scripts").decode().split("\n"), read, bad); direct(git("ls-files", "tools", "worker", "desktop", "ue/Scripts", ".github", "*.mjs", "*.sh", "*.ps1").decode().split("\n"), read, bad)
     if os.path.samefile(root, ROOT): older(bad)
     return bad
-CRIT = re.compile(r"^(tools/ue/(gate|flat_world_check|shader_defuse_check)\.py|tools/ue/pc/(first_run\.py|White\.cs|r2_ue\.py|r2_room\.py|release\.py|package_jet\.ps1)|tools/hooks/.*|\.claude/settings\.json)$")
+CRIT = re.compile(r"^(tools/ue/(gate|look_gate|flat_world_check|shader_defuse_check)\.py|tools/ue/pc/(first_run\.py|White\.cs|r2_ue\.py|r2_room\.py|release\.py|package_jet\.ps1)|tools/hooks/.*|\.claude/settings\.json)$")
 GAME = re.compile(r"^ue/(Source|Shaders|Config|Scripts|Content)/|^ue/[^/]*\.uproject$")
 def mixed(files, bad, where="這次 commit"):
     """改檢查標準和改遊戲放在一起，就可能是為了讓自己過而改標準"""
@@ -293,12 +294,23 @@ def at(rev):
     return read
 def merging(): return subprocess.run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd=ROOT, capture_output=True, timeout=60).returncode == 0
 def changed(): return [f for f in git("diff", "--cached", "--name-only", "--no-renames").decode().split("\n") if f]
+WHOLE = ("refs/heads/claude/project-thread-vtjtcp", "refs/heads/main")      # 整合分支才擋；各組自己的分支照推，併進來時才拍
+def same(rev, bad, dirty=None):
+    """檢查用的是硬碟上的檔，要和推上去的那份一樣。12-31：名單改到一半、還沒 commit，就把本來會擋的一筆放過去了"""
+    f = git("diff", "--name-only", rev, "--", "tools/ue/look_gate.py", "tools/ue/gate.py").decode().split() if dirty is None else dirty
+    if f: bad.add("R36", "commit " + rev[:8], "檢查工具在硬碟上改過，和要推的不一樣：" + "、".join(f), RULES["R36"][1], "先把檢查工具單獨 commit（或還原），再推")
+def looked(rev, bad, was=None):
+    """雲、天空、海、光和上一次比過的不一樣，就要重拍"""
+    r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/look_gate.py"), "check", rev] + ([was] if was else []), cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+    if r.returncode: bad.add("R36", "commit " + rev[:8], r.stdout.decode("utf-8", "replace").strip()[-300:] or "look_gate.py 跑不起來", RULES["R36"][1], "抄進雲端 Unreal 專案編好，跑 look_gate.py run，過了把 ue/docs/look_gate.json 一起 commit")
+
 def push():
     """跳過 commit 檢查的也擋得到：要推的每個 commit 再看一次。合併的 commit 不看，裡面的每個 commit 自己會被看"""
     bad = Bad(); zero = "0" * 40
     for l in sys.stdin.read().split("\n"):
         w = l.split()
         if len(w) != 4 or w[1] == zero: continue
+        if w[2] in WHOLE: same(w[1], bad); looked(w[1], bad, w[3] if w[3] != zero else None)
         for c in git("rev-list", "--no-merges", *([w[1]] if w[3] == zero else [w[3] + ".." + w[1]]), "--not", "--remotes").decode().split():
             fs = [f for f in git("diff-tree", "-r", "--no-commit-id", "--no-renames", "--name-only", c).decode().split("\n") if f]
             if any(CRIT.match(f) for f in fs): mixed(fs, bad, "commit " + c[:8]); message(git("log", "-1", "--format=%B", c).decode("utf-8", "replace"), fs, looser(at(c + "~1"), at(c)), bad, "commit " + c[:8])
@@ -384,6 +396,8 @@ def test():
     expect("標準和遊戲一起改", lambda b: mixed([game, crit], b)); expect("只改標準", lambda b: mixed([crit, "ue/docs/gate.md"], b), False); expect("只改遊戲", lambda b: mixed([game], b), False)
     def lim(k, v): t = real(crit); return looser(real, lambda p: re.sub(r'(?m)^(    "%s":\s*)(None|[\d.]+)' % k, lambda m: m.group(1) + v, t) if p == crit else real(p))
     for name, text, loose, want in (("改標準沒寫", "修一下", [], True), ("寫不變、其實放寬", "x\n檢查標準：不變", lim("white_most", ".50"), True), ("放寬沒有協調者的話", "x\n檢查標準：放寬", lim("fly_sec", "5"), True), ("放寬、有協調者的話", "x\n檢查標準：放寬\n協調者：可以", lim("fly_sec", "5"), False), ("收緊", "x\n檢查標準：收緊", lim("white_most", ".05"), False), ("偷偷刪一條規則", "x\n檢查標準：不變", looser(real, swap("tools/ue/gate.py", '    "R21": (', "    'R21': (")), True), ("多放行一個檔", "x\n檢查標準：不變", looser(real, lambda p: real(p) + "\na.png\n" if p.endswith("allow.txt") else real(p)), True)): expect(name, lambda b: message(text, [crit], loose, b), want)
+    expect("改了雲沒重拍就推整合分支", lambda b: looked(git("rev-list", "--max-parents=0", "HEAD").decode().split()[0], b)); r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/look_gate.py"), "test"], capture_output=True, timeout=60); n[0] += 1; r.returncode and lost.append("look_gate.py test")
+    expect("檢查工具改到一半就推", lambda b: same("HEAD", b, ["tools/ue/look_gate.py"])); expect("檢查工具沒動過", lambda b: same("HEAD", b, []), False)
     expect("檢查工具不見", lambda b: older(b, here=tempfile.gettempdir() + "/沒有"))
     with tempfile.TemporaryDirectory() as d:
         for name, code, secs in (("檢查卡住不動", "import time; time.sleep(30)", 1), ("檢查自己壞掉", "raise RuntimeError('壞了')", 20)):

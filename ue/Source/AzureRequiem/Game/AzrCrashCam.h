@@ -112,7 +112,7 @@ private:
 	{
 		const Vector3 d(b.pos.x - out.pos.x, b.pos.y - out.pos.y, b.pos.z - out.pos.z); const double far = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z), near = std::min(1., 900 / std::max(300., far)), late = far / 340; double a = .10 * near;
 		if (b.seaT >= 0) { const double e = time - b.seaT - late; if (e >= 0) a += near * (.9 * std::exp(-e / .7) + (b.crashT < 0 || time < b.crashT + late ? .28 : 0.)); }
-		if (b.crashT >= 0) { const double e = time - b.crashT - late; if (e >= 0) a += 1.9 * std::exp(-e / 1.1) + .16 * std::exp(-e / 7); }
+		if (b.crashT >= 0) { const double e = time - b.crashT - late; if (e >= 0) a += (1 - std::exp(-e / .16)) * 1.9 * std::exp(-e / 1.1) /* 十分之幾秒內加強，不是突然跳一格 */ + .16 * std::exp(-e / 7); }
 		const auto n = [time](double f, double s) { return std::sin(time * f + s) * .6 + std::sin(time * f * 1.73 + s * 2.1) * .4; }; const double k = a * 3.14159265358979323846 / 360, x = k * n(23, 1.3), y = k * n(19, 4.1), z = k * .6 * n(15, 2.6); const azr::Q4 q = out.quat;
 		out.quat.x = q.x + q.w * x + q.y * z - q.z * y; out.quat.y = q.y + q.w * y + q.z * x - q.x * z; out.quat.z = q.z + q.w * z + q.x * y - q.y * x; out.quat.w = q.w - q.x * x - q.y * y - q.z * z;
 		const double l = std::sqrt(out.quat.x * out.quat.x + out.quat.y * out.quat.y + out.quat.z * out.quat.z + out.quat.w * out.quat.w); out.quat.x /= l; out.quat.y /= l; out.quat.z /= l; out.quat.w /= l;
