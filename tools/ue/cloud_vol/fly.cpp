@@ -4,6 +4,7 @@
 // 用法：fly <資料夾> <路徑檔> <輸出.rgb> <寬> <高> [alpha 輸出.f32]。路徑檔每行：東 北 高（m） 方位 俯仰 視角 太陽方位 太陽仰角
 #include "tex.h"
 #define AZR_CPP
+#define AZRV_RED0 (getenv("AZR_ASIS") ? -1.f : 1.f)
 static Vol VS, VV; static Noise SH;
 #define AZRV_S(u, l) VS.at(u, l, 0)
 #define AZRV_V(u, l) F2(VV.at(u, l, 0), VV.at(u, l, 1))

@@ -133,10 +133,11 @@ bool AAzrJetPawn::MissionSky()
 {
 	if (Combat.Plan.Free()) return false;      // 自由飛行途中從暫停選單進的空戰：天空照原來的
 	const auto& All = azr::sim::MISSION_ENV(); const auto E = All.find(Combat.Plan.Mission.StartsWith(TEXT("D03")) ? "D03" : FAzrSortie::Key(Combat.Plan.Mission)); AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); if (E == All.end() || !Dir) return false;
-	azrw::Takeoff T; T.hour = E->second.hour; T.rate = SunSpeed; const bool bStorm = E->second.weather == "storm"; T.sky = E->second.weather == "clear" ? azrw::TakeoffSky::Fair : bStorm ? azrw::TakeoffSky::Sea : azrw::TakeoffSky::Auto; bMenuSky = false; TakeoffDone = T;      // 記下來：之後按自由飛行，才知道要換回起飛設定檔的天空
+	azrw::Takeoff T; T.hour = E->second.hour; T.rate = SunSpeed; const bool bStorm = E->second.weather == "storm"; T.sky = E->second.weather == "clear" ? azrw::TakeoffSky::Fair : bStorm ? azrw::TakeoffSky::Storm : azrw::TakeoffSky::Auto; bMenuSky = false; TakeoffDone = T;      // 記下來：之後按自由飛行，才知道要換回起飛設定檔的天空
 	if (FString A; !FParse::Param(FCommandLine::Get(), TEXT("AzrHoldTime")) && !FParse::Value(FCommandLine::Get(), TEXT("AzrSunSpeed="), A)) { bAutoHour = true; ClockRate = SunSpeed; }
 	const double HourWas = Dir->Applied()[azrw::P::TimeHour]; const int32 WetWas = Dir->Target().I(azrw::P::WeatherType); const bool bSky = AAzrWeatherGameMode::ApplyTakeoff(*Dir, T);
-	const int32 Kind = bStorm ? 3 : 0; if (Kind) Dir->SetWeatherType(Kind, true);
+	const int32 Kind = bStorm && Dir->CurrentSky() != azrw::kOldGreySky ? 3 : 0;      // 5 號雷雨自己帶雨幕、暗雲底、海色，不再疊選單的雷雨
+	if (Kind) Dir->SetWeatherType(Kind, true);
 	const double Gap = FMath::Abs(Dir->Target()[azrw::P::TimeHour] - HourWas); return bSky || WetWas != Kind || FMath::Min(Gap, 24 - Gap) > .1;
 }
 
