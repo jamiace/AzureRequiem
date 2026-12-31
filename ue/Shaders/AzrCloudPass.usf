@@ -1320,7 +1320,8 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		float tk = tb; float4 rb = float4(0.0, 0.0, 0.0, 1.0);
 		[branch] if (d.z > 0.0) { rb = AzrP_BackOne(RingB, RingBS, RingBD, RingBO, d, tk); [branch] if (RingMix < 1.0) { rb = lerp(AzrP_BackOne(RingA, RingAS, RingAD, RingAO, d, ta), rb, RingMix); tk = lerp(ta, tk, RingMix); } if (tk >= tSee) rb = float4(0.0, 0.0, 0.0, 1.0); }
 		const float swp = d.z > 0.0 ? smoothstep(1800.0, 2600.0, AZRP_LOOKZ) * smoothstep(120000.0, 300000.0, tb) : 0.0, T0 = A.T, a1 = tb < tSee ? r.a : 1.0;
-		if (tb < tSee) { const float see = 1.0 - swp * (1.0 - rb.a), w = A.T * (1.0 - r.a) * see, k = AzrP_FarHaze(tb, d.z); A.Lum += A.T * see * k * r.rgb / AZRP_STORE;
+		if (tb < tSee) { const float see = 1.0 - swp * (1.0 - rb.a), w = A.T * (1.0 - r.a) * see, bk = swp * saturate((1.0 - rb.a) * 2.0), k = AzrP_FarHaze(tb, d.z) * (1.0 - bk);      // bk＝排到貼的那層後面的部分：整條視線只照貼的那層的遠近算空氣，它自己遠得多，直接當成天色，不然白天偏藍、日落少一截橘
+			A.Lum += A.T * see * k * r.rgb / AZRP_STORE;
 #if AZR_DISTURB
 			// 圈是慢慢更新的，裡面不存火光：接上去的時候照離爆心多遠補。不補的話，54 km 內的雲金黃、以外的還是暗的，海平線下切出一條褐色暗帶，交界是硬邊加點紋（12-29 驗收、ROG 5 秒）
 			//   .6＝雲面自己擋掉的：.35 時雲端 17:45 第 2 秒外面還是比裡面暗一截【提案】；凹凸照圈雲自己的亮暗
@@ -1330,7 +1331,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 				A.Lum += (w * k * 0.6 * clamp(rel, 0.55, 1.6)) * AzrVol_FireK(AzrP_At(d, tb), d, 0, 0.0, P_VOL);
 			}
 #endif
-			hz = (hz * (1.0 - A.T) + k * w) / max(1.0 - A.T + w, 1e-6); A.WT += w * lerp(tb, min(tb, tk), swp * saturate((1.0 - rb.a) * 2.0)); A.WSum += w; A.T -= w; }
+			hz = (hz * (1.0 - A.T) + k * w) / max(1.0 - A.T + w, 1e-6); A.WT += w * lerp(tb, min(tb, tk), bk); A.WSum += w; A.T -= w; }
 		[branch] if (rb.a < 1.0 && (swp > 0.0 || A.T >= Stop))
 		{
 			const float see = 1.0 - (1.0 - swp) * (1.0 - a1), w = T0 * (1.0 - rb.a) * see, k = AzrP_FarHaze(tk, d.z) * AzrP_RingHighHaze();
