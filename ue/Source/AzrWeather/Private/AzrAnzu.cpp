@@ -172,7 +172,7 @@ void AAzrAnzu::Draw(const FAnzuLook& L, double White)
 	if (bVeil)
 	{
 		VeilMat->SetVectorParameterValue(TEXT("RootAt"), Dir4(At * 100)); VeilMat->SetVectorParameterValue(TEXT("AxisX"), Dir4(Q.GetAxisX())); VeilMat->SetVectorParameterValue(TEXT("AxisY"), Dir4(Q.GetAxisY())); VeilMat->SetVectorParameterValue(TEXT("AxisZ"), Dir4(Q.GetAxisZ())); VeilMat->SetVectorParameterValue(TEXT("Cloak"), Skin); VeilMat->SetVectorParameterValue(TEXT("Span"), Span);
-		VeilMat->SetScalarParameterValue(TEXT("Time"), T); VeilMat->SetScalarParameterValue(TEXT("Gate"), float(L.Cloak)); VeilMat->SetScalarParameterValue(TEXT("Glass"), CVarVeilGlass.GetValueOnGameThread()); VeilMat->SetScalarParameterValue(TEXT("Lit"), CVarVeilLit.GetValueOnGameThread());
+		VeilMat->SetScalarParameterValue(TEXT("Time"), T); VeilMat->SetScalarParameterValue(TEXT("Gate"), float(L.Cloak)); VeilMat->SetScalarParameterValue(TEXT("Glass"), CVarVeilGlass.GetValueOnGameThread() * float(L.VeilFar)); VeilMat->SetScalarParameterValue(TEXT("Lit"), CVarVeilLit.GetValueOnGameThread() * float(L.VeilFar));
 	}
 	for (UStaticMeshComponent* C : Shiny) C->SetVisibility(false); for (UStaticMeshComponent* C : Shock) C->SetVisibility(false);
 	for (int32 I = 0; I < Engines.Num(); I++)      // 尾焰：粗細照部件的命中半徑（buildFlames）
