@@ -86,6 +86,7 @@ static TAutoConsoleVariable<int32> CVarStride(TEXT("azr.CloudPass.Stride"), 2, T
 static TAutoConsoleVariable<int32> CVarRest(TEXT("azr.CloudPass.Rest"), 0, TEXT("遠的雲、空的天慢一點重算：輪到要算的點，幾輪才真的重算一次（2、4），其他輪把上一格的搬過來。0＝每輪都算。近的雲、機身和島的輪廓旁邊、剛轉進畫面的一律照算；核爆、按住改時間時整個停用【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRestKm(TEXT("azr.CloudPass.RestKm"), 1.5f, TEXT("azr.CloudPass.Rest 用：附近的雲都離鏡頭幾公里以上才能歇【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarPushSparse(TEXT("azr.CloudPass.PushSparse"), .1f, TEXT("核彈的震波正在推雲時（約引爆後 30 秒內），azr.CloudPass.Sparse 改用這個數：雲跑得快，一律用補的會出現方塊（查證 12-31），差超過一成的點重新算；1＝照舊一律補【提案】"));
+static TAutoConsoleVariable<float> CVarPushSparseLate(TEXT("azr.CloudPass.PushSparseLate"), .1f, TEXT("同上，震波停了（約 32 秒）到雲洞合起來這段用的數。1＝一律補，35～60 秒洞邊會有橘色小方塊跳動（遊戲電腦 01-01：會跳的點 1.17%，重算 0.23%）；重算每格多約 8 毫秒【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarSparse(TEXT("azr.CloudPass.Sparse"), 1.f, TEXT("預設 1（導演 12-27 17:06：「雲1/8」）。隔著點算、中間用過渡（導演 12-27「雲1/8」「第一排 010101 第二排要 101010」）：1＝每格只算八分之一的點，棋盤交錯，其餘用上下左右和上一格補；0～1 之間（例如 .1）＝差不到這個比例才補，差得多的照舊細算；0＝每格算四分之一。Stride 2 才作用"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarSkyCoarse(TEXT("azr.CloudPass.SkyCoarse"), 0, TEXT("天空拍攝（海面倒影、天空光）的雲用粗的設定：擋掉 95% 就停、隔遠一點才打光、不加小鼓包，同機身實景；0＝照原本"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarAirTable(TEXT("azr.CloudPass.AirTable"), 0, TEXT("2＝同 1，但只在太陽 8 度以上（低太陽時太陽旁有直條紋）；1＝雲底下的空氣少掉的光先在小圖上加好，每一點讀 2 次；0＝每一點沿視線走 14 段"), ECVF_RenderThreadSafe);
@@ -108,6 +109,13 @@ static TAutoConsoleVariable<float> CVarRingSeaHaze(TEXT("azr.CloudRing.SeaHaze")
 static TAutoConsoleVariable<float> CVarRingOnly(TEXT("azr.CloudRing.Only"), 0.f, TEXT("雲端拍單張用：整份重畫時只畫鏡頭左右各幾度；0＝整圈（遊戲裡一律 0）"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingSec(TEXT("azr.CloudRing.Sec"), 2.2f, TEXT("幾秒重畫完一整圈。太陽最快每分鐘 2.5 度，2.2 秒走不到 .1 度【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarRingBatch(TEXT("azr.CloudRing.Batch"), 1, TEXT("圈圖湊滿幾條才一次送去畫；1＝有一條就畫一條。ROG 12-30：一條改兩條，圈的毫秒只多兩成。可是圈和近的雲同時在跑，整格只差 .6～1.4 毫秒，而且會一張快一張慢，所以預設不湊，留著量圈的上限【提案】"), ECVF_RenderThreadSafe);
+// 認可的那片日落雲（AzrCloudKit.usf）
+static TAutoConsoleVariable<float> CVarKitIn(TEXT("azr.CloudKit.In"), .003f, TEXT("雲裡一步＝離鏡頭距離的幾倍【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarKitOut(TEXT("azr.CloudKit.Out"), .008f, TEXT("雲外一步＝離鏡頭距離的幾倍【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarKitLight(TEXT("azr.CloudKit.Light"), .05f, TEXT("擋掉多少光才往太陽算一次遮光【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarKitMin(TEXT("azr.CloudKit.Min"), 4.f, TEXT("最短一步幾公尺。8 的時候 2.5 公里內的薄雲是一片細沙（12-31 查證）【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarKitFine(TEXT("azr.CloudKit.Fine"), 1, TEXT("1＝近雲取樣加密（最短一步 4 公尺、近處打光密一倍、差 .08 就真的算）；0＝退回 12-31 加密之前的 24e4e315（8 公尺、.2），拿來比毫秒"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarKitThr(TEXT("azr.CloudKit.Sparse"), .08f, TEXT("隔著點算，跟隔壁差超過幾成的點（雲的金邊）真的算；.2 的時候剛穿出雲頂那條雲脊是一粒粒粉紅小點（12-31 查證）；1＝一律用補的，金邊會有斷斷續續的點【提案】"), ECVF_RenderThreadSafe);
 bool AzrCloudPassWanted() { return CVarPass.GetValueOnGameThread() > 0; }
 bool AzrCloudPassSkyCapture()
 {
@@ -393,6 +401,28 @@ class FAzrCloudCS : public FGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrCloudCS, "/Project/AzrWeather/AzrCloudPass.usf", "CloudCS", SF_Compute);
 
+/** 導演認可的那片日落雲（AzrCloudKit.usf）：參數沿用上面那一份，只多雲的造形 */
+class FAzrCloudKitCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FAzrCloudKitCS);
+	SHADER_USE_PARAMETER_STRUCT(FAzrCloudKitCS, FGlobalShader);
+	using FPermutationDomain = TShaderPermutationDomain<FAzrCloudDisturbDim, FAzrCloudCS::FLamps>;
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FAzrCloudCS::FParameters, M)
+		SHADER_PARAMETER_ARRAY(FVector4f, KitK, [20])
+		SHADER_PARAMETER(FVector4f, KitPhase)
+		SHADER_PARAMETER(FVector4f, KitMs)
+		SHADER_PARAMETER(FVector4f, KitStep)
+		SHADER_PARAMETER(float, KitFine)
+	END_SHADER_PARAMETER_STRUCT()
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { const FPermutationDomain D(P.PermutationId); return Supported(P) && !(D.Get<FAzrCloudCS::FLamps>() && D.Get<FAzrCloudDisturbDim>() > 0); }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_CLOUD"), 1); for (const TCHAR* N : {TEXT("AZR_FLOW"), TEXT("AZRP_CUBE"), TEXT("AZRP_RING"), TEXT("AZRP_STATS")}) E.SetDefine(N, 0);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FAzrCloudKitCS, "/Project/AzrWeather/AzrCloudKit.usf", "KitCS", SF_Compute);
+
 /** 海平線那圈雲的平均樣子 */
 class FAzrCloudRingSoftCS : public FGlobalShader
 {
@@ -438,6 +468,7 @@ class FAzrCloudReconCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutResid)
 		SHADER_PARAMETER(float, HistFast)
 		SHADER_PARAMETER(float, FrontOn)
+		SHADER_PARAMETER(float, Soft)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float2>, SmokeTex)
 		SHADER_PARAMETER(FIntPoint, SmokeMax)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BackTex)
@@ -550,10 +581,13 @@ class FAzrCloudComposePS : public FGlobalShader
 		SHADER_PARAMETER(float, UnderNear)
 		SHADER_PARAMETER(float, CloudVeil)
 		SHADER_PARAMETER(float, FarNight)
+		SHADER_PARAMETER(float, RedoneOn)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RingAS)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RingBS)
 		SHADER_PARAMETER_SAMPLER(SamplerState, RingSmp)
 		SHADER_PARAMETER(FVector4f, RingV)
+		SHADER_PARAMETER(float, KitSea)
+		SHADER_PARAMETER(FVector3f, KitNight)
 		SHADER_PARAMETER(FVector2f, RingTop)
 		SHADER_PARAMETER(FVector3f, SunDir)
 		SHADER_PARAMETER(float, CamZ)
@@ -996,7 +1030,7 @@ void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& 
 	for (int32 Face = A; Face < B; Face++)
 	{
 		FAzrCloudComposePS::FParameters* Y = GB.AllocParameters<FAzrCloudComposePS::FParameters>();
-		Y->View = C.View; Y->CloudTex = Tex[Face]; Y->ViewMin = FIntPoint::ZeroValue; Y->AaJit = FVector2f::ZeroVector; Y->Cube = 1.f; Y->AirThin = 1.f; Y->BlastAt = Y->BlastRgb = FVector3f::ZeroVector; Y->BlastDust = 0.f; Y->DistTex = Y->SceneDepth = GSystemTextures.GetBlackDummy(GB); Y->CloudVeil = 1.f; Y->FarNight = 0.f; Y->RingAS = Y->RingBS = Y->DistTex; Y->RingSmp = C.Smp; Y->RingV = FVector4f(0.f, 0.f, 0.f, 1.f); Y->RingTop = FVector2f::ZeroVector; Y->UnderK = FVector2f::ZeroVector; Y->UnderL = FVector3f(0.f, 0.f, 1.f); Y->UnderZ = FVector2f(0.f, 1.f); Y->CamZ = 0.f; Y->AirTex = GSystemTextures.GetVolumetricBlackDummy(GB); Y->AirSmp = C.Smp; Y->AirSize = FVector2f::ZeroVector; SetGrey(Y, C, false); Y->RenderTargets[0] = FRenderTargetBinding(Sky, ERenderTargetLoadAction::ELoad, 0, Face);
+		Y->View = C.View; Y->CloudTex = Tex[Face]; Y->ViewMin = FIntPoint::ZeroValue; Y->AaJit = FVector2f::ZeroVector; Y->Cube = 1.f; Y->AirThin = 1.f; Y->BlastAt = Y->BlastRgb = FVector3f::ZeroVector; Y->BlastDust = 0.f; Y->DistTex = Y->SceneDepth = GSystemTextures.GetBlackDummy(GB); Y->CloudVeil = 1.f; Y->FarNight = 0.f; Y->RedoneOn = C.RedoneOn; Y->RingAS = Y->RingBS = Y->DistTex; Y->RingSmp = C.Smp; Y->RingV = FVector4f(0.f, 0.f, 0.f, 1.f); Y->RingTop = FVector2f::ZeroVector; Y->UnderK = FVector2f::ZeroVector; Y->UnderL = FVector3f(0.f, 0.f, 1.f); Y->UnderZ = FVector2f(0.f, 1.f); Y->CamZ = 0.f; Y->AirTex = GSystemTextures.GetVolumetricBlackDummy(GB); Y->AirSmp = C.Smp; Y->AirSize = FVector2f::ZeroVector; SetGrey(Y, C, false); Y->RenderTargets[0] = FRenderTargetBinding(Sky, ERenderTargetLoadAction::ELoad, 0, Face);
 		FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("SkyFace %d Compose", Face), TShaderMapRef<FAzrCloudComposePS>(Map), Y, FIntRect(0, 0, N, N), TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha>::GetRHI());
 	}
 }
@@ -1383,6 +1417,11 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	const FVector Cam = P.ViewMatrix.Inverse().GetOrigin() * 0.01;      // m
 	FAzrCloudCommon C; const FVector2D At = FillCommon(C, Cam, TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer));
 
+	// 認可的那片日落雲不用下面這些先算好的圖（那是照立體雲海算的）
+	FRDGTextureRef Tau[2] = {}, Mid = nullptr; FAzrSkyJob SkyJob; bool bRing = false; const bool bKit = G.In.bKit;
+	if (bKit) C.Aux = Tau[0] = Tau[1] = GSystemTextures.GetVolumetricBlackDummy(GB);
+	else
+	{
 	// ---- 雲形的三個大尺度的量：雲形貼圖換了才重算
 	if (!bCap) for (int32 I = 0; I < 8; I++) { FRHITexture* const Now = G.Tex[I] ? G.Tex[I]->GetReferencedTexture() : nullptr; if (Now != G.RingFrom[I]) { G.RingFrom[I] = Now; if (I != 5 && I != 7) G.bRingFull = true; else G.bRingAgain = true; } }      // 換了雲：圈整份重畫
 	FRHITexture* const Shape = G.Tex[0]->GetReferencedTexture(); FRHITexture* const Dens = G.Tex[1]->GetReferencedTexture();
@@ -1462,7 +1501,6 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	const float LightSec = CVarLightSec.GetValueOnRenderThread(); const int32 LightMax = FMath::DivideAndRoundUp(Dim.Y, FMath::Clamp(CVarLightFrames.GetValueOnRenderThread(), 1, 256));
 	const bool bPace = !bCap && LightSec > 0.f && !bFull && !G.bHold; const int32 Paced = bPace ? PacedRows(G.LightOwe, View, DisturbPace(G.Glide > 0 ? FMath::Min(LightSec, 1.f) : LightSec), Dim.Y, LightMax) : 0;
 	const bool bRest = bPace && Paced == 0;      // 這一格立體陽光資料不更新，照用現有的
-	FRDGTextureRef Tau[2];
 	for (int32 I = 0; I < 2; I++)
 	{
 		if (G.Tau[I] && (bCap || G.Dim == Dim)) Tau[I] = GB.RegisterExternalTexture(G.Tau[I]);
@@ -1526,7 +1564,6 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	// ---- 中層雲往太陽的立體圖：同樣平常每格更新幾排。分布 2 有兩層、格子多，一輪慢一倍（太陽每分鐘最多 2.5 度，一輪走 .09 度）【提案】
 	//   一輪裡全部的格子照同一個太陽方向算，而且是「等到完全換上去時（兩輪後）太陽會在的位置」，所以慢慢換不會讓光落後
 	if (!bCap) UpdateMap(GB, Map, C, bFull);
-	FRDGTextureRef Mid = nullptr;
 	if (CVarMidCache.GetValueOnRenderThread() == 0 || C.HighOn < .5f) { if (!bCap) { G.Mid.SafeRelease(); G.MidDrop(); } }
 	else if (bCap) { if (G.Mid && G.MidKind == C.HighOn) Mid = GB.RegisterExternalTexture(G.Mid); }
 	else
@@ -1565,7 +1602,6 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		}
 		if (!bAll && !bNew && !bRest) G.MidRow += Rows;      // 滿了下一格才歸零、換張
 	}
-	FAzrSkyJob SkyJob;
 	if (!bCap) { if (bFull) G.bSkyFull = true; if (G.bSkyFull || !(CVarNukeTest.GetValueOnRenderThread() & 16)) RenderSkyCapture(GB, Map, View, C, Tau, Mid, CVarSkyPair.GetValueOnRenderThread() > 0 ? &SkyJob : nullptr); }
 	if (!bCap && G.bHold && G.HoldRow >= Dim.Y)
 	{
@@ -1578,7 +1614,8 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	const FMatrix& Proj = View.ViewMatrices.GetProjectionMatrix(); const bool bRingFit = !bCap && 2.0 / (Proj.M[1][1] * FMath::Max(P.ViewportRect.Height(), 1)) > PI / kRingW;
 	bool bRingRun = false; if (!bCap) { const float World = View.Family->Time.GetDeltaWorldTimeSeconds(); RingWant(FVector(C.CamM), World > 0.f ? World : View.Family->Time.GetDeltaRealTimeSeconds(), bRingRun); }
 	if (bRingFit && bRingRun) RenderRing(GB, Map, View, C, Tau, Mid);
-	const bool bRing = bRingFit && bRingRun && G.bRingReady && G.RingW > .001f;
+	bRing = bRingFit && bRingRun && G.bRingReady && G.RingW > .001f;
+	}
 
 	// ---- 畫雲
 	RDG_EVENT_SCOPE_STAT(GB, AzrCloud, "AzrCloud");
@@ -1678,11 +1715,21 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		X->View = C.View; X->CloudTex = Cloud; X->DistTex = Dist; X->HistTex = bHist ? GB.RegisterExternalTexture(G.Hist) : Cloud; X->HistDist = bHist ? GB.RegisterExternalTexture(G.HistDist) : Dist;
 		X->LinSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); X->OutCloud = GB.CreateUAV(OutC); X->OutDist = GB.CreateUAV(OutD); X->SceneDepth = P.DepthTexture;
 		X->ViewMin = R.Min; X->AaJit = AaJit; X->Size = Size; X->Offset = Off; X->MoveCm = FVector3f(Move); X->PushAt = FVector3f(DisAt.X - C.CamM.X, DisAt.Y - C.CamM.Y, C.CamM.Z); X->PushNow = bPush ? DisNow : FVector4f(0, 0, 0, 0); X->PushWas = DisWas; X->HistOk = bHist ? 1.f : 0.f; X->HistFast = G.In.bDisturbFast || G.In.bBeamFast || (bSparse && G.In.LampN > 0) ? 1.f : 0.f;
-		X->FrontOn = 0.f; X->SmokeTex = X->BackTex = X->BackDist = GSystemTextures.GetBlackDummy(GB); X->SmokeMax = FIntPoint::ZeroValue;
+		X->FrontOn = 0.f; X->Soft = bKit ? 1.f : 0.f; X->SmokeTex = X->BackTex = X->BackDist = GSystemTextures.GetBlackDummy(GB); X->SmokeMax = FIntPoint::ZeroValue;
 		return X;
 	};
+	const auto DrawKit = [&](FRDGTextureUAVRef OutC, FRDGTextureUAVRef OutD, int32 Y0, int32 Y1, uint32 Sparse, FRDGBufferSRVRef List, FRDGBufferRef Args, FIntVector Groups)
+	{
+		FAzrCloudKitCS::FParameters* const K = GB.AllocParameters<FAzrCloudKitCS::FParameters>(); K->M = *Fill(OutC, OutD, Y0, Y1, Sparse, List, Args);
+		for (int32 I = 0; I < 20; I++) K->KitK[I] = G.In.DuskK[I];
+		K->KitPhase = G.In.DuskPhase; K->KitMs = G.In.DuskMs; K->KitStep = FVector4f(CVarKitIn.GetValueOnRenderThread(), CVarKitOut.GetValueOnRenderThread(), CVarKitLight.GetValueOnRenderThread(), CVarKitFine.GetValueOnRenderThread() ? CVarKitMin.GetValueOnRenderThread() : FMath::Max(CVarKitMin.GetValueOnRenderThread(), 8.f)); K->KitFine = CVarKitFine.GetValueOnRenderThread() ? 1.f : 0.f;
+		if (bCap) { K->KitStep.X *= 2.f; K->KitStep.Y *= 2.f; K->KitStep.Z *= 2.f; }
+		FAzrCloudKitCS::FPermutationDomain KitPerm; KitPerm.Set<FAzrCloudDisturbDim>(Perm.Get<FAzrCloudDisturbDim>()); KitPerm.Set<FAzrCloudCS::FLamps>(Perm.Get<FAzrCloudCS::FLamps>());
+		const TShaderMapRef<FAzrCloudKitCS> KitCS(Map, KitPerm); ClearUnusedGraphResources(KitCS, K, {Args});
+		if (Args) FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("KitCS sparse"), Fl, KitCS, K, Args, 0); else FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("KitCS y%d", Y0), Fl, KitCS, K, Groups);
+	};
 	// 遠的雲先歇（azr.CloudPass.Rest）：輪到要算的點，先看能不能沿用上一格，不能的才排進名單
-	const bool bFar = RestN > 1 && !bCap && bSparse && !Smoke && !G.In.bDisturb && G.Glide <= 0 && !G.bRingFull && G.WasDepth.IsValid() && G.WasDepth->GetDesc().Extent == P.DepthTexture->Desc.Extent && G.WasNear.IsValid() && G.WasNear->Desc.NumElements == uint32(NearN.X * NearN.Y);
+	const bool bFar = !bKit && RestN > 1 && !bCap && bSparse && !Smoke && !G.In.bDisturb && G.Glide <= 0 && !G.bRingFull && G.WasDepth.IsValid() && G.WasDepth->GetDesc().Extent == P.DepthTexture->Desc.Extent && G.WasNear.IsValid() && G.WasNear->Desc.NumElements == uint32(NearN.X * NearN.Y);
 	FRDGBufferRef RestList = nullptr, RestArgs = nullptr;
 	if (bFar)
 	{
@@ -1703,6 +1750,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	{
 		const int32 Y1 = FMath::Min(Y + H, Size.Y); const FIntPoint N(Size.X, Y1 - Y);
 		if (bFar && Y > 0) break;      // 名單一次算完，不分橫帶
+		if (bKit) { DrawKit(CloudUav, DistUav, Y, Y1, bSparse ? 1 : 0, NoList, nullptr, bSparse ? FIntVector(FMath::DivideAndRoundUp(N.X, 32), FMath::DivideAndRoundUp(N.Y, 16), 1) : FIntVector(FMath::DivideAndRoundUp(N.X, 8 * Stride), FMath::DivideAndRoundUp(N.Y, 8 * Stride), 1)); continue; }
 		FAzrCloudCS::FParameters* const X = bFar ? Fill(CloudUav, DistUav, 0, Size.Y, 2, GB.CreateSRV(RestList), RestArgs) : Fill(CloudUav, DistUav, Y, Y1, bSparse ? 1 : 0, NoList, nullptr); const FIntVector Groups = bSparse ? FIntVector(FMath::DivideAndRoundUp(N.X, 32), FMath::DivideAndRoundUp(N.Y, 16), 1) : FComputeShaderUtils::GetGroupCount(N, 8 * Stride);
 		if (bFar && !SkyJob.X) { FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS rest"), Fl, CS, X, RestArgs, 0); continue; }
 		if (Y > 0 || !SkyJob.X) { FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS y%d", Y), Fl, CS, X, Groups); continue; }
@@ -1728,14 +1776,15 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		FRDGTextureRef Cloud2 = GB.CreateTexture(Cloud->Desc, TEXT("Azr.CloudSparse")), Dist2 = GB.CreateTexture(Dist->Desc, TEXT("Azr.CloudSparseDist"));
 		FRDGBufferRef const List = GB.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(4, FMath::DivideAndRoundUp(Size.X, 2) * FMath::DivideAndRoundUp(Size.Y, 2) / 2 + Size.X + 65), TEXT("Azr.CloudSparseList")), Args = GB.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Azr.CloudSparseArgs"));
 		AddClearUAVPass(GB, GB.CreateUAV(List), 0u, Fl);
-		FAzrCloudReconCS::FParameters* X = FillRecon(Cloud2, Dist2); X->OutList = GB.CreateUAV(List); X->SparseThr = CVarSparse.GetValueOnRenderThread(); X->Parity = Parity;
-		if (bPush && DisNow.W > .2f) X->SparseThr = FMath::Min(X->SparseThr, CVarPushSparse.GetValueOnRenderThread());      // 震波還在推雲：補不準的點重算
+		FAzrCloudReconCS::FParameters* X = FillRecon(Cloud2, Dist2); X->OutList = GB.CreateUAV(List); X->SparseThr = CVarSparse.GetValueOnRenderThread(); if (bKit) X->SparseThr = FMath::Min(X->SparseThr, CVarKitFine.GetValueOnRenderThread() ? CVarKitThr.GetValueOnRenderThread() : FMath::Max(CVarKitThr.GetValueOnRenderThread(), .2f)); X->Parity = Parity;
+		if (bPush && DisNow.W > .2f) X->SparseThr = FMath::Min(X->SparseThr, (FMath::Fmod(DisNow.W, 2.f) > .2f ? CVarPushSparse : CVarPushSparseLate).GetValueOnRenderThread());      // 補不準的點重算：震波推雲那 32 秒用前一個，之後洞還開著用後一個。W 加了 2＝azr.Nuke.Sweep 的記號，要先拿掉才分得出來
 		const TShaderMapRef<FAzrCloudSparseCS> SparseCS(Map); ClearUnusedGraphResources(SparseCS, X); FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("SparseCS"), Fl, SparseCS, X, FComputeShaderUtils::GetGroupCount(Size, 16));
 		if (X->SparseThr < 1.f)      // 1＝一律 1/8，沒有要補算的
 		{
 			FAzrCloudSparseArgsCS::FParameters* A = GB.AllocParameters<FAzrCloudSparseArgsCS::FParameters>(); A->SparseList = GB.CreateSRV(List); A->OutArgs = GB.CreateUAV(Args, PF_R32_UINT);
 			FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("SparseArgs"), Fl, TShaderMapRef<FAzrCloudSparseArgsCS>(Map), A, FIntVector(1, 1, 1));
-			FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS sparse"), Fl, CS, Fill(GB.CreateUAV(Cloud2), GB.CreateUAV(Dist2), 0, Size.Y, 2, GB.CreateSRV(List), Args), Args, 0);
+			if (bKit) DrawKit(GB.CreateUAV(Cloud2), GB.CreateUAV(Dist2), 0, Size.Y, 2, GB.CreateSRV(List), Args, FIntVector::ZeroValue);
+			else FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS sparse"), Fl, CS, Fill(GB.CreateUAV(Cloud2), GB.CreateUAV(Dist2), 0, Size.Y, 2, GB.CreateSRV(List), Args), Args, 0);
 		}
 		if (Smoke)
 		{
@@ -1870,13 +1919,13 @@ void Render(FPostOpaqueRenderParameters& P)
 	}
 
 	FAzrCloudComposePS::FParameters* X = GB.AllocParameters<FAzrCloudComposePS::FParameters>();
-	X->View = C.View; X->CloudTex = Cloud; X->ViewMin = R.Min; X->AaJit = CVarStill.GetValueOnRenderThread() > 0 ? Now.AaJit : FVector2f::ZeroVector; X->Cube = 0.f; X->DistTex = Dist; X->SceneDepth = P.DepthTexture; X->CamZ = float(Cam.Z); X->LookUp = G.In.LookUp; X->CloudVeil = bRing ? FMath::Lerp(1.f, .375f, G.RingW) : 1.f; X->FarNight = G.In.FarNight;
+	X->View = C.View; X->CloudTex = Cloud; X->ViewMin = R.Min; X->AaJit = CVarStill.GetValueOnRenderThread() > 0 ? Now.AaJit : FVector2f::ZeroVector; X->Cube = 0.f; X->DistTex = Dist; X->SceneDepth = P.DepthTexture; X->CamZ = float(Cam.Z); X->LookUp = G.In.LookUp; X->CloudVeil = bRing ? FMath::Lerp(1.f, .375f, G.RingW) : 1.f; X->FarNight = G.In.FarNight; X->RedoneOn = C.RedoneOn;
 	X->BlastAt = FVector3f(FVector(G.In.BlastAt) - Cam); X->BlastRgb = G.In.BlastRgb; X->BlastDust = G.In.BlastDust;
 	{
 		// 海、島最遠的地方化進「海平線上真正看得到的雲和天」，讀圈雲的平均樣子
 		FRDGTextureRef const None = GSystemTextures.GetBlackDummy(GB); X->RingSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Clamp, AM_Clamp>::GetRHI();
 		X->RingAS = bRing ? GB.RegisterExternalTexture(G.Ring[0].Soft) : None; X->RingBS = bRing ? GB.RegisterExternalTexture(G.Ring[1].Soft) : None;
-		X->RingV = FVector4f(bRing ? G.RingW : 0.f, G.RingMix, kRingStep * kRingH, FMath::Clamp(CVarRingSeaHaze.GetValueOnRenderThread(), 0.f, 1.f)); X->RingTop = FVector2f(G.Ring[0].Top, G.Ring[1].Top);
+		X->RingV = FVector4f(bRing ? G.RingW : 0.f, G.RingMix, kRingStep * kRingH, G.In.bKit ? 0.f : FMath::Clamp(CVarRingSeaHaze.GetValueOnRenderThread(), 0.f, 1.f)); X->KitSea = G.In.bKit ? 1.f : 0.f; X->KitNight = G.In.bKit ? G.In.KitNight : FVector3f::ZeroVector; X->RingTop = FVector2f(G.Ring[0].Top, G.Ring[1].Top);
 	}
 	// 雲底下的空氣少掉的光：白天（太陽 8～15 度漸入）、鏡頭在雲底附近以下（1,100～1,450 m 漸出）才有；導演 12-26 說好的那幾格（1,505 m 四面、3,000 m 遠處）完全不受影響【提案】
 	{
@@ -1894,7 +1943,7 @@ void Render(FPostOpaqueRenderParameters& P)
 			// 只扣「太陽直接照到空氣」的那一份；大氣裡彈來彈去的光留著。直接的那份佔幾成是用同一套大氣關掉多次散射算的（朝太陽、和太陽夾 60 度以外）
 			static const double KEl[7] = {-2.3, -1.7, -1.1, -0.3, 1.3, 4.5, 7.0}, KSun[7] = {0, 0.82, 0.88, 0.88, 0.80, 0.78, 0.78}, KSide[7] = {0, 0, 0.25, 0.45, 0.6, 0.65, 0.7};
 			const auto Tab = [El](const double* X0, const double* Y0, int32 N) { int32 I = 0; while (I < N - 2 && El > X0[I + 1]) I++; return FMath::Lerp(Y0[I], Y0[I + 1], FMath::Clamp((El - X0[I]) / (X0[I + 1] - X0[I]), 0.0, 1.0)); };
-			const double K = CVarUnderLow.GetValueOnRenderThread() * (1.0 - Ss(5.0, 8.0, El));
+			const double K = G.In.bKit ? 0.0 : CVarUnderLow.GetValueOnRenderThread() * (1.0 - Ss(5.0, 8.0, El));      // 認可的日落：雲底曬得到貼著海平線斜進來的陽光，雲底下的空氣也曬得到
 			X->UnderK = FVector2f(float(K * Tab(KEl, KSun, 7)), float(K * Tab(KEl, KSide, 7))); X->UnderZ = FVector2f(float(Tab(Els, Lo, 9)) + G.In.LookUp, float(Tab(Els, Hi, 9)) + G.In.LookUp); X->UnderKeep = .4f;
 		}
 	}

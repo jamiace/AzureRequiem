@@ -7,6 +7,10 @@
 #include "AzrIslandActor.h"
 #include "AzrOceanActor.h"
 #include "AzrStage3Actor.h"
+#include "Containers/Ticker.h"
+#include "RenderTargetPool.h"
+#include "AzrStage3Beacon.h"
+#include "AzrStage3Detail.h"
 #include "AzrJetBridge.h"
 #include "AzrPrewarm.h"
 #include "AzrTakeoffFile.h"
@@ -144,16 +148,37 @@ bool AAzrJetPawn::MissionSky()
 /** 這一關要第幾張地圖：1＝第一關、自由飛行，2＝第二關，3＝第三關 */
 int32 AAzrJetPawn::MissionMap() const { return Fight != EAzrFight::Battle ? 1 : Combat.Plan.Mission.StartsWith(TEXT("D02")) ? 2 : Combat.Plan.Mission.StartsWith(TEXT("D03")) ? 3 : 1; }
 
+// 叫顯示卡把放掉的東西真的還出來：它要把手上的格子畫完才還。不等的話，下一張地圖先載進來，兩份疊在一起
+static void WaitGpuFree()
+{
+	ENQUEUE_RENDER_COMMAND(AzrDropTargets)([](FRHICommandListImmediate& R) { GRenderTargetPool.FreeUnusedResources(); });      // 沒在用的畫布也先還，下一格要用再建
+	for (int32 I = 0; I < 2; I++) { ENQUEUE_RENDER_COMMAND(AzrDropMap)([](FRHICommandListImmediate& R) { R.SubmitAndBlockUntilGPUIdle(true); }); FlushRenderingCommands(); }
+}
+
+static TAutoConsoleVariable<float> CVarSwapPct(TEXT("azr.SwapPct"), 0.f, TEXT("換地圖時，讀取畫面後面的頭 60 格用百分之幾的解析度畫（和開遊戲那次同一招，沒人看得到），壓低載入那一秒的顯存。0＝不換【提案，還沒量】"));
+
+static TAutoConsoleVariable<int32> CVarSwapGap(TEXT("azr.SwapGap"), 36, TEXT("換地圖：收掉舊的以後，讀取畫面後面真的過幾格才載新的（至少 30；0＝同一格就載，比對用）。引擎把貼圖、緩衝放在 32～64 MB 一塊的池裡，空塊要到格子結束、而且 20 格沒人用才還給顯示卡；同一格裡等顯示卡幾次都等不到，新舊地圖會疊在一起【提案，還沒在遊戲電腦量】"));
+
+/** 換地圖時讓引擎把顯示卡記憶體的池整理勤一點：平常一格只清一塊，零星幾張小圖就佔住整塊不還，來回換關越換越多。一格搬的量照舊有上限（32 MB），讀取完換回原本的值 */
+static void PackPools(bool bOn)
+{
+	static bool bNow = false; static float Was[2] = {1, .9f}; if (bNow == bOn) return; bNow = bOn; const TCHAR* const Names[] = {TEXT("RHIPoolAllocator.DefragMaxPoolsToClear"), TEXT("RHIPoolAllocator.DefragSizeFraction")}; const float To[] = {-1, .98f};
+	for (int32 I = 0; I < 2; I++) if (IConsoleVariable* C = IConsoleManager::Get().FindConsoleVariable(Names[I])) { if (bOn) Was[I] = C->GetFloat(); C->SetWithCurrentPriority(*FString::SanitizeFloat(bOn ? To[I] : Was[I], 0)); }
+}
+
 /** 要換地圖時，先把上一關的收乾淨。不收的話，舊島、舊城市要等引擎自己回收（最久約一分鐘），這段時間和新地圖一起佔顯示卡。只在讀取畫面後面叫。傳回 true＝收了 */
 bool AAzrJetPawn::DropMap(bool bStarting)
 {
 	AAzrIslandActor* A = AAzrIslandActor::Find(GetWorld()); if (!A || A->CurrentMap() == MissionMap()) return false;
 	A->UseMap(3); if (AAzrStage3Actor* S3 = AAzrStage3Actor::Find(GetWorld())) S3->Destroy();
+	for (TActorIterator<AAzrStage3Detail> It(GetWorld()); It; ++It) It->Destroy();      // 第三關的地標、路燈、航空警示燈跟城市是分開的，不一起收就要等下一次回收
+	for (TActorIterator<AAzrStage3Beacon> It(GetWorld()); It; ++It) It->Destroy();
 	for (TActorIterator<AAzrOceanActor> It(GetWorld()); It; ++It) It->DropIsle();
 	if (bStarting) return true;
 	if (MissionMap() != 1) Combat.StockPlasma(false);      // 趁這次回收一起放掉
 	if (MissionMap() != 2) Combat.StockAnzu(false);      // 趁這次回收一起放掉
-	const double T0 = FPlatformTime::Seconds(); CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); FlushRenderingCommands(); UE_LOG(LogTemp, Display, TEXT("上一關的地圖收掉了，%.2f 秒，ANZU 的貼圖%s"), FPlatformTime::Seconds() - T0, FindObject<UObject>(nullptr, TEXT("/Game/AzrWeather/Anzu/T_Anzu_Base0.T_Anzu_Base0")) ? TEXT("還在") : TEXT("不在")); return true;
+	const double T0 = FPlatformTime::Seconds(); CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); WaitGpuFree(); SwapWait = 10;      // 第三關換第一關是同一份天空，沒有換天空那次等待；少了這一步，舊城市和新的島疊在一起，顯存 6,239 MB（遊戲電腦 01-01）
+	UE_LOG(LogTemp, Display, TEXT("上一關的地圖收掉了，%.2f 秒，ANZU 的貼圖%s"), FPlatformTime::Seconds() - T0, FindObject<UObject>(nullptr, TEXT("/Game/AzrWeather/Anzu/T_Anzu_Base0.T_Anzu_Base0")) ? TEXT("還在") : TEXT("不在")); return true;
 }
 
 /** 換成這一關的島：第一關、自由飛行 7 座，第二關 6 座，第三關不用這些島，開那張城市地圖 */
@@ -476,7 +501,31 @@ void AAzrJetPawn::FreeMouse(bool bOn)
 
 void AAzrJetPawn::Launch(bool bLoaded)
 {
-	MenuSong = -1; const bool bIsle = !bLoaded && DropMap(), bSky = !bLoaded && (Fight == EAzrFight::Battle ? MissionSky() : ReloadTakeoff()); if (bIsle) OpenMap();      // 先收舊地圖，再換天空，最後才載新地圖：顯示卡記憶體的最高點最低
+	if (SwapGap > 0) return;      // 正在等舊地圖還掉，等一下自己會接著載
+	// 要換地圖，而且現在正在世界的 Tick 裡（手把、自動測試按的）：等這一格跑完再做。同一格收掉第三關又馬上回收記憶體，引擎照排好的名單去叫已經不在的東西，當掉（遊戲電腦 01-01，Pure virtual）
+	if (const AAzrIslandActor* const Isle = AAzrIslandActor::Find(GetWorld()); !bLoaded && GetWorld()->bInTick && Isle && Isle->CurrentMap() != MissionMap())
+	{
+		if (!bLaunchLater) { bLaunchLater = true; FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float) { bLaunchLater = false; Launch(); return false; })); }
+		return;
+	}
+	// 收舊地圖和載新地圖隔開幾格（azr.SwapGap），這段時間飛機、戰鬥都停住（Tick 開頭就回去），只有讀取畫面
+	if (const int32 Gap = CVarSwapGap.GetValueOnGameThread(); !bLoaded && !bSwapped && Gap > 0 && DropMap())
+	{
+		SwapGap = FMath::Max(Gap, 30); PackPools(true); bReady = false; if (Menu.IsValid()) { Menu->Info.LoadPct = 0; Menu->Info.LoadText = TEXT("正在收掉上一關的地圖"); } ShowMenu(EAzrPage::Loading);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, Again = SwapGap - 6](float)      // 世界的 Tick 外面：在裡面回收會當掉
+		{
+			if (--SwapGap == Again) { CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); WaitGpuFree(); }      // 海面的材質隔幾格才放手，再收一次；後面還有 24 格以上，夠引擎把空塊還掉
+			if (SwapGap > 0) return true;
+			UE_LOG(LogTemp, Display, TEXT("上一關收完，開始載新地圖")); bSwapped = true; Launch(); return false;
+		}));
+		return;
+	}
+	MenuSong = -1; const bool bIsle = !bLoaded && (bSwapped || DropMap()), bSky = !bLoaded && (Fight == EAzrFight::Battle ? MissionSky() : ReloadTakeoff());
+	if (const float Pct = CVarSwapPct.GetValueOnGameThread(); bIsle && Pct > 0)
+	{
+		SwapHold = 60; for (const TCHAR* N : {TEXT("r.ScreenPercentage"), TEXT("r.TSR.History.ScreenPercentage")}) if (IConsoleVariable* C = IConsoleManager::Get().FindConsoleVariable(N)) C->Set(N[2] == TEXT('S') ? Pct : FMath::Max(100.f, 2 * Pct), ECVF_SetByCode);
+	}
+	bSwapped = false; if (bIsle) OpenMap();      // 先收舊地圖，再換天空，最後才載新地圖：顯示卡記憶體的最高點最低
 	if (bIsle || bSky) { bLaunchNext = bTitle = bPaused = true; Respawn(false); StartLoad(); ShowMenu(EAzrPage::Loading); return; }      // 讀完由 Waiting 接著起飛
 	bTitle = bPaused = false; FlySeconds = 0; Intro = -1; Respawn(false); ShowMenu(EAzrPage::None); StatusText = TEXT(""); StatusUntil = 0; ShowTakeoffNotes();
 	if (Sound) { Sound->PauseMusic(false); Sound->Music(0, .4); } SongAt = FPlatformTime::Seconds() + .4;      // 網頁版出擊：0.4 秒淡出標題曲，再接關卡的第一首
@@ -698,6 +747,7 @@ bool AAzrJetPawn::Waiting()
 	if (LoadLast > 0 && N.sec - LoadLast > LoadWorst) LoadWorst = N.sec - LoadLast;
 	if (LoadLast > 0 && N.sec - LoadLast > 1) UE_LOG(LogTemp, Display, TEXT("讀取中畫面停住 %.1f 秒（%.0f%%，%s）"), N.sec - LoadLast, Load.Percent(), *Warm.Doing());
 	LoadLast = N.sec;
+	if (SwapWait > 0 && --SwapWait == 0 && GEngine) GEngine->ForceGarbageCollection(true);      // 換過地圖：海面換材質那些要到載入途中才放手，趁讀取畫面還蓋著，這一格結束時再收一次，不等引擎自己收（最久約一分鐘）
 	const bool bDone = Load.Step(N);
 	// 字照網頁版 main.ts。網頁的「第一次啟動這個版本」「請保持視窗在前景」在這裡不成立，不寫
 	FString T = Load.At() == azrload::Bar::Phase::Warm ? FString::Printf(TEXT("正在預先編譯出擊用的著色器（%s，%d%%，之後出擊就不用再等）"), *Warm.Doing(), int32(Load.Percent()))
@@ -708,7 +758,7 @@ bool AAzrJetPawn::Waiting()
 	if (Load.Stuck() && !bLoadStuck) UE_LOG(LogTemp, Error, TEXT("讀取卡住：%s"), *T.Replace(TEXT("\n"), TEXT("　"))); bLoadStuck = Load.Stuck();
 	StatusText = T.Replace(TEXT("\n"), TEXT("　")); StatusUntil = N.sec + 5;
 	if (!bDone && !GUsingNullRHI) return true;      // -nullrhi（雲端不畫畫面、整關快轉驗收）：沒有畫面可以預熱，等不到
-	bReady = true; StatusUntil = 0; UE_LOG(LogTemp, Display, TEXT("讀取完成：%.1f 秒，畫面最久停住 %.1f 秒"), N.sec - LoadStart, LoadWorst);
+	bReady = true; StatusUntil = 0; PackPools(false); Warm.Loaded(); UE_LOG(LogTemp, Display, TEXT("讀取完成：%.1f 秒，畫面最久停住 %.1f 秒"), N.sec - LoadStart, LoadWorst);
 	const bool bPlasmaOff = MissionMap() != 1 && Combat.StockPlasma(false), bAnzuOff = MissionMap() != 2 && Combat.StockAnzu(false);
 	if (bPlasmaOff || bAnzuOff)      // 開遊戲時為了預熱載過一次 ANZU 和暴君的電漿匿蹤：趁讀取畫面還蓋著就放掉，不等引擎自己收
 	{
@@ -723,6 +773,7 @@ bool AAzrJetPawn::Waiting()
 void AAzrJetPawn::FitResolution()
 {
 	if (!bReady && GFrameCounter < 60) return;      // 開遊戲的頭 60 格都被讀取畫面蓋著，照 InitGame 設的一半比例畫：第 3、4 格引擎的暫存和正式大小的緩衝疊在一起，顯存 6,150 MB（遊戲電腦全螢幕實量），第 37 格起暫存自己會還
+	if (SwapHold > 0) { if (--SwapHold > 0) return; LastView = FIntPoint(0, 0); }      // 換地圖的頭 60 格：照 azr.SwapPct
 	FVector2D S(0, 0); if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->GetViewportSize(S);
 	const FIntPoint P(FMath::RoundToInt(S.X), FMath::RoundToInt(S.Y)); if (P.Y < 2 || P == LastView) return;
 	LastView = P;
@@ -789,11 +840,14 @@ void AAzrJetPawn::FeelLog(double Real, double Dt, const azrw::plane::PlaneState&
 void AAzrJetPawn::Tick(float DeltaSeconds)
 {
 	APawn::Tick(DeltaSeconds);      // 不走空拍機那一套移動
+	if (SwapGap > 0) return;      // 換地圖，舊的還在還：什麼都不動（Launch）
 	// 測試直接從 -AzrMission= 開打、不經過選單：第一格補做選單那條路的「換成這一關的天空、時刻、天氣」，錄到的才是玩家看到的。明寫 -AzrSkySet= 就照它，都不換
 	if (static bool bAsked = false; !bAsked) { bAsked = true; FString A; if (!bTitle && Fight == EAzrFight::Battle && FParse::Value(FCommandLine::Get(), TEXT("AzrMission="), A) && !FParse::Value(FCommandLine::Get(), TEXT("AzrSkySet="), A)) MissionSky(); }
 	ReadKeys(DeltaSeconds); FitResolution();
 	// 時間跳一段：前幾格留下來的光（TSR、雲、海、反射）全部不用，馬上就是新的時刻，不會慢慢換過去。做兩格，因為天氣導演可能比飛機先跑，新的時刻要到下一格才生效
 	if (ClockCut > 0) { ClockCut--; if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame(); }
+	// 讀取時每 8 格有一格當成換鏡頭：飛機的材質會讓噴口變形，引擎平常都走「會動的東西」那一步，停著也一樣；只有換鏡頭那一格改走深度那一步，用的是另一個著色器。以前讀取時沒換過鏡頭，起飛、登場換鏡頭時才第一次拿出來（12-31 遊戲電腦：第一關 0 秒、核爆 5.8 秒各 2 個）
+	if (FAzrPrewarm::Get().Drawing() && GFrameCounter % 8 == 5) if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame();
 	const bool bWas = bReady, bScout = Scouting(), bHold = Waiting() || bPaused || bScout || bTitle;      // 標題、戰果報告蓋滿整個畫面：後面的飛機停住
 	const auto AheadOnGround = [this]() { const double N = -Air.pos.z - Air.fwd.z * 900, E = Air.pos.x + Air.fwd.x * 900; return azrw::fx::P3{N, E, GroundAt(N, E) + 1}; };
 	if (double Size = 0; bReady && !bWas && Boom && FParse::Value(FCommandLine::Get(), TEXT("AzrBoomTest="), Size)) Boom->Sim.Explosion(AheadOnGround(), Size);      // 測試用：起飛時正前方 900 m 的地面炸一次，和網頁版並排

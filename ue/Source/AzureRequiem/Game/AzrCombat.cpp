@@ -136,7 +136,8 @@ bool FAzrCombat::OnBigTarget() const { return Sim && Range && Range->targets.siz
 bool FAzrCombat::TestLook(FVector& EyeM, FRotator& Rot) const { return Sim && Units.IsValid() && Units->TestLook(EyeM, Rot); }
 FString FAzrCombat::Forts() const { return Units.IsValid() ? Units->Report() : TEXT("沒有地面單位的模型"); }
 bool FAzrCombat::StockPlasma(bool bWant) { return Plasma.IsValid() && Plasma->Stock(bWant); }
-void FAzrCombat::Warm(const FVector& EyeCm, const FVector& Ahead) { Hud.BuildMap(); if (Arms.IsValid()) Arms->Warm(EyeCm, Ahead); if (Sky.IsValid()) Sky->Warm(EyeCm, Ahead); if (Plasma.IsValid()) Plasma->Warm(EyeCm, Ahead); if (Units.IsValid()) Units->Warm(EyeCm, Ahead); Anzu.Warm(EyeCm, Ahead, White()); Hastur.Warm(EyeCm, Ahead); }
+// 讀取時飛機照樣往前飛、鏡頭跟著動，擺在鏡頭前面的東西就每一格都在動，「不動」那種深度著色器一直沒用到，起飛後才第一次拿出來（12-31 遊戲電腦）。所以鏡頭位置兩格才更新一次：單數格所有預熱的東西都停在原地
+void FAzrCombat::Warm(const FVector& EyeNow, const FVector& AheadNow) { static FVector EyeCm = EyeNow, Ahead = AheadNow; if (GFrameCounter % 2 == 0) { EyeCm = EyeNow; Ahead = AheadNow; } Hud.BuildMap(); if (Arms.IsValid()) Arms->Warm(EyeCm, Ahead); if (Sky.IsValid()) Sky->Warm(EyeCm, Ahead); if (Plasma.IsValid()) Plasma->Warm(EyeCm, Ahead); if (Units.IsValid()) Units->Warm(EyeCm, Ahead); Anzu.Warm(EyeCm, Ahead, White()); Hastur.Warm(EyeCm, Ahead); }
 
 void FAzrCombat::Press(const FKeys& K)
 {
@@ -583,7 +584,7 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 	if (Units.IsValid()) Units->Draw(Back, EyeM, MPerPx);
 	{
 		TOptional<FTransform>& Body = HasturBody; Body.Reset(); if (const HasturDirector* M = Sim->m3.get(); M && M->hastur) if (const auto* W = Paths.Find(M->hastur->id)) { const azrw::plane::PlaneState S = (*W)->At((*W)->End() + Back); Body = FTransform(Facing(S), FVector(S.pos.x, S.pos.y, S.pos.z)); }
-		Hastur.Draw(*Sim, Body.GetPtrOrNull(), Back, Dt, !Sim->nukeWaves.empty());
+		Hastur.Draw(*Sim, Body.GetPtrOrNull(), Back, Dt, EyeM, !Sim->nukeWaves.empty());
 	}
 	if (!Arms.IsValid()) return;
 	Arms->Missiles(Shots); TArray<FTransform> Boards;

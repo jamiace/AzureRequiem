@@ -156,7 +156,7 @@ void AAzrPlanes::Warm(const FVector& EyeCm, const FVector& Ahead)
 {
 	if (Types.IsEmpty() || !FAzrPrewarm::Get().Drawing()) return;
 	// 照原來大小排在前方 90 m（讀取頁蓋著，看不到），每格挪一點：縮成一個點的話太小不投影子，不動的話不畫「會動的東西」那一步，這兩種著色器就要等第一次遇敵才建（12-28 ROG 抓到 9 個）
-	const FVector Rt = (FVector::UpVector ^ Ahead).GetSafeNormal(), Up = Ahead ^ Rt; const double Nudge = GFrameCounter % 2 ? 40 : 0;
+	const FVector Rt = (FVector::UpVector ^ Ahead).GetSafeNormal(), Up = Ahead ^ Rt; const double Nudge = GFrameCounter % 4 < 2 ? 40 : 0;      // 兩格動、兩格不動：剛擺好還沒動的那一格走深度那一步，用的是另外兩個著色器；以前每格都動，空中開場的第一格才編（12-31 遊戲電腦，同 AzrGroundUnits::Warm）
 	Begin(); int32 I = 0; for (const TPair<FString, FType>& T : Types) if (FPlane* P = Take(1000000 + I, T.Key)) { P->Root->SetWorldTransform(FTransform(FQuat::Identity, EyeCm + Ahead * 9000 + Rt * ((I % 4 - 1.5) * 3500 + Nudge) + Up * ((I / 4 - .5) * 3000))); I++; }
 	End(); FAzrPrewarm::Get().Mark(WarmPlanes);
 }

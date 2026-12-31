@@ -76,6 +76,7 @@ void FlightHud::Build(HudList& out, const AircraftState& s, const HudView& view,
     const Proj a = p.Project(MulAdd(s.pos, s.right, -pl.halfSpan)), b = p.Project(MulAdd(s.pos, s.right, pl.halfSpan)); double ly = cy + 60 * k, lx = cx - 150 * k, rx = cx + 150 * k;
     if (a.front && b.front) { ly = Lim((a.y + b.y) / 2, cy - 120 * k, cy + 220 * k); lx = Lim(std::min(a.x, b.x) - 40 * k, cx - 420 * k, cx - 120 * k); rx = Lim(std::max(a.x, b.x) + 40 * k, cx + 120 * k, cx + 420 * k); }
     if (lk <= 0 && bore.front) ly = Lim(bore.y, cy - 260 * k, cy + 220 * k); else if (ro) ly = roY;
+    if (std::min(ly, ro ? roY : ly) < 390 * k) lx = std::max(lx, 509 * k);      // 抬頭、側傾時框會升到左上隊友血條那幾列（到 397 為止）。16:10 的螢幕比網頁版定數字時的 16:9 窄，框的左邊會壓到，往右讓開【提案】
     if (!ro) { ro = true; roY = ly; roL = lx; roR = rx; }
     const double f = Lim(dt * 6, 0, 1); roY += (ly - roY) * f; roL += (lx - roL) * f; roR += (rx - roR) * f;
     Pent(p, roL, roY, 1, "SPEED", Num(kt), spCol); Pent(p, roR, roY, -1, "ALT", Num(ft), HudColor::Hud);

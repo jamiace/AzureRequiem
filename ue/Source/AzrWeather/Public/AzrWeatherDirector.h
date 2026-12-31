@@ -136,6 +136,11 @@ public:
 	// ---- 這次起飛的天空（一整份雲：雲形、濃淡、天空光、32 份陽光、上層雲分布）。只在起飛前選，飛行途中不換
 	/** 0＝/Game/AzrWeather/Textures/CloudsReal，N＝/Game/AzrWeather/Skies/N（ue/Scripts/build_sky_set.py 建）。那一份缺檔就不換、回傳 false */
 	bool ChooseSky(int32 N);
+	/** 第 4 份＝導演 12-31 選的日落（日落09）：不是立體雲海，用 AzrCloudKit.usf 那片雲和認可圖當時的光。17:20～18:15 起飛用 */
+	static constexpr int32 kKitSky = 4;      // 日落09（17:50）
+	static constexpr int32 kKitSky8 = 5;      // 日落08（17:58）：素材跟 4 同一份，只差參數。兩個不可寫在同一行宣告，Windows 編不過（C2487）
+	static constexpr bool IsKit(int32 N) { return N == kKitSky || N == kKitSky8; }
+	bool KitSky() const { return IsKit(SkySet); }
 	static bool HasSky(int32 N);
 	/** 目前有的天空裡隨機一種 */
 	static int32 RandomSky();
@@ -144,8 +149,10 @@ public:
 	float SunUnderGreyLid() const { return GreySunNow; }
 	/** 飛機自己的直射陽光還要再乘幾成（SunUnderGreyLid 已經乘在燈上了）：雲底下頭上一樣是整片厚雲，沒收的話機翼一轉向太陽就刺白 */
 	float PlaneSunUnderGreyLid() const { return GreyPlaneNow; }
-	/** 鏡頭在雲海和灰雲之間幾成（1,300～1,900 m 漸入、7,620～7,920 m 漸出）；沒有灰雲＝0。這裡飛機四周都是亮的雲，收到的散射光比雲底下多 */
+	/** 鏡頭在雲海和灰雲之間幾成（1,300～1,900 m 漸入、9,754～10,054 m 漸出）；沒有灰雲＝0。這裡飛機四周都是亮的雲，收到的散射光比雲底下多 */
 	float BetweenGreyLid() const { return GreyBetween; }
+	/** 鏡頭在頭上那片灰雲的上面幾成（9,754～10,054 m 漸入）；沒有灰雲＝0。那裡頭上是晴天，機身不該再用下雨天的光 */
+	float AboveGreyLid() const { return GreyAbove; }
 	/** 最後調色把畫面的飽和度收成幾成（雷雨 .5） */
 	float ScreenSaturation() const;
 	/** 錄影、拍照開始時叫一次：記錄檔寫出第幾份天空、雲圖檔案多大、陽光幾份。雲或陽光拿錯就傳回 false（呼叫的人不准錄），記錄檔寫要裝哪一包。故意要拍就加 -AzrAnySky。只有測試、錄影會叫，正常遊玩不會 */
@@ -336,14 +343,16 @@ private:
 	TSharedPtr<class FAzrSunRingFeeder> SunRingFeed;      // 雲的陽光 8 份的環（azr.SunRing）
 	bool bSunRingOn = false;      // 這一格雲讀環（不是整張）
 	FLinearColor SunRingHeld = FLinearColor::Black;      // 環裡要的兩份還沒進來時照用的上一格 SunVol
+	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> KitTex;      // 認可的那片日落雲：分布圖、大雜訊、細雜訊（azr.CloudKit）
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> CloudPassTex;      // 自己的雲繪製步驟（azr.CloudPass）要讀的六張貼圖：S、V、G0、G1、雜訊、上層雲
 	UPROPERTY(Transient) TObjectPtr<UTexture> CloudPassSun;
 	UPROPERTY(Transient) TObjectPtr<UTexture> GreyLidTex;      // 雷雨那份天空頭上的灰雲：厚薄圖，換進那份天空才載，離開就放掉
-	FVector4f GreyLid = FVector4f(0.f, 0.f, 0.f, 0.f); float GreyPassed = 1.f, GreySunNow = 1.f, GreyPlaneNow = 1.f, GreyBetween = 0.f; bool bGreyLidTried = false;
+	FVector4f GreyLid = FVector4f(0.f, 0.f, 0.f, 0.f); float GreyPassed = 1.f, GreySunNow = 1.f, GreyPlaneNow = 1.f, GreyBetween = 0.f, GreyAbove = 0.f; bool bGreyLidTried = false;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> CloudFxRT;      // 半透明特效讀的雲（AzrCloudFx.ush）：顏色和透過率、距離
 	UPROPERTY(Transient) TObjectPtr<UTextureRenderTarget2D> CloudHideRT;      // 雲完全擋住海的地方（海的材質讀，AzrCloudPass.cpp 填）
 	bool bCloudFxTried = false, bCloudFxOn = false;
 	bool bCloudPassSunTried = false, bCloudPassSunCounted = false;
+	bool PushKit(struct FAzrCloudPassInput& In);
 	void PushCloudPass();
 	// 核彈推開雲（AzrCloudNuke.cpp）
 	struct FCloudNuke { double East, North, Alt, Age; };      // 世界座標（m）。洞和蕈狀雲都固定在爆心，雲從旁邊飄過去（同網頁版 cloudBlast.ts 的 worldXZ）
@@ -383,12 +392,17 @@ private:
 	bool bNukeShown = false;
 	/** 真的太陽光（Core/AzrTrueSun.h）：太陽、月亮、大氣、曝光一整組，只由太陽、月亮在哪決定。開著時舊的日落染色、夜空球、曝光各段都不跑 */
 	bool TrueSun() const;
+	void KitLook(azrw::Params& A) const;
+	void KitOn(bool bOn);
+	int32 KitCVar[3] = {-1, -1, -1};      // 進這片天空以前的開關
 	static bool OldCloudWanted();
 	void LoadOldClouds();
 	bool bOldClouds = false;      // 舊的雲載進來了（只有對照用）
 	void ApplyTrueSun(bool bFirst);
 	float FireWhite() const;      // 夜裡曝光開多大，雲裡的火光就縮多小；日落以上＝1
 	FLinearColor NukeDimNow() const;      // 核爆時太陽、天空光每個顏色剩幾成；A＝還剩幾成是原本的時刻
+	FLinearColor NukeMoonNow() const;      // 核爆時月光的紅、綠、藍剩幾成
+	FLinearColor NukeMoonWas = FLinearColor::White;
 	FLinearColor NukeDimWas = FLinearColor::White;
 	void EndTrueSun();
 	bool bTrueSunWas = false, bOldGrey = false;      // bOldGrey＝這一格用的是照原樣搬回來的舊陰雨天（第 3 份起）

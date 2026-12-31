@@ -179,6 +179,7 @@ FNvOut NvMarch(FNv N, FNvLight L, float3 e, float3 d, float tmax, inout int n)
 		}
 		c += glow * NvS(0.90, 0.58, N.gone);      // 煙散到哪，光淡到哪      // 後段不再有單獨一塊特別白的斑
 		if (H.ground < 0.5) { const float3 v = float3(0.0, 0.0, N.H - N.a * 0.3) - p; const float q = dot(v, v); c += alb * float3(1.0, 0.60, 0.30) * (L.fire * min(N.heat, 2.4) * 0.8 * N.a * N.a / (q + N.a * N.a) * ao); }      // 火光照在自己的煙上
+		else { const float3 v = float3(0.0, 0.0, N.H - N.a * 0.3) - p; const float r2 = max(length(p.xy) - N.rs, 0.0); c += alb * float3(1.0, 0.38, 0.12) * (L.fire * min(N.heat, 2.4) * 2.0 * NvS(1.2, 0.0, N.wave) * (N.a * N.a / (dot(v, v) + N.a * N.a) + 0.45 * N.rs / (r2 + N.rs)) * ao); }      // 貼海那一圈自己的火先熄，頭上的蘑菇頭和煙柱還在燒，光要照得到它：以前漏了，夜裡 90 秒左右整圈純黑（12-31）【提案：多亮】
 		R.C += c * (al * R.T); R.T *= 1.0 - al; if (R.D == 0.0) R.D = t; t += st;
 	}
 	if (R.T < 1.0) { const float c = (1.0 - R.T) / 0.99, T = max(R.T - 0.01 * c * c, 0.0); R.C *= (1.0 - T) / (1.0 - R.T); R.T = T; }      // 走到剩 1% 就停，那 1% 要補滿：太陽比天亮約一千倍，漏一點就是煙中間一顆固定的白點（推雲組 12-30）
