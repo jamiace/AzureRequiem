@@ -722,6 +722,7 @@ bool AAzrJetPawn::Waiting()
 
 void AAzrJetPawn::FitResolution()
 {
+	if (!bReady && GFrameCounter < 60) return;      // 開遊戲的頭 60 格都被讀取畫面蓋著，照 InitGame 設的一半比例畫：第 3、4 格引擎的暫存和正式大小的緩衝疊在一起，顯存 6,150 MB（遊戲電腦全螢幕實量），第 37 格起暫存自己會還
 	FVector2D S(0, 0); if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->GetViewportSize(S);
 	const FIntPoint P(FMath::RoundToInt(S.X), FMath::RoundToInt(S.Y)); if (P.Y < 2 || P == LastView) return;
 	LastView = P;
