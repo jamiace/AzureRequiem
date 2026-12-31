@@ -95,7 +95,7 @@ void AAzrWeatherDirector::UpdateCloudBeams(double Dt)
 	{
 		if (Dt > 0.0) { B.Age += Dt; if (B.bLive && ++B.Miss > 2) { B.bLive = false; B.K = 0.0; } }
 		const double Age = Hold >= 0.f ? Hold : B.Age, P0[3] = {B.P0.X, B.P0.Y, B.P0.Z}, P1[3] = {B.P1.X, B.P1.Y, B.P1.Z}, D[3] = {B.Dir.X, B.Dir.Y, B.Dir.Z}; azrw::CloudBeam O;
-		if (BeamN >= kBeams || CVarBeam.GetValueOnGameThread() == 0 || !azrw::BeamHole(P0, P1, D, B.Len, Age, B.Held, Glow * B.K * (1.0 + 7.0 * FMath::Exp(-3.0 * B.Age)), O)) continue;
+		if (BeamN >= kBeams || CVarBeam.GetValueOnGameThread() == 0 || !azrw::BeamHole(P0, P1, D, B.Len, Age, B.Held, Glow * B.K * FMath::Exp(-7.0 * (1.0 - B.K)) * (1.0 + 7.0 * FMath::Exp(-3.0 * B.Age)), O)) continue;
 		BeamA[BeamN] = FVector4f(O.a[0], O.a[1], O.a[2], O.a[3]); BeamB[BeamN] = FVector4f(O.b[0], O.b[1], O.b[2], O.b[3]); BeamC[BeamN] = FVector4f(O.c[0], O.c[1], O.c[2], O.c[3]); BeamD[BeamN] = FVector4f(O.d[0], O.d[1], O.d[2], O.d[3]); BeamE[BeamN] = FVector4f(O.e[0], O.e[1], 0, 0); BeamN++; bBeamFast |= Age - B.Held < 6.0;
 	}
 	CloudBeams.RemoveAll([](const FCloudBeam& B) { return !B.bLive && B.Age >= azrw::kBeamBack; });
