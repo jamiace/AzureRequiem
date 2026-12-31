@@ -37,11 +37,14 @@ namespace tx {
 #define F2(a, b) (float2{(float)(a), (float)(b)})
 #define F3(a, b, c) (float3((float)(a), (float)(b), (float)(c)))
 using tx::smoothstep; using tx::lerp; using tx::saturate; static inline float min(double a, double b) { return a < b ? a : b; } using std::log2;
+static inline float clamp(double x, double a, double b) { return float(x < a ? a : x > b ? b : x); } static inline float step(double a, double x) { return x >= a ? 1.f : 0.f; }
+static inline float lerp(float a, double b, float t) { return a + (float(b) - a) * t; }
 static tx::Vol VS, VV, VG0, VG1, NS, NV, NG0, NG1; static tx::Noise SH;
 static inline tx::float3 T3(float3 a) { return (tx::float3){a.x, a.y, a.z}; }
 static inline float4 rgba(const tx::Vol& V, float3 u, float l) { return {V.at(T3(u), l, 0), V.at(T3(u), l, 1), V.at(T3(u), l, 2), V.at(T3(u), l, 3)}; }
 static inline float4 noise4(float3 u, float l) { auto a = SH.at(T3(u), l); return {a.x, a.y, a.z, a.w}; }
 #define AZR_CPP
+#define AZRV_RED0 (getenv("AZR_ASIS") ? -1.f : 1.f)
 static inline float3 WZ(float3 a) { a.z -= std::floor(a.z); return a; }      // 上下也頭尾相接，同遊戲的取樣方式：讀超過頂端會讀到最底下的雲
 #define AZRV_S(u, l) VS.at(T3(WZ(u)), l, 0)
 #define AZRV_V(u, l) F2(1, 1)

@@ -77,7 +77,7 @@ void SAzrMenu::SortieBack()
 void SAzrMenu::SortieGo(bool bFree)
 {
 	Host.Click(); if (!FAzrSortie::CanFly(Opt->aircraft)) { SStep = 0; SRow = 0; Say(FString::Printf(TEXT("%s 尚未開放，請選 F-14"), *Opt->aircraft), true); return; }
-	if (!bFree && !FAzrSortie::Ready(Opt->mission)) { Say(TEXT("這一關還在做，現在不能出擊。先選 D01、D02，或按自由飛行"), true); return; }
+	if (!bFree && !FAzrSortie::Ready(Opt->mission)) { Say(TEXT("這一關還在做，現在不能出擊。先選第一、二、三關，或按自由飛行"), true); return; }
 	Host.Go(bFree);
 }
 void SAzrMenu::SortieTool(int32 I)

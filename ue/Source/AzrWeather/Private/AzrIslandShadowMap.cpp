@@ -219,7 +219,7 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 	{
 		// 月光下的雲影：濃度和太陽同一個規則（導演 12-27「看月亮的高度，跟太陽一樣規則」），仰角 3 度以下慢慢收（AzrSun_Vol）
 		static const IConsoleVariable* HighVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudHigh"));
-		IsleMoonMid->SetScalarParameterValue(TEXT("SunVolShadow"), bMoonCloud ? 1.f + (HighVar ? FMath::Clamp(HighVar->GetInt(), 0, 3) : 0) : 0.f);
+		IsleMoonMid->SetScalarParameterValue(TEXT("SunVolShadow"), bMoonCloud ? 1.f + VolShadowUp() + (HighVar ? FMath::Clamp(HighVar->GetInt(), 0, 3) : 0) : 0.f);
 		IsleMoonMid->SetScalarParameterValue(TEXT("SunVolShadowK"), bMoonCloud ? MoonCloudShadowK() : 0.f);
 	}
 	if (MoonLight && bTrueSunWas && bMoon != bIsleMoonOn)

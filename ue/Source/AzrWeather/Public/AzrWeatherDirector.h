@@ -37,6 +37,7 @@ class AZRWEATHER_API AAzrWeatherDirector : public AActor
 	GENERATED_BODY()
 
 public:
+	float VolShadowUp() const { return float(LowCloudUpM * 1e-5); }      // 加到雲影材質的 VolOn 上（AzrSeaShadow.ush 的 AzrSea_Up）
 	/** 畫面裡有飛機：鏡頭附近的雲邊改看大塊雲形（AzrVol_Haze）。鏡頭附近的雲不變淡（導演 12-27） */
 	bool bVolJet = false;
 	/** 飛機投在雲面上的影子（AzrPlaneShade.ush）：位置（cm）、機鼻、機背、翼尖離中線多遠（m）。AAzrF14 每格擺好就寫，不等下一格 */
@@ -329,6 +330,8 @@ private:
 	FLinearColor SunRingHeld = FLinearColor::Black;      // 環裡要的兩份還沒進來時照用的上一格 SunVol
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture>> CloudPassTex;      // 自己的雲繪製步驟（azr.CloudPass）要讀的六張貼圖：S、V、G0、G1、雜訊、上層雲
 	UPROPERTY(Transient) TObjectPtr<UTexture> CloudPassSun;
+	UPROPERTY(Transient) TObjectPtr<UTexture> GreyLidTex;      // 雷雨那份天空頭上的灰雲：厚薄圖，換進那份天空才載，離開就放掉
+	FVector4f GreyLid = FVector4f(0.f, 0.f, 0.f, 0.f); float GreyPassed = 1.f; bool bGreyLidTried = false;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> CloudFxRT;      // 半透明特效讀的雲（AzrCloudFx.ush）：顏色和透過率、距離
 	UPROPERTY(Transient) TObjectPtr<UTextureRenderTarget2D> CloudHideRT;      // 雲完全擋住海的地方（海的材質讀，AzrCloudPass.cpp 填）
 	bool bCloudFxTried = false, bCloudFxOn = false;
@@ -380,7 +383,8 @@ private:
 	FLinearColor NukeDimNow() const;      // 核爆時太陽、天空光每個顏色剩幾成；A＝還剩幾成是原本的時刻
 	FLinearColor NukeDimWas = FLinearColor::White;
 	void EndTrueSun();
-	bool bTrueSunWas = false;
+	bool bTrueSunWas = false, bOldGrey = false;      // bOldGrey＝這一格用的是照原樣搬回來的舊陰雨天（第 3 份起）
+	double OldSunLux() const;
 	float LastSunSurf = -1.f, LastMoonSurf = -1.f, TrueSunOnSea = 1.f;
 	int32 LastSunByHeight = -1;
 	float LastMoonSpec = -1.f;
@@ -408,7 +412,7 @@ private:
 	int32 LastLightRate = 0;      // azr.LightRate 上次套用的值
 	float LastDusk = 0.f, LastDuskGrow = -1.f;
 
-	azrw::Params Slots[2];
+	azrw::Params Slots[2], GreySaved; int32 GreyLook = 0, GreyWeather = 0, OrigCloudHigh = -1;      // 以前的陰雨天：現在套的是第幾份的參數（0＝沒有）、換進來以前的參數
 	int32 ActiveSlot = 0;
 	azrw::Params AppliedParams;
 	azrw::Params BaseApplied;          // 還沒蓋上會變的天空的值（換天氣從這裡開始內插，不從天空表的走向開始轉）

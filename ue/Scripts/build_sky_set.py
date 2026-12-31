@@ -58,7 +58,7 @@ if __name__ == "__main__":
     if bw.FAILS: raise RuntimeError("失敗 %d 項：%s" % (len(bw.FAILS), bw.FAILS))
     if "H" not in part: print("[build_sky_set] 第 %d 份：%s 建好" % (n, part)); sys.exit(0)
     # 大小要和第 0 份一樣，不然雲、影子讀的位置會錯
-    for name in ("VT_AzrVolS", "VT_AzrVolV", "VT_AzrVolG0", "VT_AzrVolG1", "VT_AzrVolSun"):
+    for name in ("VT_AzrVolS", "VT_AzrVolV", "VT_AzrVolG0", "VT_AzrVolG1") + (() if n >= OLD else ("VT_AzrVolSun",)):
         a, b = (bw.EAL.load_asset(d + "/" + name) for d in (dst, bw.ROOT + "/Textures/CloudsReal"))
         if not a or not b: raise RuntimeError("缺 %s" % name)
         # 來源圖大小看資產登錄：沒有畫面時 blueprint_get_size 會讀到 32×32 的替代圖（ROG 12-27）
