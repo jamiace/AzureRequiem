@@ -926,7 +926,8 @@ void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& 
 	}
 	// 每格更新幾排，六面輪流；直接改在同一份上，所以每次只差一點點，不會一整片忽然換掉
 	int32 Rows = G.bSkyFull ? 6 * N : FMath::DivideAndRoundUp(6 * N, 8 * FMath::Clamp(CVarSkyFrames.GetValueOnRenderThread(), 1, 512)) * 8;
-	if (const float Sec = CVarSkySec.GetValueOnRenderThread(); Sec > 0.f && !G.bSkyFull) Rows = PacedRows(G.SkyOwe, View, G.In.bDisturb && G.In.DisturbSec > 0.f ? FMath::Min(Sec, 2.f * G.In.DisturbSec) : Sec, 6 * N, Rows);
+	if (G.In.SkyFastSec > 0.f && !G.bSkyFull) Rows = PacedRows(G.SkyOwe, View, G.In.SkyFastSec, 6 * N, FMath::DivideAndRoundUp(6 * N, 8 * 16) * 8);      // 剛引爆：最快 16 格一輪，和引擎拍一輪一樣長
+	else if (const float Sec = CVarSkySec.GetValueOnRenderThread(); Sec > 0.f && !G.bSkyFull) Rows = PacedRows(G.SkyOwe, View, G.In.bDisturb && G.In.DisturbSec > 0.f ? FMath::Min(Sec, 2.f * G.In.DisturbSec) : Sec, 6 * N, Rows);
 	if (G.bSkyFull) G.SkyRow = 0;
 	FAzrCloudCS::FPermutationDomain Perm; Perm.Set<FAzrCloudCS::FCube>(true); Perm.Set<FAzrCloudDisturbDim>(G.In.bDisturb ? DisturbKind() : 0); Perm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f);
 	const TShaderMapRef<FAzrCloudCS> CS(Map, Perm);
@@ -973,6 +974,103 @@ FVector2D FillCommon(FAzrCloudCommon& C, const FVector& Cam, const TUniformBuffe
 	C.AuxSmp = C.Smp; return At;
 }
 
+// 核爆時海的倒影、天光慢慢換。引擎把天空拍攝分成十幾格算，算完那一格整份換上；核爆的光變得快，整片海會一格變色（12-31 量到每秒 60 張也有）。
+// 做法：快換上之前，把舊的、新的各留一份，換上以後每格混進去一點，混完剛好接下一份。只在有核彈時開始混；沒有核彈時引擎的東西一點都不碰
+TAutoConsoleVariable<int32> CVarSkyEase(TEXT("azr.Nuke.SkyEase"), 1, TEXT("核爆時海的倒影、天光：1＝新舊兩份慢慢混過去，0＝照引擎算完一次換上（整片海會一格變色）"), ECVF_RenderThreadSafe);
+class FAzrSkyEaseCubeCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FAzrSkyEaseCubeCS);
+	SHADER_USE_PARAMETER_STRUCT(FAzrSkyEaseCubeCS, FGlobalShader);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<float4>, CubeFrom)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<float4>, CubeTo)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float4>, OutCube)
+		SHADER_PARAMETER(uint32, Mip)
+		SHADER_PARAMETER(float, MixK)
+	END_SHADER_PARAMETER_STRUCT()
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
+};
+IMPLEMENT_GLOBAL_SHADER(FAzrSkyEaseCubeCS, "/Project/AzrWeather/AzrSkyEase.usf", "CubeCS", SF_Compute);
+class FAzrSkyEaseShCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FAzrSkyEaseShCS);
+	SHADER_USE_PARAMETER_STRUCT(FAzrSkyEaseShCS, FGlobalShader);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, ShFrom)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, ShTo)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, OutSh)
+		SHADER_PARAMETER(float, MixK)
+	END_SHADER_PARAMETER_STRUCT()
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZR_SKYEASE_SH"), 1); }
+};
+IMPLEMENT_GLOBAL_SHADER(FAzrSkyEaseShCS, "/Project/AzrWeather/AzrSkyEase.usf", "ShCS", SF_Compute);
+
+struct FAzrSkyEase
+{
+	TRefCountPtr<IPooledRenderTarget> From, To;      // 倒影：換上以前那份、剛算好那份
+	TRefCountPtr<FRDGPooledBuffer> ShFrom, ShTo, ShShown;      // 天光：同上；ShShown＝把引擎的先換開時，正在用的那份
+	FScene* Of = nullptr; int32 Step = 0, ShStep = 0; uint32 Frame = 0; bool bShNew = false;
+
+	// 引擎這一格把新的天光寫到旁邊那份，畫面先用舊的；算完馬上換回來
+	void Restore() { if (ShShown && Of) { Of->SkyIrradianceEnvironmentMap = ShShown; bShNew = true; } ShShown.SafeRelease(); }
+	void Reset() { ShShown.SafeRelease(); Step = ShStep = 0; bShNew = false; }
+
+	void Run(FRDGBuilder& GB, FScene* S)
+	{
+		if (!S || !S->SkyLight || !S->SkyLight->bRealTimeCaptureEnabled) return;
+		if (S != Of) { Reset(); Of = S; }
+		Restore();
+		const auto& Cap = S->RealTimeSlicedReflectionCapture; const int32 Ready = S->ConvolvedSkyRenderTargetReadyIndex;
+		if (Cap.FirstFrameState != FScene::FRealTimeSlicedReflectionCapture::EFirstFrameState::BEYOND_FIRST_FRAME || Ready < 0 || !S->ConvolvedSkyRenderTarget[0] || !S->ConvolvedSkyRenderTarget[1] || !S->SkyIrradianceEnvironmentMap) { Step = ShStep = 0; bShNew = false; return; }
+		const bool bGo = G.In.bOn && G.In.bDisturb && CVarSkyEase.GetValueOnRenderThread() > 0;
+		static const auto* PerFrame = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice.SkyCloudCubeFacePerFrame"));
+		const int32 Steps = 10 + 2 * FMath::DivideAndRoundUp(6, FMath::Clamp(PerFrame ? PerFrame->GetValueOnRenderThread() : 2, 1, 6));      // 引擎一輪幾格
+		if (Frame != GFrameNumberRenderThread)
+		{
+			Frame = GFrameNumberRenderThread; const FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			const bool bSwap = Cap.State == 11;      // 這一格引擎會把新的那份換上
+			if (bSwap) Step = 0;
+			if (bSwap && bGo)
+			{
+				Keep(GB, S->ConvolvedSkyRenderTarget[Ready], From, TEXT("Azr.SkyEaseFrom")); Keep(GB, S->ConvolvedSkyRenderTarget[1 - Ready], To, TEXT("Azr.SkyEaseTo")); Step = 1;
+			}
+			if (Step > 0 && Step <= Steps)
+			{
+				FRDGTextureRef A = GB.RegisterExternalTexture(From), B = GB.RegisterExternalTexture(To), Out = GB.RegisterExternalTexture(S->ConvolvedSkyRenderTarget[bSwap ? 1 - Ready : Ready]); const TShaderMapRef<FAzrSkyEaseCubeCS> CS(Map);
+				for (int32 M = 0; M < Out->Desc.NumMips; M++)
+				{
+					FAzrSkyEaseCubeCS::FParameters* X = GB.AllocParameters<FAzrSkyEaseCubeCS::FParameters>(); FRDGTextureUAVDesc U(Out, M); U.DimensionOverride = ETextureDimension::Texture2DArray;
+					X->CubeFrom = A; X->CubeTo = B; X->OutCube = GB.CreateUAV(U); X->Mip = M; X->MixK = float(Step) / Steps; const int32 W = FMath::Max(Out->Desc.Extent.X >> M, 1);
+					FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("SkyEase %d", M), CS, X, FIntVector(FMath::DivideAndRoundUp(W, 8), FMath::DivideAndRoundUp(W, 8), 6));
+				}
+				Step++;
+			}
+			if (bShNew) { FRDGBufferRef Shown = GB.RegisterExternalBuffer(S->SkyIrradianceEnvironmentMap, ERDGBufferFlags::ForceImmediateFirstBarrier); GB.UseInternalAccessMode(Shown); AddCopyBufferPass(GB, GB.RegisterExternalBuffer(ShFrom), Shown); ShStep = 1; bShNew = false; }
+			if (ShStep > 0 && ShStep <= Steps)
+			{
+				FRDGBufferRef Shown = GB.RegisterExternalBuffer(S->SkyIrradianceEnvironmentMap, ERDGBufferFlags::ForceImmediateFirstBarrier); GB.UseInternalAccessMode(Shown);
+				FAzrSkyEaseShCS::FParameters* X = GB.AllocParameters<FAzrSkyEaseShCS::FParameters>(); X->ShFrom = GB.CreateSRV(GB.RegisterExternalBuffer(ShFrom)); X->ShTo = GB.CreateSRV(GB.RegisterExternalBuffer(ShTo, ERDGBufferFlags::ForceImmediateFirstBarrier)); X->OutSh = GB.CreateUAV(Shown); X->MixK = float(ShStep) / Steps;
+				FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("SkyEase SH"), TShaderMapRef<FAzrSkyEaseShCS>(Map), X, FIntVector(1, 1, 1)); GB.UseExternalAccessMode(Shown, ERHIAccess::SRVMask); ShStep++;
+			}
+		}
+		if (Cap.State == 10)      // 這一格引擎會算新的天光
+		{
+			ShStep = 0; if (!bGo) return;
+			for (TRefCountPtr<FRDGPooledBuffer>* P : { &ShFrom, &ShTo }) if (!*P) *P = AllocatePooledBuffer(S->SkyIrradianceEnvironmentMap->Desc, TEXT("Azr.SkyEaseSh"));
+			ShShown = S->SkyIrradianceEnvironmentMap; S->SkyIrradianceEnvironmentMap = ShTo;
+		}
+	}
+
+	void Keep(FRDGBuilder& GB, const TRefCountPtr<IPooledRenderTarget>& Src, TRefCountPtr<IPooledRenderTarget>& Dst, const TCHAR* Name)
+	{
+		FRDGTextureRef In = GB.RegisterExternalTexture(Src), Out;
+		if (Dst && Dst->GetDesc().Extent.X == In->Desc.Extent.X && Dst->GetDesc().NumMips == In->Desc.NumMips) Out = GB.RegisterExternalTexture(Dst);
+		else { Out = GB.CreateTexture(FRDGTextureDesc::Create2DArray(In->Desc.Extent, In->Desc.Format, FClearValueBinding::Black, TexCreate_ShaderResource, 6, In->Desc.NumMips), Name); Dst = GB.ConvertToExternalTexture(Out); }
+		FRHICopyTextureInfo I; I.NumSlices = 6; I.NumMips = In->Desc.NumMips; AddCopyTexturePass(GB, In, Out, I);
+	}
+} GSkyEase;
+
 // 畫海以前：把上一格的雲照鏡頭的移動對到這一格，海的材質讀到 1 就不算浪和倒影
 //   只在有把握時給 1：這一格剛轉進畫面的、離雲很近（移動看得出來）的、機身反光用的擷取、核彈推開雲、火球和爆炸燈亮著時都給 0，海照常畫
 class FAzrCloudHideExtension : public FSceneViewExtensionBase
@@ -983,9 +1081,11 @@ public:
 	virtual void SetupViewFamily(FSceneViewFamily&) override {}
 	virtual void SetupView(FSceneViewFamily&, FSceneView&) override {}
 	virtual void BeginRenderViewFamily(FSceneViewFamily&) override {}
-	virtual void PreRenderView_RenderThread(FRDGBuilder&, FSceneView& V) override { Seen = &V; }
+	virtual void PreRenderView_RenderThread(FRDGBuilder&, FSceneView& V) override { Seen = &V; GSkyEase.Restore(); }
+	virtual void PostRenderBasePassDeferred_RenderThread(FRDGBuilder&, FSceneView&, const FRenderTargetBindingSlots&, TRDGUniformBufferRef<FSceneTextureUniformParameters>) override { GSkyEase.Restore(); }
 	virtual void PreRenderBasePass_RenderThread(FRDGBuilder& GB, bool) override
 	{
+		if (Seen && Seen->Family && Seen->Family->Scene) GSkyEase.Run(GB, Seen->Family->Scene->GetRenderScene());
 		const FSceneView* V = Seen; Seen = nullptr; if (!V || !G.Hide) return;
 		FRDGTextureRef To = RegisterExternalTexture(GB, G.Hide, TEXT("Azr.CloudHideRT"));
 		const bool bOk = G.In.bOn && CVarHide.GetValueOnRenderThread() > 0 && !V->bIsSceneCapture && !V->bIsReflectionCapture && !V->bCameraCut && G.Low && GFrameNumberRenderThread - G.LowFrame <= 1
