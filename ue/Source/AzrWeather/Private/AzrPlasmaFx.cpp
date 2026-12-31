@@ -72,5 +72,5 @@ void AAzrPlasmaFx::Draw(const FTransform* Body, bool bOn, double Dt, const FVect
 void AAzrPlasmaFx::Warm(const FVector& EyeCm, const FVector& Ahead)
 {
 	if (!Box || !bStocked) return; if (!FAzrPrewarm::Get().Drawing()) { if (Box->IsVisible() && Age < 0 && Off < 0) Box->SetVisibility(false); return; }
-	Show(FTransform(FRotationMatrix::MakeFromX(Ahead).ToQuat(), EyeCm / 100 + Ahead * 90 + FVector(0, 0, GFrameCounter % 2 ? .2 : 0)), 0, 1, 0, EyeCm / 100, .0005); FAzrPrewarm::Get().Mark(WarmPlasma);
+	Show(FTransform(FRotationMatrix::MakeFromX(Ahead).ToQuat(), EyeCm / 100 + Ahead * 90 + FVector(0, 0, GFrameCounter % 4 < 2 ? .2 : 0)), 0, 1, 0, EyeCm / 100, .0005); FAzrPrewarm::Get().Mark(WarmPlasma);
 }
