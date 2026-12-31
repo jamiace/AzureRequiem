@@ -1930,6 +1930,16 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		SetStructByName<FLinearColor>(SkyComp, {TEXT("SkyAndAerialPerspectiveLuminanceFactor"), TEXT("SkyLuminanceFactor")}, FLinearColor::White);
 		SkyComp->MarkRenderStateDirty();
 		}
+		else
+		{
+			// 晴天、日落會把霧和臭氧染色（下面每格那段），ApplyToScene 只寫倍率、不寫顏色：不還原成引擎預設，從別的天氣換進來的雷雨，海和海平線會少一截藍（12-31 量到少 8 級）
+			SkyComp->SetMieScattering(FLinearColor::White);
+			SkyComp->SetMieAbsorption(FLinearColor::White);
+			SkyComp->SetOtherAbsorption(FLinearColor(.345561f, 1.f, .045189f));
+			SkyComp->OtherTentDistribution.TipAltitude = 25.f;
+			SkyComp->OtherTentDistribution.Width = 15.f;
+			SkyComp->MarkRenderStateDirty();
+		}
 		ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.HighQuality"), 1, true, OrigMsHQ);
 		ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.SampleCount"), 30, true, OrigMsSamples);
 		if (SkyLightComp) SkyLightComp->SetIntensity(1.f);
