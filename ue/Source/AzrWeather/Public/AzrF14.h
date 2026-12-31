@@ -72,6 +72,8 @@ private:
 	bool bNoTransVolume = false;
 	uint64 EnvFrame = 0;
 	FVector EnvAt = FVector(1e12), EnvSun = FVector::ZeroVector;
+	void WarmShade();      // 讀取時把飛機影子會用到的幾種著色器都畫過
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> ShadeWarm;
 	FAzrF14Fx Fx;
 	bool bNightMoon = false;
 	double NozzleSet = -1;

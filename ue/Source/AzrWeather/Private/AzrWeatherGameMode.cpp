@@ -72,12 +72,12 @@ void AAzrWeatherGameMode::InitGame(const FString& MapName, const FString& Option
 	SetVar(TEXT("azr.CloudVol"), TEXT("1")); SetVar(TEXT("azr.CloudHigh"), TEXT("1"));
 	if (!FParse::Param(FCommandLine::Get(), TEXT("AzrOldCloud"))) SetVar(TEXT("azr.CloudPass"), TEXT("1"));      // 快速雲；0.50.0 漏了這個，每格都把整個畫面的雲重算一次，FPS 只有 1。-AzrOldCloud＝比對用
 	SetVar(TEXT("r.AntiAliasingMethod"), TEXT("4")); SetVar(TEXT("r.TSR.RejectionAntiAliasingQuality"), TEXT("2"));      // 和錄影一樣；解析度在 AzrJetPawn 照視窗大小設
-	// 第一格就用正式的比例畫。以前要等飛機的第一個 Tick 才設，載入關卡時先畫的那幾格是 2560×1600 全解析度、歷史 200%，顯存在讀取第 8 秒衝到 6,207 MB；先設好是 5,725（ROG 12-31，第一關，畫面不變）。
-	// 算法同 AAzrJetPawn::FitResolution，設定讀進來以後由它接手；要用同一個優先順序，不然它改不動
+	// 載入關卡時引擎會先畫一格、不送上螢幕（UEngine::LoadMap 最後的 RedrawViewports(false)）。那格的比例要在這裡先設：不設就是全解析度、歷史 200%，顯存在讀取第 8 秒多衝一下，1 秒內又退。
+	// 12-31 遊戲電腦：背後畫修好了，蓋滿螢幕還是衝到 6,715 MB（飛行中只有 5,412）。這一格沒人看得到，所以固定用一半畫，不看視窗多大；飛機的第一個 Tick 才由 AAzrJetPawn::FitResolution 設成正式的。
+	// 要用同一個優先順序，不然它改不動。-AzrFirstPct=：查顯存時比對用
 	if (!bPerf)
 	{
-		FVector2D S(0, 0); if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->GetViewportSize(S);
-		const double H = S.Y >= 2 ? S.Y : double(GSystemResolution.ResY); const float Pct = H >= 2 ? float(FMath::Min(100.0, 108000.0 / H)) : 100.f;
+		float Pct = 50.f; FParse::Value(FCommandLine::Get(), TEXT("AzrFirstPct="), Pct); Pct = FMath::Clamp(Pct, 25.f, 100.f);
 		if (IConsoleVariable* C = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"))) C->Set(Pct, ECVF_SetByCode);
 		if (IConsoleVariable* C = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TSR.History.ScreenPercentage"))) C->Set(FMath::Max(100.f, 2 * Pct), ECVF_SetByCode);
 	}

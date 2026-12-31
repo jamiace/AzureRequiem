@@ -38,6 +38,6 @@ void AAzrArms::Boards(const TArray<FTransform>& At) { Place(Targets, TargetMesh,
 void AAzrArms::Warm(const FVector& EyeCm, const FVector& Ahead)
 {
 	if (!TargetMesh || !FAzrPrewarm::Get().Drawing()) return;
-	const FVector Rt = (FVector::UpVector ^ Ahead).GetSafeNormal(); const double Nudge = GFrameCounter % 2 ? 20 : 0;      // 原來大小、每格挪一點，影子和移動那兩步才會畫到（同 AAzrPlanes::Warm）
+	const FVector Rt = (FVector::UpVector ^ Ahead).GetSafeNormal(); const double Nudge = GFrameCounter % 4 < 2 ? 20 : 0;      // 原來大小、每格挪一點，影子和移動那兩步才會畫到（同 AAzrPlanes::Warm）
 	Missiles({FTransform(EyeCm + Ahead * 3000 + Rt * (400 + Nudge))}); Boards({FTransform(EyeCm + Ahead * 6000 - Rt * (800 + Nudge))}); FAzrPrewarm::Get().Mark(WarmArms);
 }

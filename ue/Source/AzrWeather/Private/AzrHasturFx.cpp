@@ -51,5 +51,5 @@ void AAzrHasturFx::Warm(const FVector& EyeCm, const FVector& Ahead)
 {
 	if (!Skin || !FAzrPrewarm::Get().Drawing()) { if (Skin && Skin->IsVisible()) Draw(FTransform::Identity, 0, 0, 0, 0); return; }
 	const bool bPost = GFrameCounter % 8 < 4;      // 有這一步和沒有這一步，前一步寫到的地方不同，兩種都要建
-	Draw(FTransform(FRotationMatrix::MakeFromX(Ahead).ToQuat(), EyeCm / 100 + Ahead * 90 + FVector(0, 0, GFrameCounter % 2 ? .2 : 0), FVector(2.1)), .5, 1, 1, bPost ? .3 : 0); FAzrPrewarm::Get().Mark(WarmHastur);
+	Draw(FTransform(FRotationMatrix::MakeFromX(Ahead).ToQuat(), EyeCm / 100 + Ahead * 90 + FVector(0, 0, GFrameCounter % 4 < 2 ? .2 : 0), FVector(2.1)), .5, 1, 1, bPost ? .3 : 0); FAzrPrewarm::Get().Mark(WarmHastur);
 }

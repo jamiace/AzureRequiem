@@ -204,7 +204,7 @@ void AAzrAnzu::Draw(const FAnzuLook& L, double White)
 void AAzrAnzu::Warm(const FVector& EyeCm, const FVector& Ahead, double White)
 {
 	if (Solid.IsEmpty() || !FAzrPrewarm::Get().Drawing()) return;
-	const FVector O = EyeCm / 100 + Ahead * 2500 + FVector(0, GFrameCounter % 2 ? .2 : 0, 0); FAnzuLook L; L.bShow = true; L.Body = FTransform(FRotationMatrix::MakeFromX(Ahead).ToQuat(), O); L.Show = .5; L.Cloak = 1; L.Open = .5; L.Rush = 1; L.Heal = .5; L.Time = double(GFrameCounter) / 60; L.State = FVector4(.5, .5, .5, .5);
+	const FVector O = EyeCm / 100 + Ahead * 2500 + FVector(0, GFrameCounter % 4 < 2 ? .2 : 0, 0); FAnzuLook L; L.bShow = true; L.Body = FTransform(FRotationMatrix::MakeFromX(Ahead).ToQuat(), O); L.Show = .5; L.Cloak = 1; L.Open = .5; L.Rush = 1; L.Heal = .5; L.Time = double(GFrameCounter) / 60; L.State = FVector4(.5, .5, .5, .5);
 	L.Spots.Add({FVector4f(0, 0, 0, 60), FVector4f(.1f, .8f, 3, 1)}); L.Flame.Init(1, 8); L.Beam.K = 1; L.Beam.Charge = .5; L.Beam.From = O; L.Beam.Dir = Ahead; L.Beam.Radius = 91; L.Beam.Length = 5000; L.Beam.Age = .6; L.Lasers.Add({O, O + Ahead * 500, 1}); for (int32 I = 0; I < 4; I++) L.Lights.Add({O - Ahead * (I ? 2400.0 : 1000.0), 2, I ? 3000.0 : 8000.0});
 	for (int32 I = 0; I < 8; I++) { L.Bits.Add({I, FTransform(FQuat::Identity, O + FVector(0, I * 10, 60), FVector(5)), FVector3f(.1f, .1f, .1f)}); }
 	for (int32 I = 0; I < 5; I++) L.Wake.Add({FVector2D(O) - FVector2D(Ahead) * (I * 120.0), FVector2D(Ahead).GetSafeNormal(), I * 120.0, 1, O.Z - 100}); Draw(L, White); FAzrPrewarm::Get().Mark(WarmAnzu);
