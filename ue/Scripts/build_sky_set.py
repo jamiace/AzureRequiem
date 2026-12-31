@@ -34,8 +34,6 @@ def set_low_up(tex, up):
     if not got or got.get_editor_property("low_up_m") != up: raise RuntimeError("移高的公尺數沒寫進 VT_AzrVolS")
     print("[build_sky_set] 低雲移高 %g m，寫進 %s" % (up, tex.get_path_name()))
 
-OLD = 3      # 第 3 份起是以前的陰雨天（azrw::kOldGreySky）：陽光照當時的算法現算，不讀 VolSun。遊戲認「六張到齊」，所以放一張 32×16 的全黑小圖（一格 8、共 8 層）佔位，省約 400 MB 顯存
-
 if __name__ == "__main__":
     n = int(os.environ["AZR_SKY_SET"]); src = os.environ["AZR_VOL_DIR"]
     if not 1 <= n <= 15: raise RuntimeError("AZR_SKY_SET 要 1～15；0 是原本那份，用 build_cloud_vol_sun.py")
@@ -55,7 +53,7 @@ if __name__ == "__main__":
     if "V" in part: cv.volume("T_AzrVolV.png", "VT_AzrVolV", 1024, False)
     if "G" in part:
         for g in ("G0", "G1"): cv.volume("T_AzrVol%s.png" % g, "VT_AzrVol" + g, 512, False)
-    if "N" in part: cs.sun_volume(8 if n >= OLD else 512)
+    if "N" in part: cs.sun_volume()
     if "H" in part: bw.TEX_DIR = dst; cs.high_map(both=False)      # 中層雲的分布圖 T_AzrVolHi2 全部天空共用第 0 份
     if bw.FAILS: raise RuntimeError("失敗 %d 項：%s" % (len(bw.FAILS), bw.FAILS))
     if "H" not in part: print("[build_sky_set] 第 %d 份：%s 建好" % (n, part)); sys.exit(0)
