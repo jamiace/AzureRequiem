@@ -50,13 +50,15 @@ public:
 	/** 爆炸、飛彈尾焰照亮附近的雲。亮著的每一格都要呼叫一次（不呼叫＝熄了）；同時很多盞時取離鏡頭最顯眼的 4 盞（同網頁版 SeaLights.ts）
 	 *  Rgb＝網頁版的顏色直接除 255（網頁版沒有轉線性）× PointLight 的 intensity（一般爆炸：0xffb060、最亮 2.5e6×大小、.35 秒內照 (1−t)² 熄掉）；RangeM＝網頁版的 distance（0＝沒有上限） */
 	void AddCloudLamp(const FVector& PosCm, const FLinearColor& Rgb, double RangeM = 0.0);
+	/** 只照海的那一盞：火球還亮著時的光（azr.FireSea，預設開）。亮著的每一格都要呼叫；同一個地方的爆炸閃光比它亮時不換，雲不受影響 */
+	void SetSeaFire(const FVector& PosCm, const FLinearColor& Rgb) { SeaFireAt = PosCm; SeaFireRgb = Rgb; }
 	/** 上一格最亮的第 I 盞，給海面用：At＝世界座標（公尺）＋照多遠（0＝不限），Rgb＝強度（nits × m²，已乘 uSeaPLGain）。沒有就全 0 */
 	void SeaLamp(int32 I, FLinearColor& At, FLinearColor& Rgb) const
 	{
 		At = Rgb = FLinearColor(0, 0, 0, 0);
 		if (BlastRgb.R > 0.f && I == 0) { At = BlastAt; Rgb = BlastRgb; return; }      // 核爆排第一盞：At.A＝-1 叫海用核爆那條式子
 		if (BlastRgb.R > 0.f) I--;
-		if (I >= 0 && I < LampN) { At = SeaAt[I]; Rgb = SeaRgb[I]; }
+		if (I >= 0 && I < SeaN) { At = SeaAt[I]; Rgb = SeaRgb[I]; }
 	}
 	/** 從鏡頭（m）看過去，後面那一點被蕈狀雲擋住幾成：爆炸、煙是最後才畫的半透明，不問這個就會畫在蕈狀雲前面 */
 	double NukeCover(const FVector& CamM, const FVector& AtM) const;
@@ -353,7 +355,8 @@ private:
 	FLinearColor BlastAt = FLinearColor(0, 0, 0, -1), BlastRgb = FLinearColor(0, 0, 0, 0);      // 核爆的火光（引擎座標 m、nits），照海和天空
 	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> BlastPoint;      // 照飛機、島、船（網頁版 WorldView.ts 的 blastPoint）
 	void UpdateBlastLight(double Lit);
-	int32 LampN = 0;
+	int32 LampN = 0, SeaN = 0;
+	FVector SeaFireAt = FVector::ZeroVector; FLinearColor SeaFireRgb = FLinearColor(0, 0, 0, 0);
 	void UpdateCloudLamps();
 	void UpdateCloudDisturb(double Dt);
 	struct FCloudBeam { FVector P0, P1, Dir; double Len = 0, Age = 0, Held = 0, K = 0; int32 Miss = 0; bool bLive = true; };      // 雲的座標（東、北、高，m）

@@ -146,6 +146,15 @@ void AAzrWeatherDirector::UpdateCloudLamps()
 		SeaAt[I] = FLinearColor(float(L.Pos.X / 100.0), float(L.Pos.Y / 100.0), float(L.Pos.Z / 100.0), float(Reach));
 		SeaRgb[I] = L.Rgb * float(3.0 * DisplayWhite());
 	}
+	SeaN = LampN;
+	if (SeaFireRgb.R > 0.f)      // 火球的光排第一盞；閃光和它在同一個地方就取亮的那個，不加兩次
+	{
+		const FLinearColor At(float(SeaFireAt.X / 100.0), float(SeaFireAt.Y / 100.0), float(SeaFireAt.Z / 100.0), 0.f), Rgb = SeaFireRgb * float(3.0 * DisplayWhite()); int32 Same = INDEX_NONE;
+		for (int32 I = 0; I < SeaN; I++) if (FVector::DistSquared(FVector(SeaAt[I].R, SeaAt[I].G, SeaAt[I].B), SeaFireAt / 100.0) < 1.0) Same = I;
+		if (Same == INDEX_NONE) { SeaN = FMath::Min(SeaN + 1, 4); for (int32 I = SeaN - 1; I > 0; I--) { SeaAt[I] = SeaAt[I - 1]; SeaRgb[I] = SeaRgb[I - 1]; } SeaAt[0] = At; SeaRgb[0] = Rgb; }
+		else if (Rgb.R > SeaRgb[Same].R) SeaRgb[Same] = Rgb;
+	}
+	SeaFireRgb = FLinearColor(0, 0, 0, 0);
 	CloudLamps.Reset();
 }
 
