@@ -3,7 +3,7 @@
 起因：導演 2026-12-31 11:31「你總是能把做好的東西再改爛，然後再重來」（遠雲 12-28 被我們自己弄掉，三天後他自己圈出來）。
   python3 -I tools/ue/look_gate.py run                在雲端拍兩批（約 25 分鐘），和認可的底圖比，過了就寫進 ue/docs/look_gate.json，要跟著 commit
       --ok 機位=訊息編號:他叫改什麼                     這個機位的差別是導演叫改、看過點頭的（可以寫多次）：過關以後換成新底圖，原話編號一起記。沒有訊息編號就不准寫
-      --base 機位,機位                                 還沒有底圖的機位，用這次拍的當底；已經有底圖的不准用這個換
+      --base 機位,機位                                 還沒有認可底圖的機位，用這次拍的當底，標「暫用，未認可」；已經認可的不准用這個換
 底圖不會跟著每一版往前移：一直跟他點頭的那張比，才不會每次差一點點、最後整個不見。
   python3 -I tools/ue/look_gate.py compare <舊> <新>   只比兩個資料夾
   python3 -I tools/ue/look_gate.py check [commit [遠端現在的 commit]] 這個 commit 的雲、天空、海、光拍過、比過了沒（推整合分支時 gate.py 會自己跑）
@@ -102,13 +102,13 @@ def run(a):
     if bad: print("Unreal 專案裡不是這一版：" + "、".join(bad[:5])); return 2
     so = PROJ + "/ue/Binaries/Linux/libUnrealEditor-AzrWeatherShaders.so"; late = [f for f in files("HEAD") if "/AzrWeatherShaders/" in f and os.path.getmtime(PROJ + "/" + f) > os.path.getmtime(so)]
     if late: print("抄過去還沒編：" + "、".join(late[:5])); return 2
+    os.makedirs(BASE, exist_ok=True); from_ = json.load(open(BASE + "/底圖.json", encoding="utf-8")) if os.path.exists(BASE + "/底圖.json") else {}
     k = key("HEAD"); c = git("rev-parse", "--short", "HEAD").strip(); out = "%s/%s" % (STORE, k); first = a[a.index("--base") + 1].split(",") if "--base" in a else []
-    if [n for n in first if n not in CAMS or os.path.exists("%s/%s.png" % (BASE, n))]: print("--base 只給還沒有底圖的機位；換底圖要用 --ok 加導演的訊息編號"); return 2
+    if [n for n in first if n not in CAMS or not from_.get(n, {"why": "暫用"})["why"].startswith("暫用")]: print("--base 只給還沒有認可底圖的機位；換底圖要用 --ok 加導演的訊息編號"); return 2
     if [n for n in CAMS if n not in first and not os.path.exists("%s/%s.png" % (BASE, n))]: print("有機位還沒有底圖，寫 --base 機位"); return 2
     if "--again" not in a: shoot(out)      # --again：圖拍好了，只重比
-    os.makedirs(BASE, exist_ok=True); from_ = json.load(open(BASE + "/底圖.json", encoding="utf-8")) if os.path.exists(BASE + "/底圖.json") else {}
     def adopt(n, why): subprocess.run(["cp", "%s/%s.png" % (out, n), BASE], check=True); from_[n] = {"commit": c, "why": why}; json.dump(from_, open(BASE + "/底圖.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    for n in first: adopt(n, "還沒有他認可的圖，先用這一版當底")
+    for n in first: adopt(n, "暫用，未認可")
     res, good = compare(BASE, out, ok)
     if not good: print("擋下：有導演沒叫改的差別，不准併。並排圖在 " + out); return 2
     for n in ok: adopt(n, "導演 " + ok[n])
