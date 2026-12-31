@@ -387,12 +387,12 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 				const FString L = Queue[0]; Queue.RemoveAt(0);
 				TArray<FString> W; L.ParseIntoArrayWS(W); if (W.Num() == 0) continue; UE_LOG(LogTemp, Display, TEXT("測試指令：%s"), *L);
 				if (W[0] == TEXT("quit")) FPlatformMisc::RequestExit(false);
-				else if (W[0] == TEXT("skip") && W.Num() >= 2) { SkipSec = FCString::Atod(*W[1]); SkipTo = W.Num() > 2 ? W[2] : FString(); }      // skip 秒 [beam／aim／fire／sink]：下一次 run 先不畫，走這麼久（或走到 ANZU 開始充能、墜落為止）
+				else if (W[0] == TEXT("skip") && W.Num() >= 2) { SkipSec = FCString::Atod(*W[1]); SkipTo = W.Num() > 2 ? W[2] : FString(); }      // skip 秒 [beam／aim／fire／sink／cine:演出名稱／line:台詞裡的英文字]：下一次 run 先不畫，走這麼久（或走到 ANZU 開始充能、墜落為止）
 				else if (W[0] == TEXT("stay")) bStay = true;      // 下一次 run 接著上一段拍，不重新開始：同一刻換開關比對用
 				else if (W[0] == TEXT("run") && W.Num() >= 5)
 				{
 					ShotFps = FCString::Atod(*W[2]); Secs = FCString::Atod(*W[3]); Dir = W[4]; bTestEye = W.Num() > 5; TestEyeAt.Reset(); static const FDelegateHandle Begin = FCoreDelegates::OnBeginFrame.AddLambda([] { if (Step > 0.0) { FApp::SetFixedDeltaTime(Step); Step = 0.0; } }); Step = 1 / ShotFps; IFileManager::Get().MakeDirectory(*Dir, true);
-					if (AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(GetWorld())) Sky->SetParam(azrw::P::TimeHour, FCString::Atod(*W[1])); TestAt = 0; if (!bStay) Respawn(false); bStay = false; if (SkipSec > 0) { double Went = 0; while (Went < SkipSec && !Combat.AnzuAt(SkipTo) && !Combat.CineAt(SkipTo)) { if (!SimOnce()) break; Went += SimStep; azr::CameraOut Skipped; Combat.CineCamera(1, 16 / 9., Skipped); /* 演出的鏡頭要從頭跟著走 */ } Revive = 0; ScoutAt.Reset(); UE_LOG(LogTemp, Display, TEXT("測試：先走 %.1f 秒（%s）"), Went, *SkipTo); SkipSec = 0; } break;
+					if (AAzrWeatherDirector* Sky = AAzrWeatherDirector::Find(GetWorld())) Sky->SetParam(azrw::P::TimeHour, FCString::Atod(*W[1])); TestAt = 0; if (!bStay) Respawn(false); bStay = false; if (SkipSec > 0) { double Went = 0; while (Went < SkipSec && !Combat.AnzuAt(SkipTo) && !Combat.CineAt(SkipTo) && !Combat.LineEnding(SkipTo)) { if (!SimOnce()) break; Went += SimStep; azr::CameraOut Skipped; Combat.CineCamera(1, 16 / 9., Skipped); /* 演出的鏡頭要從頭跟著走 */ } Revive = 0; ScoutAt.Reset(); UE_LOG(LogTemp, Display, TEXT("測試：先走 %.1f 秒（%s）"), Went, *SkipTo); SkipSec = 0; } break;
 				}
 				else GEngine->Exec(GetWorld(), *L);
 			}
