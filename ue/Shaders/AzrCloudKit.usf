@@ -15,6 +15,7 @@ float4 KitK[20];      // 排法見 AzrWeatherDirector.cpp 的 PushKit
 float4 KitPhase;      // g、g2、混合、二階以上的方向性
 float4 KitMs;         // 二階以上的陽光：幾成、遮光剩幾成
 float4 KitStep;       // 雲裡一步＝距離的幾倍、雲外一步＝幾倍、累積擋掉多少才打光、最短一步（m）
+float KitFine;        // azr.CloudKit.Fine：0＝近處不加密，和 24e4e315 一樣
 
 float Kit(int i) { return KitK[uint(i) / 4][uint(i) % 4]; }
 AzrKit Kit_Read()
@@ -148,9 +149,9 @@ void KitCS(uint2 Id : SV_DispatchThreadID)
 				t += len;
 			}
 		}
-		[branch] if (gTau > 0.0 && (gTau * A.T >= KitStep.z * lerp(0.5, 1.0, smoothstep(2000.0, 4000.0, t)) || t >= tb || A.T * exp(-gTau) < Stop || !fine))
+		[branch] if (gTau > 0.0 && (gTau * A.T >= KitStep.z * lerp(1.0 - 0.5 * KitFine, 1.0, smoothstep(2000.0, 4000.0, t)) || t >= tb || A.T * exp(-gTau) < Stop || !fine))
 		{
-			const float tm = gT / gTau, tau = Kit_Tau(dir * (tm * 100.0), l0, hi, tm * lerp(0.8, 1.2, xi) < 4000.0); const float3 pc = AzrVolSun_AirPos((cam + dir * (tm * 100.0) - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT);
+			const float tm = gT / gTau, tau = Kit_Tau(dir * (tm * 100.0), l0, hi, KitFine > 0.0 && tm * lerp(0.8, 1.2, xi) < 4000.0); const float3 pc = AzrVolSun_AirPos((cam + dir * (tm * 100.0) - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT);
 			const float3 e0 = E0 * GetAtmosphereTransmittance(pc, l0, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 			const float3 q = AzrP_At(d, tm); float3 more = 0.0;      // 火光、爆炸、尾焰：同上層雲那一套，不看小鼓包
 #if AZR_DISTURB
