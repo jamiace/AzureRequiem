@@ -1415,13 +1415,17 @@ void DotsCS(uint2 Id : SV_DispatchThreadID)
 	// 太陽低、2.5 km 外的雲：雲前面的空氣很亮，算過的點和補出來的點差一點就看得到，而且 1/8 是 4 點一輪，會排成直條和斜格，上面那條式子只收得掉一個方向（12-28 ROG 17:50、400 ft：直條那一份完全沒收）。
 	//   改成減掉左右上下各 4 點一輪的平均（.5、1、1、1、.5，隔 2 點、4 點的交錯剛好歸零）。只在平順的地方做。平不平順看隔 4 點的兩邊差多少（同一輪、同一個位置，點紋自己不會算進去；一開始看 5 × 5 的最亮最暗，點越明顯越不敢收，只收掉四成，12-28 ROG）；5 × 5 裡差超過三成五的是細線、雲邊，也不動【提案】
 	const float own = DistTex.Load(int3(px, 0)), sun = ResolveView().AtmosphereLightDirection[0].z, g = smoothstep(2500.0, 5000.0, own) * (own < 1.0e8 ? 1.0 : 0.0), low = (1.0 - smoothstep(0.087, 0.139, sun)) * smoothstep(-0.12, -0.07, sun);      // 白天、夜裡空氣沒那麼亮，點紋淡很多：只在幾乎沒有紋理的雲面收（差 3% 開始收手），細節不動（12-28 ROG 白天 500 m 朝南，放大 2 倍看得到淡淡的點）
-	[branch] if (g > 0.0)
+	// 只有一到三排高的薄雲（隔兩排的上下都是空的）：剛算的點和沿用的點一亮一暗，對比超過下面「不跨過雲邊」的上限，以前整條都不收，日落時太陽旁的細雲就碎成一粒粒白點在閃（12-31 17:45、10,000 ft 上下飛）。
+	//   改成一定做左右 5 點平均：總量不變，雲不會不見，4 點、2 點一輪的交錯剛好歸零。點和點中間空的那幾點也要補，所以遠近看左右最近的【提案】
+	float nearX = own; UNROLL for (int nx = 0; nx < 4; nx++) nearX = min(nearX, DistTex.Load(int3(clamp(px + int2(nx < 2 ? nx - 2 : nx - 1, 0), 0, Size - 1), 0)));
+	const float gT = low * smoothstep(2500.0, 5000.0, nearX) * (nearX < 1.0e8 ? 1.0 : 0.0);
+	[branch] if (g > 0.0 || gT > 0.0)
 	{
-		static const float B[5] = { 0.125, 0.25, 0.25, 0.25, 0.125 }; float4 m = 0.0; float2 l0 = 1e30, l1 = -1e30; float y0 = 1e9, y1 = 0.0; float2 st = 0.0, L4[25];
+		static const float B[5] = { 0.125, 0.25, 0.25, 0.25, 0.125 }; float4 m = 0.0, mx = 0.0; float2 l0 = 1e30, l1 = -1e30; float y0 = 1e9, y1 = 0.0; float2 st = 0.0, L4[25];
 		UNROLL for (int i = 0; i < 25; i++)
 		{
 			const int2 q = clamp(px + int2(i % 5, i / 5) - 2, 0, Size - 1); const float4 k = CloudTex.Load(int3(q, 0)); const float2 l = float2(dot(k.rgb, float3(0.2126, 0.7152, 0.0722)), k.a); const float z = SceneDepth.Load(int3(q + ViewMin, 0)).r;
-			L4[i] = l; m += k * (B[i % 5] * B[i / 5]); l0 = min(l0, l); l1 = max(l1, l); y0 = min(y0, z); y1 = max(y1, z);
+			L4[i] = l; m += k * (B[i % 5] * B[i / 5]); if (i / 5 == 2) mx += k * B[i % 5]; l0 = min(l0, l); l1 = max(l1, l); y0 = min(y0, z); y1 = max(y1, z);
 		}
 		UNROLL for (int j = 0; j < 5; j++) st = max(st, max(abs(L4[j * 5] - L4[j * 5 + 4]), abs(L4[j] - L4[j + 20])));
 		const float2 nm = 1.0 / float2(max(dot(m.rgb, float3(0.2126, 0.7152, 0.0722)), 1e-6), 1.0), e = (l1 - l0) * nm; st *= nm;
@@ -1442,6 +1446,8 @@ void DotsCS(uint2 Id : SV_DispatchThreadID)
 			c1 = lerp(c, ((v - mh) * w.x + (v - mv) * w.y) / max(w.x + w.y, 1e-6), k1 * max(w.x, w.y));
 		}
 		c = lerp(c1, v - m, k5);
+		float open = 1.0; UNROLL for (int o5 = 0; o5 < 5; o5++) open = min(open, min(L4[o5].y, L4[20 + o5].y));
+		c = lerp(c, v - mx, gT * same * smoothstep(0.80, 0.92, open) * (1.0 - smoothstep(0.10, 0.15, el)));
 	}
 	if (PushNow.x > 0.0 && z1 - z0 <= 0.3 * z1 + 1e-7) 
 	{
