@@ -782,12 +782,12 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 	if (AzrDisN > 0) o.Sky *= 1.0 + saturate(AzrDis_Sum(q).c) * AzrVolSun_Detail(pit, fc.y);      // 被推開的雲凹凸變寬，背光面只剩天光，看起來一整片平：壓扁幾成，小鼓包的明暗就加深幾成（最多 ±2 成）【提案】
 #endif
 	// 舊陰雨天照原樣：當時雲底一團團的深淺是算在雲的顏色裡（AzrSkyKit.ush 的 Emissive、AlbedoRGB），不是光照出來的。每一格的那兩個數用原式算好存著：VolV 的 a＝天光那份、VolG1 的 b＝陽光的反照率（都是開根號；kit_look.py）
-	const float asis = AzrVol_Asis(q.z); float kit = 1.0; float3 oldSky = 0.0;
+	const float asis = AzrVol_Asis(q.z); float kit = 1.0, inCloud = 0.0; float3 oldSky = 0.0;
 	[branch] if (asis > 0.0)
 	{
 		const float3 u = AzrVol_Uvw(q); const float a = VolV.SampleLevel(Smp, u, max(log2(pl / (2.0 * AZRV_VOX)), 0.0)).a, b = VolG1.SampleLevel(Smp, u, 0.0).b; kit = b * b;
 		// 細紋理：雲底一張平面圖（kit_look2d.py，存在這份天空用不到的 VolHi；已經是照眼睛看進去累積好的）。所以一條視線從頭到尾都讀「雲面往裡 35 m」那一點，每一步各讀各的會再抹一次，紋路被拉長（離線對當時的算式：相關 .51 → .61、對比 .63 → .82）
-		const float camIn = smoothstep(-30.0, 60.0, AzrVol_Dist(CamM, pl, P_VOL));      // 人在雲裡幾成。AzrVol_Dist 會改 AzrDisV 那幾個值，所以一定要排在算 q 的 s0 之前
+		const float camIn = smoothstep(-30.0, 60.0, AzrVol_Dist(CamM, pl, P_VOL)); inCloud = camIn;      // 人在雲裡幾成。AzrVol_Dist 會改 AzrDisV 那幾個值，所以一定要排在算 q 的 s0 之前
 		const float s0 = AzrVol_Dist(q, pl, P_VOL), sf = AzrP_FineP(q, s0, pl).x, dm = pl / AzrVolK; const float3 qs = q + d * max(clamp(35.0 - sf, -200.0, 200.0) / max(abs(d.z), 0.12), -dm);
 		// 斜著看時，畫面一點在雲面上是一條長的：沿著視線取四點平均，不然每一點讀到的紋路都不同，遠處會一粒一粒
 		const float fl = pl * min(1.0 / max(abs(d.z), 0.05), 12.0), hl = max(log2(max(pl, 0.25 * fl) / AZRP_OLDPX), 0.0); float h = 0.0;
@@ -804,7 +804,8 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 		if (SunVol.z > 0.0 && asis < 1.0) AzrPMs = (1.0 - asis) * AZRP_OLDTOP * (AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc))); else AzrPMs = 0.0;
 		o.Sky *= AZRP_OLDTOP; o.Alb *= AZRP_OLDTOP;
 	}
-	if (asis > 0.0) { o.Sky = lerp(o.Sky, oldSky, asis); o.Alb = lerp(o.Alb, kit, asis); }
+	// 人在雲裡、快到交接的高度：雲底那份光往上越來越亮，比上面雲頂那份還亮四成，畫面一秒內 83 → 156 再掉回 110。所以在雲裡時不准比上面那份亮。從下面看雲底時 inCloud＝0，一點都不變
+	if (asis > 0.0) { oldSky = lerp(oldSky, min(oldSky, o.Sky), inCloud * smoothstep(1060.0, 1110.0, q.z)); o.Sky = lerp(o.Sky, oldSky, asis); o.Alb = lerp(o.Alb, kit, asis); }
 	return o;
 }
 // 雨下在哪裡：導演選的那張（12-26 凌晨）讀的是雲分布圖的粗階，一道一道、中間透亮；晚幾小時改成幾道長波，變成整片濃雨，不是他選的樣子。表在 AzrOldRain.inc
@@ -1232,11 +1233,16 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			}
 			// 太陽、月亮走同一段程式，不放兩份
 			if (alb > 0.0) { [loop] for (int k = 0; k < 2; k++) { const bool b = k == 0; if (!any((b ? e0 : e1) > 1e-6)) continue; const float x = AzrP_SunTau(q, rel, b ? L0 : L1, b == bMain0 && ExactLight < 0.5, co, b ? p0 : p1); if (b) x0 = x; else x1 = x; } }
-			// 以前的陰雨天的雲頂：彈過的陽光一格 170 m，太陽在背後時直射幾乎是 0，貼著雲看就剩這份，整片平灰。用這一點往太陽隔多少雲（剛算好的 x0）對那一格平均隔多少（同一份粗表）的比例補細；整體亮度不變，只補貼近的雲，250 m 起漸漸收、900 m 外不補（補到 3 km 時雲海的暗溝會被補亮，反而更平）
-			//   兩階 .40、.18：先試過離線小樣的 .65、.35，太陡，每點取樣深淺不同會變成淡淡的布紋。上下限 .55～1.6【提案】
+			// 以前的陰雨天的雲頂：彈過的陽光一格 170 m，太陽在背後時直射幾乎是 0，貼著雲看就剩這份，整片平灰。用這一點往太陽隔多少雲對那一格平均隔多少（同一份粗表）的比例補細；整體亮度不變，只補貼近的雲，250 m 起漸漸收、900 m 外不補（補到 3 km 時雲海的暗溝會被補亮，反而更平）
+			//   兩階 .40、.18：彈來彈去的光走得比直射遠，所以比離線小樣的 .65、.35 慢（.25、.10 試過，近雲又太平）。上下限 .55～1.6【提案】
 			[branch] if (AzrVolRedoneOn < 0.0 && any(AzrPMs > 0.0) && tl < 900.0)
 			{
-				const float2 w = float2(0.55, 0.30), k = float2(0.40, 0.18), hi = exp(-min(bMain0 ? x0 : x1, AZRP_DEEP) * k), lo = exp(-min(AzrP_Tail(q, rel), AZRP_DEEP) * k);      // 封頂在 AZRP_DEEP：比這更深時 AzrP_SunTau 只回粗表的值，不封頂那裡會跳一下
+				// 取樣點每格、每點深淺都在跳（xi），直接用 x0 會變成一粒一粒的顆粒，飛起來才看得到。所以沿視線挪到「雲面往裡 15 m」那一點再算，同一塊雲面永遠算同一點
+				const float s0 = AzrVol_Dist(q, pl, P_VOL), s1 = AzrVol_Dist(q + d * 20.0, pl, P_VOL); const float3 qs = q + d * clamp((15.0 - s0) / max((s1 - s0) / 20.0, 0.3), -80.0, 40.0); const float2 rs = qs.xy - CamM.xy;
+				// 往太陽 350 m 分五段，只讀平滑的雲形（不刻小鼓包），更遠的讀粗表。小鼓包的明暗 AzrVolSun_Detail 已經有了；一起算會變顆粒
+				const float3 Ls = bMain0 ? L0 : L1; float xs = AzrP_Tail(qs + Ls * 350.0, rs), ha = 0.0;
+				[loop] for (int hk = 1; hk <= 5; hk++) { const float hb = 350.0 * pow(float(hk) / 5.0, 1.5); AZRP_FORGET xs += 0.05 * saturate((AzrVol_Dist(qs + Ls * (0.5 * (ha + hb)), pl, P_VOL) + 20.0) / 70.0) * (hb - ha); ha = hb; }
+				const float2 w = float2(0.55, 0.30), k = float2(0.40, 0.18), hi = exp(-min(xs, 12.0) * k), lo = exp(-min(AzrP_Tail(qs, rs), 12.0) * k);
 				o.Sky += AzrPMs * ((clamp((dot(w, hi) + 0.05) / (dot(w, lo) + 0.05), 0.55, 1.6) - 1.0) * (1.0 - smoothstep(250.0, 900.0, tl)));
 			}
 			AzrPDetail = Detail;
