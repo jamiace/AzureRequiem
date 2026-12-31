@@ -24,6 +24,7 @@ if ((Get-FileHash "$Repo\ue\AzureRequiem.uproject").Hash -ne (Get-FileHash "$Wt\
 $Eng = @(Get-Content "$Wt\ue\Config\DefaultEngine.ini" -Encoding UTF8 | ForEach-Object { $_.Trim() }); $Miss = @(Get-Content "$Repo\ue\Config\DefaultEngine.ini" -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ -and !$_.StartsWith(";") -and !($Eng -contains $_) }); if ($Miss.Count) { throw "專案的 DefaultEngine.ini 少了：$($Miss -join '、')" }
 if (!(Test-Path "$Repo\ue\Source\AzureRequiem\Game\AzrLoadCore.h")) { throw "這一版還沒有讀取進度條（AzrLoadCore.h），不打包" }
 Run "python" @("-X", "utf8", "-I", "$Repo\tools\ue\gate.py", "source")      # 導演定案的東西被改掉就不打包，約 3 秒（ue/docs/gate.md）
+Run "python" @("-X", "utf8", "-I", "$Repo\tools\ue\gate.py", "sky", "$Wt\ue\Content\AzrWeather")      # 雲圖和程式成對，低雲的高度才對
 $Proj = "$Wt\ue\AzureRequiem.uproject"; $C = "$Wt\ue\Content\AzrWeather"
 # 程式直接從硬碟讀、打包工具不會自己帶的檔：來源、安裝版裡的位置
 $Loose = @(@($Islands, "Content\AzrWeather\Ground\islands.bin"), @("$C\Ground\rock_height.bin", "Content\AzrWeather\Ground\rock_height.bin"), @("$C\F14\f14.bin", "Content\AzrWeather\F14\f14.bin"), @("$Wt\ue\Config\AzrDuskKeys.json", "Config\AzrDuskKeys.json"))
@@ -31,7 +32,7 @@ $Loose = @(@($Islands, "Content\AzrWeather\Ground\islands.bin"), @("$C\Ground\ro
 $Loose += ,@((Join-Path (Split-Path $Islands) "islands_soft_d02.bin"), "Content\AzrWeather\Ground\islands_soft_d02.bin")
 foreach ($I in @(1..6 | ForEach-Object { "D01_$_" }) + @(0..5 | ForEach-Object { "D02_$_" })) { if (!(Test-Path "$C\Ground\Rock\SM_AzrRock_${I}_00.uasset")) { throw "少了島 $I 的岩面" }; $Loose += ,@("$C\Ground\rock_height_$I.bin", "Content\AzrWeather\Ground\rock_height_$I.bin") }
 # 第三關的高度、屋頂、結構物、樹、路燈（AzrStage3Actor、AzrStage3Detail 用路徑讀）：DefaultGame.ini 整個 Stage3Data 資料夾一起帶，這裡逐個確認有
-foreach ($B in "height", "height_far", "roofs", "solid", "trees", "lamps") { $F = "$C\Stage3Data\stage3_$B.bin"; if (!(Test-Path $F) -or (Get-Item $F).Length -lt 1000) { throw "少了第三關的 stage3_$B.bin" } }
+foreach ($B in "height", "height_far", "roofs", "solid", "trees", "lamps", "street_lamps") { $F = "$C\Stage3Data\stage3_$B.bin"; if (!(Test-Path $F) -or (Get-Item $F).Length -lt 1000) { throw "少了第三關的 stage3_$B.bin" } }
 foreach ($F in @($Proj, "$C\Maps\WeatherLab.umap") + @($Loose | ForEach-Object { $_[0] })) { if (!(Test-Path $F)) { throw "少了 $F" } }
 # DefaultGame.ini 說一定要帶的資料夾，少了打包工具只提醒、不會停（0.60.2 以前因此沒有聲音和配樂），所以先查
 foreach ($L in Select-String -Path "$Wt\ue\Config\DefaultGame.ini" -Pattern '^\+DirectoriesToAlways(Cook|StageAsUFS)=\(Path="(/Game/)?AzrWeather/([^"]+)"\)') { $N = $L.Matches[0].Groups[3].Value; if (!(Get-ChildItem "$C\$N" -File -Recurse -ErrorAction SilentlyContinue)) { throw "少了 $N 資料夾或裡面是空的，不打包" } }

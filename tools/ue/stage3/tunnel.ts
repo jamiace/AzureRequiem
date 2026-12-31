@@ -15,7 +15,7 @@ function inside(p: THREE.Vector4[], x: number, y: number, z: number): boolean {
 }
 /** 挖開一塊地面：碰到洞口範圍的三角形切到 0.6 m 以下再決定留不留（邊緣的鋸齒在隧道外殼裡面，看不到） */
 export function cutPortals(M: Mesh): number {
-  const V = () => M.v.a, X = CELLBOX(M), P = TUN_ALL.filter((p) => p.x > X[0] - 700 && p.x < X[2] + 700 && p.z > X[1] - 700 && p.z < X[3] + 700);
+  const V = () => M.v.a, X = CELLBOX(M), P = TUN_ALL.filter((p) => p.bi > 1 && p.x > X[0] - 700 && p.x < X[2] + 700 && p.z > X[1] - 700 && p.z < X[3] + 700);
   if (!P.length) return 0;
   // 每個洞口往裡每 10 m 一個點，粗略判斷三角形離得夠不夠近
   const N = P.map((p) => { const [A, B, C, D] = p.v, op = Math.floor(B.z / 10000), cl = B.z - op * 10000, l: number[][] = []; for (let al = -Math.max(D.w, 1.5); al <= cl + 10; al += 10) { const c = al >= 0 ? C.w + al * (C.x + al * (C.y + al * C.z)) : C.w + al * (C.x + al * D.z), ap = Math.max(al, 0); l.push([A.x + B.x * al - B.y * c, A.y + B.y * al + B.x * c, A.z + ap * (D.x + ap * D.y), al < op - 0.5 ? 1e9 : B.w]); } return { p, l, hw: A.w }; });

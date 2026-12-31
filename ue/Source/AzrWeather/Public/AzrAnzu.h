@@ -21,6 +21,7 @@ struct FAnzuLook
 	bool bShow = false;                    // 整架要不要畫
 	FTransform Body;                       // 位置（公尺）和姿態
 	double Show = 1, Cloak = 0;            // 看得到幾成；迷彩折射多強（0＝不畫）
+	double Open = 1, Sweep = 1, Rush = 0, Heal = -1;      // 現形幾成；1＝從機首掃到機尾、0＝零星幾片；這一刻變化多快（0～1）；奈米修復走到幾成（−1＝沒在修）
 	double Time = 0;
 	FVector4 State = FVector4(0, 0, 0, 0); // 戰損、焦黑（0～2）、修復的藍光、充能的藍光
 	TArray<bool> Seen;                     // 每個零件（不含本體）要不要畫
@@ -28,8 +29,8 @@ struct FAnzuLook
 	TArray<double> Flame;                  // 每個引擎的尾焰幾成
 	struct FSpot { FVector4f At, Look; }; TArray<FSpot> Spots;      // 燒焦的地方（網頁的機體座標）
 	struct FWakePoint { FVector2D At, Dir; double Age, K, Z; }; TArray<FWakePoint> Wake; double WakeHull = 495;
-	struct FBeam { FVector From = FVector::ZeroVector, Dir = FVector::ForwardVector; double K = 0, Thin = 1, Radius = 1, Length = 1, Age = 0, RingK = 3; } Beam;
-	struct FLaser { FVector From, To; double K; }; TArray<FLaser> Lasers;
+	struct FBeam { FVector From = FVector::ZeroVector, Dir = FVector::ForwardVector; double K = 0, Radius = 1, Length = 1, Age = 0, Charge = 0; } Beam;      // K＝光束剩幾成（0＝沒射）；Charge＝充能幾成（還沒射的時候），那時 From 是出口
+	struct FLaser { FVector From, To; double K, R = 2, Seed = 0; bool bFlare = false; }; TArray<FLaser> Lasers;
 	struct FLight { FVector At; double Candela, Range; }; TArray<FLight> Lights;      // 震盪束的光，最多 4 盞
 	struct FBit { int32 Kind; FTransform At; FVector3f Colour; }; TArray<FBit> Bits;
 };
@@ -61,8 +62,9 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Solid;      // 0＝本體，其他是零件
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Veil;       // 同一組網格，只畫迷彩的折射
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Front;      // 同一組網格，只寫自訂深度給迷彩讀
-	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Caps;      // 震盪束外層、芯的圓頭
-	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Shiny;      // 震盪束 2、氣泡 4、光環 6、雷射 8、尾焰 16
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Shock;      // 光束、充能的光球、射出時的震波：各一個方塊（AzrShock.ush）
+	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> ShockMat;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Shiny;      // 雷射 8、尾焰 16
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> ShinyMat;
 	UPROPERTY() TArray<TObjectPtr<UInstancedStaticMeshComponent>> Bits;
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Lamps;
@@ -71,5 +73,6 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> VeilMat;
 	UPROPERTY() TObjectPtr<UTexture2D> Spots;
 	UPROPERTY() TObjectPtr<UMaterialInterface> FxMat;
+	FVector4 Span = FVector4(-100, 300, 0, 0);      // 網頁的 z：機首在哪、機身多長
 	TArray<int32> PartMesh, Engines; TArray<FAnzuLook::FSpot> Was;
 };

@@ -340,8 +340,8 @@ private:
   double hullDist(const Aircraft& a);
 public:
   int coolingCount() const;
+  double partialReveal();      // 畫面也要讀：透出幾成
 private:
-  double partialReveal();
   bool allCiwsDead() const;
   std::vector<Aircraft*> wings();
   Missile* wingShot(Aircraft* w, double side = 0);

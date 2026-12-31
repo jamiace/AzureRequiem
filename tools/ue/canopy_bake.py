@@ -73,6 +73,8 @@ def horizon(h, dx, dy, cell):
 
 
 CLUMP_M = 1.9      # 樹冠裡一團葉叢多大（公尺）【提案】
+# 團心原本排在整齊的立方格子上、只亂七成：從正北、正東看過去一團團排成直排橫排，樹冠像織布（12-30 查圖）。格子先歪著轉、再慢慢扭曲，團心在格子裡全亂
+CLUMP_ROT = np.array([[.36, .48, -.80], [-.80, .60, .0], [.48, .64, .60]])
 
 
 @njit(cache=True)
@@ -82,15 +84,19 @@ def clump(P, w):
     for y in range(H):
         for x in range(W):
             if w[y, x] <= 0: continue
-            q = P[y, x] / CLUMP_M; c = np.floor(q); b1 = b2 = 9.0; d = np.zeros(3)
+            p0, p1, p2 = P[y, x, 0] / CLUMP_M, P[y, x, 1] / CLUMP_M, P[y, x, 2] / CLUMP_M
+            p0, p1, p2 = p0 + .18 * np.sin(1.13 * p1 + .71 * p2 + 1.), p1 + .18 * np.sin(1.31 * p2 - .83 * p0 + 2.), p2 + .18 * np.sin(1.07 * p0 + .59 * p1 + 3.)
+            q = np.array([CLUMP_ROT[n, 0] * p0 + CLUMP_ROT[n, 1] * p1 + CLUMP_ROT[n, 2] * p2 for n in range(3)]); c = np.floor(q); b1 = b2 = 9.0; d = np.zeros(3)
             for i in range(-1, 2):
                 for j in range(-1, 2):
                     for k in range(-1, 2):
                         a, b, e = c[0] + i, c[1] + j, c[2] + k; h = np.sin(a * 127.1 + b * 311.7 + e * 74.7) * 43758.5453; h -= np.floor(h); h2 = h * 57.31 - np.floor(h * 57.31); h3 = h * 911.7 - np.floor(h * 911.7)
-                        dx, dy, dz = q[0] - a - .15 - .7 * h, q[1] - b - .15 - .7 * h2, q[2] - e - .15 - .7 * h3; l = np.sqrt(dx * dx + dy * dy + dz * dz)
+                        dx, dy, dz = q[0] - a - h, q[1] - b - h2, q[2] - e - h3; l = np.sqrt(dx * dx + dy * dy + dz * dz)
                         if l < b1: b2 = b1; b1 = l; d[0], d[1], d[2] = dx, dy, dz
                         elif l < b2: b2 = l
-            O[y, x, 0], O[y, x, 1], O[y, x, 2] = d[0] / max(b1, .1), d[1] / max(b1, .1), d[2] / max(b1, .1); O[y, x, 3] = min(max(1 - (b2 - b1) / .45, 0.), 1.)
+            R = CLUMP_ROT      # 方向轉回樹叢自己的座標
+            for n in range(3): O[y, x, n] = (R[0, n] * d[0] + R[1, n] * d[1] + R[2, n] * d[2]) / max(b1, .1)
+            O[y, x, 3] = min(max(1 - (b2 - b1) / .45, 0.), 1.)
     return O
 
 

@@ -9,6 +9,9 @@ import * as path from 'path';
 import { ROADS } from '../../../src/render/d03Tex';
 import { CityBuildings, VIADUCT_NEAR } from '../../../src/render/Buildings';
 import { OuterRoads } from '../../../src/render/OuterRoads';
+import { detour, treeAt } from './portals';
+import { addStreets, joinStreets } from './t64_level';
+import { loadSports } from '../../../src/render/SportsFields03';
 import { TreeField, TREE_SPECIES } from '../../../src/render/TreeField';
 const [ASSETS, OUT, PART] = process.argv.slice(2), CHUNK = 1008, RANGE = [-4, -3, 6, 10], G = 21;
 const I0 = RANGE[0] * 4, J0 = RANGE[1] * 4, W = (RANGE[2] - RANGE[0] + 1) * 4, H = (RANGE[3] - RANGE[1] + 1) * 4, tmp = (k: number) => path.join(OUT, `trees_${k}.tmp`);
@@ -27,11 +30,13 @@ async function main() {
   for (const g of buildGround()) g.geometry.dispose();
   ROADS.data = new Uint8Array(fs.readFileSync(path.join(ASSETS, 'roads.r8')));
   const R: any = new OuterRoads(() => undefined, 'body'); for (let q = 0; q < 600 && !R.ready; q++) await new Promise((r) => setTimeout(r, 50)); if (!R.ready) throw new Error('街道沒有讀到');
+  addStreets(R); detour(R.lines); joinStreets(R.lines);
   new CityBuildings(() => undefined);
   // 高架、橋：用 export.ts 算好的碰撞格，8 m 內有東西就不種
   const S = fs.readFileSync(path.join(OUT, 'stage3_solid.bin')), sx = S.readDoubleLE(4), sz = S.readDoubleLE(12), st = S.readDoubleLE(20), sw = S.readInt32LE(28), sh = S.readInt32LE(32), nr = S.readInt32LE(40), T = 44 + nr * 64, P = T + (sh + 1) * 4, near = new Uint8Array(sw * sh);
   for (let j = 0; j < sh; j++) for (let o = S.readInt32LE(T + j * 4); o < S.readInt32LE(T + j * 4 + 4); o++) { const i = S.readUInt16LE(P + o * 8); for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (i + a >= 0 && j + b >= 0 && i + a < sw && j + b < sh) near[(j + b) * sw + i + a] = 1; }
   VIADUCT_NEAR.fn = (x, z) => { const i = Math.floor((x - sx) / st), j = Math.floor((z - sz) / st); return i >= 0 && j >= 0 && i < sw && j < sh && near[j * sw + i] ? 1 : 0; };
+  if (!await loadSports()) throw new Error('運動場沒有讀到');      // 跑道、球場、泳池上不種樹（網頁版 46.14）
   console.log('準備好', ((Date.now() - t0) / 1000).toFixed(1));
   const F: any = new TreeField(() => undefined), out: Buffer[] = []; let trees = 0, groves = 0; const per = [0, 0, 0, 0, 0];
   for (let c = k; c < W * H; c += n) {
@@ -39,14 +44,15 @@ async function main() {
     const m = F.chunks.get(key)?.mesh, cells = new Map<number, number[][]>();
     if (m) {
       const M = m.instanceMatrix.array, a = m.geometry.getAttribute('aTree').array;
-      for (let q = 0; q < m.count; q++) { const x = M[q * 16 + 12], y = M[q * 16 + 13], z = M[q * 16 + 14], sp = a[q * 4], hgt = Math.hypot(M[q * 16], M[q * 16 + 1], M[q * 16 + 2]) * TREE_SPECIES[sp].H, g = Math.floor((z - z0) / G) * 64 + Math.floor((x - x0) / G); (cells.get(g) || cells.set(g, []).get(g)!).push([x, y, z, sp, hgt, a[q * 4 + 1]]); }
+      for (let q = 0; q < m.count; q++) { const x = M[q * 16 + 12], z = M[q * 16 + 14], y = treeAt(x, M[q * 16 + 13], z); if (y === null) continue; const sp = a[q * 4], hgt = Math.hypot(M[q * 16], M[q * 16 + 1], M[q * 16 + 2]) * TREE_SPECIES[sp].H, g = Math.floor((z - z0) / G) * 64 + Math.floor((x - x0) / G); (cells.get(g) || cells.set(g, []).get(g)!).push([x, y, z, sp, hgt, a[q * 4 + 1]]); }
       trees += m.count; F.group.remove(m); m.geometry.dispose();
     }
     F.chunks.delete(key);
     const L: number[][] = [];
     for (const l of cells.values()) {
       const grove = l.length >= 3 ? [l] : l.map((t) => [t]);      // 三棵以上＝林子，併成一叢；一兩棵各畫一小叢
-      for (const q of grove) { const s = [0, 1, 2, 4].map((e) => q.reduce((v, t) => v + t[e], 0) / q.length), cn = [0, 0, 0, 0, 0]; for (const t of q) cn[KIND[t[3]]]++; const kd = cn.indexOf(Math.max(...cn));
+      for (const q of grove) { const s = [0, 1, 2, 4].map((e) => q.reduce((v, t) => v + t[e], 0) / q.length), cn = [0, 0, 0, 0, 0]; s[1] = Math.min(...q.map((t) => t[1]));      // 斜坡上一叢寬 21 m：站在最低那棵的地面，下坡側的樹幹才不會懸空
+        for (const t of q) cn[KIND[t[3]]]++; const kd = cn.indexOf(Math.max(...cn));
         // 島上那五種樹叢約 14 m 高、21 m 一叢。林子：照平均樹高縮放、越密越大；單棵：樹冠寬度約樹高的七成【提案】
         L.push([s[0], s[1], s[2], kd, q[0][5], q.length > 1 ? s[3] / 14 * (0.8 + 0.08 * Math.min(4, q.length)) : s[3] / 14 * 0.55]); }
     }
