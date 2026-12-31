@@ -26,7 +26,7 @@ SETAIR = dict(MieScatteringScale=.0264, MieScattering=[.98, 1., .50], MieAbsorpt
 SETOZ = ([.0055, .0034, .00096], [.0050, .0052, .00096])      # 臭氧：太陽 1.2 度（17:58）擋紅多＝藍綠、2.7 度（17:50）擋綠多＝藍紫。和上一行一起，用同一個鏡頭對 基準_日落08 的 16 個點、基準_日落09 由暗到亮五段配的（README）【提案】
 SETWT, SETSAT, SETEV = 6300., (1.28, 1.20), (.32, .15)      # 相機白平衡、飽和度（r18 是 6000／6500 K、1.6／1.5）、多開幾級；依序是 17:58、17:50【提案】
 SKYAIR = {4: dict(RayleighScattering=[.0041, .0113, .0302], MieAnisotropy=.75, MieScatteringScale=.012, oz=([.0028, .0053, .00030], [.0028, .0053, .00030]), ev=-.19),
-          5: dict(RayleighScattering=[.0052, .0143, .0310], MieAnisotropy=.74, MieScatteringScale=.036, oz=([.0050, .0033, .00080],) * 2, ev=.60)}      # 日落專用的天空各有自己的空氣（臭氧、藍光散多少）和多開幾級，別份天空一個數字都不動：4＝滿天橘紫雲，對 基準_日落09 配的【提案】。同 AzrTrueSun.cpp 的 kDuskSky
+          5: dict(RayleighScattering=[.0052, .0143, .0310], MieAnisotropy=.72, MieScatteringScale=.022, oz=([.0050, .0033, .00030],) * 2, ev=.60)}      # 日落專用的天空各有自己的空氣（臭氧、藍光散多少）和多開幾級，別份天空一個數字都不動：4＝滿天橘紫雲，對 基準_日落09 配的【提案】。同 AzrTrueSun.cpp 的 kDuskSky
 SKYSET = 0      # 現在是第幾份天空
 def setw(el): return float(np.interp(el, *SETW))      # 同 TrueSunSet
 def setx(el): return float(np.clip((el - SETEL[0]) / (SETEL[1] - SETEL[0]), 0, 1))      # 0＝17:58 的藍綠，1＝17:50 的藍紫

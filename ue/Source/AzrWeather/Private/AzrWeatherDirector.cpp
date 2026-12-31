@@ -1840,7 +1840,7 @@ void AAzrWeatherDirector::PushCloudPass()
 		for (int32 I = 0; I < 6; I++) In.Lid[I] = FVector4f(TrueSunLid[I]);
 		if (const AAzrIslandActor* It = AAzrIslandActor::Find(W)) { const FVector L = It->GetActorLocation() * .01; In.Isle = FVector4f(F(L.Y), F(L.X), F(It->GetIslandHalfM()), 0.f); }
 		if (In.VolSun) In.SunVol = V(TEXT("SunVol"));
-		In.Belly = In.SunVol.Z > 0.f ? F(azrw::TrueSunBelly(SunState.elevationDeg)) : 0.f;
+		In.Belly = In.SunVol.Z > 0.f ? F(azrw::TrueSunBelly(SunState.elevationDeg)) : 0.f; if (const azrw::TrueSunDuskAir* DuskAir = azrw::TrueSunDuskSky(SkySet)) { In.BellyAir = In.Belly * F(DuskAir->airLit); In.RingNearKm = In.Belly > 0.f ? F(DuskAir->ringKm) : 0.f; }
 		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
 		In.BlastDust = BlastDust; In.DisFireW = FireWhite(); In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisturbSec = bDisturb ? DisturbSec : 0.f; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire); In.BlastAt = FVector3f(BlastAt.R, BlastAt.G, BlastAt.B); In.BlastRgb = FVector3f(BlastRgb.R, BlastRgb.G, BlastRgb.B);
 		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; In.BeamA[I] = BeamA[I]; In.BeamB[I] = BeamB[I]; In.BeamC[I] = BeamC[I]; In.BeamD[I] = BeamD[I]; }

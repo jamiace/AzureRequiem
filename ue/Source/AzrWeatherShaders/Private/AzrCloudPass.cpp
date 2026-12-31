@@ -1036,7 +1036,8 @@ float RingWant(const FVector& Cam, float Dt, bool& bRun)
 
 void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, FAzrCloudCommon C, FRDGTextureRef const (&Tau)[2], FRDGTextureRef Mid)
 {
-	const FVector2f Km(FMath::Clamp(CVarRingKm.GetValueOnRenderThread(), 20.f, 150.f), CVarRingFarKm.GetValueOnRenderThread()); const FVector Cam(C.CamM);
+	// 乾淨日落那份：太陽只有 1～2 度高，圈圖把 60～110 km 的雲縫糊在一起，太陽整顆被蓋住；真的雲畫得到的地方縫是開的（12-31 雲端 17:58 對照過）。低空時真的雲多畫到 110 km。多花的時間還沒在 ROG 量【提案】
+	const FVector Cam(C.CamM); const FVector2f Km(FMath::Clamp(G.In.RingNearKm > 0.f && Cam.Z < 2500.0 ? G.In.RingNearKm : CVarRingKm.GetValueOnRenderThread(), 20.f, 150.f), CVarRingFarKm.GetValueOnRenderThread());
 	if (Km != G.RingKm) { G.RingKm = Km; G.bRingFull = true; }
 	if (G.Glide > 0) G.bRingCatch = true;
 	FRDGTextureRef Tex[3], Dist[3], Soft[3];
@@ -1748,8 +1749,8 @@ void Render(FPostOpaqueRenderParameters& P)
 			// 只扣「太陽直接照到空氣」的那一份；大氣裡彈來彈去的光留著。直接的那份佔幾成是用同一套大氣關掉多次散射算的（朝太陽、和太陽夾 60 度以外）
 			static const double KEl[7] = {-2.3, -1.7, -1.1, -0.3, 1.3, 4.5, 7.0}, KSun[7] = {0, 0.82, 0.88, 0.88, 0.80, 0.78, 0.78}, KSide[7] = {0, 0, 0.25, 0.45, 0.6, 0.65, 0.7};
 			const auto Tab = [El](const double* X0, const double* Y0, int32 N) { int32 I = 0; while (I < N - 2 && El > X0[I + 1]) I++; return FMath::Lerp(Y0[I], Y0[I + 1], FMath::Clamp((El - X0[I]) / (X0[I + 1] - X0[I]), 0.0, 1.0)); };
-			// 日落專用的天空：雲底曬得到貼著海平線斜進來的陽光（G.In.Belly），雲底下的空氣也一樣曬得到，只扣三成；全扣時天邊會比雲底還暗。別份天空 Belly＝0，照舊【提案】
-			const double K = CVarUnderLow.GetValueOnRenderThread() * (1.0 - Ss(5.0, 8.0, El)) * (1.0 - 0.7 * double(G.In.Belly));
+			// 日落專用的天空：雲底曬得到貼著海平線斜進來的陽光（G.In.BellyAir），雲底下的空氣也一樣曬得到，少扣幾成照各份天空；全扣時天邊會比雲底還暗。別份天空 Belly＝0，照舊【提案】
+			const double K = CVarUnderLow.GetValueOnRenderThread() * (1.0 - Ss(5.0, 8.0, El)) * (1.0 - double(G.In.BellyAir));
 			X->UnderK = FVector2f(float(K * Tab(KEl, KSun, 7)), float(K * Tab(KEl, KSide, 7))); X->UnderZ = FVector2f(float(Tab(Els, Lo, 9)) + G.In.LookUp, float(Tab(Els, Hi, 9)) + G.In.LookUp); X->UnderKeep = .4f;
 		}
 	}
