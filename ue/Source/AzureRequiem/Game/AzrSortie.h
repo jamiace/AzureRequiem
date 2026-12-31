@@ -20,7 +20,7 @@ struct FAzrSortie
 	/** 這一關的名稱、天氣時刻查 MISSIONS()、MISSION_ENV() 用的代號 */
 	static std::string Key(const FString& M) { return M == TEXT("D02S") ? "D02" : M == TEXT("FREE") ? "D01" : std::string(TCHAR_TO_UTF8(*M)); }
 	/** Unreal 版做好、可以出擊的關卡。做好一關就加進來，出擊準備頁會自己亮 */
-	static bool Ready(const FString& M) { static const bool bAll = FParse::Param(FCommandLine::Get(), TEXT("AzrAllMissions")); return bAll || M == TEXT("D01") || M == TEXT("D02"); }      // -AzrAllMissions：測試用，還沒做好的也放行
+	static bool Ready(const FString& M) { static const bool bAll = FParse::Param(FCommandLine::Get(), TEXT("AzrAllMissions")); return bAll || M == TEXT("D01") || M == TEXT("D02") || M == TEXT("D03M"); }      // -AzrAllMissions：測試用，還沒做好的也放行
 	/** 玩家能開的飛機：可動模型和飛行手感目前只有 F-14 */
 	static bool CanFly(const FString& Aircraft) { return Aircraft == TEXT("F-14"); }
 };
