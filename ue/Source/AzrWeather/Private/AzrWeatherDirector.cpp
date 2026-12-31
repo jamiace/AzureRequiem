@@ -2179,6 +2179,12 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		ApplyCVarAB(TEXT("r.SkyAtmosphere.MultiScatteringLUT.SampleCount"), 30, true, OrigMsSamples);
 		if (SkyLightComp) SkyLightComp->SetIntensity(1.f);
 	}
+	// 核爆：太陽、天空光都壓低轉暖了，月光也要，不然火光變弱後月光照出來的藍天、藍海疊上紅的火光，整片變粉紫（雲端 22:00，引爆後 98 秒）
+	if (const FLinearColor Mt = NukeMoonNow(); Mt != NukeMoonWas)
+	{
+		const FLinearColor C(F(azrw::kTrueSunMoonColor[0] / MoonMax) * Mt.R, F(azrw::kTrueSunMoonColor[1] / MoonMax) * Mt.G, Mt.B); NukeMoonWas = Mt;
+		for (UDirectionalLightComponent* L : {MoonLight.Get(), MoonGroundLight.Get()}) if (L) L->SetLightColor(C);
+	}
 
 	for (int32 I = 0; I < 9; I++) TrueSunBand[I] = FLinearColor(F(T.band[I][0]), F(T.band[I][1]), F(T.band[I][2]), F(T.bandK));
 	// 晴天那份雲（第 1 份天空）：頭上只有薄雲，灑下來的光收成四分之一；[1] 的第四個數＝暗面照光子追蹤壓暗幾成。同 light.py 的 clrsky【提案】

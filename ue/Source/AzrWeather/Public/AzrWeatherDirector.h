@@ -401,6 +401,8 @@ private:
 	void ApplyTrueSun(bool bFirst);
 	float FireWhite() const;      // 夜裡曝光開多大，雲裡的火光就縮多小；日落以上＝1
 	FLinearColor NukeDimNow() const;      // 核爆時太陽、天空光每個顏色剩幾成；A＝還剩幾成是原本的時刻
+	FLinearColor NukeMoonNow() const;      // 核爆時月光的紅、綠、藍剩幾成
+	FLinearColor NukeMoonWas = FLinearColor::White;
 	FLinearColor NukeDimWas = FLinearColor::White;
 	void EndTrueSun();
 	bool bTrueSunWas = false, bOldGrey = false;      // bOldGrey＝這一格用的是照原樣搬回來的舊陰雨天（第 3 份起）
