@@ -21,22 +21,34 @@ RWTexture3D<float2> OutGrid;      // x＝亮度（層）×份量、y＝份量
 RWTexture2D<float2> OutSum;       // 不分層的合計
 groupshared uint GsW[AZR_LE_BINS];
 groupshared uint GsL[AZR_LE_BINS];
-groupshared uint GsN[2];
+groupshared float2 GsS[64];       // 每條執行緒管的 3 × 3 點：亮度合計、幾點
 // 一組＝一格：24 × 24 點，每點順便混相鄰兩個像素
 [numthreads(8, 8, 1)]
 void GridCS(uint3 Group : SV_GroupID, uint3 T : SV_GroupThreadID, uint I : SV_GroupIndex)
 {
-	if (I < AZR_LE_BINS) { GsW[I] = 0; GsL[I] = 0; } if (I < 2) GsN[I] = 0;
+	if (I < AZR_LE_BINS) { GsW[I] = 0; GsL[I] = 0; }
 	GroupMemoryBarrierWithGroupSync();
+	float2 n = 0.0;
 	LOOP for (uint y = 0; y < 3; y++) LOOP for (uint x = 0; x < 3; x++)
 	{
-		const float2 p = (float2(Group.xy) + (float2(T.xy + uint2(x, y) * 8) + 0.5) / 24.0) * Cell; if (any(p >= InRect.zw)) continue;
-		const float b = AzrLe_Bin(AzrLe_Log(InTex.SampleLevel(InSmp, clamp(InRect.xy + p, InRect.xy + 0.5, InRect.xy + InRect.zw - 0.5) * InInv, 0).rgb)); const uint k = uint(b), w1 = uint(frac(b) * 1024.0), w0 = 1024 - w1; uint u;
-		InterlockedAdd(GsW[k], w0, u); InterlockedAdd(GsW[k + 1], w1, u); InterlockedAdd(GsL[k], uint(b * w0), u); InterlockedAdd(GsL[k + 1], uint(b * w1), u); InterlockedAdd(GsN[0], uint(b * 1024.0), u); InterlockedAdd(GsN[1], 1024, u);
+		const float2 p = (float2(Group.xy) + (float2(T.xy * 3 + uint2(x, y)) + 0.5) / 24.0) * Cell; if (any(p >= InRect.zw)) continue;
+		const float l = AzrLe_Log(InTex.SampleLevel(InSmp, clamp(InRect.xy + p, InRect.xy + 0.5, InRect.xy + InRect.zw - 0.5) * InInv, 0).rgb), b = AzrLe_Bin(l); n += float2(exp2(l), 1.0); const uint k = uint(b), w1 = uint(frac(b) * 1024.0), w0 = 1024 - w1; uint u;
+		InterlockedAdd(GsW[k], w0, u); InterlockedAdd(GsW[k + 1], w1, u); InterlockedAdd(GsL[k], uint(b * w0), u); InterlockedAdd(GsL[k + 1], uint(b * w1), u);
 	}
+	GsS[I] = n;
 	GroupMemoryBarrierWithGroupSync();
 	if (I < AZR_LE_BINS) OutGrid[uint3(Group.xy, I)] = float2(GsL[I], GsW[I]) / 1048576.0;
-	if (I == 0) OutSum[Group.xy] = float2(GsN[0], GsN[1]) / 1048576.0;
+	// 大一圈的平均用的：一格切 2 × 2 塊（約 33 像素），每塊先平均亮度再換成級數。引擎也是 32 像素一塊這樣算；每一點先換算的話，沒被雲擋住的太陽盤會壓得不夠暗，光暈就太亮
+	if (I == 0)
+	{
+		float2 s = 0.0;
+		LOOP for (uint q = 0; q < 4; q++)
+		{
+			float2 m = 0.0; LOOP for (uint i = 0; i < 16; i++) m += GsS[(i & 3) + (q & 1) * 4 + ((i >> 2) + (q >> 1) * 4) * 8];
+			if (m.y > 0.0) s += float2((log2(m.x / m.y) - AZR_LE_LOW) / AZR_LE_STEP, 1.0) * m.y;
+		}
+		OutSum[Group.xy] = s / 576.0;
+	}
 }
 #endif
 
@@ -44,21 +56,24 @@ void GridCS(uint3 Group : SV_GroupID, uint3 T : SV_GroupThreadID, uint I : SV_Gr
 Texture2D<float2> SumTex;
 RWTexture2D<float> OutWide;
 int2 GridN;
+int MixR;            // 往外混幾格
+float MixK;          // 離 r 格的份量＝exp(-MixK × r²)
 Texture3D<float2> GridTex;
 RWTexture3D<float2> OutBlur;
-// 每一層和上下左右、斜角的鄰格先混一次（1：2：1）。格子切細再混，平均的範圍一樣大，但更看不出格子落在哪（10,532 ft 上下看，天邊從 ±1.2 階再往下降）
+// 每一層和鄰格先混一次（格子 66.7 像素時是 1：2：1；畫面小、格子切得更細時混遠一點）。格子切細再混，平均的範圍一樣大，但更看不出格子落在哪（10,532 ft 上下看，天邊從 ±1.2 階再往下降）
 [numthreads(4, 4, 4)]
 void BlurCS(uint3 P : SV_DispatchThreadID)
 {
 	if (any(int2(P.xy) >= GridN) || P.z >= AZR_LE_BINS) return;
-	float2 s = 0.0; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { const int2 q = int2(P.xy) + int2(x, y); if (all(q >= 0) && all(q < GridN)) s += GridTex.Load(int4(q, P.z, 0)) * ((2 - abs(x)) * (2 - abs(y)) / 16.0); }
-	OutBlur[P] = s;
+	float2 s = 0.0; float n = 0.0;
+	LOOP for (int y = -MixR; y <= MixR; y++) LOOP for (int x = -MixR; x <= MixR; x++) { const int2 q = int2(P.xy) + int2(x, y); const float w = exp(-MixK * float(x * x + y * y)); n += w; if (all(q >= 0) && all(q < GridN)) s += GridTex.Load(int4(q, P.z, 0)) * w; }
+	OutBlur[P] = s / n;
 }
-// 更大一圈的平均（引擎是畫面寬 4.3% 的高斯；三次接法自己已經有 .65 格，這裡補 1.53 格）
+// 更大一圈的平均（引擎是畫面寬 4.3% 的高斯，加上它那 32 像素一塊；三次接法自己已經有 .65 格，不夠的這裡補）
 [numthreads(8, 8, 1)]
 void WideCS(uint3 P : SV_DispatchThreadID)
 {
-	float2 s = 0.0; for (int y = -4; y <= 4; y++) for (int x = -4; x <= 4; x++) { const int2 q = int2(P.xy) + int2(x, y); if (all(q >= 0) && all(q < GridN)) s += SumTex.Load(int3(q, 0)) * exp(-0.2146 * float(x * x + y * y)); }
+	float2 s = 0.0; LOOP for (int y = -MixR; y <= MixR; y++) LOOP for (int x = -MixR; x <= MixR; x++) { const int2 q = int2(P.xy) + int2(x, y); if (all(q >= 0) && all(q < GridN)) s += SumTex.Load(int3(q, 0)) * exp(-MixK * float(x * x + y * y)); }
 	OutWide[P.xy] = s.x / max(s.y, 1e-6);
 }
 #endif

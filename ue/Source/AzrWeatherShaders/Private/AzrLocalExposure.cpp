@@ -1,7 +1,10 @@
 // 局部曝光：亮的大區塊壓、暗的大區塊提，小地方的明暗另外放大（傍晚、核爆才開，數字在 AzrTrueSun.cpp 的 TrueSunCamera）
 //   為什麼不用引擎內建的：它把畫面切成 128 像素一格各自算平均，格子跟著螢幕走，兩格之間直線接。飛機不動、只有鏡頭上下轉，同一朵遠雲的亮度就每 128 像素來回變一次
 //   （導演 12-30：「這一大塊會隨著我鏡頭的視角，而有著色的微弱變化，看起來像bug」；雲端 10,532 ft、日落後量到 4～9 階，關掉剩 1 階以下）。
-//   這份公式一樣，查平均時改用三次接法；格子縮成畫面高的 1/24、先和鄰格混一次，平均的範圍和引擎那份一樣大。引擎那份同時關掉（三個數字都給 1），不會做兩次
+//   這份公式一樣，查平均時改用三次接法；格子縮小、先和鄰格混過，平均的範圍和引擎那份一樣大。引擎那份同時關掉（三個數字都給 1），不會做兩次
+//   範圍要照像素算：引擎不管解析度多少，一格都是 128 像素。以前寫成畫面高的 1/24，只有 1600 行時一樣大；1080 行小三分之一、640×360 只剩三分之一，太陽周圍就比較亮、上面的天比較暗
+//   跟引擎那份比亮度，要拿它「格子各種位置」的平均比，不能只比一張：太陽落在它格子的不同地方，太陽周圍自己就會差 .11 級（12-31 拿同一張 17:45、10,000 ft 的原始亮度移 16 個位置算：它平均比那一張亮 .045 級，這份 .036～.062）
+//   鏡頭跳過去後，太陽盤要 20 幾格才亮到底，太早拍會以為兩份一樣亮
 #include "AzrLocalExposure.h"
 
 #include "GlobalShader.h"
@@ -20,6 +23,10 @@ namespace
 bool LeSupported(const FGlobalShaderPermutationParameters& P) { return IsFeatureLevelSupported(P.Platform, ERHIFeatureLevel::SM5) && !IsMobilePlatform(P.Platform); }
 FVector3f GLook(1.f, 1.f, 1.f);      // 只在繪圖執行緒讀寫
 constexpr int32 kBins = 32;      // 同 AzrLocalExposure.usf 的 AZR_LE_BINS
+// 平均的範圍（標準差，像素）：引擎一格 128 像素、兩格之間直線接，等於 64。大範圍那份是畫面寬的 4.316%
+constexpr float kNearPx = 64.f, kWideOfW = .04316f, kCellPx = 128.f / 1.92f;
+constexpr float kWideBlockVar = 32.f * 32.f / 4.f;      // 引擎那份 32 像素一塊、塊跟塊之間直線接，模糊以外自己多出來的寬度（像素平方）
+constexpr float kOwnVar = 5.f / 12.f;      // 一格自己平均（1/12）＋三次接法（1/3），已經有的份量，單位：格的平方
 
 BEGIN_SHADER_PARAMETER_STRUCT(FAzrLeIn, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
@@ -53,6 +60,8 @@ class FAzrLeWideCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float2>, SumTex)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, OutWide)
 		SHADER_PARAMETER(FIntPoint, GridN)
+		SHADER_PARAMETER(int32, MixR)
+		SHADER_PARAMETER(float, MixK)
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return LeSupported(P); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZR_LE_WIDE"), 1); }
@@ -67,6 +76,8 @@ class FAzrLeBlurCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float2>, GridTex)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float2>, OutBlur)
 		SHADER_PARAMETER(FIntPoint, GridN)
+		SHADER_PARAMETER(int32, MixR)
+		SHADER_PARAMETER(float, MixK)
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return LeSupported(P); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZR_LE_WIDE"), 1); }
@@ -98,7 +109,9 @@ FScreenPassTexture LocalExposurePass(FRDGBuilder& GB, const FSceneView& InV, con
 	if (!Exp) return Inputs.ReturnUntouchedSceneColorForPostProcessing(GB);
 	RDG_EVENT_SCOPE_STAT(GB, AzrLocalExposure, "AzrLocalExposure");
 	const FScreenPassTexture In = FScreenPassTexture::CopyFromSlice(GB, Inputs.GetInput(EPostProcessMaterialInput::SceneColor)); FGlobalShaderMap* Map = GetGlobalShaderMap(V.GetFeatureLevel());
-	const FIntPoint S = In.ViewRect.Size(), E = In.Texture->Desc.Extent; const float Cell = FMath::Max(S.Y / 24.f, 24.f); const FIntPoint N(FMath::CeilToInt(S.X / Cell), FMath::CeilToInt(S.Y / Cell));
+	const FIntPoint S = In.ViewRect.Size(), E = In.Texture->Desc.Extent; const float Cell = FMath::Clamp(S.X * kWideOfW / .75f, 24.f, kCellPx);      // 畫面寬 1160 以上都是 66.7 像素；更窄才切細，大範圍那份才不會太寬
+	const float NearVar = FMath::Max(FMath::Square(kNearPx / Cell) - kOwnVar, .1f), WideVar = FMath::Max((FMath::Square(S.X * kWideOfW) + kWideBlockVar) / FMath::Square(Cell) - kOwnVar, .02f);      // 還差多少要靠混鄰格補
+	const FIntPoint N(FMath::CeilToInt(S.X / Cell), FMath::CeilToInt(S.Y / Cell));
 	const auto Fill = [&](FAzrLeIn& X)
 	{
 		X.View = V.ViewUniformBuffer; X.InTex = In.Texture; X.InSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -112,10 +125,11 @@ FScreenPassTexture LocalExposurePass(FRDGBuilder& GB, const FSceneView& InV, con
 	}
 	{
 		FAzrLeBlurCS::FParameters* X = GB.AllocParameters<FAzrLeBlurCS::FParameters>(); X->GridTex = Raw; X->OutBlur = GB.CreateUAV(Grid); X->GridN = N;
+		const bool bFull = Cell >= kCellPx; X->MixR = bFull ? 1 : FMath::Clamp(FMath::CeilToInt(2.5f * FMath::Sqrt(NearVar)), 1, 8); X->MixK = bFull ? UE_LN2 : .5f / NearVar;      // 66.7 像素一格時就是 1：2：1，只查 9 格
 		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("LeBlur"), TShaderMapRef<FAzrLeBlurCS>(Map), X, FComputeShaderUtils::GetGroupCount(FIntVector(N.X, N.Y, kBins), FIntVector(4)));
 	}
 	{
-		FAzrLeWideCS::FParameters* X = GB.AllocParameters<FAzrLeWideCS::FParameters>(); X->SumTex = Sum; X->OutWide = GB.CreateUAV(Wide); X->GridN = N;
+		FAzrLeWideCS::FParameters* X = GB.AllocParameters<FAzrLeWideCS::FParameters>(); X->SumTex = Sum; X->OutWide = GB.CreateUAV(Wide); X->GridN = N; X->MixR = FMath::Clamp(FMath::CeilToInt(2.6f * FMath::Sqrt(WideVar)), 1, 8); X->MixK = .5f / WideVar;
 		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("LeWide"), TShaderMapRef<FAzrLeWideCS>(Map), X, FComputeShaderUtils::GetGroupCount(N, 8));
 	}
 	FScreenPassRenderTarget Out = Inputs.OverrideOutput;
