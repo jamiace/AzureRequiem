@@ -11,6 +11,7 @@ public class AzureRequiem : ModuleRules
 		PrivateIncludePaths.Add(ModuleDirectory);
 		if (Target.Platform == UnrealTargetPlatform.Win64) PublicSystemLibraries.AddRange(new string[] { "dinput8.lib", "dxguid.lib", "hid.lib", "setupapi.lib", "ole32.lib", "dxgi.lib" });      // 手把、搖桿：Input/AzrStickDevices.cpp；dxgi：Game/AzrRunRecord.cpp 問顯示記憶體
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "Json", "VorbisAudioDecoder", "ApplicationCore", "RHI", "RenderCore", "MoviePlayer", "ProceduralMeshComponent", "AzrWeatherShaders" });
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "FreeType2");      // Hud/AzrGlyphGlow.cpp：讀字的形狀算光暈
 		// 抬頭顯示的字型（網頁版同一套 Share Tech Mono，OFL 授權）：編譯時複製到 Content，打包時放進 pak
 		PrivateIncludePathModuleNames.Add("TargetPlatform");      // 只用 ogg 解碼的資料結構（IAudioFormat.h），引擎自己的解碼模組也這樣引用
 		RuntimeDependencies.Add("$(ProjectDir)/Content/AzrWeather/Fonts/ShareTechMono-Regular.ttf", Path.Combine(ModuleDirectory, "Hud/Font/ShareTechMono-Regular.ttf"), StagedFileType.UFS);
