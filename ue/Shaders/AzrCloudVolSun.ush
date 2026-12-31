@@ -49,6 +49,7 @@ float AzrVolSun_Back(float down, float facing) { return (1.0 - 0.56 * down + 0.9
 //   四個係數對光子追蹤配的（三個鏡頭 1.2 萬點，做法在 tools/ue/sunlight/README.md）。AzrBandK＝換過去幾成，0＝原本的六塊（白天，15:48 不變）。只有自己的雲繪製步驟會設
 static float3 AzrBand[9];
 static float AzrBandK = 0.0;
+static float AzrMidUp = 0.0;      // 視線朝上時，中層雲還照「朝下看」那一套收光幾成。人在這層雲裡、貼著水平是 1，往上 8.6 度收到 0；其他時候都是 0（只有 CloudCS 會設）
 float3 AzrVolSun_Band(AzrSkySix S, float4 a, float2 b)
 {
 	const float h = a.z + a.w + b.x + b.y, s = max(a.x + a.y + h, 1e-4), dn = min(1.87 * a.y / s, 0.85), g = 0.84 / (s * s), lo = g * (a.z * a.z + a.w * a.w + b.x * b.x + b.y * b.y), r = max(1.0 - dn - lo, 0.0), up = 2.6 * a.x / max(2.6 * a.x + h, 1e-4);
@@ -113,7 +114,7 @@ float3 AzrVolSun_MidSky(AzrSkySix S, float3 d, float tau)
 	const float mu = abs(d.z), O = 0.45 + mu / (0.04 + 0.03 * tau + 0.008 * tau * tau), on = O / (1.0 + O), x = smoothstep(0.3, 0.95, mu), hi = x + (0.72 - x) * tau / (tau + 0.7), ck = 1.0 / (1.0 + 0.45 * tau);
 	const float r = 1.0 / max(sqrt(d.x * d.x + d.y * d.y), 1e-4), cu = (d.x * -0.907044 + d.y * 0.421036) * r, cv = (d.x * 0.421036 + d.y * 0.907044) * r;      // 貼圖的 U 軸、V 軸，同 AzrVol_Uvw
 	const float3 mid = lerp((AzrBand[1] + AzrBand[2] + AzrBand[3] + AzrBand[4]) * 0.25, (cu > 0.0 ? AzrBand[1] : AzrBand[2]) * (cu * cu) + (cv > 0.0 ? AzrBand[4] : AzrBand[3]) * (cv * cv), ck);
-	return lerp(S.Down, AzrBand[0] * hi + mid * (1.0 - hi), d.z > 0.0 ? on : 1.0 - on);
+	return lerp(S.Down, AzrBand[0] * hi + mid * (1.0 - hi), d.z > 0.0 ? lerp(on, 1.0 - on, AzrMidUp) : 1.0 - on);
 }
 // 中層雲的陽光（同上，低太陽才用）：回傳每 1 lux 亮多少。ph＝直接照到的那一次散射（主相位）、tau＝往太陽隔著多厚。
 //   原本用引擎的「多重散射那一階」，遮擋只算 1.6%，陽光穿過整片雲漏到暗處，暗面被染成褐色。這裡第二次以後的散射改成仍往前、每單位厚度擋 12%。
