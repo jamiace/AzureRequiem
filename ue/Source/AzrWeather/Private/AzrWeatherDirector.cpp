@@ -1513,6 +1513,7 @@ void AAzrWeatherDirector::SetPlaneShade(const FVector& PosCm, const FVector& Fwd
 }
 
 static TAutoConsoleVariable<float> CVarLocalExp(TEXT("azr.LocalExposure"), 1.f, TEXT("傍晚的局部曝光：1＝照 TrueSunCamera、0＝關（並排比對用）"));
+static TAutoConsoleVariable<int32> CVarNukeGradeMix(TEXT("azr.Nuke.GradeMix"), 1, TEXT("核爆時的調色：1＝現在時刻和日落兩套直接混，0＝照舊把太陽高度滑過去（夜裡、白天引爆約 1 秒天空會一沉一浮）"));
 static TAutoConsoleVariable<float> CVarLocalExpHi(TEXT("azr.LocalExposure.Highlight"), 0.f, TEXT("試拍用：高光反差剩幾成；0＝照 TrueSunCamera"));
 static TAutoConsoleVariable<float> CVarLocalExpDetail(TEXT("azr.LocalExposure.Detail"), 0.f, TEXT("試拍用：小地方的明暗放大幾倍；0＝照 TrueSunCamera"));
 static TAutoConsoleVariable<int32> CVarLocalExpOwn(TEXT("azr.LocalExposure.Own"), 1, TEXT("局部曝光用誰的：1＝自己那份（鏡頭動的時候雲不變色，AzrLocalExposure.cpp）、0＝引擎內建（並排比對用）"));
@@ -2102,11 +2103,13 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = F(T.ev100);
 	S.AutoExposureBias = 0.f;
 	S.AutoExposureSpeedUp = S.AutoExposureSpeedDown = 20.f;
-	const double GradeEl = bWarmNuke ? (WarmNight() ? 3.8 : 60.0)      // 讀取時傍晚、白天的調色輪流用：局部曝光只有傍晚和核爆才開，不先畫，引爆或飛到日落那一格會臨時編
-		: SunState.elevationDeg + (3.8 - SunState.elevationDeg) * (1.0 - NukeDimWas.A);      // 核爆時調色也走到 17:45 那一套（3.8 度），不然白天、夜裡的淡反差會把金橘洗白
-	S.WhiteTemp = F(azrw::TrueSunWhiteTemp(GradeEl));
+	// 核爆時調色也走到 17:45 那一套（3.8 度），不然白天、夜裡的淡反差會把金橘洗白。兩套直接混：以前是把太陽高度滑過去，中間 −5～−1 度亮部壓得最重，夜裡引爆約 1.1 秒天空會一沉一浮（12-31）。
+	// 讀取時傍晚、白天的調色輪流用：局部曝光只有傍晚和核爆才開，不先畫，引爆或飛到日落那一格會臨時編
+	const double NukeK = bWarmNuke ? 0.0 : 1.0 - NukeDimWas.A; const bool bMix = NukeK > 0.0 && CVarNukeGradeMix.GetValueOnGameThread() > 0;
+	const double GradeEl = bWarmNuke ? (WarmNight() ? 3.8 : 60.0) : bMix ? SunState.elevationDeg : SunState.elevationDeg + (3.8 - SunState.elevationDeg) * NukeK;
+	const double Wt = azrw::TrueSunWhiteTemp(GradeEl); S.WhiteTemp = F(bMix ? FMath::Lerp(Wt, azrw::TrueSunWhiteTemp(3.8), NukeK) : Wt);
 	S.WhiteTint = 0.f;
-	const azrw::TrueSunShadowGrade Soft = azrw::TrueSunShadowSoft(GradeEl);
+	const azrw::TrueSunShadowGrade Soft = bMix ? azrw::MixGrade(azrw::TrueSunShadowSoft(GradeEl), azrw::TrueSunShadowSoft(3.8), NukeK) : azrw::TrueSunShadowSoft(GradeEl);
 	const float Con = F(Soft.mid), Sat = F(Soft.saturation);
 	S.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
 	S.ColorContrast = FVector4(Con, Con, Con, 1.f);
@@ -2123,7 +2126,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	S.ColorCorrectionHighlightsMin = 0.5f;
 	S.ExpandGamut = 1.f;
 	// 傍晚的局部曝光。三個都是 1 時等於沒開
-	const azrw::TrueSunCam Cam = azrw::TrueSunCamera(GradeEl);
+	const azrw::TrueSunCam Cam = bMix ? azrw::MixCam(azrw::TrueSunCamera(GradeEl), azrw::TrueSunCamera(3.8), NukeK) : azrw::TrueSunCamera(GradeEl);
 	{
 		const float On = FMath::Clamp(CVarLocalExp.GetValueOnGameThread(), 0.f, 1.f), Hi = CVarLocalExpHi.GetValueOnGameThread(), De = CVarLocalExpDetail.GetValueOnGameThread();
 		const float H = FMath::Lerp(1.f, Hi > 0.f ? Hi : F(Cam.highlight), On), Sh = FMath::Lerp(1.f, F(Cam.shadow), On), D = FMath::Lerp(1.f, De > 0.f ? De : F(Cam.detail), On);
