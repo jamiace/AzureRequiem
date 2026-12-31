@@ -36,14 +36,14 @@ void Pulse(FX& X, const FVector& Pos, const FVector& Dir, const FVector& Vel, do
 
 void FAzrHasturView::Init(UWorld* World, AAzrBoom* InBoom, AAzrPlanes* InSky)
 {
-	Boom = InBoom; Sky = InSky; bType = InSky && InSky->Scaled(Kind, body::bOwnBody ? Kind : TEXT("UAV"), body::BodyScale, body::NozR);      // 無人機時 2.1 倍、噴口半徑 .5：網頁 src/game/D03Mission.ts 的 HASTUR_DEF
+	Boom = InBoom; Sky = InSky; bType = InSky && InSky->Scaled(Kind, Kind, body::BodyScale, body::NozR);      // 2.1 倍、噴口半徑 .5：網頁 src/game/D03Mission.ts 的 HASTUR_DEF
 	if (InSky && !bType) UE_LOG(LogTemp, Warning, TEXT("沒有 Hastur 機身的模型，第三關看不到 Hastur，其他照常"));
-	AAzrHasturFx* A = World->SpawnActor<AAzrHasturFx>(); if (A && !A->Build()) { UE_LOG(LogTemp, Warning, TEXT("找不到 Hastur 的電漿殼（要先跑 build_hastur.py），看不到那層光，其他照常")); A->Destroy(); A = nullptr; } Fx = A;
+	AAzrHasturFx* A = World->SpawnActor<AAzrHasturFx>(); if (A && !A->Build()) { UE_LOG(LogTemp, Warning, TEXT("找不到 Hastur 的光（要先跑 build_hastur.py），看不到那層光，其他照常")); A->Destroy(); A = nullptr; } Fx = A;
 }
 
 void FAzrHasturView::Reset(const Sim& Sim)
 {
-	K = T = 0; Falls.Reset(); if (Fx.IsValid()) Fx->Draw(FTransform::Identity, 0, 0, 0, 0);
+	K = T = 0; Falls.Reset(); if (Fx.IsValid()) Fx->Draw(nullptr, 0, 0, 0, FVector::ZeroVector, 0);
 	if (Sim.m3 && bType && Sky.IsValid()) Sky->Reserve(Kind, 1);
 }
 
@@ -95,7 +95,7 @@ void FAzrHasturView::Smoke(double Dt)
 	}
 }
 
-void FAzrHasturView::Draw(Sim& Sim, const FTransform* Body, double Back, double Dt, bool bNuke)
+void FAzrHasturView::Draw(Sim& Sim, const FTransform* Body, double Back, double Dt, const FVector& EyeM, bool bNuke)
 {
 	if (!Boom.IsValid()) return; if (Dt > 0 && !Falls.IsEmpty()) Smoke(Dt);
 	HasturDirector* M = Sim.m3.get(); if (!M || Sim.freeFlight) return; const double Now = Sim.time + Back; T += Dt;
@@ -107,6 +107,6 @@ void FAzrHasturView::Draw(Sim& Sim, const FTransform* Body, double Back, double 
 	if (Body) for (azrw::fx::Wave& Q : Boom->Sim.waves) if (Q.tag == PulseTag) Q.p = P(Body->GetLocation());
 	if (!Fx.IsValid()) return; const bool bWant = M->hastur && M->hastur->active() && M->hastur->cloakT > 0; K += (bWant - K) * FMath::Min(1.0, Dt / (bWant ? .5 : .7));      // stepPlasma：半秒開、.7 秒關
 	const auto Ease = [Now](double End, double Dur) { return End > Now ? FMath::Clamp(FMath::Min((End - Now) / 1.2, (Dur - (End - Now)) / 1.2 + .001), 0.0, 1.0) : 0; };
-	const double Yellow = bNuke ? 0 : Ease(M->fx.visual, 10) * .55; if (!Body) { Fx->Draw(FTransform::Identity, 0, T, 0, Yellow); return; }
-	Fx->Draw(FTransform(Body->GetRotation(), Body->GetLocation(), FVector(body::BodyScale)), K, T, 2.4 * K * (.9 + .1 * FMath::Sin(T * 30)), Yellow);
+	const double Yellow = bNuke ? 0 : Ease(M->fx.visual, 10) * .55;const bool bSee = Body && FVector::Dist(Body->GetLocation(), EyeM) <= COMMON().visualRangeFt * .3048;      // 飛機本身也是這麼遠才畫
+	const FTransform At = bSee ? FTransform(Body->GetRotation(), Body->GetLocation(), FVector(body::BodyScale)) : FTransform::Identity; Fx->Draw(bSee ? &At : nullptr, K, T, Dt, EyeM, Yellow);
 }
