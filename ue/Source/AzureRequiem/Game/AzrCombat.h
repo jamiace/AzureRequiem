@@ -68,6 +68,8 @@ public:
 	bool CineHome() const { return CineCam.Home(); }
 	/** 測試用（skip 秒 cine:名稱）：走到某一段演出開始 */
 	bool CineAt(const FString& What) const { return Sim && Sim->cine() && What == FString(TEXT("cine:")) + UTF8_TO_TCHAR(Sim->cine()->name.c_str()); }
+	/** What＝「line:英文字（空白寫底線）」：這句台詞說到最後一秒 */
+	bool LineEnding(const FString& What) const { if (!Radio || !What.StartsWith(TEXT("line:"))) return false; const double Left = Radio->lineLeft(TCHAR_TO_UTF8(*What.Mid(5).Replace(TEXT("_"), TEXT(" ")))); return Left >= 0 && Left <= 1; }
 	/** 打完了（贏或輸），結尾的無線電講完、大字也演完，畫面已經全黑 */
 	bool Over() const { return EndSeq.black >= 0 && Sim->time >= EndSeq.black + .6; }
 	bool Won() const { return Sim && Sim->result == "victory"; }

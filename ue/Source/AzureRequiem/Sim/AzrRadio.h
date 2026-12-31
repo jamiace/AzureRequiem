@@ -91,6 +91,8 @@ private:
 public:
   /** 劇情台詞正在說（句子之間的停頓也算） */
   bool storySpeaking() const;
+  /** 錄影用：正在說的那句含這段英文字的話，還剩幾秒；不是就 −1 */
+  double lineLeft(const std::string& part) const { return current && current->en.find(part) != std::string::npos ? current->until - time : -1; }
 private:
   bool ended = false;
   std::vector<RadioItemPtr> queue;
