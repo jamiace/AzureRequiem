@@ -1720,6 +1720,8 @@ float AzrP_End(int2 px, float2 svJ, float3 dir, out bool bSea)
 	[branch] if (any(AaJit != 0.0)) { if (bSea && dir.z >= -6.0e-8) { bSea = false; return 2.0e7; } bSea = bSea || (far >= 1.6e7 && dir.z < -6.0e-8); }
 	return bSea ? (dir.z < -6.0e-8 ? min(CamZ / -dir.z, 1.4e7) : 1.4e7) : far;
 }
+float UnderNear;      // 近處照遠處的幾倍扣（晴天 4.1，其他 1）：5 km 內和以前一樣，到 25 km 漸漸換成 UnderK。晴天低雲只蓋兩成，遠處扣太多海平線會灰褐；近處的海、雲是導演認可過的樣子，不跟著變淺（12-31）【提案】
+#define AZRP_NEARK(t) lerp(UnderNear, 1.0, smoothstep(5000.0, 25000.0, t))
 // 傳回雲前面那份，Bg＝背後透過來那份（海換成海平線上方的樣子時，那幾成不用再扣）。兩份加起來＝整條視線要扣的
 float3 AzrP_AirShade(int2 px, float2 sv, float T, float tCloud, out float3 Bg)
 {
@@ -1729,7 +1731,7 @@ float3 AzrP_AirShade(int2 px, float2 sv, float T, float tCloud, out float3 Bg)
 	{
 		const float2 uv = (sv - float2(ViewMin)) / AirSize; const float3 F = AzrP_AirAt(uv, min(tCloud, tEnd), AzrP_Sea(dir)), B = AzrP_AirAt(uv, tEnd, AzrP_Sea(dir));
 		const float K = lerp(UnderK.y, UnderK.x, pow(saturate(dot(AzrFlatSky_Dir(dir, CamZ), UnderL)), 7.0));
-		Bg = max(B, F) * (T * K); return F * ((1.0 - T) * K);      // 雲前面的全扣，雲後面的只扣透得過去的那幾成
+		Bg = max(B, F) * (T * K * AZRP_NEARK(tEnd)); return F * ((1.0 - T) * K * AZRP_NEARK(min(tCloud, tEnd)));      // 雲前面的全扣，雲後面的只扣透得過去的那幾成
 	}
 	[loop] for (int i = 0; i < 14; i++)
 	{
@@ -1739,7 +1741,7 @@ float3 AzrP_AirShade(int2 px, float2 sv, float T, float tCloud, out float3 Bg)
 		const float3 IB = AzrP_AirRead(cam, dir * (t1 * 100.0)).rgb; float3 I = IB; [branch] if (T < 0.999) I = AzrP_AirTo(cam, dir * (t1 * 100.0)).rgb;
 		const float c = AZRP_COVER(z); sum += max(I - prev, 0.0) * (c * saturate((tCloud - t0) / (t1 - t0))); all += max(IB - prevB, 0.0) * c; prev = I; prevB = IB;      // 雲後面的空氣只看得到雲透過去的那幾成
 	}
-	const float K = lerp(UnderK.y, UnderK.x, pow(saturate(dot(AzrFlatSky_Dir(dir, CamZ), UnderL)), 7.0)); Bg = all * (T * K); return sum * ((1.0 - T) * K);
+	const float K = lerp(UnderK.y, UnderK.x, pow(saturate(dot(AzrFlatSky_Dir(dir, CamZ), UnderL)), 7.0)); Bg = all * (T * K * AZRP_NEARK(tEnd)); return sum * ((1.0 - T) * K * AZRP_NEARK(min(tCloud, tEnd)));
 }
 // 海平線那一圈天空的亮度（這個方位）：和天空球 M_AzrNightSky 查同一張表、同一個方向，霧接到天空才沒有線。寫法同引擎 MaterialTemplate.ush 的 MaterialExpressionSkyAtmosphereViewLuminance。已乘曝光
 #define AZRP_LINE3 (6.0 * ResolvedView.ClipToView[1][1] * ResolvedView.ViewSizeAndInvSize.w)      // 3 列有多高（弧度）
