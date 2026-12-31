@@ -1983,14 +1983,14 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		Last = K;
 	};
 	// 雷雨頭上的灰雲：底有多亮照雙流近似（穿過來的陽光 ÷ π）。飛機收到的直射光只在鏡頭高過雲海頂時收（1,300～1,900 m，那時人在雲裡），飛到灰雲上面還回來；雲底下照舊
-	GreyLid = FVector4f(0.f, 0.f, 0.f, 0.f); double GreySun = 1.0, PlaneSun = 1.0, Between = 0.0;
+	GreyLid = FVector4f(0.f, 0.f, 0.f, 0.f); double GreySun = 1.0, PlaneSun = 1.0, Between = 0.0, Above = 0.0;
 	if (const double On = bOldGrey && SkySet >= azrw::kOldGreySky ? FMath::Max(double(CVarGreyLid.GetValueOnGameThread()), 0.0) : 0.0; On > 0.0)
 	{
 		const double SinEl = FMath::Max(FMath::Sin(FMath::DegreesToRadians(double(SunState.elevationDeg))), .06), Q = .1125 * FMath::Max(double(CVarGreyLidTau.GetValueOnGameThread()), 1.0) / SinEl, Up = On * T.sunLux * SinEl / (1.0 + Q) / UE_DOUBLE_PI;
 		GreyLid = FVector4f(F(Up * .82), F(Up * 1.0), F(Up * 1.32), F(Q)); GreyPassed = FMath::Clamp(CVarGreyLidSun.GetValueOnGameThread(), 0.f, 1.f);      // 偏藍的灰：照說好的那支的天空量的（169、178、194），雷雨的飽和度只有五成，所以要先給多一點【提案】
-		if (const APlayerCameraManager* Cm = UGameplayStatics::GetPlayerCameraManager(this, 0)) { const double Z = Cm->GetCameraLocation().Z * .01; const double Under = 1.0 - FMath::SmoothStep(double(AzrGreyZ0), double(AzrGreyZ1), Z); Between = FMath::SmoothStep(1300.0, 1900.0, Z) * Under; GreySun = FMath::Lerp(1.0, double(GreyPassed), Between); PlaneSun = FMath::Lerp(1.0, double(GreyPassed), Under) / FMath::Max(GreySun, .01); }
+		if (const APlayerCameraManager* Cm = UGameplayStatics::GetPlayerCameraManager(this, 0)) { const double Z = Cm->GetCameraLocation().Z * .01; const double Under = 1.0 - FMath::SmoothStep(double(AzrGreyZ0), double(AzrGreyZ1), Z); Between = FMath::SmoothStep(1300.0, 1900.0, Z) * Under; Above = 1.0 - Under; GreySun = FMath::Lerp(1.0, double(GreyPassed), Between); PlaneSun = FMath::Lerp(1.0, double(GreyPassed), Under) / FMath::Max(GreySun, .01); }
 	}
-	GreySunNow = F(GreySun); GreyPlaneNow = F(PlaneSun); GreyBetween = F(Between);
+	GreySunNow = F(GreySun); GreyPlaneNow = F(PlaneSun); GreyBetween = F(Between); GreyAbove = F(Above);
 	Surf(SunLight, T.sunOnSea * GreySun, LastSunSurf);
 	{
 		// 地面的月光換成另一盞燈：同一個月亮的方向和顏色，不進大氣和雲（引擎把 DiffuseScale 夾在 1，不能直接乘大）
