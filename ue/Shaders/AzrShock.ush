@@ -35,10 +35,11 @@ float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 			const float t = (-b + (k == 0 ? -1.0 : 1.0) * sqrt(h)) / (2.0 * a); if (t <= 0.0 || t * S >= Far) continue; const float2 c = float2(oy + dy * t, oz + dz * t); const float r = length(c); if (r > 1.1) continue;
 			const float3 n = normalize(float3(1.0, 1.24 * c)); const float graze = 1.0 / max(abs(dot(n, float3(d0, dy, dz))), 0.22), px = t * Px; const float2 e = c / max(r, 1.0e-3);      // graze：越斜著看越厚
 			const float big = AzrSk_N(float3(e * 1.7, i * 7.0 + a0 * 0.4)), w1 = AzrSk_N(float3(c * 5.0, i * 4.0 + a0 * 0.7)), w2 = AzrSk_N(float3(c * 12.0 + float2(3.0, -3.0) * w1, i * 9.0 - a0)), w3 = AzrSk_N(float3(c * 27.0 + float2(4.0, -4.0) * w2, i * 3.0 + a0)), ray = AzrSk_N(float3(e * 34.0 + float2(2.0, -2.0) * w1, r * 3.0 - a0 * 2.0 + i * 3.0));
-			const float wisp = 0.36 * w1 + 0.24 * w2 + 0.16 * w3 + 0.24 * ray, d = 0.97 + 0.022 * (big - 0.5) + 0.014 * (w1 - 0.5) + 0.008 * (w2 - 0.5) - r, in0 = max(d, 0.0), thin = max(0.015, 1.3 * px);      // d：離前緣多遠，正的在裡面
+			const float wisp = 0.36 * w1 + 0.24 * w2 + 0.16 * w3 + 0.24 * ray, d = 0.965 + 0.030 * (big - 0.5) + 0.030 * (w1 - 0.5) + 0.012 * (w2 - 0.5) - r, in0 = max(d, 0.0), thin = max(0.015, 1.3 * px);      // d：離前緣多遠，正的在裡面
 			const float some = graze * (0.55 + 0.9 * smoothstep(0.2, 0.8, big)) * smoothstep(0.0, 0.12, t) * saturate((Far - t * S) / 60.0);
 			mist += some * smoothstep(-thin, 0.5 * thin, d) * (exp(-in0 / (0.035 + 0.10 * w1 * smoothstep(0.3, 0.7, ray))) * (0.40 + smoothstep(0.35, 0.65, wisp)) + 0.30 * exp(-in0 / 0.25) * smoothstep(0.44, 0.70, wisp));
-			edge += some * exp(-d * d / (thin * thin)) * (0.9 + 0.6 * w2) * 0.015 / thin; glow += some * exp(-abs(d) / (d < 0.0 ? 0.035 : 0.05)) * smoothstep(1.1, 1.04, r);      // glow：前緣外面的藍光
+			edge += some * (d < 0.0 ? exp(-d * d / (thin * thin)) : exp(-pow(in0 / (thin + 0.075 * smoothstep(0.30, 0.72, 0.55 * w1 + 0.25 * w2 + 0.20 * ray)), 1.3))) * (0.75 + 0.8 * w2) * 0.015 / thin;      // 外面切得乾淨、裡面厚薄不一：一樣細、一樣整齊的話像畫上去的線（12-31 查證）
+			 glow += some * exp(-abs(d) / (d < 0.0 ? 0.035 : 0.05)) * smoothstep(1.1, 1.04, r);      // glow：前緣外面的藍光
 		}
 		const float od = 1.0 - exp(-mist * 0.62 * fade);
 		sum += keep * (lerp(float3(0.60, 0.72, 0.88), AZRSK_CORE * 2.0, hot) * od + (AZRSK_BLUE * 1.6 + AZRSK_CORE * 0.9) * (1.2 + 4.5 * hot) * (1.0 - exp(-(edge * 1.5 + mist * 0.10) * fade)) + AZRSK_BLUE * (0.75 + 2.4 * hot) * (1.0 - exp(-glow * 0.55 * fade))); keep *= 1.0 - 0.55 * od;
@@ -66,9 +67,9 @@ float4 AzrShock_Pillar(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 	const float3 dp = D - X * da; const float a = max(dot(dp, dp), 1.0e-6), b = dot(op, dp) / a, h = b * b - (dot(op, op) - W * W) / a; if (h <= 0.0) return 0.0;
 	const float tip = min(Len, 150.0 + Age * 120000.0), e = abs(da) > 1.0e-4 ? da : 1.0e-4, s0 = (-R - oa) / e, s1 = (tip - oa) / e;      // 前端 0.25 秒跑完全長
 	const float t0 = max(max(-b - sqrt(h), min(s0, s1)), 0.0), t1 = min(min(sqrt(h) - b, max(s0, s1)), Far); if (t1 <= t0) return 0.0;
-	// 順著光束看時，視線最靠近軸心的地方常常落在兩端淡掉的那一截，那裡會破一個圓洞；改取中段還亮著的地方裡最近的一點
-	const float m0 = (1.5 * R - oa) / e, m1 = (0.86 * Len - oa) / e, lo = max(t0, min(m0, m1)), hi = min(t1, max(m0, m1));
-	const float tm = hi > lo ? clamp(-b, lo, hi) : clamp(-b, t0, t1); const float3 side = op + dp * tm; const float near = length(side), al = oa + da * tm, sl = 1.0 / sqrt(a); At = tm;
+	// 把光束當成兩端圓頭的膠囊：視線最靠近軸心的地方超出中段時，改取最靠近端點的那一點。順著看不會破圓洞；以前直接移到出口前 1.5 個半徑那個面，從側面看會移到光柱外面，砲口裂一道縫、露出後面的天空（12-31 側面拍到）
+	const float a0 = oa - da * b, pc = clamp(a0, 1.5 * R, 0.86 * Len);
+	const float tm = clamp(a0 == pc ? -b : (pc - oa) * da - dot(dp, op), t0, t1); const float3 side = op + dp * tm; const float al = oa + da * tm, off = a0 == pc ? 0.0 : al - pc, near = sqrt(dot(side, side) + off * off), sl = 1.0 / sqrt(a); At = tm;
 	// 兩端：出口 1.5 個半徑內從尖的長出來；最遠四成慢慢散掉。光芯遠超過螢幕最白，只在最後一成淡掉的話，看起來還是一個圓頭，像日光燈管（12-31 退過）
 	const float ee = Sea > 0.0 ? 0.0 : saturate((al / Len - 0.6) / 0.4), ends = smoothstep(-0.6 * R, 1.5 * R, al) * (1.0 - ee) * (1.0 - ee) * exp(-2.0 * ee), muz = exp(-max(al, 0.0) / (6.0 * R0));
 	// 收尾（導演 12-31：「要拿開砲時的光束去變細，而且還很濃是怎樣」）：整根同時變細，顏色、紋路和開砲時一樣，越細越淡到不見。不縮短、不斷成一截一截，也不換成另一種暗的光
