@@ -54,7 +54,8 @@ if __name__ == "__main__":
     if "G" in part:
         for g in ("G0", "G1"): cv.volume("T_AzrVol%s.png" % g, "VT_AzrVol" + g, 512, False)
     if "N" in part: cs.sun_volume()
-    if "H" in part: bw.TEX_DIR = dst; cs.high_map(both=False)      # 中層雲的分布圖 T_AzrVolHi2 全部天空共用第 0 份
+    if "H" in part: bw.TEX_DIR = dst; hi = cs.high_map(both=False)[0]      # 中層雲的分布圖 T_AzrVolHi2 全部天空共用第 0 份
+    if "H" in part and n >= OLD: bw.setp(hi, "max_texture_size", 4096); bw.EAL.save_loaded_asset(hi, False)      # 舊陰雨天的雲底圖原圖 8192，多吃約 256 MB 顯存；縮成跟別份一樣大，17、22 秒和雲底下同機位比過，平均差半階、細節一樣（12-31）
     if bw.FAILS: raise RuntimeError("失敗 %d 項：%s" % (len(bw.FAILS), bw.FAILS))
     if "H" not in part: print("[build_sky_set] 第 %d 份：%s 建好" % (n, part)); sys.exit(0)
     # 大小要和第 0 份一樣，不然雲、影子讀的位置會錯

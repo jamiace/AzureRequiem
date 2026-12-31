@@ -1989,6 +1989,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		GreyLid = FVector4f(F(Up * .82), F(Up * 1.0), F(Up * 1.32), F(Q)); GreyPassed = FMath::Clamp(CVarGreyLidSun.GetValueOnGameThread(), 0.f, 1.f);      // 偏藍的灰：照說好的那支的天空量的（169、178、194），雷雨的飽和度只有五成，所以要先給多一點【提案】
 		if (const APlayerCameraManager* Cm = UGameplayStatics::GetPlayerCameraManager(this, 0)) { const double Z = Cm->GetCameraLocation().Z * .01; GreySun = FMath::Lerp(1.0, double(GreyPassed), FMath::SmoothStep(1300.0, 1900.0, Z) * (1.0 - FMath::SmoothStep(7620.0, 7920.0, Z))); }
 	}
+	GreySunNow = F(GreySun);
 	Surf(SunLight, T.sunOnSea * GreySun, LastSunSurf);
 	{
 		// 地面的月光換成另一盞燈：同一個月亮的方向和顏色，不進大氣和雲（引擎把 DiffuseScale 夾在 1，不能直接乘大）
