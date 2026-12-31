@@ -82,7 +82,7 @@ IMPLEMENT_GLOBAL_SHADER(FAzrPlaneLightPS, "/Project/AzrWeather/AzrPlaneLight.usf
 IMPLEMENT_GLOBAL_SHADER(FAzrPlaneJoinPS, "/Project/AzrWeather/AzrPlaneLight.usf", "JoinPS", SF_Pixel);
 
 struct FAzrPlaneToneIn : FAzrPlaneToneInput { FTextureReferenceRHIRef EnvRef; };
-FAzrPlaneToneIn In;
+FAzrPlaneToneIn& In = *new FAzrPlaneToneIn;      // 不解構：主函式跑完才輪到全域變數收尾，那時顯示卡那邊早就關了，去減引用計數會當掉（ROG 12-31，結束碼 777003）
 uint32 Last = MAX_uint32;
 std::atomic<float> Sun[3];
 
@@ -134,7 +134,7 @@ public:
 		FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel); TShaderMapRef<FAzrPlaneStashPS> PS(Map); ClearUnusedGraphResources(PS, X); FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("PlaneStash %dx%d", R.Width(), R.Height()), PS, X, R);
 	}
 };
-TSharedPtr<FAzrPlaneLightExtension, ESPMode::ThreadSafe> GPlaneLight;
+TSharedPtr<FAzrPlaneLightExtension, ESPMode::ThreadSafe>& GPlaneLight = *new TSharedPtr<FAzrPlaneLightExtension, ESPMode::ThreadSafe>;
 
 void PlaneLight(FPostOpaqueRenderParameters& P, const FSceneView& V)
 {

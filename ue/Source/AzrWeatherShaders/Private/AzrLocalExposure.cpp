@@ -157,7 +157,7 @@ public:
 		if (Pass == EPostProcessingPass::MotionBlur && V.bIsViewInfo && !V.bIsSceneCapture && !V.bIsReflectionCapture && !GLook.Equals(FVector3f(1.f, 1.f, 1.f), 1.e-4f)) Out.Add(FPostProcessingPassDelegate::CreateStatic(&LocalExposurePass));
 	}
 };
-TSharedPtr<FAzrLocalExposureExtension, ESPMode::ThreadSafe> GLe;
+TSharedPtr<FAzrLocalExposureExtension, ESPMode::ThreadSafe>& GLe = *new TSharedPtr<FAzrLocalExposureExtension, ESPMode::ThreadSafe>;
 }  // namespace
 
 void AzrSetLocalExposure(float Highlight, float Shadow, float Detail)

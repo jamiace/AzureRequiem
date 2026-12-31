@@ -20,6 +20,7 @@ struct FAnzuLook
 {
 	bool bShow = false;                    // 整架要不要畫
 	FTransform Body;                       // 位置（公尺）和姿態
+	double VeilFar = 1;                    // 隱身在空戰距離看得見的那一層（深色玻璃、冷光輪廓）幾成；登場演出是 0：現形以前只剩折射，畫面上幾乎看不到牠
 	double Show = 1, Cloak = 0;            // 看得到幾成；迷彩折射多強（0＝不畫）
 	double Open = 1, Sweep = 1, Rush = 0, Heal = -1;      // 現形幾成；1＝從機首掃到機尾、0＝零星幾片；這一刻變化多快（0～1）；奈米修復走到幾成（−1＝沒在修）
 	double Time = 0;
