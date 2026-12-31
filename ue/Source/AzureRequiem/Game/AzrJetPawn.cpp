@@ -332,7 +332,7 @@ void AAzrJetPawn::Respawn(bool bRandom)
 	Path.Clear(); Path.Push(azrjet::ToPlane(Air)); Path.Push(azrjet::ToPlane(Air)); Chase.Reset(); Hud.Reset(); Acc = SimStep; /* 先多備一步，畫的就是現在這一刻；從 0 開始會永遠晚 1/60 秒，網頁版沒有這一步 */ Hull = 1; BumpCd = 0; DeadFor = -1; bFrozen = false; Revive = bReady ? 1.4 : 0; if (Boom) Boom->bHush = false;      // 換位置那一下引擎要重載四周、會頓，張數也會掉：先全黑 .9 秒，再 .5 秒亮回來【提案】
 	if (Boom) Boom->Sim.Clear(); if (Sound && Intro >= 3) Sound->Intro = 1; ScoutBegin();
 	// 飛的時候重飛，剛好換到另一份天空（例如中午調到 17:45 再重飛）：新天空的著色器還沒編，以前蓋著黑幕邊飛邊編，停 60～230 毫秒（遊戲電腦 01-01）。改成走讀取畫面，全部好了才飛
-	if (bNewSky && bReady && !bTitle && Menu.IsValid()) { bFlyNext = true; StartLoad(); ShowMenu(EAzrPage::Loading); }
+	if (bNewSky && bReady && !bTitle && Menu.IsValid()) { bFlyNext = bPaused = true; StartLoad(); ShowMenu(EAzrPage::Loading); }      // 讀取中算暫停，同起飛那條路：不然按暫停、手把斷線會把讀取頁換成暫停頁
 }
 
 /** 空戰的出擊點是網頁版固定的一點（高 2,500 m），那裡的雲跟網頁版不同，傍晚那份天空剛好在雲裡，前幾秒整片灰。開打前先問顯示卡：從那裡往前 5 km 看不看得到；
@@ -768,7 +768,7 @@ bool AAzrJetPawn::Waiting()
 		const double T0 = FPlatformTime::Seconds(); CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); UE_LOG(LogTemp, Display, TEXT("回收 %.2f 秒，ANZU 的貼圖%s"), FPlatformTime::Seconds() - T0, FindObject<UObject>(nullptr, TEXT("/Game/AzrWeather/Anzu/T_Anzu_Base0.T_Anzu_Base0")) ? TEXT("還在") : TEXT("放掉了"));
 	}
 	if (bLaunchNext) { bLaunchNext = bFlyNext = false; Launch(true); return false; }
-	if (bFlyNext) { bFlyNext = false; if (Menu.IsValid() && Menu->Page() == EAzrPage::Loading) ShowMenu(EAzrPage::None); Revive = .6; return false; }      // 重飛時換了天空：接著飛
+	if (bFlyNext) { bFlyNext = bPaused = false; if (Menu.IsValid()) ShowMenu(EAzrPage::None); Revive = .6; return false; }      // 重飛時換了天空：接著飛
 	if (Menu.IsValid() && Menu->Page() == EAzrPage::Loading) { ShowMenu(EAzrPage::Title); MenuSong = 0; }
 	else if (bFileStart) { Respawn(false); ShowTakeoffNotes(); }      // 自動測試沒有標題：島到這時才讀好，山的高度重看一次
 	return false;
