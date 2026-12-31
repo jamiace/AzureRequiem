@@ -2001,7 +2001,8 @@ float4 AzrP_BelowEdge(float3 dir, float3 cam, float3 H, float Step, float4 Sea)
 		const float4 clip = mul(float4(cam + float3(g, e) * 1.0e7, 1.0), ResolvedView.TranslatedWorldToClip); if (clip.w <= 0.0) continue;
 		const float2 uv = clip.xy / clip.w * float2(0.5, -0.5) + 0.5; if (any(uv <= 0.0) || any(uv >= 1.0)) continue;
 		const float2 q = uv * Sz - AaJit; const float fr = frac(dot(q, ax) - 0.5), mix2 = 2.0 * (side > 0.5 ? fr : 1.0 - fr); const int2 p = int2(clamp(q + ax * (side - fr), 0.0, Sz - 1.0)); if (SceneDepth.Load(int3(p + ViewMin, 0)).r > 1.0e-6) continue;      // 100 km 內有東西擋住。右邊也要夾住：以前剛好落在最後半個像素時讀到畫面外，拿到全黑，整條直線暗兩成、每 8 格閃一次（12-30）
-		const float4 c = CloudTex.Load(int3(p, 0)); const float t1 = DistTex.Load(int3(p, 0)); const float w = t1 < 1.0e8 ? 1.0 - c.a : 0.0; all += mix2; const float mf = mix2 * (1.0 - AzrP_NearOf(c.a, t1));      // 擋在前面的近雲不算：雲山谷口那種地方，上面是天、下面全是近雲，拿近雲的顏色往上接會冒黑點（12-31）
+		// 飛機在動時，剛從天變成雲的那幾點，雲量已經有了、距離還寫著「沒有雲」：雲和後面的海會各加一次，海平線冒一條亮帶（01-01 雲端 20,000 ft，亮 30 階）。白天當成 1,000 km 外的雲算；太陽低時照舊
+		const float4 c = CloudTex.Load(int3(p, 0)); const float t0 = DistTex.Load(int3(p, 0)), t1 = t0 >= 1.0e8 && c.a < 0.999 && AzrFlatSky_Day() > 0.0 ? 1.0e6 : t0; const float w = t1 < 1.0e8 ? 1.0 - c.a : 0.0; all += mix2; const float mf = mix2 * (1.0 - AzrP_NearOf(c.a, t1));      // 擋在前面的近雲不算：雲山谷口那種地方，上面是天、下面全是近雲，拿近雲的顏色往上接會冒黑點（12-31）
 		const float3 k1 = lerp(AzrFlatSky_Veil(t1 * CloudVeil).xxx, AzrP_HighHaze(t1), up) * (1.0 - FarNight * (1.0 - smoothstep(1500.0, 4000.0, AZRP_LOOKZ)));
 		float3 bg = 0.0, f = 0.0; [branch] if (UnderK.x > 0.0) f = AzrP_AirShade(p, float2(p + ViewMin) + 0.5 + AaJit, c.a, t1 < 1.0e8 ? lerp(t1, AzrP_RingAir(AZRP_LOOKZ, SunZ, t1, e), RingV.x) : t1, bg);
 		sum += max(lerp(c.rgb * (View.PreExposure / AZRP_STORE), H * w, k1) + Sea.rgb * (1.0 - w) - (f + bg * Sea.a) * View.PreExposure, 0.0) * mf; n += mf;
@@ -2215,7 +2216,11 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	//   貼的那層還是五成（導演 12-28 定的）；換的是這一條的底色。白天只差 4～14 階，不動【提案】
 	// 前面有近的雲（人在中層雲裡、雲塔擋在前面，nw＝佔幾成）時不換：厚的雲擋著，上下本來就連著
 	const float low = RingV.x > 0.0 && (far >= 1.6e7 || bGap) ? smoothstep(2000.0, 3500.0, AZRP_LOOKZ) * (1.0 - smoothstep(0.10, 0.25, ResolvedView.AtmosphereLightDirection[0].z)) * RingV.x : 0.0, nw = AzrP_NearOf(a0, tc);
-	const float seam = low * (1.0 - nw) * (1.0 - smoothstep(0.0, 0.0096, dir.z));
+	// 白天 4,500 m 以上：只換最下面 .3 度。遠雲的底邊在海平線上和下面的雲霧差 6～10 階，20,000 ft 看是一條直線；太陽低時照舊換 .55 度。陰雨那份天空 AzrFlatSky_Day 是 0，不會走到（這一步讀不到 RedoneOn，讀了是亂數，一格有一格沒有）【提案】
+	//   跨在海平線上的那一排，深度圖每格偏一點，一下是天、一下是海。只看 bGap 的話這一排一格換、一格不換，差 4～8 階在閃：照沒偏的視線，離海平線不到一排的海一律換（01-01 雲端 20,000、30,000 ft）
+	const bool bEdge = bSea && dir.z > -2.0 * ResolvedView.ClipToView[1][1] * ResolvedView.ViewSizeAndInvSize.w;
+	const float hiDay = RingV.x > 0.0 && (far >= 1.6e7 || bGap || bEdge) ? smoothstep(3500.0, 5000.0, AZRP_LOOKZ) * AzrFlatSky_Day() * RingV.x : 0.0;
+	const float seam = max(low * (1.0 - smoothstep(0.0, 0.0096, dir.z)), hiDay * (1.0 - smoothstep(0.0, 0.0055, dir.z))) * (1.0 - nw);
 	[branch] if (seam > 0.002)
 	{
 		// 太陽正下方左右 8 度只換四成（18 度外全換）：那裡貼著雲海的金光要留著
