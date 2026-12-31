@@ -18,6 +18,7 @@ azrw::fx::P3 P(const FVector& V) { return {V.X, V.Y, V.Z}; }
 double R(double A, double B) { return FMath::FRandRange(A, B); }
 double R01() { return FMath::FRand(); }
 FVector Rnd(double Side, double Z0, double Z1) { return FVector(R(-Side, Side), R(-Side, Side), R(Z0, Z1)); }
+FAutoConsoleVariable CVarSeaHit(TEXT("azr.AnzuSeaHit"), TEXT("9,30,170,130,9,.5,3,.5"), TEXT("震盪束打到海面的水柱【提案】：每秒幾根,每根幾團,往上衝每秒幾公尺,多寬,幾秒,多濃,腳下幾團薄霧,最暗的一根多亮"));
 FAutoConsoleVariable CVarWater(TEXT("azr.AnzuWater"), 1, TEXT("墜海的水花和傷口的黑煙：1＝一股一股往上噴、沿弧線落回海面【提案】，0＝網頁版的數量、大小、排法"));
 FAutoConsoleVariable CVarSeaFlash(TEXT("azr.AnzuSeaFlash"), .005f, TEXT("沉下去那一串小爆炸照在海上、雲上的光是網頁版的幾倍。1＝原值，海面每秒閃好幾次橘色【提案】"));
 FAutoConsoleVariable CVarRevealAt(TEXT("azr.AnzuRevealAt"), .4f, TEXT("登場演出第幾秒開始現形【提案】"));
@@ -204,18 +205,25 @@ void FAzrAnzuView::Beam(Sim& Sim, double Dt)
 	const double K = Shot.EndAt < 0 ? 1 : FMath::Max(0.0, 1 - (Sim.time - Shot.EndAt) / B.fadeSec), Age = Sim.time - Shot.FireAt; if (K <= 0) { Shot.bOn = false; return; }
 	auto& Q = L.Beam; Q.From = Shot.From; Q.Dir = Shot.Dir.GetSafeNormal(); Q.K = K; Q.Radius = B.radius; Q.Length = B.range; Q.Age = Age;
 	if (AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(Body->GetWorld())) Dir->CloudBeam(Q.From * 100, Q.Dir, B.range, K);      // 把雲打穿、往兩側震開；洞在光束收掉以後慢慢合
-	// 打到海面【提案，網頁版沒有】：一團藍白光，海水瞬間燒成一大柱蒸氣。沒有這個的話，光束看起來是憑空停在半路。光束每秒往旁邊掃約 280 公尺，蒸氣就沿著掃過的地方排開
+	// 打到海面【提案，網頁版沒有】：一團藍白光，海水炸成一根根水柱。沒有這個的話，光束看起來是憑空停在半路。光束每秒往旁邊掃約 280 公尺，水柱就沿著掃過的地方排開
 	if (const double T = Q.Dir.Z < -.02 ? Q.From.Z / -Q.Dir.Z : B.range; T < B.range * .97 && Age > .2 && Boom.IsValid())
 	{
 		FX& X = Boom->Sim; const FVector O = Q.From + Q.Dir * T; const bool bSea = X.ground(O.X, O.Y) <= .5; const double Fade = FMath::Clamp(1.5 * K - .4, 0., 1.);
 		if (bSea && Fade > 0 && Dt > 0)
 		{
-			for (SeaAcc += Dt * 110 * Fade; SeaAcc >= 1; SeaAcc -= 1)      // 顆數多、每顆淡、一出來就大：疊起來是一片霧，不是一顆顆棉花球
+			// 一根一根往上噴的水柱：每次在被打到的那一片隨便挑個地方，整根一起往上衝、往外倒，再照重力落回海面。每根的明暗、高矮都不一樣，疊起來才看得出是水花，不是一團白煙（12-31 查證退過）
+			const TArray<double> Hit = [] { TArray<FString> W; CVarSeaHit->GetString().ParseIntoArray(W, TEXT(",")); TArray<double> V; for (const FString& T1 : W) V.Add(FCString::Atod(*T1)); while (V.Num() < 8) V.Add(1); return V; }();
+			for (SeaAcc += Dt * Hit[0] * Fade; SeaAcc >= 1; SeaAcc -= 1)
 			{
-				const double A = R(0, 2 * UE_DOUBLE_PI), H = R01() * R01(), C = R(.84, .97); const FVector Dn(FMath::Cos(A), FMath::Sin(A), 0);
-				X.Emit(azrw::fx::Smoke, P(O + Dn * (170 * FMath::Sqrt(R01())) + FVector(0, 0, 20)), P(Dn * R(12, 70) * (1.1 - H) + FVector(0, 0, 12 + 230 * H)), R(6, 13), R(120, 200), R(320, 560), C * .97, C, C * 1.02, R(.16, .30), .40, 5);
-				if (R01() < .6) { const double E = R(120, 210); X.Emit(azrw::fx::Smoke, P(O + Dn * R(60, 190) + FVector(0, 0, 6)), P(Dn * E + FVector(0, 0, R(2, 14))), R(5, 9), R(50, 80), R(150, 260), .86, .91, .96, R(.22, .38), .55, 0); }      // 貼著海面往外滾的一圈水霧：看得出是打在海上，不是黏在光束頭上的一團煙
-				if (R01() < .3) X.Emit(azrw::fx::Smoke, P(O + Dn * R(0, 110) + FVector(0, 0, 30)), P(FVector(0, 0, 40)), R(.25, .5), 220, 330, .8, 1.5, 2.2, .35 * Fade, .5, 0);      // 根部被光束照成藍白色
+				const double A = R(0, 2 * UE_DOUBLE_PI), Big = R(.35, 1) * R(.7, 1), C = R(Hit[7], .98), Out = R(10, 45); const FVector Dn(FMath::Cos(A), FMath::Sin(A), 0), At = O + Dn * (150 * FMath::Sqrt(R01())); const int32 Num = FMath::Clamp(int32(Hit[1] * (.4 + .6 * Big)), 1, 80);
+				for (int32 I = 0; I < Num; I++)
+				{
+					const double H = (I + R01()) / Num, Q1 = C * R(.93, 1.04), Side = .5 * Hit[3] * (1.2 - H);      // H＝在這一根的多高：越上面越細、越淡
+					X.Emit(azrw::fx::Smoke, P(At + FVector(R(-Side, Side), R(-Side, Side), 14 + 20 * H)), P(Dn * (Out * (.3 + H)) + FVector(R(-5, 5), R(-5, 5), Big * Hit[2] * (.12 + .88 * H))), R(.7, 1.15) * Hit[4] * (.6 + .4 * Big), Hit[3] * R(.3, .5), Hit[3] * R(.9, 1.6) * (1.25 - .5 * H), Q1 * .97, Q1, Q1 * 1.03, Hit[5] * R(.75, 1.1) * (1.1 - .5 * H), .15, -11);
+				}
+				// 水柱腳下貼著海散開的薄霧：很淡、快慢不一，不要繞成整齊的一圈（以前會在底邊排出一格一格的小齒）
+				for (int32 I = 0; I < int32(Hit[6]); I++) { const double To = R(0, 2 * UE_DOUBLE_PI), V = R(8, 95); const FVector Db(FMath::Cos(To), FMath::Sin(To), 0); X.Emit(azrw::fx::Smoke, P(At + Db * R(10, 120) + FVector(0, 0, R(25, 60))), P(Db * V), R(2.2, 4), R(60, 110), R(130, 230), .80, .85, .90, R(.07, .15), .5, 0); }
+				for (int32 I = 0; I < 3; I++) X.Emit(azrw::fx::Smoke, P(O + Dn * R(0, 110) + FVector(0, 0, 30)), P(FVector(0, 0, 40)), R(.25, .5), 160, 260, .8, 1.5, 2.2, .35 * Fade, .5, 0);      // 根部被光束照成藍白色
 			}
 		}
 	}
