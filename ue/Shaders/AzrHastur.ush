@@ -101,9 +101,10 @@ float4 AzrHas_Field(float3 Ro, float3 Rd, float Tscene, float Px, float Keep, fl
 		tail += best * 1.5;
 	}
 	const float dc = AzrHas_Seg(Ro, Rd, tm, float3(8.0, 0.0, 0.0), float3(8.9, 0.0, 0.0)).x, rc = 0.42 + Px * 2.2, core = (3.6 * exp(-dc * dc / (rc * rc)) + 0.55 * exp(-dc * dc / (rc * rc * 9.0))) * beat;
-	const float dh = min(AzrHas_Seg(Ro, Rd, Tscene + 4.0, float3(7.0, 0.0, 0.2), float3(-7.0, 0.0, 0.2)).x, 1e5), rh = 7.0 + 6.0 * K + Px * (12.0 + 24.0 * K), uh = saturate(1.0 - dh / rh), halo = uh * uh * (3.0 - 2.0 * uh) * lerp(0.52 * beat, 0.80, K);      // 外面一大圈：遠看靠它
-	float4 c = AzrHas_Big(max(max(line_, wing) * beat, core), Gain, K); if (K >= 0.004) c = AzrHas_Over(AzrHas_Big((tail + AzrHas_Bolts(Ro, Rd, Tscene, Px, T)) * K * shake, Gain, 1.0), c);
-	return AzrHas_Over(c, float4(lerp(float3(1.05, 0.03, 0.015), float3(0.0, 0.085, 1.35), K) * (halo * Gain * 0.11), saturate(0.92 * halo))) * Keep;
+	const float dh = min(AzrHas_Seg(Ro, Rd, Tscene + 4.0, float3(7.0, 0.0, 0.2), float3(-7.0, 0.0, 0.2)).x, 1e5), rh = 7.0 + 6.0 * K + Px * (12.0 + 24.0 * K), uh = saturate(1.0 - dh / rh), halo = uh * uh * (3.0 - 2.0 * uh) * lerp(0.52 * beat, 0.80, K) * lerp(0.35, 1.0, saturate(Px * 2.2));      // 外面一大圈：遠看靠它，近看收淡，不然機身整個泡在光裡
+	const float blue = smoothstep(0.03, 0.25, K);      // 換色要快：慢慢混會變成桃紅
+	float4 c = AzrHas_Big(max(max(line_, wing) * beat, core), Gain, blue); if (K >= 0.004) c = AzrHas_Over(AzrHas_Big((tail + AzrHas_Bolts(Ro, Rd, Tscene, Px, T)) * K * shake, Gain, 1.0), c);
+	return AzrHas_Over(c, float4(lerp(float3(1.05, 0.03, 0.015), float3(0.0, 0.085, 1.35), blue) * (halo * Gain * 0.11), saturate(0.92 * halo))) * Keep;
 }
 #ifndef AZRHAS_CPU
 // 視覺干擾：整個畫面偏黃（PostFX.ts uGrade，第三關的色調 1.25、1.05、0.25）。C 是調色後的螢幕顏色 0～1
