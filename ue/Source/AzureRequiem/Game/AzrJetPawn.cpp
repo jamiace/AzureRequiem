@@ -7,6 +7,7 @@
 #include "AzrIslandActor.h"
 #include "AzrOceanActor.h"
 #include "AzrStage3Actor.h"
+#include "Containers/Ticker.h"
 #include "AzrStage3Beacon.h"
 #include "AzrStage3Detail.h"
 #include "AzrJetBridge.h"
@@ -163,7 +164,7 @@ bool AAzrJetPawn::DropMap(bool bStarting)
 	if (bStarting) return true;
 	if (MissionMap() != 1) Combat.StockPlasma(false);      // 趁這次回收一起放掉
 	if (MissionMap() != 2) Combat.StockAnzu(false);      // 趁這次回收一起放掉
-	const double T0 = FPlatformTime::Seconds(); CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); WaitGpuFree(); bMapSwapped = true;      // 第三關換第一關是同一份天空，沒有換天空那次等待；少了這一步，舊城市和新的島疊在一起，顯存 6,239 MB（遊戲電腦 01-01）
+	const double T0 = FPlatformTime::Seconds(); CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); WaitGpuFree(); SwapWait = 10;      // 第三關換第一關是同一份天空，沒有換天空那次等待；少了這一步，舊城市和新的島疊在一起，顯存 6,239 MB（遊戲電腦 01-01）
 	UE_LOG(LogTemp, Display, TEXT("上一關的地圖收掉了，%.2f 秒，ANZU 的貼圖%s"), FPlatformTime::Seconds() - T0, FindObject<UObject>(nullptr, TEXT("/Game/AzrWeather/Anzu/T_Anzu_Base0.T_Anzu_Base0")) ? TEXT("還在") : TEXT("不在")); return true;
 }
 
@@ -487,6 +488,12 @@ void AAzrJetPawn::FreeMouse(bool bOn)
 
 void AAzrJetPawn::Launch(bool bLoaded)
 {
+	// 要換地圖，而且現在正在世界的 Tick 裡（手把、自動測試按的）：等這一格跑完再做。同一格收掉第三關又馬上回收記憶體，引擎照排好的名單去叫已經不在的東西，當掉（遊戲電腦 01-01，Pure virtual）
+	if (const AAzrIslandActor* const Isle = AAzrIslandActor::Find(GetWorld()); !bLoaded && GetWorld()->bInTick && Isle && Isle->CurrentMap() != MissionMap())
+	{
+		if (!bLaunchLater) { bLaunchLater = true; FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float) { bLaunchLater = false; Launch(); return false; })); }
+		return;
+	}
 	MenuSong = -1; const bool bIsle = !bLoaded && DropMap(), bSky = !bLoaded && (Fight == EAzrFight::Battle ? MissionSky() : ReloadTakeoff()); if (bIsle) OpenMap();      // 先收舊地圖，再換天空，最後才載新地圖：顯示卡記憶體的最高點最低
 	if (bIsle || bSky) { bLaunchNext = bTitle = bPaused = true; Respawn(false); StartLoad(); ShowMenu(EAzrPage::Loading); return; }      // 讀完由 Waiting 接著起飛
 	bTitle = bPaused = false; FlySeconds = 0; Intro = -1; Respawn(false); ShowMenu(EAzrPage::None); StatusText = TEXT(""); StatusUntil = 0; ShowTakeoffNotes();
@@ -709,6 +716,7 @@ bool AAzrJetPawn::Waiting()
 	if (LoadLast > 0 && N.sec - LoadLast > LoadWorst) LoadWorst = N.sec - LoadLast;
 	if (LoadLast > 0 && N.sec - LoadLast > 1) UE_LOG(LogTemp, Display, TEXT("讀取中畫面停住 %.1f 秒（%.0f%%，%s）"), N.sec - LoadLast, Load.Percent(), *Warm.Doing());
 	LoadLast = N.sec;
+	if (SwapWait > 0 && --SwapWait == 0 && GEngine) GEngine->ForceGarbageCollection(true);      // 換過地圖：海面換材質那些要到載入途中才放手，趁讀取畫面還蓋著，這一格結束時再收一次，不等引擎自己收（最久約一分鐘）
 	const bool bDone = Load.Step(N);
 	// 字照網頁版 main.ts。網頁的「第一次啟動這個版本」「請保持視窗在前景」在這裡不成立，不寫
 	FString T = Load.At() == azrload::Bar::Phase::Warm ? FString::Printf(TEXT("正在預先編譯出擊用的著色器（%s，%d%%，之後出擊就不用再等）"), *Warm.Doing(), int32(Load.Percent()))
@@ -719,11 +727,7 @@ bool AAzrJetPawn::Waiting()
 	if (Load.Stuck() && !bLoadStuck) UE_LOG(LogTemp, Error, TEXT("讀取卡住：%s"), *T.Replace(TEXT("\n"), TEXT("　"))); bLoadStuck = Load.Stuck();
 	StatusText = T.Replace(TEXT("\n"), TEXT("　")); StatusUntil = N.sec + 5;
 	if (!bDone && !GUsingNullRHI) return true;      // -nullrhi（雲端不畫畫面、整關快轉驗收）：沒有畫面可以預熱，等不到
-	bReady = true; StatusUntil = 0; UE_LOG(LogTemp, Display, TEXT("讀取完成：%.1f 秒，畫面最久停住 %.1f 秒"), N.sec - LoadStart, LoadWorst);
-	if (bMapSwapped)      // 換過地圖：海面換材質那些要到載入途中才放手，趁讀取畫面還蓋著再收一次，不等引擎自己收（最久約一分鐘）
-	{
-		bMapSwapped = false; const double T0 = FPlatformTime::Seconds(); CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); WaitGpuFree(); UE_LOG(LogTemp, Display, TEXT("換地圖後再收一次，%.2f 秒"), FPlatformTime::Seconds() - T0);
-	}
+	bReady = true; StatusUntil = 0; Warm.Loaded(); UE_LOG(LogTemp, Display, TEXT("讀取完成：%.1f 秒，畫面最久停住 %.1f 秒"), N.sec - LoadStart, LoadWorst);
 	const bool bPlasmaOff = MissionMap() != 1 && Combat.StockPlasma(false), bAnzuOff = MissionMap() != 2 && Combat.StockAnzu(false);
 	if (bPlasmaOff || bAnzuOff)      // 開遊戲時為了預熱載過一次 ANZU 和暴君的電漿匿蹤：趁讀取畫面還蓋著就放掉，不等引擎自己收
 	{
