@@ -26,11 +26,14 @@
 #include "Misc/Paths.h"
 #include "RenderingThread.h"
 #include "StaticMeshAttributes.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "TextureResource.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrF14, Log, All);
+
+CSV_DEFINE_CATEGORY(AzrPlaneCut, true);
 
 static TAutoConsoleVariable<int32> CVarF14Env(TEXT("azr.F14Env"), 64, TEXT("飛機四周實景一面幾點（起飛前設定）。雲端用 CPU 算圖時改 32；0＝不拍，機身只剩太陽直射（除錯用）"));
 
@@ -236,6 +239,7 @@ void AAzrF14::StepEnv(const FVector& At)
 	const bool bAll = CVarF14EnvFaces.GetValueOnGameThread() <= 0 || EnvWarm < CVarF14EnvWarm.GetValueOnGameThread();
 	EnvWarm++;
 	EnvCap->bCaptureEveryFrame = bAll;
+	CSV_CUSTOM_STAT(AzrPlaneCut, EnvShot, 0, ECsvCustomStatOp::Set);
 	const int32 Save = CVarF14EnvSave.GetValueOnGameThread(), Pace = CVarF14EnvPace.GetValueOnGameThread(); int32 Every = Save & 1 ? 2 : 1;      // 六面照世界方向拍，滾轉不會讓它過時
 	for (USceneCaptureComponent* C : {static_cast<USceneCaptureComponent*>(EnvCap.Get()), static_cast<USceneCaptureComponent*>(EnvFaceCap.Get())}) C->ShowFlags.SetDynamicShadows(!(Save & 2));
 	// 引擎每個畫面（主畫面、四周實景）都先算一組「半透明東西受光」的立體圖。這個遊戲會受光的半透明只有座艙玻璃，它逐像素打光，不讀這組圖
@@ -264,6 +268,7 @@ void AAzrF14::StepEnv(const FVector& At)
 	static const FVector Fwd[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}, Up[6] = {{0, 1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}};      // 引擎六面的朝向（CalcCubeFaceViewRotationMatrix）
 	EnvFaceCap->SetWorldRotation(FRotationMatrix::MakeFromXZ(Fwd[EnvFace], Up[EnvFace]).ToQuat());
 	EnvFaceCap->CaptureSceneDeferred(); if (Every > 1 && Pace > 0) AzrCloudPassRest();
+	CSV_CUSTOM_STAT(AzrPlaneCut, EnvShot, 1, ECsvCustomStatOp::Set);      // 這一格有拍四周實景：平均 .5＝兩格一次、.25＝四格一次
 }
 
 void AAzrF14::Apply(const azrw::plane::PlaneState& S)

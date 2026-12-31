@@ -120,6 +120,11 @@ def lights(g, mpc3, n="S3Lights"):
     e = g.node(U.MaterialExpressionCollectionParameter, -1900); bw.setp(e, "collection", mpc3); bw.setp(e, "parameter_name", n); return e
 
 
+def night_spec(g, day=0.2):
+    """路面的反光：白天照舊；月亮出來以後收到 0。斜斜看出去，月光在路面上反成整片灰白，路燈的光圈都被蓋掉（12-31 驗收量到）"""
+    return g.custom("路面反光：夜裡收掉", "return %.3f * smoothstep(-0.12, -0.02, SunD.z);" % day, [("SunD", g.param("SunDirection"))], F1)
+
+
 def finish(g, base, rough=0.9, spec=0.2, glow=None, n=None, keep=None, screen=None):
     """底色、法線、粗糙；夜裡的環境光和第一關的島同一條式子（build_island_real.py 的 night）。keep：外面的光留幾成；glow：燈光，1＝畫面剛好白（網頁的單位；不換算的話夜裡整個畫面會死白）；screen：直接指定螢幕上的亮度（隧道裡）"""
     n = n or g.node(U.MaterialExpressionVertexNormalWS, -1800)
@@ -128,7 +133,7 @@ def finish(g, base, rough=0.9, spec=0.2, glow=None, n=None, keep=None, screen=No
     nl = g.custom("影子裡的天光", "return E + AzrS3_ShadeFill(B, N, MaterialExpressionSkyAtmosphereLightIlluminanceOnGround(Parameters, 0), SunD.z, R.a) + AzrS3_NightFill(B, N, SunD, K);", [("E", nl), ("B", base), ("N", n), ("SunD", g.param("SunDirection")), ("R", (lights(g, EAL.load_asset(ROOT + "/MPC_AzrStage3")), "")), ("K", g.param("SkyIslandFill"))], F3, include=S3)
     if keep: nl = g.custom("隧道裡", "return E * K + S * View.OneOverPreExposure;", [("E", nl), ("K", keep), ("S", screen)], F3); base = g.custom("隧道裡照不到外面", "return B * K;", [("B", base), ("K", keep)], F3)
     g.prop(base, MP.MP_BASE_COLOR); g.prop(n, MP.MP_NORMAL); g.prop(nl, MP.MP_EMISSIVE_COLOR)
-    if keep: spec = g.custom("隧道裡照不到外面的反光", "return %.3f * K;" % spec, [("K", keep)], F1)      # 月光、陽光照不進隧道，反光也要跟著收掉，不然夜裡半邊路面泛白（12-30 驗收量到）
+    if keep: spec = g.custom("隧道裡照不到外面的反光", "return S * K;", [("S", night_spec(g, spec)), ("K", keep)], F1)      # 月光、陽光照不進隧道，反光也要跟著收掉，不然夜裡半邊路面泛白（12-30 驗收量到）
     for v, p in ((rough, MP.MP_ROUGHNESS), (spec, MP.MP_SPECULAR)):
         g.prop(g.custom("數值", "return %.3f;" % v, [], F1) if isinstance(v, float) else v, p)
 
@@ -184,14 +189,14 @@ def step_materials():
 
     def airport(g):
         c = g.custom("機場", "float3 Gl; float3 C = AzrA3_Airport(float4(A, B), D.x, AzrS3_Web(W), S3L.z, Gl) * AZR_S3_CITY; Glow = Gl; return C;", [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("W", wp(g)), ("S3L", (lights(g, mpc3), ""))], F3, include=[S3, A3], outputs=[("Glow", F3)])
-        finish(g, c, 0.85, 0.2, pick(g, c, "Glow", F3))
+        finish(g, c, 0.85, night_spec(g), pick(g, c, "Glow", F3))
 
     def ground(g):
         t = g.node(U.MaterialExpressionTextureSampleParameter2D, -1500); bw.setp(t, "parameter_name", "Photo"); bw.setp(t, "texture", white); bw.setp(t, "sampler_type", U.MaterialSamplerType.SAMPLERTYPE_COLOR); g.connect(uv(g, 0), "", t, ["UVs", "Coordinates", ""])
         tx = lambda n: g.texobj(EAL.load_asset(ROOT + "/City/" + n))
         c = g.custom("地面", "float3 Gl; float3 C = AzrS3_Ground(P, float4(AzrS3_Lin(VC.rgb), VA), W); C = AzrS3_MainRoad(C, W, S3L.z, Idx, Far, FarSampler, Rd, RdSampler, Mk, MkSampler, Dp, Gl); C = AzrA3_PortGround(C, W, %s, Pt, PtSampler, S3L.z, Gl); Glow = Gl; return C;" % PORTBOX,
                      [("P", (t, "RGB")), ("W", wp(g)), vc(g)[0], vc(g)[1], ("S3L", (lights(g, mpc3), "")), ("Idx", tx("T_S3_RoadIdx")), ("Far", tx("T_S3_RoadFar")), ("Rd", tx("TA_S3_Road")), ("Mk", tx("TA_S3_Mark")), ("Pt", tx("T_S3_Port")), DP(g)], F3, include=[S3, A3], outputs=[("Glow", F3)])
-        finish(g, c, spec=0.1, glow=pick(g, c, "Glow", F3))      # 逆光斜看時遠處的山不要發白
+        finish(g, c, spec=night_spec(g, 0.1), glow=pick(g, c, "Glow", F3))      # 逆光斜看時遠處的山不要發白
 
     # 建築、高架各兩份：完好的那份不讀狀態（和原本一樣快）；打壞的那一塊才換成 …Broken（燒黑、瓦礫色、熄燈、往下倒）
     def city(g):
@@ -203,11 +208,11 @@ def step_materials():
         if not g.broken: return
         g.prop(g.custom("倒塌", "float I = Base + D.y - 1.0; return AzrS3_Fall(AzrS3_State(State, I).x, A.y, I, W);", [("A", uv(g, 0)), ("D", uv(g, 2)), ("W", wp(g)), ("State", g.texparam(nos, "State")), ("Base", base_param(g))], F3, include=S3), MP.MP_WORLD_POSITION_OFFSET)
 
-    def viaduct(g):
+    def viaduct(g):      # 頂點色 A：台64 匝道落地的地方柏油要多像街道（街道不乘 AZR_S3_CITY，高架有乘，直接接會差一截）
         L = lights(g, mpc3)
-        c = g.custom("高架", "float4 Le; float We; float3 C = AzrV3_Color(A, floor(B.x + 0.5) + B.y, AzrS3_Web(W), S3L.z, Le, We) * AZR_S3_CITY; %s C = AzrS3_Broken(C, St, float3(0.22, 0.21, 0.2), W); Le *= 1.0 - St.x; We *= (1.0 - St.x) * (1.0 - 0.7 * St.y); Glow = AzrS3_LampLit(C / AZR_S3_CITY, Le.x, 1.0) + float3(1.0, 0.8, 0.52) * We * 1.35 * S3L.z; return C;" % ("float2 St = AzrS3_RegionState(State, D.x);" if g.broken else "float2 St = 0.0;"),
-                     [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("W", wp(g)), ("S3L", (L, ""))] + ([("State", g.texparam(nos, "State"))] if g.broken else []), F3, include=[S3, V3], outputs=[("Glow", F3)])
-        finish(g, c, 0.85, 0.2, pick(g, c, "Glow", F3))
+        c = g.custom("高架", "float4 Le; float We; float3 C = AzrV3_Color(A, floor(B.x + 0.5) + B.y, AzrS3_Web(W), S3L.z, Le, We) * AZR_S3_CITY; %s C = AzrS3_Broken(C, St, float3(0.22, 0.21, 0.2), W); Le *= 1.0 - St.x; We *= (1.0 - St.x) * (1.0 - 0.7 * St.y); Glow = AzrS3_LampLit(C / AZR_S3_CITY, Le.x, 1.0) + float3(1.0, 0.8, 0.52) * We * 1.35 * S3L.z; return C * lerp(1.0, 1.0 / AZR_S3_CITY, VA);" % ("float2 St = AzrS3_RegionState(State, D.x);" if g.broken else "float2 St = 0.0;"),
+                     [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("W", wp(g)), ("S3L", (L, "")), ("VA", (g.node(U.MaterialExpressionVertexColor, -1900), "A"))] + ([("State", g.texparam(nos, "State"))] if g.broken else []), F3, include=[S3, V3], outputs=[("Glow", F3)])
+        finish(g, c, 0.85, night_spec(g), pick(g, c, "Glow", F3))
         if not g.broken: return
         g.prop(g.custom("倒塌", "float K = AzrS3_RegionState(State, D.x).x; return D.x < -0.5 ? AzrS3_CableFall(K, D.y, W) : AzrS3_Fall(K, D.y, D.x, W);", [("D", uv(g, 2)), ("W", wp(g)), ("State", g.texparam(nos, "State"))], F3, include=S3), MP.MP_WORLD_POSITION_OFFSET)
 
@@ -227,7 +232,7 @@ def step_materials():
         tx = lambda n: g.texobj(EAL.load_asset(ROOT + "/City/" + n))
         L = lights(g, mpc3)
         c = g.custom("街道", "float3 Gl; float3 C = AzrS3_Road(A, float3(B, D.x), W, S3L.z, LI, LM, LMSampler, Dp, Gl); Glow = Gl; return C;", [("A", uv(g, 0)), ("B", uv(g, 1)), ("D", uv(g, 2)), ("W", wp(g)), ("S3L", (L, "")), ("LI", tx("T_S3_LampIdx")), ("LM", tx("TA_S3_LampMap")), DP(g)], F3, include=S3, outputs=[("Glow", F3)])
-        finish(g, c, 0.85, 0.2, pick(g, c, "Glow", F3))
+        finish(g, c, 0.85, night_spec(g), pick(g, c, "Glow", F3))
 
     def water(g):      # 河的上游段、埤塘：深濁綠（導演：河水深濁綠）
         finish(g, g.custom("濁水", "return AZR_S3_RIVER * 0.75;", [], F3, include=S3), 0.2, 0.2, n=g.custom("水面朝上", "return float3(0.0, 0.0, 1.0);", [], F3))      # 天空的倒影壓低：網頁版河面的反射有上限，不會白白一片；法線固定朝上：格子邊緣的法線歪掉會反出白色細線

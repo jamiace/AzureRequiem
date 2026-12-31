@@ -11,8 +11,10 @@ import { cutGround, loadSdf } from './ground';
 import { saveHeights, saveRoofs } from './height';
 import { boresIn, cutPortals } from './tunnel';
 import { buildPortals, clipTube, detour, ERASED, gradeMesh, onSlope } from './portals';
-import { levelT64, mainDy, onDeck, saveDesign, T64_ERASE, onMain, alongMain, joinStreets } from './t64_level';
+import { levelT64, mainDy, onDeck, saveDesign, T64_ERASE, onMain, alongMain, joinStreets, addStreets, t64Decks, landTint } from './t64_level';
+import { trimBuildings } from './trim_buildings';
 import { D03_TUNNELS } from '../../../src/world/d03Tunnels';
+import { dropOrphans } from './orphans';
 import { Solid, regionOf } from './solid';
 import { CityBuildings, cityChunkKeys } from '../../../src/render/Buildings';
 import { Viaducts } from '../../../src/render/Viaducts';
@@ -50,7 +52,7 @@ const photos = JSON.parse(fs.readFileSync(path.join(ASSETS, 'photo_list.json'), 
 const has = Object.fromEntries('qrfp'.split('').map((k) => [k, new Set(photos[k])]));
 
 async function main() {
-  lap(levelT64(d03Struct().lines)); saveDesign(path.join(OUT, 't64_design.json')); const S = loadSdf(path.join(ASSETS, 'coast_sdf.r8')), ground = buildGround(); lap('網頁版地形建好');
+  lap(levelT64(d03Struct().lines)); for (const q of trimBuildings(d03Struct(), t64Decks(d03Struct().lines))) lap(q); saveDesign(path.join(OUT, 't64_design.json')); const S = loadSdf(path.join(ASSETS, 'coast_sdf.r8')), ground = buildGround(); lap('網頁版地形建好');
   // ---- 地面：每塊用得到的最細航照：0.5 m（p，2,016 m 一塊）→ 1.1 m（q）→ 2 m（r）→ 4 m（f）
   const G = new Tiles('G'), full = !BOX;
   // 每張航照四周多留幾公尺（網頁版 d03PhotoStream）：q、r 32 m、p 16 m、f 128 m
@@ -80,7 +82,7 @@ async function main() {
 
   const ONLY = process.env.AZR_S3_ONLY;      // 只轉高架、隧道、街巷（不重做建築、港口）：GVUR（要換 stage3_solid.bin 的話要加 F：港口也撞得到）
   // ---- 建築：完整外形（網頁版 LOD1）；UV0＝牆面（沿牆、離地）、UV1＝（種子, 種類＋4×屋頂＋8×熄燈分類）、UV2＝（牆高, 塊內第幾棟）
-  if (!ONLY) {
+  if (!ONLY || ONLY.includes('B')) {
     const T = new Tiles('B'), city: any = new CityBuildings(() => undefined), S3 = d03Struct(), ids = new Map<string, number>(), list: Record<string, number[]> = {};
     let n = 0;
     for (const key of cityChunkKeys()) {
@@ -160,7 +162,7 @@ async function main() {
         }
         return;
       }
-      put(V, m, W, (i) => [u.getX(i), u.getY(i), whole(p.getX(i)), p.getX(i) - whole(p.getX(i)), d ? regionOf(d.getX(i)) : 0, d ? d.getY(i) : 0], () => [1, 1, 1], false, (i) => { const k = whole(p.getX(i)); return [0, 2, 4, 5, 9, 17].includes(k) ? [1, 960] : k === 10 || k === 8 ? [0, 960] : null; }, (i) => d ? regionOf(d.getX(i)) : 0);
+      put(V, m, W, (i) => [u.getX(i), u.getY(i), whole(p.getX(i)), p.getX(i) - whole(p.getX(i)), d ? regionOf(d.getX(i)) : 0, d ? d.getY(i) : 0], (i) => { if (whole(p.getX(i)) !== 0) return [1, 1, 1, 0]; const o = P3(m, W, i); return [1, 1, 1, landTint(o[0], o[1], o[2])]; }, false, (i) => { const k = whole(p.getX(i)); return [0, 2, 4, 5, 9, 17].includes(k) ? [1, 960] : k === 10 || k === 8 ? [0, 960] : null; }, (i) => d ? regionOf(d.getX(i)) : 0);
     });
     lap(`洞口、引道、標誌 ${buildPortals((x, z) => U.at(x, z), solid, (x, z) => V.at(x, z))} 個三角形`);
     U.save();
@@ -198,13 +200,14 @@ async function main() {
       { const c = [0, 1, 2].map((k) => (Q[0][k] + Q[1][k] + Q[2][k]) / 3); if (deck(c[0], c[1], c[2]) !== null) { const on = Q.filter((v) => sunk.has(v) || deck(v[0], up(v), v[2]) !== null).length; if (on === 0 || on === 3) { off++; return false; } } if (onMain(c[0], up([c[0], c[1], c[2]]), c[2])) { off++; return false; } if (dup(c[0], c[1], c[2])) { dj++; return false; } }
       const y = Q.map((v) => { if (seen.has(v)) return v[1]; const h = deck(v[0], up(v), v[2]); if (h !== null) { sunk.add(v); return h - 0.35; } return onSlope(v[0], up(v), v[2]); }); if (y.some((v) => v === null)) return false; Q.forEach((v, k) => { if (!seen.has(v)) { seen.add(v); v[1] = y[k]!; } }); return true;
     };
-    if (R.ready) { for (const l of R.lines) if (alongMain(l.p)) { gone.push(l); lap(`疊在台64 橋上的小路不畫：(${l.p[0].toFixed(0)}, ${l.p[1].toFixed(0)}) 到 (${l.p[l.p.length - 2].toFixed(0)}, ${l.p[l.p.length - 1].toFixed(0)})`); } lap(detour(R.lines)); lap(joinStreets(R.lines)); fs.writeFileSync(path.join(OUT, 'roads_erase.json'), JSON.stringify([...ERASED, ...T64_ERASE])); }
+    if (R.ready) { lap(addStreets(R)); for (const l of R.lines) if (alongMain(l.p)) { gone.push(l); lap(`疊在台64 橋上的小路不畫：(${l.p[0].toFixed(0)}, ${l.p[1].toFixed(0)}) 到 (${l.p[l.p.length - 2].toFixed(0)}, ${l.p[l.p.length - 1].toFixed(0)})`); } lap(detour(R.lines)); lap(joinStreets(R.lines)); fs.writeFileSync(path.join(OUT, 'roads_erase.json'), JSON.stringify([...ERASED, ...T64_ERASE])); }
     if (!R.ready) console.warn('街道沒有讀到');
     else for (const key of R.chunks.keys()) {
       const g = R.build(key) as THREE.Object3D | null; if (!g) continue;
       eachMesh(g, (m, W) => { m.updateMatrixWorld(true); const u = m.geometry.getAttribute('aUv'), f = m.geometry.getAttribute('aInfo');
         if (u) put(T, m, W, (i) => [u.getX(i), u.getY(i), f.getX(i), Math.min(200, f.getY(i)), f.getZ(i)], () => [1, 1, 1], false, () => [1, 720], undefined, street); else put(F2, m, W, () => [0, 0, 0, 0, 0], () => [0.254, 0.25, 0.231, 1], false, undefined, () => 0, street); });
     }
+    lap(`上面沒有路面的小橋護欄、橋墩不畫：${dropOrphans(T.m.values(), F2.m.values())} 個三角形`);
     lap(`街巷疊在台64 路面上、不畫的 ${off} 個三角形；淡江大橋重複的 ${dj} 個`); let fine = 0; for (const m of [...T.m.values(), ...F2.m.values()]) fine += gradeMesh(m, true); lap(`洞口一帶的街巷切細 ${fine} 個三角形`); T.save(); F2.save();
   }
   // ---- 內陸水面（河的上游段、湖、埤塘；海和大河是 Unreal 的海面，這裡不畫）

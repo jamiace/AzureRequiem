@@ -37,7 +37,7 @@ static St ray(float3 d){St s;float T=1,sl=d.z;if(fabsf(sl)<1e-6f)sl=1e-6f;float 
   float te=min(t+seg,b),len=te-t;s.seg++;bool use=USE&&te<AZRQ_FAR&&seg<250&&fabsf(sl)*seg<110;if(t>AZRQ_FAR)s.over++;
   float n0=NO;if(use&&!AzrQ_Seg(C+d*t,C+d*te)){s.vo+=NO-n0;t=te;continue;}
   s.pas++;PT=use;r0=RN;float3 q=C+d*te;AzrHiSeg h=AzrHi_Seg(q,d,te,te*PK,len,len,K);s.view+=RN-r0;s.vo+=NO-n0;
-  if(h.Ext>1e-7f){s.lit++;r0=RN;n0=NO;Fake f;float x=AzrMid_Tau(q,q-C,PK,L,f,K);s.lr+=RN-r0;s.lo+=NO-n0;float w=T*(1-exp(-h.Ext*len));s.lum+=w*exp(-x);T*=exp(-h.Ext*len);}PT=false;t=te;}s.T=T;return s;}
+  if(h.Ext>1e-7f){s.lit++;r0=RN;n0=NO;Fake f;float x=AzrMid_Tau(q,q-C,PK,L,false,f,K);s.lr+=RN-r0;s.lo+=NO-n0;float w=T*(1-exp(-h.Ext*len));s.lum+=w*exp(-x);T*=exp(-h.Ext*len);}PT=false;t=te;}s.T=T;return s;}
 int main(int,char**v){std::string A=v[1];SH.load(A+"/shape.u8",128);HI.load(A+"/Hi.u8");float el=atof(v[2])*.0174533f,saz=atof(v[3])*.0174533f;L=float3(cosf(el)*sinf(saz),cosf(el)*cosf(saz),sinf(el));float bk=1e9;
  for(int a=4;v[a];a+=4){float pitch=atof(v[a])*.0174533f,vf=30*.0174533f;C=float3(atof(v[a+3]),0,atof(v[a+1]));float az=atof(v[a+2])*.0174533f;PK=2*tanf(vf/2)/1080;
  if(C.x!=bk){bk=C.x;std::atomic<long> R{0};tx::par(G,[&](int y){long r=RN;for(int z=0;z<GZ;z++)for(int x=0;x<G;x++)O[(z*G+y)*G+x]=AzrQ_Bake(F3(x,y,z),F2(C.x,C.y),K)>0;R+=RN-r;});double o=0;for(auto q:O)o+=q;printf("圖：有雲 %.1f%%，算整張讀圖 %.0f 百萬次\n",100*o/O.size(),R/1e6);}

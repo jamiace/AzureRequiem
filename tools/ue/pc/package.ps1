@@ -6,7 +6,7 @@ param(
   [string]$Commit = "",
   [string]$Ver = "",
   [string]$Ue = "$env:USERPROFILE\Epic Games\UE_5.9",
-  [string]$Wt = "D:\Azure_Unreal\pc_wt",
+  [string]$Wt = "D:\Azure_Unreal\_wt\pc",
   [string]$Out = "D:\Azure_Unreal\_work\pc_out",
   [string]$Islands = "D:\Azure_Unreal\ue_import\terrain\islands_soft.bin",
   [int]$Jobs = 0

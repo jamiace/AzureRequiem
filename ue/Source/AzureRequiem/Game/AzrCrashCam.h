@@ -88,8 +88,8 @@ public:
 
 private:
 	/** 前 27 秒的三個鏡頭【提案】。f 沿航向、r 右、u 上（公尺）。傳回 false＝已經交給關鍵點
-	 *  1. 0～10 秒：貼著機首左前方跟飛，慢慢滑到左側，看清楚整台燒著往下掉
-	 *  2. 10～18 秒：右後上方俯看，機身和底下越來越近的海一起在畫面裡
+	 *  1. 0～10 秒：鏡頭在雲底下、機首左前方往上看，它燒著從雲裡掉出來；再慢慢滑到左側跟著一起掉。墜落從 2,700 ft 開始，正好在低雲裡，鏡頭跟它一樣高的話前 2 秒整個畫面都是雲
+	 *  2. 10～18 秒：右後上方俯看，機身和底下越來越近的海一起在畫面裡；最高 690 公尺，再高又進雲
 	 *  3. 18 秒～第一個關鍵點：鏡頭停在海面上，長鏡頭看它迎面壓下來，最後退到關鍵點的位置，接過去不跳 */
 	bool Lead(const azr::sim::StingrayDirector& b, double t, const Vector3& hd, double rx, double rz, Vector3& at, double& fov)
 	{
@@ -98,7 +98,7 @@ private:
 		{
 			if (t < 10) { const double k = Smooth(t, -2, 11.5); f = L(980, 160, k); r = L(-520, -900, k); u = L(70, 25, k); fov = L(36, 40, k); aimX = L(.12, -.06, k); }
 			else { const double k = Smooth(t, 8, 20); f = L(-620, -300, k); r = L(760, 620, k); u = L(400, 300, k); fov = L(46, 42, k); aimY = .12; }
-			at.set(A.x + hd.x * f + rx * r, A.y + u, A.z + hd.z * f + rz * r);
+			at.set(A.x + hd.x * f + rx * r, t < 10 ? L(555, A.y + u, Smooth(t, 3, 10)) : std::min(A.y + u, 690.), A.z + hd.z * f + rz * r);
 		}
 		else
 		{
