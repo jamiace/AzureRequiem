@@ -36,3 +36,10 @@ if not DRY:
     for a, (f, r, o, I) in enumerate(F):
         d = idx[drop & (own == a)]
         if len(d): J = np.delete(I, d, 0); J = J if len(J) else np.zeros((1, 3), "<u4"); q = bytearray(r[:o] + J.astype("<u4").tobytes()); q[8:12] = np.int32(len(J)).tobytes(); open(f, "wb").write(q)
+# 第三趟：五股端台64 旁邊那條小河（約 1.8 km）：下面已經有海面的水道，上面這層的水位卻是 3～15 m 忽高忽低（量到堤防、橋去了），從橋上看是一片鋸齒的藍板浮著。整段用海面，這層拿掉
+FLAT = [(8150, 9200, 16850, 18800)]      # 網頁座標 x0, x1, z0, z1
+for f in [] if DRY else sorted(glob.glob(D + "/W_*.s3m")):
+    r = open(f, "rb").read(); n, m = np.frombuffer(r, "<i4", 2, 4); o = len(r) - m * 12; I = np.frombuffer(r, "<u4", m * 3, o).reshape(-1, 3); it = at[os.path.basename(f)[:-4]]
+    P = np.frombuffer(r, "<f4", n * 3, 12).reshape(-1, 3) / 100.0 + [-it["cz"], it["cx"], 0]; i = np.clip(((P[:, 0] - N0) / ST).round().astype(int), 0, NN - 1); j = np.clip(((P[:, 1] - E0) / ST).round().astype(int), 0, NE - 1); wet = (SH[j, i] > -ST)[I].any(1); c = P[I].mean(1); bad = np.zeros(m, bool)
+    for x0, x1, z0, z1 in FLAT: bad |= wet & (c[:, 1] > x0) & (c[:, 1] < x1) & (-c[:, 0] > z0) & (-c[:, 0] < z1)
+    if bad.any(): J = I[~bad]; J = J if len(J) else np.zeros((1, 3), "<u4"); q = bytearray(r[:o] + J.astype("<u4").tobytes()); q[8:12] = np.int32(len(J)).tobytes(); open(f, "wb").write(q); print("五股端小河", os.path.basename(f), int(bad.sum()), "/", int(m))

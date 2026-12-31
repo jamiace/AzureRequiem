@@ -21,7 +21,7 @@ struct FAnzuSlot { const char* Name; float Metal; };
 struct FAnzuPart { const char* Kind; int32 Mesh; float Pos[3], Rest[4]; };
 #include "AzrAnzuRig.inc"
 const TCHAR* const WarmAnzu = TEXT("ANZU（機身、迷彩、震盪束、尾流、碎片）");
-constexpr int32 kSpotMax = 40, kBeam = 0, kBubble = 2, kRing = 6, kLaser = 12, kFlame = 20, kShiny = 36;
+constexpr int32 kSpotMax = 40, kLaser = 0, kFlame = 16, kShiny = 32;
 constexpr double kEngineR = .7;      // 噴口在部件中心往後幾個半徑
 FVector4 Dir4(const FVector& V, double W = 0) { return FVector4(V.X, V.Y, V.Z, W); }
 }
@@ -51,6 +51,7 @@ bool AAzrAnzu::Build(UTextureRenderTargetCube* Env)
 	const auto Load = [](const TCHAR* N) { return LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Anzu/%s.%s"), N, N)); };
 	const auto Pic = [](const TCHAR* K, int32 I) { const FString N = FString::Printf(TEXT("T_Anzu_%s%d"), K, I); return LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Anzu/%s.%s"), *N, *N)); };
 	UMaterialInterface *Skin = Load(TEXT("M_AzrAnzu")), *Cloak = Load(TEXT("M_AzrAnzuCloak")), *Trail = Load(TEXT("M_AzrAnzuWake")), *Bit = Load(TEXT("M_AzrAnzuDebris")); FxMat = Load(TEXT("M_AzrAnzuFx")); if (!Skin || !Cloak || !Trail || !Bit || !FxMat) return false;
+	UMaterialInterface* ShockBase = Load(TEXT("M_AzrShock")); UStaticMesh* Box = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")); if (!ShockBase || !Box) return false;
 	for (int32 I = 0; I < kAnzuMeshes; I++) { const FString N = FString::Printf(TEXT("SM_Anzu_%02d"), I); UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/AzrWeather/Anzu/%s.%s"), *N, *N)); if (!M) return false; Meshes.Add(M); }
 	{ const FBox3d B = Meshes[0]->GetBoundingBox(); Span = FVector4(-B.Max.X / 100, B.GetSize().X / 100, 0, 0); }
 	Spots = UTexture2D::CreateTransient(kSpotMax, 2, PF_A32B32G32R32F, TEXT("AnzuSpots")); Spots->SRGB = false; Spots->Filter = TF_Nearest; Spots->NeverStream = true;
@@ -77,8 +78,11 @@ bool AAzrAnzu::Build(UTextureRenderTargetCube* Env)
 	// 模型的產生器沒有搬位置（網頁也只搬防空武器），網格自己就在機體座標裡
 	Add(0, FVector::ZeroVector, FQuat::Identity); int32 N = 0; for (const FPartInfo& P : Parts()) { const int32 M = GAnzuParts[N++].Mesh; PartMesh.Add(M < 0 ? -1 : Solid.Num()); if (P.Kind == TEXT("engine") || P.Kind == TEXT("mainEngine")) Engines.Add(N - 1); if (M >= 0) Add(M, P.Kind == TEXT("core") ? FVector::ZeroVector : P.Pos, P.Rest); }
 	const auto Lit = [&](int32 Mesh, int32 Kind) { UStaticMeshComponent* C = Piece(Mesh, RootComponent, true); C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true); C->SetMaterial(0, Glow(Kind)); C->TranslucencySortPriority = Kind; Shiny.Add(C); };
-	Lit(kAnzuBeam, 0); Lit(kAnzuBeam, 1); for (int32 I = 0; I < 4; I++) Lit(kAnzuBubble, 2); for (int32 I = 0; I < 3; I++) { Lit(kAnzuRing, 3); Lit(kAnzuHalo, 4); } for (int32 I = 0; I < 8; I++) Lit(kAnzuBeam, 7); for (int32 I = 0; I < 8; I++) { Lit(kAnzuFlame, 5); Lit(kAnzuFlame, 6); }
-	for (int32 I = 0; I < 2; I++) { UStaticMeshComponent* C = Piece(kAnzuCap, RootComponent, true); C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true); C->SetMaterial(0, ShinyMat[kBeam + I]); C->TranslucencySortPriority = I; Caps.Add(C); }
+	for (int32 I = kLaser; I < kFlame; I++) Lit(kAnzuBeam, 7); for (int32 I = 0; I < 8; I++) { Lit(kAnzuFlame, 5); Lit(kAnzuFlame, 6); }
+	for (int32 I = 0; I < 3; I++)      // 光束、充能的光球、射出時的震波
+	{
+		UStaticMeshComponent* C = Piece(kAnzuBeam, RootComponent, true); C->SetStaticMesh(Box); C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true); UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(ShockBase, this); M->SetScalarParameterValue(TEXT("Kind"), float(I)); C->SetMaterial(0, M); C->SetBoundsScale(1); Shock.Add(C); ShockMat.Add(M);
+	}
 	check(Shiny.Num() == kShiny && Engines.Num() == 8);
 	for (int32 I = 0; I < 8; I++)
 	{
@@ -102,29 +106,17 @@ void AAzrAnzu::Shine(UStaticMeshComponent* C, UMaterialInstanceDynamic* M, const
 	M->SetVectorParameterValue(TEXT("AxisX"), Dir4(Q.GetAxisX())); M->SetVectorParameterValue(TEXT("AxisY"), Dir4(Q.GetAxisY())); M->SetVectorParameterValue(TEXT("AxisZ"), Dir4(Q.GetAxisZ()));
 }
 
-/** 震盪束、出口的氣泡和光環（update 裡 V.on 那一段）。網格的軸是網頁的 z，也就是引擎的 −X */
+/** 震盪束、充能的光球、射出時的震波（update 裡 V.on 那一段）。樣子全在 AzrShock.ush */
 void AAzrAnzu::DrawBeam(const FAnzuLook& L)
 {
-	const FAnzuLook::FBeam& B = L.Beam; if (B.K <= 0) return;
-	const FQuat Q = FRotationMatrix::MakeFromX(B.Dir).ToQuat(); const double Break = 1 - FMath::SmoothStep(.06, .34, B.K);
-	for (int32 I = 0; I < 2; I++)
+	const FAnzuLook::FBeam& B = L.Beam; const FQuat Q = FRotationMatrix::MakeFromX(B.Dir).ToQuat();
+	const auto Box = [&](int32 I, double From, double To, double Half, const FVector4& A)      // 沿光束 From～To、半寬 Half 的方塊（公尺；引擎的方塊邊長正好 1 公尺）
 	{
-		const double R = B.Radius * B.Thin * (I ? 1 : 1.5), Cap = FMath::Min(.5, 4.8 * R / B.Length); UMaterialInstanceDynamic* M = ShinyMat[kBeam + I]; M->SetScalarParameterValue(TEXT("Cap"), Cap); M->SetScalarParameterValue(TEXT("Fat"), R / B.Length);
-		const FVector4 A(B.K * (I ? .58 : .56), B.Age, Break, B.Length); Shine(Caps[I], M, B.From, Q, FVector(B.Length * Cap, R, R), A); Shine(Shiny[kBeam + I], M, B.From + B.Dir * (B.Length * Cap), Q, FVector(B.Length * (1 - Cap), R, R), A);
-	}
-	const double Age = B.Age / 2, Rb = B.Radius * B.RingK * (.6 + .4 * FMath::Min(1.0, Age / .5)); static const double C[4] = {.95, 1.7, 2.3, 2.85}, Rx[4] = {1, .58, .5, .42}, Rz[4] = {1, .72, .64, .56};
-	for (int32 I = 0; I < 4; I++)
-	{
-		const double A0 = Age - I * .08, Life = I ? 1.0 : 1.4, Fade = A0 <= 0 ? 0 : FMath::Max(0.0, 1 - A0 / Life); if (Fade <= .01) continue;
-		const double Push = I ? A0 * 2 * 900 * .3 : 0, Sc = Rb * (1 + .6 * A0 / Life), A = Fade * Fade * FMath::Min(1.0, A0 / .08);
-		Shine(Shiny[kBubble + I], ShinyMat[kBubble + I], B.From + B.Dir * (C[I] * Rb + Push), Q, FVector(Rz[I], Rx[I], Rx[I]) * Sc, FVector4(A * (I ? .9 : .75), L.Time, 0, 0));
-	}
-	for (int32 I = 0; I < 3; I++)
-	{
-		const double A0 = Age - I * .22, Life = 2.8; if (A0 <= 0 || A0 >= Life) continue;
-		const double Sc = Rb * (.62 - .075 * I) * (.7 + .3 * FMath::Min(1.0, A0 / .3)) * (1 + .9 * A0 / Life), A = FMath::SmoothStep(0.0, .18, A0) * (1 - FMath::SmoothStep(1.1, Life, A0));
-		for (int32 K = 0; K < 2; K++) Shine(Shiny[kRing + I * 2 + K], ShinyMat[kRing + I * 2 + K], B.From + B.Dir * (A0 * 2 * 420 * .3), Q, FVector(Sc), FVector4(K ? A : .85 * A, L.Time, 0, 0));
-	}
+		UMaterialInstanceDynamic* M = ShockMat[I]; Shine(Shock[I], M, B.From + B.Dir * ((From + To) / 2), Q, FVector(To - From, Half * 2, Half * 2), A); M->SetVectorParameterValue(TEXT("From"), Dir4(B.From * 100));
+	};
+	if (B.Charge > 0) Box(1, -B.Radius * 4.2, B.Radius * 4.2, B.Radius * 4.2, FVector4(B.Radius, 0, B.Charge, FMath::Fmod(L.Time, 600.0)));
+	if (B.K <= 0) return; Box(0, -B.Radius * 2, B.Length, B.Radius * 4.4, FVector4(B.Radius, B.Length, B.K, B.Age));      // 4.4＝3 倍半徑 × 剛射出時的 1.45
+	if (B.Age < 6.6) Box(2, -B.Radius * 5, B.Radius * 5 + 850, B.Radius * 6, FVector4(B.Radius, 0, 0, B.Age));      // 850＝光環最遠推到哪
 }
 
 /** 雲頂的 V 字尾流：沿航跡一條帶子，兩側各一點（CloudWake.update） */
@@ -174,7 +166,7 @@ void AAzrAnzu::Draw(const FAnzuLook& L, double White)
 		VeilMat->SetVectorParameterValue(TEXT("RootAt"), Dir4(At * 100)); VeilMat->SetVectorParameterValue(TEXT("AxisX"), Dir4(Q.GetAxisX())); VeilMat->SetVectorParameterValue(TEXT("AxisY"), Dir4(Q.GetAxisY())); VeilMat->SetVectorParameterValue(TEXT("AxisZ"), Dir4(Q.GetAxisZ())); VeilMat->SetVectorParameterValue(TEXT("Cloak"), Skin); VeilMat->SetVectorParameterValue(TEXT("Span"), Span);
 		VeilMat->SetScalarParameterValue(TEXT("Time"), T); VeilMat->SetScalarParameterValue(TEXT("Gate"), float(L.Cloak)); VeilMat->SetScalarParameterValue(TEXT("Glass"), CVarVeilGlass.GetValueOnGameThread()); VeilMat->SetScalarParameterValue(TEXT("Lit"), CVarVeilLit.GetValueOnGameThread());
 	}
-	for (UStaticMeshComponent* C : Shiny) C->SetVisibility(false); for (UStaticMeshComponent* C : Caps) C->SetVisibility(false);
+	for (UStaticMeshComponent* C : Shiny) C->SetVisibility(false); for (UStaticMeshComponent* C : Shock) C->SetVisibility(false);
 	for (int32 I = 0; I < Engines.Num(); I++)      // 尾焰：粗細照部件的命中半徑（buildFlames）
 	{
 		const FPartInfo& P = Parts()[Engines[I]]; const double Seen = FMath::Clamp((L.Open * 1.02 - .07 - .88 * (-P.Pos.X - Span.X) / FMath::Max(1.0, double(Span.Y))) * 14, 0.0, 1.0);      // 現形掃到這具引擎之前，火不能先亮
@@ -185,7 +177,7 @@ void AAzrAnzu::Draw(const FAnzuLook& L, double White)
 	DrawBeam(L);
 	for (int32 I = 0; I < FMath::Min(kFlame - kLaser, L.Lasers.Num()); I++)
 	{
-		const auto& Z = L.Lasers[I]; const FVector D = Z.To - Z.From; const double Len = FMath::Max(1.0, D.Size()); UMaterialInstanceDynamic* M = ShinyMat[kLaser + I]; Shine(Shiny[kLaser + I], M, Z.From, FRotationMatrix::MakeFromX(D).ToQuat(), FVector(Len, Z.R, Z.R), FVector4(Z.K, T + Z.Seed, 0, Len));
+		const auto& Z = L.Lasers[I]; const FVector D = Z.To - Z.From; const double Len = FMath::Max(1.0, D.Size()); UMaterialInstanceDynamic* M = ShinyMat[kLaser + I]; Shine(Shiny[kLaser + I], M, Z.From, FRotationMatrix::MakeFromX(D).ToQuat(), FVector(Len, Z.R, Z.R), FVector4(Z.K, T + Z.Seed, Z.bFlare ? 1 : 0, Len));
 	}
 	for (int32 I = 0; I < Lamps.Num(); I++)
 	{
@@ -205,7 +197,7 @@ void AAzrAnzu::Warm(const FVector& EyeCm, const FVector& Ahead, double White)
 {
 	if (Solid.IsEmpty() || !FAzrPrewarm::Get().Drawing()) return;
 	const FVector O = EyeCm / 100 + Ahead * 2500 + FVector(0, GFrameCounter % 2 ? .2 : 0, 0); FAnzuLook L; L.bShow = true; L.Body = FTransform(FRotationMatrix::MakeFromX(Ahead).ToQuat(), O); L.Show = .5; L.Cloak = 1; L.Open = .5; L.Rush = 1; L.Heal = .5; L.Time = double(GFrameCounter) / 60; L.State = FVector4(.5, .5, .5, .5);
-	L.Spots.Add({FVector4f(0, 0, 0, 60), FVector4f(.1f, .8f, 3, 1)}); L.Flame.Init(1, 8); L.Beam.K = 1; L.Beam.From = O; L.Beam.Dir = Ahead; L.Beam.Radius = 91; L.Beam.Length = 5000; L.Beam.Age = .6; L.Lasers.Add({O, O + Ahead * 500, 1}); for (int32 I = 0; I < 4; I++) L.Lights.Add({O - Ahead * (I ? 2400.0 : 1000.0), 2, I ? 3000.0 : 8000.0});
+	L.Spots.Add({FVector4f(0, 0, 0, 60), FVector4f(.1f, .8f, 3, 1)}); L.Flame.Init(1, 8); L.Beam.K = 1; L.Beam.Charge = .5; L.Beam.From = O; L.Beam.Dir = Ahead; L.Beam.Radius = 91; L.Beam.Length = 5000; L.Beam.Age = .6; L.Lasers.Add({O, O + Ahead * 500, 1}); for (int32 I = 0; I < 4; I++) L.Lights.Add({O - Ahead * (I ? 2400.0 : 1000.0), 2, I ? 3000.0 : 8000.0});
 	for (int32 I = 0; I < 8; I++) { L.Bits.Add({I, FTransform(FQuat::Identity, O + FVector(0, I * 10, 60), FVector(5)), FVector3f(.1f, .1f, .1f)}); }
 	for (int32 I = 0; I < 5; I++) L.Wake.Add({FVector2D(O) - FVector2D(Ahead) * (I * 120.0), FVector2D(Ahead).GetSafeNormal(), I * 120.0, 1, O.Z - 100}); Draw(L, White); FAzrPrewarm::Get().Mark(WarmAnzu);
 }

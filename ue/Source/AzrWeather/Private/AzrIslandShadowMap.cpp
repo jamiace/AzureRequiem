@@ -16,6 +16,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Tasks/Task.h"
 #include "UObject/Package.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+
+CSV_DEFINE_CATEGORY(AzrShadowCut, true);
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrIsleShadow, Log, All);
 
@@ -247,6 +250,7 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 void AAzrWeatherDirector::UpdateSunShadowNear(bool bOn)
 {
 	static IConsoleVariable* Last = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Clipmap.LastLevel"));
+	if (Last) { CSV_CUSTOM_STAT(AzrShadowCut, SunLastLevel, Last->GetInt(), ECsvCustomStatOp::Set); }      // 上一格用的圈數：平常 22、azr.SunShadowNear 17 時 17
 	if (!Last || (!bOn && ShadowLevelWas < 0)) return;
 	if (bOn && ShadowLevelWas < 0) ShadowLevelWas = Last->GetInt();
 	const int32 Want = bOn ? FMath::Clamp(CVarNear.GetValueOnGameThread(), 13, ShadowLevelWas) : ShadowLevelWas;
