@@ -36,6 +36,7 @@ struct FAzrCloudPassInput
 	bool bDisturb = false;      // 現在有沒有核彈推開雲（或火光）；下面六個數的意思在 ue/Shaders/AzrCloudDisturb.ush
 	bool bDisturbFast = false;      // 洞還在擴大：少沿用上一格
 	float DisturbSec = 0.f;      // 大於 0＝有核彈：立體陽光、天空拍攝最慢幾秒要更新完一輪
+	float SkyFastSec = 0.f;      // 大於 0＝剛引爆，天色變得快：海的倒影裡的雲幾秒更新完一輪
 	FVector4f DisA[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	FVector4f DisB[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	FVector3f DisFireAt = FVector3f(0, 0, 0);
