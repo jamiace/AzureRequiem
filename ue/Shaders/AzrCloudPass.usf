@@ -1775,6 +1775,7 @@ void RestCS(uint2 Id : SV_DispatchThreadID)
 //   四點差不多、上一格同一個地方也沒有突出的東西，就用四點的平均加上上一格這一點比四鄰多出來的細節；有一項不對（雲邊、飛機和島的輪廓、剛轉進畫面、遠近差很多）就排進名單照舊細算。棋盤每四格對調，所以每一點最多隔一輪一定真的算到
 RWStructuredBuffer<uint> OutList;
 float SparseThr;      // 差多少以內算平順（佔亮度幾成）
+float SparseRedo;      // 1＝一律用補的那種（SparseThr 1），但上一格的被判定不能用的那幾點（以前退成四鄰平均，雲洞邊就是一塊塊跳動的方塊）排進名單真的算（azr.CloudPass.PushRedo）
 uint Parity;
 [numthreads(8, 8, 1)]
 void SparseCS(uint2 Id : SV_DispatchThreadID)
@@ -1784,7 +1785,7 @@ void SparseCS(uint2 Id : SV_DispatchThreadID)
 	[branch] if (((Id.x + Id.y + Parity) & 1) == 0) { OutCloud[px] = CloudTex.Load(int3(px, 0)); OutDist[px] = DistTex.Load(int3(px, 0)); return; }
 	// SparseThr 1 以上＝一律 1/8：每一點都用過渡補，不排名單。看到不同東西的鄰點（機身、島的輪廓）不拿來補，補出來的不准超出鄰點的範圍
 	ResolvedView = ResolveView(); static const int2 Ne[4] = { int2(-2, 0), int2(2, 0), int2(0, -2), int2(0, 2) }; const bool bAll = SparseThr >= 1.0;
-	bool ok = HistOk > 0.5 && (bAll || (all(px >= 2) && all(px + 2 < Size))); float4 Out = 0.0; float d = 1e9;
+	bool ok = HistOk > 0.5 && (bAll || (all(px >= 2) && all(px + 2 < Size))), redo = false; float4 Out = 0.0; float d = 1e9;
 	[branch] if (ok || bAll)
 	{
 		const float zp = SceneDepth.Load(int3(px + ViewMin, 0)).r; float4 lo = 1e30, hi = -1e30, sum = 0.0; float dn = 1e30, dx = 0.0, ds = 0.0, dw = 0.0, ws = 0.0; bool4 in4, same;
@@ -1807,17 +1808,18 @@ void SparseCS(uint2 Id : SV_DispatchThreadID)
 		const float4 avg = sum / max(ws, 1e-4); d = dw > 0.0 ? ds / dw : 1e9; const float k = View.PreExposure / AZRP_STORE, lum = SparseThr * (max(avg.r, max(avg.g, avg.b)) * k + 0.05);
 		float2 p; bool bWas = AzrP_Was(px, min(d, 5.0e5), p) && HistOk > 0.5; [branch] if (bWas) bWas = !AzrP_Torn(px, p, lo.a, hi.a); const float4 e = (hi - lo) * float4(k, k, k, 1.0); Out = avg;
 		ok = ok && bWas && (dn > 1e8 || dx < 1.3 * dn) && max(e.r, max(e.g, e.b)) < lum && e.a < SparseThr;
+		if (!bWas) redo = PushNow.x > 0.0 && (max(e.r, max(e.g, e.b)) > 0.1 * (max(avg.r, max(avg.g, avg.b)) * k + 0.05) || e.a > 0.1);
 		[branch] if (ok || (bAll && bWas))
 		{
 			const float hd = HistDist.Load(int3(int2(p), 0)); float4 n = 0.0; float hs = 0.0, hw = 0.0; const float4 h = AzrP_Hist(p); UNROLL for (int j = 0; j < 4; j++) if (use[j]) { const float4 hj = AzrP_Hist(p + float2(Ne[j])); n += hj * wt[j]; const float dj = HistDist.Load(int3(int2(p) + Ne[j], 0)); if (dj < 1e8 && dj > 0.0) { const float w = (1.001 - saturate(hj.a)) * (wt[j] + 1e-4); hs += w * dj; hw += w; } } n /= max(ws, 1e-4);
 			const float4 det = h - n, a = abs(det) * float4(k, k, k, 1.0), b = abs(n - avg) * float4(k, k, k, 1.0);
 			ok = ok && (hd > 1e8) == (d > 1e8) && (d > 1e8 || abs(hd - d) < 0.3 * d) && max(a.r, max(a.g, a.b)) < lum && a.a < SparseThr && max(b.r, max(b.g, b.b)) < 2.0 * lum && b.a < 2.0 * SparseThr;
 			if (hd < 1e8 && dn < 1e8 && hw > 0.0) d = clamp(d * clamp(hd * hw / hs, 0.5, 2.0), dn * 0.95, dx * 1.05);      // 距離和顏色一樣：鄰點平均再加上一格這一點比四鄰遠近多少。只用平均，海平線上一排遠近差很多，空氣光扣錯，日落剩一小段虛線；直接拿上一格的距離，轉頭時差得比較多（8×8 小塊最大 5.7，這樣是 3.4）
-			Out = avg + det * (1.0 - max(0.16 * HistFast, AZRP_SLID)); [branch] if (bAll) { const float4 g = (AZRP_OVER * (hi - lo) + float4(0.02 * hi.rgb, 0.01)) * (1.0 - 0.5 * HistFast); const float4 raw = Out; Out = clamp(Out, AzrP_Low(lo, g), hi + g); if (PushNow.x > 0.0 && any(abs(Out - raw) > 0.1 * (hi - lo) + g)) { Out = avg; d = dw > 0.0 ? ds / dw : 1e9; } }
+			Out = avg + det * (1.0 - max(0.16 * HistFast, AZRP_SLID)); [branch] if (bAll) { const float4 g = (AZRP_OVER * (hi - lo) + float4(0.02 * hi.rgb, 0.01)) * (1.0 - 0.5 * HistFast); const float4 raw = Out; Out = clamp(Out, AzrP_Low(lo, g), hi + g); if (PushNow.x > 0.0 && any(abs(Out - raw) > 0.1 * (hi - lo) + g)) { Out = avg; d = dw > 0.0 ? ds / dw : 1e9; redo = max(e.r, max(e.g, e.b)) > 0.1 * (max(avg.r, max(avg.g, avg.b)) * k + 0.05) || e.a > 0.1; } }
 			[branch] if (bAll && AzrP_OwnRow(px, dn)) { Out = h; d = hd; }
 		}
 	}
-	[branch] if (ok || bAll) { OutCloud[px] = float4(max(Out.rgb, 0.0), saturate(Out.a)); OutDist[px] = d; }
+	[branch] if ((ok || bAll) && !(redo && SparseRedo > 0.5)) { OutCloud[px] = float4(max(Out.rgb, 0.0), saturate(Out.a)); OutDist[px] = d; }
 	else { uint at; InterlockedAdd(OutList[0], 1, at); OutList[at + 1] = uint(px.x) | uint(px.y) << 16; }
 }
 #elif AZRP_DOTS
