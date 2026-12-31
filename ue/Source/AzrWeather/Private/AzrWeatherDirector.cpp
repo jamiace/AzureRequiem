@@ -1805,7 +1805,7 @@ void AAzrWeatherDirector::PushCloudPass()
 // 雷雨那份天空，雲海上面也要是陰的（導演說好的 ANZU 登場那支就是）：頭上 25,000 ft 加一整片灰雲。灰不是寫死的，是太陽穿過那片雲剩下的光
 static TAutoConsoleVariable<float> CVarGreyLid(TEXT("azr.GreyLid"), 1.f, TEXT("雷雨（第 3 份天空）頭上那片灰雲的亮度倍率；0＝沒有那片雲，並排用【提案】"));
 static TAutoConsoleVariable<float> CVarGreyLidTau(TEXT("azr.GreyLidTau"), 10.f, TEXT("那片灰雲平均多厚（光學厚度）：10＝陽光穿過來約四成，照說好的那支 ANZU 登場（12-30）的灰調的；36（那支的原值）在雷雨的曝光下暗了一半。越厚越暗、深淺越重。太陽一律看不到【提案】"));
-static TAutoConsoleVariable<float> CVarGreyLidSun(TEXT("azr.GreyLidSun"), .06f, TEXT("那片灰雲底下，雲頂和飛機還剩幾成直射的陽光【提案】"));
+static TAutoConsoleVariable<float> CVarGreyLidSun(TEXT("azr.GreyLidSun"), .18f, TEXT("那片灰雲底下，雲頂和飛機還剩幾成直射的陽光【提案】"));
 
 /** 舊陰雨天當時的太陽照度（lux） */
 double AAzrWeatherDirector::OldSunLux() const { return FMath::Max(AppliedParams[P::SunIntensity] * AppliedParams[P::SunWeatherScale], 1.0); }
@@ -1969,7 +1969,7 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	const double ClrSky = SkySet == 1 ? azrw::TrueSunClear(SunState.elevationDeg) : 0.0, LidK = 1.0 - (1.0 - azrw::kTrueSunClearLid) * ClrSky;
 	for (int32 I = 0; I < 6; I++) TrueSunLid[I] = FLinearColor(F(T.lid[I][0] * LidK), F(T.lid[I][1] * LidK), F(T.lid[I][2] * LidK), I == 1 ? F(ClrSky) : 1.f);
 	// 灰雲底下的雲頂看不到藍天，看到的是那片灰：換掉九成的天光；側面看到的一半是灰雲、一半是別的雲
-	if (GreyLid.W > 0.f) for (int32 I = 0; I < 6; I++) if (I != 1) { const double W = I == 0 ? 1.0 : .7; TrueSunLid[I] = FLinearColor(F(GreyLid.X * W - .9 * T.sky[I][0]), F(GreyLid.Y * W - .9 * T.sky[I][1]), F(GreyLid.Z * W - .9 * T.sky[I][2]), 1.f); }
+	if (GreyLid.W > 0.f) for (int32 I = 0; I < 6; I++) if (I != 1) { const double W = I == 0 ? 1.0 : .5; TrueSunLid[I] = FLinearColor(F(GreyLid.X * W - .9 * T.sky[I][0]), F(GreyLid.Y * W - .9 * T.sky[I][1]), F(GreyLid.Z * W - .9 * T.sky[I][2]), 1.f); }      // 陰天的天空頭頂最亮、水平線只剩三分之一（CIE 標準陰天），側面收到的約一半：雲的頂和側面才分得開
 	TrueSunSkyE = FLinearColor(F(T.sky[0][0] * UE_DOUBLE_PI), F(T.sky[0][1] * UE_DOUBLE_PI), F(T.sky[0][2] * UE_DOUBLE_PI), 0.f);
 	// ---- 六個方向的天空亮度 → 雲材質
 	if (UWorld* W = GetWorld())

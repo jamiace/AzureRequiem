@@ -21,6 +21,8 @@ if sys.argv[1] == "big":
         for _ in range(ROT): x, y = -y, x
         e = N / 2 - np.abs(r); t = np.clip(1 - np.minimum(e[:, None], e[None]) / 70, 0, 1); return [((y + OV) % N) * n / N - .5, ((x + OU) % N) * n / N - .5], (t * t * 500).astype("f4")      # 放大後四邊接不起來，靠邊 3 公里慢慢沉下去
     (g, pen), (g2, _) = grid(N), grid(N // 2); used = np.zeros((64, N // 2, N // 2), "f4")
+    r = (np.arange(N) + .5) / N * 87100; dv, du = np.meshgrid(r - .8 * 87100, r - .5 * 87100, indexing="ij"); wrap = lambda q: (q + 43550) % 87100 - 43550; E, H = -13700 - 30000, 1500 - 14000      # 主島露出雲海的山頂（東、北，公尺）：四周的雲壓低，山腳還是有起伏，不然放大的雲群把島整個蓋掉。第二關的島最高 804 m，本來就在雲底下，不受影響
+    q = np.hypot(wrap(du - (-.907044 * E + .421036 * H)), wrap(dv - (.421036 * E + .907044 * H))); ss = lambda t: 1 - np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1)); pen += (230 * ss((q - 700) / 1500) + 65 * ss((q - 2500) / 2000)).astype("f4")
     def one(z):
         if Z[z] < 1150: return
         a = dec(S[z]); b = np.minimum(dec(nd.map_coordinates(S0[min(z + LOW, 63)].astype("f4"), g, order=1, mode="grid-wrap")) - pen, Z[z] - 1150); h = np.clip(.5 + (b - a) / 120, 0, 1)
