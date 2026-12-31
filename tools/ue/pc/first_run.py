@@ -12,8 +12,8 @@ LIMITS = {
     "compile_sec": None,        # 從點下去到編完幾秒。同上
     # 「能不能玩」（導演 12-29「沒把它當成一個要給人玩的遊戲來做」，cmsg_01L9yBdXPVuB4Ayt25crsJ8rEpH9KkSxQmZCgphEb66g5e）。
     # 他沒給數字的，以 Blade15（32 GB 記憶體、顯示卡 8 GB）開得順為準，建議值給協調者看過才填；沒填一律擋
-    "install_mb": 1600,          # 裝好多大【我們訂的】協調者 12-29
-    "download_mb": 1400,         # 下載多大【我們訂的】協調者 12-29
+    "install_mb": 3500,          # 裝好多大【我們訂的】協調者 12-31：多了三關地圖，試包量到以後收緊到實際大小加一成（12-29 是 1600，那時只有一個場景）
+    "download_mb": 3000,         # 下載多大【我們訂的】協調者 12-31，同上（12-29 是 1400）
     "first_sec": 120,           # 全新狀態，從點下去到在飛幾秒（目標 90）【我們訂的】協調者 12-29
     "second_sec": 25,          # 同一個執行檔第二次開，幾秒在飛【我們訂的】協調者 12-29
     "slowest_sec": None,        # 最慢的單一著色器幾秒
@@ -426,7 +426,7 @@ def test():
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "first.json"); bad1 = dict(good, error="卡死了"); json.dump(bad1, open(p, "w")); a = failed(p, "first", "a" * 64); json.dump(dict(good, failed_before=a), open(p, "w")); b = failed(p, "first", "a" * 64)
         a == b == ["卡死了"] and "卡死了" in undecided(dict(good, failed_before=b), full)[0] and failed(p, "first", "q") == [] and failed(p + "x", "first", "p") == [] or lost.append("重跑過了，之前卡死的那次要留著")
-    expect("44 張", J(but(good, game__fps=44)), "不到"); expect("裝好 1.7 GB", J(but(good, size__bytes=1.7e9)), "裝好"); expect("沒寫是哪台電腦", J(but(good, pc=None)), "哪台電腦"); "還差 12" in line(but(good, game__fps=48)) and "2560×1600" in line(good) and "材質" in line(good) or lost.append("那一行少寫")
+    expect("44 張", J(but(good, game__fps=44)), "不到"); expect("裝好 3.6 GB", J(but(good, size__bytes=3.6e9)), "裝好"); expect("下載 3.1 GB", J(but(good, size__download=3.1e9)), "下載"); expect("沒寫是哪台電腦", J(but(good, pc=None)), "哪台電腦"); "還差 12" in line(but(good, game__fps=48)) and "2560×1600" in line(good) and "材質" in line(good) or lost.append("那一行少寫")
     expect("裝好上限沒填", J(good, lim=dict(full, install_mb=None)), "還沒訂")
     expect("結束碼不是 0", J(but(good, exit_code=3)), "正常離開"); expect("沒走到正常離開", J(but(good, game__clean_exit=False)), "正常離開"); expect("手寫一個 ok 就想過", J({"format": "AzrGate1", "kind": "first", "ok": True}), "別包"); expect("跑到一半逾時", J(but(good, error="超過 3600 秒")), "停了")
     film = [[i / 5, 1.0 if i < 8 else .005] for i in range(0, 741)]; nk = {"format": "AzrGate1", "kind": "nuke", "manifest_sha256": "a" * 64, "same_files": True, "exit_code": 0, "runs": {t: {"hour": h, "frames": film} for t, h in TIMES.items()}}
