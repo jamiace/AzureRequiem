@@ -331,7 +331,7 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 			const azrw::plane::V3 Hsv = Dl.hemiSky, Hgv = Dl.hemiGround; const float Hk = L.amb * CVarF14DayFill.GetValueOnGameThread(); const FLinearColor Hs(Hsv.x * Hk, Hsv.y * Hk, Hsv.z * Hk, 0.f), Hg(Hgv.x * Hk, Hgv.y * Hk, Hgv.z * Hk, 0.f);
 			// 太陽照到機身：網頁 ÷ 引擎，每色各算；太陽 0 度以下引擎的太陽快沒了，漸漸不換
 			const azrw::plane::V3 Sw = Dl.sun; const FVector3f Se = AzrPlaneSun(); const float Kd = Se.X > .01f ? CVarF14DaySun.GetValueOnGameThread() * FMath::SmoothStep(-1.f, 1.f, static_cast<float>(Dir->GetSun().elevationDeg)) : 0.f;
-			const auto Kc = [Kd](double W, float E) { return FMath::Lerp(1.f, FMath::Clamp(float(W) / FMath::Max(E, 1e-3f), 0.f, 3.f), Kd); }; const FLinearColor SunK(Kc(Sw.x, Se.X), Kc(Sw.y, Se.Y), Kc(Sw.z, Se.Z), 1.f);
+			const auto Kc = [Kd, Dir](double W, float E) { return FMath::Lerp(1.f, FMath::Clamp(float(W) / FMath::Max(E, 1e-3f), 0.f, 3.f), Kd) * Dir->PlaneSunUnderGreyLid(); }; const FLinearColor SunK(Kc(Sw.x, Se.X), Kc(Sw.y, Se.Y), Kc(Sw.z, Se.Z), 1.f);
 			const azrw::plane::V3 (&Sk)[4] = Dl.sky; const float Wk = (1 - Dusk) * CVarF14DayEnv.GetValueOnGameThread() * FMath::SmoothStep(-6.f, -1.f, static_cast<float>(Dir->GetSun().elevationDeg)); static const FName SkN[4] = {TEXT("SkyTop"), TEXT("SkyHor"), TEXT("SkyBot"), TEXT("SkySun")};
 			const double Rs = L.amb;
 			const FVector2f Kp = PlaneContrast(Dir->GetSun().elevationDeg, Storm); Pt.SunInv = FVector3f(1.f / FMath::Max(C.A * SunK.R, .02f), 1.f / FMath::Max(C.A * SunK.G, .02f), 1.f / FMath::Max(C.A * SunK.B, .02f)); Pt.bQuarter = CVarF14Rate.GetValueOnGameThread() > 0 && EnvRT && AzrPlaneQuarterReady(); const FLinearColor Look(Kp.X, Kp.Y, .95f, Pt.bQuarter ? 1.f : 0.f);
