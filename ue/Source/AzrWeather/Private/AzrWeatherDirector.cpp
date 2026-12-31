@@ -1752,6 +1752,12 @@ void AAzrWeatherDirector::PushCloudPass()
 			LowCloudUpM = Info ? Info->LowUpM : 0.0; UE_LOG(LogAzrWeather, Display, TEXT("第 %d 份天空：低雲移高 %.0f m（%s）"), SkySet, LowCloudUpM, Info ? TEXT("雲圖寫的") : TEXT("雲圖沒寫，照原本高度"));
 		}
 		In.LookUp = float(LowCloudUpM);
+		if (GreyLid.W > 0.f)
+		{
+			if (!bGreyLidTried) { bGreyLidTried = true; GreyLidTex = LoadObject<UTexture>(nullptr, TEXT("/Game/AzrWeather/Textures/T_AzrGreyLid.T_AzrGreyLid")); if (!GreyLidTex) UE_LOG(LogAzrWeather, Error, TEXT("沒有 T_AzrGreyLid：雷雨頭上的灰雲會是一片平的灰")); }
+			In.GreyLid = FVector4f(GreyLid.X, GreyLid.Y, GreyLid.Z, 1.f); In.GreyQ = GreyLid.W; In.GreyPass = GreyPassed; In.GreyTex = GreyLidTex;
+		}
+		else if (bGreyLidTried) { bGreyLidTried = false; GreyLidTex = nullptr; }
 		In.SkySerial = SkySerial; In.Redone = SkySet == 0 ? 1.f : SkySet >= azrw::kOldGreySky ? -1.f : 0.f; if (In.Redone < 0.f) { const FLinearColor E = Lin(azrw::WebSkyIrradianceLux(Target()[P::SunIntensity], 1.2, SunState.elevationDeg)); const float K = F(azrw::ComputeTrueSun(SunState.azimuthDeg, SunState.elevationDeg, MoonState.azimuthDeg, MoonState.elevationDeg).sunLux / OldSunLux()); In.KitSky = FVector3f(E.R, E.G, E.B) * K; const auto& Kp = AppliedParams; const float Lum = In.KitSky.X * .2126f + In.KitSky.Y * .7152f + In.KitSky.Z * .0722f; In.KitTint = FMath::Lerp(In.KitSky, FVector3f(1.04f, .99f, .98f) * Lum, F(Kp[P::CloudRealKitGray])); In.KitRain = FVector3f(F(Kp[P::CloudRealKitRain] * FMath::SmoothStep(.5, .95, double(Kp[P::CloudRealKitACov]))), F(FMath::Max(double(Kp[P::CloudRealKitABaseM]), 1.0)), F(FMath::Min(double(Kp[P::CloudRealKitShade]), 2.0))); } In.FlowT = float(FlowT); In.bFlowJump = bFlowJump;
 		In.LampN = LampN; for (int32 I = 0; I < 4; I++) { In.LampAt[I] = LampAt[I]; In.Lamp[I] = Lamp[I]; }
 		In.AwayA = V(TEXT("AwayA")); In.AwayB = V(TEXT("AwayB"));
@@ -1796,6 +1802,11 @@ void AAzrWeatherDirector::PushCloudPass()
 }
 
 // 真的太陽光：每格把燈、大氣、六向天空亮度、曝光照太陽和月亮的位置設好。沒有任何一項是看時刻、鏡頭或天空編號調的（數值來源見 tools/ue/sunlight/README.md）
+// 雷雨那份天空，雲海上面也要是陰的（導演說好的 ANZU 登場那支就是）：頭上 25,000 ft 加一整片灰雲。灰不是寫死的，是太陽穿過那片雲剩下的光
+static TAutoConsoleVariable<float> CVarGreyLid(TEXT("azr.GreyLid"), 1.f, TEXT("雷雨（第 3 份天空）頭上那片灰雲的亮度倍率；0＝沒有那片雲，並排用【提案】"));
+static TAutoConsoleVariable<float> CVarGreyLidTau(TEXT("azr.GreyLidTau"), 36.f, TEXT("那片灰雲平均多厚（光學厚度）：36＝陽光穿過來約 15%，同說好的那支 ANZU 登場頭上那層雲【提案】"));
+static TAutoConsoleVariable<float> CVarGreyLidSun(TEXT("azr.GreyLidSun"), .06f, TEXT("那片灰雲底下，雲頂和飛機還剩幾成直射的陽光【提案】"));
+
 /** 舊陰雨天當時的太陽照度（lux） */
 double AAzrWeatherDirector::OldSunLux() const { return FMath::Max(AppliedParams[P::SunIntensity] * AppliedParams[P::SunWeatherScale], 1.0); }
 
@@ -1850,7 +1861,15 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 		L->MarkRenderStateDirty();
 		Last = K;
 	};
-	Surf(SunLight, T.sunOnSea, LastSunSurf);
+	// 雷雨頭上的灰雲：底有多亮照雙流近似（穿過來的陽光 ÷ π）。飛機收到的直射光只在鏡頭高過雲海頂時收（1,300～1,900 m，那時人在雲裡），飛到灰雲上面還回來；雲底下照舊
+	GreyLid = FVector4f(0.f, 0.f, 0.f, 0.f); double GreySun = 1.0;
+	if (const double On = bOldGrey && SkySet >= azrw::kOldGreySky ? FMath::Max(double(CVarGreyLid.GetValueOnGameThread()), 0.0) : 0.0; On > 0.0)
+	{
+		const double SinEl = FMath::Max(FMath::Sin(FMath::DegreesToRadians(double(SunState.elevationDeg))), .06), Q = .1125 * FMath::Max(double(CVarGreyLidTau.GetValueOnGameThread()), 1.0) / SinEl, Up = On * T.sunLux * SinEl / (1.0 + Q) / UE_DOUBLE_PI;
+		GreyLid = FVector4f(F(Up * .958), F(Up * 1.005), F(Up * 1.077), F(Q)); GreyPassed = FMath::Clamp(CVarGreyLidSun.GetValueOnGameThread(), 0.f, 1.f);      // 顏色照當時雲底量的（幾乎是灰的，AzrP_LitAt 的 oldSky）
+		if (const APlayerCameraManager* Cm = UGameplayStatics::GetPlayerCameraManager(this, 0)) { const double Z = Cm->GetCameraLocation().Z * .01; GreySun = FMath::Lerp(1.0, double(GreyPassed), FMath::SmoothStep(1300.0, 1900.0, Z) * (1.0 - FMath::SmoothStep(7620.0, 7920.0, Z))); }
+	}
+	Surf(SunLight, T.sunOnSea * GreySun, LastSunSurf);
 	{
 		// 地面的月光換成另一盞燈：同一個月亮的方向和顏色，不進大氣和雲（引擎把 DiffuseScale 夾在 1，不能直接乘大）
 		const bool bGround = CVarMoonGround.GetValueOnGameThread() > 0;
@@ -1949,6 +1968,8 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 	// 晴天那份雲（第 1 份天空）：頭上只有薄雲，灑下來的光收成四分之一；[1] 的第四個數＝暗面照光子追蹤壓暗幾成。同 light.py 的 clrsky【提案】
 	const double ClrSky = SkySet == 1 ? azrw::TrueSunClear(SunState.elevationDeg) : 0.0, LidK = 1.0 - (1.0 - azrw::kTrueSunClearLid) * ClrSky;
 	for (int32 I = 0; I < 6; I++) TrueSunLid[I] = FLinearColor(F(T.lid[I][0] * LidK), F(T.lid[I][1] * LidK), F(T.lid[I][2] * LidK), I == 1 ? F(ClrSky) : 1.f);
+	// 灰雲底下的雲頂看不到藍天，看到的是那片灰：換掉九成的天光；側面看到的一半是灰雲、一半是別的雲
+	if (GreyLid.W > 0.f) for (int32 I = 0; I < 6; I++) if (I != 1) { const double W = I == 0 ? 1.0 : .7; TrueSunLid[I] = FLinearColor(F(GreyLid.X * W - .9 * T.sky[I][0]), F(GreyLid.Y * W - .9 * T.sky[I][1]), F(GreyLid.Z * W - .9 * T.sky[I][2]), 1.f); }
 	TrueSunSkyE = FLinearColor(F(T.sky[0][0] * UE_DOUBLE_PI), F(T.sky[0][1] * UE_DOUBLE_PI), F(T.sky[0][2] * UE_DOUBLE_PI), 0.f);
 	// ---- 六個方向的天空亮度 → 雲材質
 	if (UWorld* W = GetWorld())

@@ -212,6 +212,7 @@ Texture3D VolG1;
 Texture2D VolHi;
 Texture2D VolHi2;
 SamplerState HiSmp;
+float LidPass;          // 雷雨那份天空：頭上那片灰雲讓雲頂剩下幾成直射的陽光（1＝沒有那片雲，別的天空都是 1）
 
 float3 CamM;            // 鏡頭在雲的座標（東、北、高，m；已扣掉風）
 #define AZRP_LOOKZ AzrP_LookZ(CamM.z, LookUp)
@@ -1212,6 +1213,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #endif
 			const float part = A.T * (1.0 - exp(-gTau)); const bool co = (Fast > 1.5 && (pl > 3.0 || A.T < 0.4)) || (bLay && part < 0.25); if (bLay && part < 0.06) AzrPDetail = 0.0;      // 只佔畫面不到 6% 的一層：往太陽取樣不刻小鼓包
 			float th = (HighOn > 0.5 ? AzrP_Through(q) : 1.0) * AzrVolSun_Limb(q.z, SunDir), ms = SunVol.z > 0.0 ? 0.0 : AwayB.z;
+			if (LidPass < 1.0) th *= lerp(LidPass, 1.0, AzrVol_Asis(q.z));      // 只動雲頂；雲底是照當時的樣子存的，不動
 			AZRP_HERE(true) th *= AzrP_Plane(q, pl, false);
 			AzrVolSunPt o = AzrP_LitAt(q, pl, pit, Six, dir * (tl * 100.0) + cam - ResolvedView.TranslatedWorldCameraOrigin, d, th);
 #if AZR_DISTURB
@@ -1913,6 +1915,34 @@ float3 AzrP_BlastCloud(float3 dir, float tc)
 {
 	if (tc >= 1.0e8) return 0.0; const float3 v = dir * tc - BlastAt; return BlastRgb * (0.30 * smoothstep(18000.0, 32000.0, tc) * (dir.z > 0.0 ? 1.0 - smoothstep(60000.0, 105000.0, tc) : 1.0) / (1.0 + dot(v, v) / 3.8e8));
 }
+// ---- 雷雨那份天空頭上的灰雲：25,000 ft（7,620 m）起、300 m 厚的一整片（高度是導演 12-18 18:46 講網頁版第二關時定的），固定在世界裡。太陽和藍天都被它擋住，所以雲頂上面也是陰的。
+//   一片很厚的平板，照視線穿過多長直接算，不逐步走；每個像素讀兩次圖。厚薄圖＝導演說好的那支 ANZU 登場（12-30）頭上那層雲（tools/ue/cloud_vol/make_grey_lid.py），厚的地方暗、薄的地方亮，用同一條雙流近似
+#define AZRG_Z0 7620.0
+#define AZRG_Z1 7920.0
+float4 GreyLid;      // 這片雲的底有多亮（nits，導演程式照太陽算）；w＝有沒有
+float4 GreyLidK;     // x＝厚薄的比例 q、y＝頂面是底面的幾倍亮、z＝遠處那片灰是底面的幾成、w＝鏡頭在雲海上面幾成
+float2 GreyWind;     // 鏡頭在雲的座標（東、北，m，已扣掉風）
+Texture2D GreyTex;
+SamplerState GreySmp;
+// 傳回顏色（nits）、擋住幾成；t＝從多遠開始看到
+float4 AzrP_GreyLid(float3 dir, float far, out float t)
+{
+	const float iz = 1.0 / (abs(dir.z) < 1e-6 ? 1e-6 : dir.z), a = (AZRG_Z0 - CamZ) * iz, b = (AZRG_Z1 - CamZ) * iz; const float t0 = max(min(a, b), 0.0), t1 = min(max(a, b), far); t = t0;
+	if (t1 <= t0) return 0.0;
+	const float A = 1.0 - exp(-0.03 * (t1 - t0)), ts = min(t0 + 30.0, 0.5 * (t0 + t1)), z = CamZ + dir.z * ts; const float2 p = GreyWind + dir.yx * ts;      // 引擎 x＝北、y＝東
+	const float px = ts * 2.0 / (ResolvedView.ViewSizeAndInvSize.y * ResolvedView.ViewToClip[1][1]), fl = px * min(1.0 / max(abs(dir.z), 0.05), 8.0);
+	const float2 u = float2(p.x * 0.9397 - p.y * 0.3420, p.y * 0.9397 + p.x * 0.3420) / 64000.0 + float2(0.13, 0.37);
+	float m = GreyTex.SampleLevel(GreySmp, u, max(log2(fl * 2048.0 / 64000.0), 0.0)).r;
+	const float nr = 1.0 - smoothstep(12.0, 60.0, fl); [branch] if (nr > 0.0) m += nr * 0.35 * (GreyTex.SampleLevel(GreySmp, u.yx * 7.3 + 0.21, max(log2(fl * 7.3 * 2048.0 / 64000.0), 0.0)).r - 0.68);      // 圖一格 31 m，貼近時再疊一份小的，才不會糊成一片
+	const float under = (1.0 + GreyLidK.x) / (1.0 + GreyLidK.x * max(m, 0.30) / 0.68);
+	return float4(GreyLid.rgb * lerp(under, GreyLidK.y, smoothstep(AZRG_Z0 + 60.0, AZRG_Z1 - 20.0, z)), A);
+}
+// 雲海頂和灰雲之間（1,300～7,620 m）的空氣：遠的雲、天慢慢化進同一片灰，25 公里開始、160 公里全灰（網頁版穿出雲層以後的能見度）。照視線在這段高度裡走了多遠算
+float AzrP_GreyFog(float dz, float t)
+{
+	const float iz = 1.0 / (abs(dz) < 1e-6 ? 1e-6 : dz), a = (1300.0 - CamZ) * iz, b = (AZRG_Z0 - CamZ) * iz;
+	return smoothstep(25000.0, 160000.0, max(min(max(a, b), t) - max(min(a, b), 0.0), 0.0));
+}
 float AirThin;      // 太陽低時，鏡頭和近處的島、海之間的空氣收薄成幾成（azr.AirLow；1＝不收）
 void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 {
@@ -1937,7 +1967,7 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	[branch] if (w * RingV.w > 0.0 && far > 25000.0) kb += (1.0 - kb) * w * RingV.w * AzrP_SeaHaze(dir, far, cam);
 	[branch] if (max(max(kb, kc.b), kh.b) > 0.001)
 	{
-		const float3 H = AzrP_Horizon(dir);
+		float3 H = AzrP_Horizon(dir); if (GreyLid.w > 0.0) H = lerp(H, GreyLid.rgb * (GreyLidK.z * View.PreExposure), GreyLidK.w);      // 有灰雲時，遠處化進的是那片灰，不是藍天
 		Out.rgb = lerp(Out.rgb, H * (1.0 - Out.a), kc) + H * kh * Out.a; Out.a *= 1.0 - kh.g; [branch] if (kb > 0.001)
 		{
 			// 最遠的海本來就會化進遠霧（kb，不另外加霧）。低空化進正上方看得到的雲，不化進雲後面的天：那比雲亮、偏黃，海平線下會多一條亮縫（導演 12-27 23:35）；4,000 m 以上照圈圖（那裡海平線上本來就是圈雲）【提案】
@@ -1945,6 +1975,13 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 			const float q = w * up.a * smoothstep(0.02, 0.08, kb);
 			Out.rgb += lerp(AzrP_SeaFar(dir, cam, H), up.rgb, q) * (Out.a * kb); Out.a *= 1.0 - kb; bg *= 1.0 - kb * q;
 		}
+	}
+	[branch] if (GreyLid.w > 0.0)
+	{
+		float tl; const float4 g = AzrP_GreyLid(dir, far, tl); const float3 F = GreyLid.rgb * GreyLidK.z; const float fg = AzrP_GreyFog(dir.z, tl), cl = tc < 1.0e8 ? tc : far, fc = AzrP_GreyFog(dir.z, cl), fb = AzrP_GreyFog(dir.z, far); const float3 gc = lerp(g.rgb, F, fg) * View.PreExposure;
+		Out.rgb = Out.rgb * (1.0 - fc) + F * (View.PreExposure * (1.0 - Out.a) * fc); shade *= 1.0 - fc;
+		if (tl > cl) { Out.rgb += gc * (Out.a * g.a); Out.a *= 1.0 - g.a; } else { Out.rgb = Out.rgb * (1.0 - g.a) + gc * g.a; Out.a *= 1.0 - g.a; shade *= 1.0 - g.a; }      // 灰雲在低雲後面／前面
+		bg *= 1.0 - g.a; Out.rgb += F * (View.PreExposure * Out.a * fb); Out.a *= 1.0 - fb; bg *= 1.0 - fb;
 	}
 	shade += bg;
 	// 引擎蓋在海上的那層空氣是照偏過的鏡頭算的，海又不套 TSR：遠海每格跟著亮暗。換成沒偏的那份

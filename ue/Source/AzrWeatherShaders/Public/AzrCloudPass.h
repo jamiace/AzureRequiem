@@ -51,6 +51,10 @@ struct FAzrCloudPassInput
 	FVector4f KitPhase = FVector4f(0.f, 0.f, 0.f, 0.f);      // 同上：散射方向 g、g2、混合、二階剩幾成方向性
 	FVector3f KitRain = FVector3f::ZeroVector;      // 舊陰雨天的雨幕：多大（照當時雲量開關算好）、雲底多高（m）、Shade（最多 2）
 	FVector3f KitSky = FVector3f::ZeroVector;      // 舊陰雨天（Redone＝-1）：當時的雲受多少天光（lux，azrw::WebSkyIrradianceLux，同一張表）
+	UTexture* GreyTex = nullptr;      // 雷雨那份天空頭上的灰雲（AzrCloudPass.usf 的 AzrP_GreyLid）：厚薄圖
+	FVector4f GreyLid = FVector4f(0.f, 0.f, 0.f, 0.f);      // 那片雲的底有多亮（nits）；w＝有沒有
+	float GreyQ = 0.f;      // 厚薄的比例
+	float GreyPass = 1.f;      // 雲頂剩下幾成直射的陽光；1＝沒有那片雲
 	float Redone = 1.f;      // 1＝這份天空有重做過的那兩處雲（只有第 0 份雲海）
 	float FlowT = 0.f;      // 雲隨時間變形：過了幾秒；0＝不變形，用沒有這個功能的那一份著色器
 	bool bFlowJump = false;      // 時間突然跳了：整份重算
