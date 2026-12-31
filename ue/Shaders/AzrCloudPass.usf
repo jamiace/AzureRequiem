@@ -506,7 +506,7 @@ float AzrP_RingKeep(float t)
 	t /= 1.0 + 1.5 * saturate((AZRP_LOOKZ - 3000.0) / 5000.0);
 	return max(t < 90000.0 ? lerp(1.0, 0.5, saturate((t - 60000.0) / 30000.0)) : lerp(0.5, 0.4, saturate((t - 90000.0) / 30000.0)), 0.9 * (1.0 - smoothstep(300.0, 900.0, AZRP_LOOKZ)) * smoothstep(0.10, 0.25, ResolvedView.AtmosphereLightDirection[0].z));
 }
-float AzrP_FarHaze(float t, float dz) { [flatten] if (RedoneOn < 0.0) return 1.0; return lerp(AzrP_RingFar(AZRP_LOOKZ, ResolvedView.AtmosphereLightDirection[0].z, t, dz), 1.0, FarNight); }      // 遠雲還看得見幾成
+float AzrP_FarHaze(float t, float dz) { return lerp(lerp(AzrP_RingFar(AZRP_LOOKZ, ResolvedView.AtmosphereLightDirection[0].z, t, dz), 1.0, FarNight), 1.0, RedoneOn < 0.0 ? 1.0 - smoothstep(1500.0, 3000.0, CamM.z) : 0.0); }      // 遠雲還看得見幾成
 // 海平線以上貼的那層假雲有幾成不透明：導演 12-28 02:17「改成50%」。只有貼上去的那層；從雲上面看，海平線下面那片遠處的雲海是真的雲形，照舊
 #define AZRP_RINGSEE 0.5
 // 太陽低、從雲上面看（2,000 m 漸入、4,000 m 起）：貼的那層一半換成那個方向的天色。它在幾百公里外，暗面照原色會在白色雲海後面多一條藍紫色的邊，也蓋掉天邊的金光（12-27 17:50、30,000 ft 雲端拍過）【提案】
