@@ -1,7 +1,42 @@
-// AzrHastur.ush：第三關 Hastur 的電漿殼和視覺干擾。照網頁 src/render/GameView.ts（ensurePlasma）、PostFX.ts（uGrade）；ue/Scripts/build_hastur.py 建材質
+// AzrHastur.ush：第三關 Hastur 身上的光和視覺干擾。說明 ue/docs/hastur.md；ue/Scripts/build_hastur.py 建材質，AzrHasturFx.cpp 給數字
+//   平常（打得動）：核心、刀翼、機尾的紅光。電漿開著（打不動）：整副變藍白，四片刀翼伸成光翼、翼尖拖光帶、往外打電弧。電漿的線段、電弧算法照第一關暴君那份（AzrPlasma.ush），自己留一份，位置和大小照 Hastur
+//   座標：機體的軸，x 前、y 右、z 上，公尺（放大後）。tools/ue/planes/hastur_preview.cpp 直接 include 這個檔在處理器上畫，所以不用 .xy 這種寫法
 #pragma once
+#ifndef AZRHAS_CPU
 #include "/Project/AzrWeather/AzrAircraftFx.ush"
+#endif
 
+float AzrHas_Hash(float A, float B) { const float h = frac(A * 0.1031 + B * 0.7137 + 0.37); return frac((h + 19.19) * (h * 43.7 + 7.3)); }
+float4 AzrHas_Over(float4 A, float4 B) { const float k = 1.0 - A.w; return float4(A.x + B.x * k, A.y + B.y * k, A.z + B.z * k, A.w + B.w * k); }
+// 線段離視線最近幾公尺（Ro＋Rd*t，t 在 0～Tmax 之間）；傳回 x 距離、y 線段上的位置 0～1
+float2 AzrHas_Seg(float3 Ro, float3 Rd, float Tmax, float3 A, float3 B)
+{
+	const float3 u = B - A, w = A - Ro; const float uu = dot(u, u), ud = dot(u, Rd), wu = dot(w, u), wd = dot(w, Rd), k = saturate((wd * ud - wu) / max(uu - ud * ud, 1e-4)), t = clamp(wd + ud * k, 0.0, Tmax);
+	const float3 q = w + u * k - Rd * t; return float2(sqrt(dot(q, q)), k);
+}
+float AzrHas_Line(float D, float G, float W, float Px) { const float c = W + Px * 1.5, g = c * 3.8 + 0.3; return 4.6 * exp(-D * D / (c * c)) + 0.95 * exp(-G * G / (g * g)); }
+// 近看：把離視線最近的那一段再折成八小段，不然一段段直線看起來像管子
+float AzrHas_Jag(float3 Ro, float3 Rd, float Tmax, float3 A, float3 B, float Seed, float D, float Px)
+{
+	const float3 u = B - A; const float len = sqrt(dot(u, u)); if (len < Px * 12.0 || D > len * 0.45) return D;      // 遠看折不出來，太遠的像素也不用算
+	float3 a = A; float d = 1e6;
+	for (int i = 1; i < 9; i++)
+	{
+		const float f = float(i) * 0.125; float3 o = float3(0.0, 0.0, 0.0); float amp = len * 0.13, w = 1.0;
+		for (int k = 0; k < 3; k++)      // 三層：整段彎一下、半段、四分之一段；兩端都是 0
+		{
+			const float c = floor(f * w - 1e-4), t = f * w - c, h = (1.0 - abs(t * 2.0 - 1.0)) * amp, q = Seed + c * 3.7 + w * 11.3; o = o + float3(AzrHas_Hash(q, 1.0) - 0.5, AzrHas_Hash(q, 2.0) - 0.5, AzrHas_Hash(q, 3.0) - 0.5) * (h * 2.0); amp *= 0.55; w *= 2.0;
+		}
+		const float3 b = A + u * f + o; d = min(d, AzrHas_Seg(Ro, Rd, Tmax, a, b).x); a = b;
+	}
+	return d;
+}
+// 顏色：淡的地方很飽和而且擋掉背景（白雲前面才看得到），濃的地方才變白。Blue：0 紅、1 藍白
+float4 AzrHas_Big(float D, float Gain, float Blue)
+{
+	const float a = 1.0 - exp(-D * 1.9), m = smoothstep(0.7, 2.2, D), h = smoothstep(2.3, 4.4, D);
+	const float3 r = lerp(lerp(float3(0.30, 0.0, 0.004), float3(1.25, 0.045, 0.02), m), float3(2.6, 0.95, 0.55), h), b = lerp(lerp(float3(0.0, 0.020, 0.34), float3(0.0, 0.13, 1.10), m), float3(0.62, 1.45, 2.5), h); return float4(lerp(r, b, Blue) * (a * Gain * 0.5), a * 0.95);
+}
 float AzrHas_H(float3 p) { return frac(sin(dot(p, float3(127.1, 311.7, 74.7))) * 43758.5453); }
 float AzrHas_N(float3 p)
 {
@@ -9,16 +44,72 @@ float AzrHas_N(float3 p)
 	return lerp(lerp(lerp(AzrHas_H(i), AzrHas_H(i + float3(1, 0, 0)), f.x), lerp(AzrHas_H(i + float3(0, 1, 0)), AzrHas_H(i + float3(1, 1, 0)), f.x), f.y),
 	            lerp(lerp(AzrHas_H(i + float3(0, 0, 1)), AzrHas_H(i + float3(1, 0, 1)), f.x), lerp(AzrHas_H(i + float3(0, 1, 1)), AzrHas_H(i + float3(1, 1, 1)), f.x), f.y), f.z);
 }
-// 外層的亮金色電漿殼：邊緣最亮，表面有流動的閃爍。P＝還沒往外推的機體座標（網頁的軸，公尺，放大前），K 強度、T 秒。傳回 rgb 要加上的亮度、a 擋掉多少背景
-float4 AzrHas_Shell(float3 P, float3 N, float3 V, float K, float T)
+// 刀翼上那條線的折點（hastur_boss.py 印出來的，前緣往後挪到刀面中間）。I：0、1 上面左右，2、3 下面左右；J：0～3 根部到翼尖
+float3 AzrHas_Blade(int I, int J)
 {
-	const float fr = 1.0 - abs(dot(normalize(N), V)), flow = AzrHas_N(P * 1.6 + float3(0.0, T * 1.3, T * 2.2)) * 0.6 + AzrHas_N(P * 4.0 - T * 2.0) * 0.4;
-	const float a = min(K * (0.2 + 0.8 * pow(max(fr, 1e-4), 1.6)) * (0.65 + 0.6 * flow), 0.9);
-	return float4(AzrFx_Lin(lerp(float3(1.0, 0.76, 0.22), float3(1.0, 0.93, 0.6), flow * fr)) * a, a);
+	const float s = frac(float(I) * 0.5) > 0.25 ? 1.0 : -1.0;
+	if (I < 2) { if (J == 0) return float3(-4.6, 2.5 * s, 1.6); if (J == 1) return float3(-2.5, 5.2 * s, 3.6); if (J == 2) return float3(-0.5, 6.9 * s, 4.7); return float3(4.2, 10.0 * s, 5.35); }
+	if (J == 0) return float3(-4.7, 2.2 * s, -1.4); if (J == 1) return float3(-3.1, 4.2 * s, -3.2); if (J == 2) return float3(-1.7, 5.5 * s, -4.0); return float3(1.8, 8.0 * s, -4.5);
 }
+// 光翼：從翼尖往外、往後彎出去。U 0～1
+float3 AzrHas_Wing(int I, float U, float Long)
+{
+	const float3 a = AzrHas_Blade(I, 3); const float s = a.y > 0.0 ? 1.0 : -1.0, up = a.z > 0.0 ? 1.0 : -0.8, k = Long * (I < 2 ? 1.0 : 0.72); return a + float3(5.0 * U - 27.0 * U * U, 23.0 * U * s, up * (15.0 * U - 3.0 * U * U)) * k;
+}
+float3 AzrHas_Root(int I) { if (I < 4) return AzrHas_Blade(I, 3); if (I == 4) return float3(10.5, 0.0, 0.0); if (I == 5) return float3(-4.4, 0.0, 3.1); if (I == 6) return float3(-7.6, 3.0, 0.2); if (I == 7) return float3(-7.6, -3.0, 0.2); return float3(0.0, 0.0, -1.0); }
+float AzrHas_Bolts(float3 Ro, float3 Rd, float Tmax, float Px, float T)
+{
+	float sum = 0.0;
+	for (int i = 0; i < 9; i++)
+	{
+		const float fi = float(i), rate = 8.0 + 5.0 * AzrHas_Hash(fi, 3.0), beat = T * rate + fi * 0.37, k = fmod(floor(beat), 997.0), live = 1.0 - 0.7 * frac(beat), h0 = AzrHas_Hash(k, fi), h1 = AzrHas_Hash(k, fi + 17.0), h2 = AzrHas_Hash(k, fi + 31.0);
+		float3 a = AzrHas_Root(i); if (h2 < 0.10) continue;
+		float3 dir = float3(-0.35 - 0.9 * h0, a.y * 0.10 + (h1 - 0.5) * 1.5, a.z * 0.12 + (h2 - 0.5) * 1.5); dir = dir * (1.0 / sqrt(dot(dir, dir))); const float len = (20.0 + 26.0 * h1) * (1.0 + 0.45 * Px), w = 0.10 + 0.10 * h0, stp = len / 11.0; const float3 root = a;
+		if (AzrHas_Seg(Ro, Rd, Tmax, root, root + dir * (len * 1.15)).x > len * 0.60 + 3.0 + Px * 6.0) continue;      // 離這一道太遠就不算
+		float d = 1e6, fade = 0.0, d2 = 1e6, fade2 = 0.0, sd = 0.0, sd2 = 0.0; float3 na = a, nb = a, ea = a, eb = a, lean = float3(0.0, 0.0, 0.0);
+		for (int j = 1; j < 12; j++)
+		{
+			const float fj = float(j), x = AzrHas_Hash(k + fj * 7.0, fi + 3.1) - 0.5, y = AzrHas_Hash(k + fj * 11.0, fi + 5.3) - 0.5, z = AzrHas_Hash(k + fj * 13.0, fi + 9.7) - 0.5; lean = lean * 0.75 + float3(x, y, z) * 0.9; const float3 b = a + (dir + lean + float3(z, x, y) * 1.1) * stp;
+			const float2 q = AzrHas_Seg(Ro, Rd, Tmax, a, b); if (q.x < d) { d = q.x; fade = 1.0 - (fj - 1.0 + q.y) / 12.5; na = a; nb = b; sd = fj; }
+			if (j == 3 || j == 5 || j == 8)      // 分岔：三段，越岔越細
+			{
+				float3 e = b; const float3 go = dir + float3(y, z, x) * 2.6;
+				for (int m = 0; m < 3; m++) { const float3 f = e + (go + float3(AzrHas_Hash(k + fj + float(m), fi + 2.0) - 0.5, AzrHas_Hash(k + fj + float(m), fi + 6.0) - 0.5, AzrHas_Hash(k + fj + float(m), fi + 8.0) - 0.5) * 1.5) * (stp * 0.75); const float2 r = AzrHas_Seg(Ro, Rd, Tmax, e, f); if (r.x < d2) { d2 = r.x; sd2 = fj + float(m) * 0.7; ea = e; eb = f; fade2 = (1.0 - fj / 14.0) * (0.8 - (float(m) + r.y) * 0.2); } e = f; }
+			}
+			a = b;
+		}
+		sum += (AzrHas_Line(AzrHas_Jag(Ro, Rd, Tmax, na, nb, k * 0.13 + sd * 5.1 + fi, d, Px), d, w * (0.3 + 0.5 * fade), Px) * (0.35 + 0.65 * fade) + 0.7 * AzrHas_Line(AzrHas_Jag(Ro, Rd, Tmax, ea, eb, k * 0.17 + sd2 * 3.3 + fi, d2, Px), d2, w * 0.3, Px) * fade2) * live;
+	}
+	return min(sum, 6.0);
+}
+// 整個方塊。Px 一個像素在這裡幾公尺；K 電漿幾成；T 秒；Bend 光帶跟著航跡彎：每公尺平方往右、往上偏幾公尺；Keep 被雲擋掉之後剩幾成
+float4 AzrHas_Field(float3 Ro, float3 Rd, float Tscene, float Px, float Keep, float K, float T, float BendY, float BendZ, float Gain)
+{
+	if (Keep < 0.004) return float4(0.0, 0.0, 0.0, 0.0);
+	const float tm = Tscene + 0.35, beat = 0.86 + 0.14 * sin(T * 2.6), shake = 0.90 + 0.10 * sin(T * 41.0) * sin(T * 23.0), big = lerp(0.30, 1.0, K) * (1.0 + 0.45 * Px); float line_ = 0.0, wing = 0.0, tail = 0.0;
+	for (int i = 0; i < 4; i++)
+	{
+		float d = 1e6, w = 0.0; float3 a = AzrHas_Blade(i, 0);
+		for (int j = 1; j < 4; j++) { const float3 b = AzrHas_Blade(i, j); const float2 q = AzrHas_Seg(Ro, Rd, tm, a, b); if (q.x < d) { d = q.x; w = (float(j) - 1.0 + q.y) / 3.0; } a = b; }
+		const float c = 0.10 + Px * 1.25, g = c * 2.6 + 0.35; line_ = max(line_, (2.6 * exp(-d * d / (c * c)) * max(saturate(Px * 2.5), 0.8 * K) + 0.62 * exp(-d * d / (g * g))) * (1.0 - 0.35 * w));      // 近看只留一圈淡光，亮線是模型上的零件
+		float e = 1e6, u = 0.0; a = AzrHas_Wing(i, 0.0, big);      // 平常也有一小截紅的，電漿一開就伸長、變藍
+		for (int k = 1; k < 7; k++) { const float v = float(k) / 6.0; const float3 b = AzrHas_Wing(i, v, big); const float2 q = AzrHas_Seg(Ro, Rd, Tscene, a, b); if (q.x < e) { e = q.x; u = v + (q.y - 1.0) / 6.0; } a = b; }
+		const float n = AzrHas_N(float3(u * 9.0 - T * 5.0, float(i) * 3.7, T * 1.3)), r = (0.08 + 0.80 * sin(3.1416 * pow(u, 0.62)) * (0.4 + 0.6 * K)) * (0.75 + 0.5 * n) + Px * 1.6, s = r * 2.6 + 0.5; wing = max(wing, (3.9 * exp(-e * e / (r * r)) + 0.85 * exp(-e * e / (s * s))) * (1.0 - u * u * u) * (0.72 + 0.5 * n) * lerp(0.62, 1.0, K));
+		if (K < 0.004) continue;
+		float best = 0.0; a = AzrHas_Wing(i, 0.55, big); const float3 o = a; float s0 = 0.0;      // 光帶：從光翼中段往後拖，跟著航跡彎
+		for (int m = 1; m < 7; m++) { const float s1 = 260.0 * float(m * m) / 36.0; const float3 b = o + float3(-s1, 0.5 * BendY * s1 * s1, 0.5 * BendZ * s1 * s1); const float2 q = AzrHas_Seg(Ro, Rd, Tscene, a, b); const float x = lerp(s0, s1, q.y), z = 0.5 + 0.010 * x + Px * 1.5; best = max(best, exp(-q.x * q.x / (z * z)) * exp(-x / 85.0) * smoothstep(260.0, 120.0, x)); a = b; s0 = s1; }
+		tail += best * 1.5;
+	}
+	const float dc = AzrHas_Seg(Ro, Rd, tm, float3(8.0, 0.0, 0.0), float3(8.9, 0.0, 0.0)).x, rc = 0.42 + Px * 2.2, core = (3.6 * exp(-dc * dc / (rc * rc)) + 0.55 * exp(-dc * dc / (rc * rc * 9.0))) * beat;
+	const float dh = min(AzrHas_Seg(Ro, Rd, Tscene + 4.0, float3(7.0, 0.0, 0.2), float3(-7.0, 0.0, 0.2)).x, 1e5), rh = 7.0 + 6.0 * K + Px * (12.0 + 24.0 * K), uh = saturate(1.0 - dh / rh), halo = uh * uh * (3.0 - 2.0 * uh) * lerp(0.52 * beat, 0.80, K);      // 外面一大圈：遠看靠它
+	float4 c = AzrHas_Big(max(max(line_, wing) * beat, core), Gain, K); if (K >= 0.004) c = AzrHas_Over(AzrHas_Big((tail + AzrHas_Bolts(Ro, Rd, Tscene, Px, T)) * K * shake, Gain, 1.0), c);
+	return AzrHas_Over(c, float4(lerp(float3(1.05, 0.03, 0.015), float3(0.0, 0.085, 1.35), K) * (halo * Gain * 0.11), saturate(0.92 * halo))) * Keep;
+}
+#ifndef AZRHAS_CPU
 // 視覺干擾：整個畫面偏黃（PostFX.ts uGrade，第三關的色調 1.25、1.05、0.25）。C 是調色後的螢幕顏色 0～1
 float3 AzrHas_Grade(float3 C, float K)
 {
 	const float L = dot(C, float3(0.3, 0.55, 0.15));
 	return lerp(C, pow(max(C, 0.0), 1.35) * float3(1.25, 1.05, 0.25) + float3(0.1, 0.03, 0.0) * smoothstep(0.35, 1.0, L), min(K, 0.9));
 }
+#endif
