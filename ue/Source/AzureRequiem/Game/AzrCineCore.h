@@ -49,10 +49,11 @@ inline const std::vector<Shot>& Shots(const std::string& name)
 		{8.9, 12.95, {-17, -6, -126}, {-14, -4.5, -64}, {-3.5, -6, -63}, {0, -1, 0}, 31, 29, .1, .09, -.1, .05, 1, .5},
 		{12.95, 14.95, {-61.5, -3, -22}, {-61, -1.5, -26}, {-45, -4, -39}, {-45, -4, -39}, 40, 39, -.15, -.14, -.15, -.14, 1, .6},
 		{14.95, 19.2, {-96, -20, 92}, {-74, -6, 104}, {0, -5, -30}, {0, -5, -30}, 28, 28, .03, .25, .05, .27, 1, .4}};
+	// 【固定，不准再改】導演 12-31 說好的就是這三個鏡頭（影片 第二關_ANZU登場_1230，提交 bce39620），連視角怎麼變都要一樣（Swell）
 	// ANZU（15 秒）：右前上方貼近看現形，機身佔滿大半個畫面，邊拍邊退（0.4～3.4 秒從機首掃到機尾）→ 從頭頂壓過去、看不到盡頭的機腹 → 繞到正後方，跟玩家回來時看的是同一個方向
 	static const std::vector<Shot> Anzu = {
-		{0, 5.8, {190, 270, 560}, {380, 260, 600}, {0, 0, 40}, {0, 0, 0}, 40, 42, .13, .02, -.03, -.04, 1, .3},
-		{5.8, 9.8, {90, -120, 660}, {60, -90, 215}, {0, 0, 60}, {-20, 0, 60}, 36, 58, -.08, .05, -.02, .1, 0, .7},
+		{0, 5.8, {190, 270, 560}, {380, 260, 600}, {0, 0, 40}, {0, 0, 0}, 40, 42, .06, .02, -.06, -.04, 1, .3},
+		{5.8, 9.8, {90, -120, 660}, {60, -90, 215}, {0, 0, 60}, {-20, 0, 60}, 36, 58, 0, .05, 0, .1, 0, .7},
 		{9.8, 15, {-560, 175, -760}, {-20, 115, -1090}, {0, 0, 0}, {0, 0, 0}, 42, 40, .08, .3, .06, .28, 1, .3}};
 	static const std::vector<Shot> None; return name == "intro" ? Intro : name == "cerbCut" ? Cerb : name == "anzu" ? Anzu : None;
 }
@@ -89,14 +90,15 @@ public:
 			if (!lead) return false;
 			p = lead->pos(); v = lead->vel(); f = lead->state.fwd;
 		}
-		if (!bOn || Name != c.name || T0 != c.t0) { bOn = true; Name = c.name; T0 = c.t0; Fw = Vector3(f.x, 0, f.z); if (Fw.lengthSq() < 1e-6) Fw.set(1, 0, 0); Fw.normalize(); Rt = Vector3(-Fw.z, 0, Fw.x); Now = -1; }
+		if (!bOn || Name != c.name || T0 != c.t0) { bOn = true; Name = c.name; T0 = c.t0; Fw = Vector3(f.x, 0, f.z); if (Fw.lengthSq() < 1e-6) Fw.set(1, 0, 0); Fw.normalize(); Rt = Vector3(-Fw.z, 0, Fw.x); Now = -1; Hw = std::atan2(f.x, f.z); Ht = sim.time; Hr = 0; }
+		if (c.name == "anzu") Follow(std::atan2(f.x, f.z), sim.time, back, sim.time + back - c.t0);
 		const std::vector<Shot>& list = Shots(c.name); if (list.empty()) return false; const double t = std::max(0., sim.time + back - c.t0);
 		int k = 0; while (k + 1 < int(list.size()) && t >= list[k].t1) k++; if (k != Now) { bCut = Now >= 0; Now = k; }
 		const Shot& s = list[k]; const double len = s.t1 - s.t0, x = (t - s.t0) / len; double u = x;
 		if (s.ease > 0) u = x < 1 ? x + (x * x * (3 - 2 * x) - x) * s.ease * .85 : 1 + (x - 1) * (1 - s.ease * .85);      // 兩頭留一點速度，超過 t1 也照同樣的速度接下去
 		const Vector3 lead(p.x + v.x * back, p.y + v.y * back, p.z + v.z * back); const auto put = [&](const Vector3& a, const Vector3& b) { const double r = L(a.x, b.x, u), h = L(a.y, b.y, u), g = L(a.z, b.z, u); return Vector3(lead.x + Rt.x * r + Fw.x * g, lead.y + h, lead.z + Rt.z * r + Fw.z * g); };
 		Vector3 at = put(s.at0, s.at1), to = put(s.to0, s.to1); at.y = std::max(at.y, azr::sim::terrainHeight(at.x, at.z) + 30);
-		const azr::CameraOut home = out; const double w = s.ease > 0 ? std::min(1., std::max(0., u)) : 0; out.fovDeg = s.ease > 0 ? L(s.fov0, s.fov1, w) : Zoom(s, lead, at);
+		const azr::CameraOut home = out; const bool bAnzu = Name == "anzu"; const double w = s.ease > 0 ? std::min(1., std::max(0., u)) : bAnzu ? Swell(s, lead, at) : 0; out.fovDeg = s.ease > 0 || bAnzu ? L(s.fov0, s.fov1, w) : Zoom(s, lead, at);
 		const auto sway = [&](double a) { return s.hand * .001 * (std::sin(t * 2.1 + a) + .6 * std::sin(t * 3.7 + a * 2.3) + .35 * std::sin(t * 6.1 + a * 4.1)) * 2; };      // 只看第幾秒，每次都一樣
 		Look(out, at, to, aspect, L(s.sx0, s.sx1, w) + sway(0), L(s.sy0, s.sy1, w) + sway(1.7));
 		// 開場最後 1.6 秒滑進遊戲的追尾視角：交還操控那一格，鏡頭已經在原位
@@ -113,6 +115,22 @@ private:
 		const double el = L(24, 16, Smooth(e, 0, 60)) * 3.14159265358979323846 / 180, f = std::cos(ang) * D * std::cos(el), s = std::sin(ang) * D * std::cos(el); const Vector3 c(b.pos.x + b.vel.x * back, b.pos.y + b.vel.y * back, b.pos.z + b.vel.z * back);
 		out.fovDeg = 50; const Vector3 at(c.x + Fw.x * f + Rt.x * s, c.y + D * std::sin(el), c.z + Fw.z * f + Rt.z * s); Look(out, at, Vector3(c.x, c.y + 30, c.z), aspect, 0, .04);
 	}
+	/**
+	 * ANZU 登場時往左轉還是往右轉是亂數（規則，和網頁版一樣，不動）。鏡頭方向如果只記開始那一刻，機腹那個鏡頭有時從正面、有時偏 17 度從側面拍。
+	 * 導演說好的那支是「一直往航向角變小的方向轉」，所以：基準方向＝牠現在的航向，扣掉那支影片同一秒轉過的角度。轉同一邊時和那支逐格相同，轉另一邊時看到的也一樣
+	 */
+	void Follow(double h, double now, double back, double t)
+	{
+		const auto wrap = [](double a) { return std::remainder(a, 2 * 3.14159265358979323846); };
+		if (now > Ht) { Hr = wrap(h - Hw) / (now - Ht); Hw = h; Ht = now; }
+		const double a = h + Hr * back + azr::sim::STINGRAY().speed / azr::sim::stingray_detail::WANDER.R * std::max(0., t); Fw = Vector3(std::sin(a), 0, std::cos(a)); Rt = Vector3(-Fw.z, 0, Fw.x);
+	}
+	/** ANZU 從頭頂壓過去那個鏡頭的視角（0～1），照距離算。導演說好的那支就是這樣，不和 Zoom 合併 */
+	static double Swell(const Shot& s, const Vector3& lead, const Vector3& at)
+	{
+		const auto len = [](const Vector3& a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); }; const double far = len(s.at0), near = std::max(60., len(s.at1)), d = std::sqrt((at.x - lead.x) * (at.x - lead.x) + (at.y - lead.y) * (at.y - lead.y) + (at.z - lead.z) * (at.z - lead.z));
+		const double q = std::min(1., std::max(0., std::log(far / std::max(d, near)) / std::log(far / near))); return q * q * (3 - 2 * q);
+	}
 	/** 衝過鏡頭的那種：遠的時候用長鏡頭，越近越廣。算的是「飛機那個距離的畫面有幾公尺高」，從頭到尾只會變小，所以飛機在畫面上只會越來越大，不會先縮小；60 公尺以內鏡頭不再變，讓它衝過去。照距離算，不照秒數 */
 	static double Zoom(const Shot& s, const Vector3& lead, const Vector3& at)
 	{
@@ -125,6 +143,6 @@ private:
 		o.pos.x += (to.pos.x - o.pos.x) * k; o.pos.y += (to.pos.y - o.pos.y) * k; o.pos.z += (to.pos.z - o.pos.z) * k; o.fovDeg += (to.fovDeg - o.fovDeg) * k; azr::Q4& a = o.quat; const azr::Q4& b = to.quat;
 		const double g = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0 ? -k : k; a.x = a.x * (1 - k) + b.x * g; a.y = a.y * (1 - k) + b.y * g; a.z = a.z * (1 - k) + b.z * g; a.w = a.w * (1 - k) + b.w * g; const double n = std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z + a.w * a.w); a.x /= n; a.y /= n; a.z /= n; a.w /= n;
 	}
-	bool bOn = false, bCut = false, bHome = false; int Now = -1; std::string Name; double T0 = 0; Vector3 Fw, Rt;
+	bool bOn = false, bCut = false, bHome = false; int Now = -1; std::string Name; double T0 = 0, Hw = 0, Ht = 0, Hr = 0; Vector3 Fw, Rt;      // Hw、Ht、Hr：ANZU 上一步的航向、時刻、每秒轉多少
 };
 }  // namespace azrcine

@@ -97,15 +97,18 @@ inline double PuffFade(double t) { return (1 - t) * (1 - t * .3) * Smooth(0, 1, 
 /** 音爆什麼時候炸（網頁 Sim.ts updateBooms）：降到 .95 馬赫以下、而且離上次過了 20 秒才準備好；到 1 馬赫炸一次。導演 42.14：「音爆後面還有兩三次較弱的」 */
 struct BoomOnce { bool armed = false; double since = 99; bool Step(double speed, double dt) { since += dt; const double m = speed / 340; if (m < .95 && since > 20) armed = true; else if (armed && m >= 1) { armed = false; since = 0; return true; } return false; } };
 /** 畫出來的音爆傘濃淡（導演 12-30：減速後、第二次破音速都要慢慢淡掉；網頁版是固定 3.9 秒、第二次一格就沒了）。
- *  第一次破音速、速度留在 .96 馬赫以上：和 BoomCone 同值。.96 掉到 .90 跟著速度變淡；要一下子不見的，每 .25 秒剩約三成七，約 1.5 秒看不見【.90、.25 是提案】
+ *  第一次破音速、速度留在 .96 馬赫以上：和 BoomCone 同值，只有剛到 1 馬赫的前幾格不同：網頁版那一格舊的霧歸零、炸開的霧從 0 長起，整團白霧會不見一格再回來；這裡讓舊的霧接著淡，直到炸開的那團蓋過它（12-31 查證抓到）。.96 掉到 .90 跟著速度變淡；要一下子不見的，每 .25 秒剩約三成七，約 1.5 秒看不見【.90、.25 是提案】
  *  傘有好幾層疊在一起，I 剩 .03 畫面上還有三成濃，所以淡出的尾巴要一路收到 .0005，不能用直線收（12-30 雲端看到最後 .1 秒突然不見） */
 struct BoomFade
 {
 	double now = 0; bool bSoft = false, bBurst = false;      // bSoft＝正在補的淡出；bBurst＝上一格就是原本 3.9 秒那條
+	double down = -1; bool bOver = false;      // 從音速以上減速掉回來幾秒（−1＝不是）。網頁版那一格直接從 0 跳到 .35，機頭前整團白霧跳出來；這裡用 kRise 秒漸漸變濃，加速通過的樣子不變【1 秒是提案】
+	static constexpr double kRise = 1;
 	double Step(const PlaneState& s, double Since, double dt)
 	{
-		PlaneState Still; const double bu = BoomCone(Still, Since), slow = Clamp((s.speed / 340 - .9) / .06, 0, 1), pre = BoomCone(s, 99), to = std::max(pre, bu * slow), left = now * std::exp(-std::max(dt, 0.0) / .25);
-		const bool bAsWas = slow >= 1 && (Since < .12 || bBurst); bSoft = !bAsWas && left > to; bBurst = slow >= 1 && !bSoft && bu > 0 && bu >= pre;
+		const double m = s.speed / 340; if (m >= 1) { bOver = true; down = -1; } else if (bOver) { bOver = false; down = 0; } else if (down >= 0) down = m < .96 ? -1 : down + dt;
+		PlaneState Still; const double bu = BoomCone(Still, Since), slow = Clamp((s.speed / 340 - .9) / .06, 0, 1), pre = BoomCone(s, 99) * (down < 0 ? 1 : Smooth(0, 1, down / kRise)), to = std::max(pre, bu * slow), left = now * std::exp(-std::max(dt, 0.0) / .25);
+		const bool bAsWas = slow >= 1 && bBurst; bSoft = !bAsWas && left > to; bBurst = slow >= 1 && !bSoft && bu > 0 && bu >= pre;
 		return now = bSoft ? left : to;
 	}
 	bool Seen() const { return now > (bSoft ? .0005 : .005); }

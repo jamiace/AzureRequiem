@@ -114,6 +114,8 @@ float AzrS3_LampMap(Texture2D Idx, Texture2DArray Map, SamplerState S, float2 XZ
 	const float L = floor(id / 3136.0), q = id - L * 3136.0, sy = floor(q / 56.0); return Map.SampleLevel(S, float3((float2(q - sy * 56.0, sy) * 18.0 + 1.0 + Loc) / 1008.0, L), 0).r * 2.55;
 }
 float3 AzrS3_LampLit(float3 C, float Pool, float Lamp) { return AzrS3_ToneInv(C * float3(1.0, 0.6, 0.28) * Pool * 0.6 * AZR_S3_STREETK) * Lamp; }
+/** 燈頭的亮點（Dist 公尺）：近處中心死白、外面有光暈；遠到只剩一個點時改用燈＋光暈合起來的暖黃，不然遠處一整串死白，跟近處兩個顏色。暖黃是【提案】 */
+float3 AzrS3_LampDot(float Dist) { return lerp(float3(3.0, 2.58, 1.98), AzrS3_ToneInv(float3(0.8, 0.53, 0.25)), smoothstep(40.0, 250.0, Dist)); }
 float AzrS3_Phase(float a, float b) { return b - floor(b - a + 0.5); }
 static const float AZR_S3_POOLAVG = 0.49;      // AzrS3_LampSide 兩側加起來在路面上的平均
 /** C＝地面的底色；Glow＝路燈照在路面上的光圈＋燈頭。柏油、路緣、標線、路燈照網頁版；標線的白用街道那個（0.56），網頁版 1.55 超過白紙的反射率 */
@@ -158,7 +160,7 @@ float3 AzrS3_MainRoad(float3 C, float3 WCm, float Lamp, Texture2D Idx, Texture2D
 		const float gm = smoothstep(0.0, 0.12, mix4);      // 疊在一起的地方沒有「沿路距離」，畫不出一圈一圈：改成平均的亮度，往裡面淡掉。原本一格亮一格暗，貼著看是一排三角形（12-30 夜裡低飛第 40 秒）【提案】
 		float mk = lerp(lin0 * max(step(13.9, hwMax), md.w), smoothstep(0.0, 0.6, red4), gm) * (1.0 - smoothstep(0.0, 3.0, rd)), h2 = max(hw, hwMax), c2 = h2 >= 1.0 ? h2 - ao : -rd;
 		float al = (frac(md.y + 0.5) - 0.5) * 32.0, ac = c2 - 1.5, acO = h2 * 2.0 - c2 - 1.5;      // 同側 32 公尺一盞，兩側對著放：錯開的話 16 公尺就有一盞，又疊成一片
-		Glow = (AzrS3_LampLit(Cr, lerp(AzrS3_LampSide(al, ac, 32.0, 10.0, dph) + AzrS3_LampSide(al, acO, 32.0, 10.0, dph), AZR_S3_POOLAVG, gm), 1.0) + float3(1.0, 0.86, 0.66) * 2.0 * (1.0 - gm) * max(AzrS3_FarHead(al, ac, dph, fc, Dist), AzrS3_FarHead(al, acO, dph, fc, Dist))) * mk * Lamp;      // 照在柏油的顏色上：照草地的顏色算，路邊會冒出黃綠色的光。燈頭由燈桿那邊畫，不畫在地上
+		Glow = (AzrS3_LampLit(Cr, lerp(AzrS3_LampSide(al, ac, 32.0, 10.0, dph) + AzrS3_LampSide(al, acO, 32.0, 10.0, dph), AZR_S3_POOLAVG, gm), 1.0) + AzrS3_LampDot(Dist) * (1.0 - gm) * max(AzrS3_FarHead(al, ac, dph, fc, Dist), AzrS3_FarHead(al, acO, dph, fc, Dist))) * mk * Lamp;      // 照在柏油的顏色上：照草地的顏色算，路邊會冒出黃綠色的光。燈頭由燈桿那邊畫，不畫在地上
 	}
 	return C;
 }
@@ -184,7 +186,7 @@ float3 AzrS3_Road(float2 UV, float3 Info, float3 WCm, float Lamp, Texture2D LIdx
 		float al = (frac(v / sp - sd * 0.5 + 0.5) - 0.5) * sp, alO = (frac(v / sp + sd * 0.5) - 0.5) * sp;
 		float ac = hw - abs(u) - 1.5, acO = hw + abs(u) - 1.5, pool = (AzrS3_LampSide(al, ac, sp, h, fwV) + AzrS3_LampSide(alO, acO, sp, h, fwV)) * lerp(0.7, 1.0, big), m = AzrS3_LampMap(LIdx, LMap, LMapS, W.xz);
 		if (m >= 0.0) pool = lerp(m, pool, smoothstep(sp * 0.4, sp * 1.25, min(fwV, pxm * 1.7)));      // 兩條路疊在一起：各畫各的光圈會像拼磚。一像素幾公尺照世界座標算：沿路距離跳號的三角形（全圖 62 片）fwV 會大到誤判成很遠，變成一道暗縫
-		Glow = AzrS3_LampLit(c, pool, Lamp) + float3(1.0, 0.86, 0.66) * 2.0 * big * Lamp * max(AzrS3_FarHead(al, ac, fwV, fwU, Dist), AzrS3_FarHead(alO, acO, fwV, fwU, Dist));
+		Glow = AzrS3_LampLit(c, pool, Lamp) + AzrS3_LampDot(Dist) * big * Lamp * max(AzrS3_FarHead(al, ac, fwV, fwU, Dist), AzrS3_FarHead(alO, acO, fwV, fwU, Dist));
 	}
 	return c;
 }

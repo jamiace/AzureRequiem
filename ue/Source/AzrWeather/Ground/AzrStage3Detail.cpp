@@ -26,7 +26,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrStage3Detail, Log, All);
 
-static TAutoConsoleVariable<int32> CVarSmokeSpread(TEXT("azr.S3SmokeSpread"), 0, TEXT("會議中心倒了以後的煙：0＝照網頁版從五個定點冒，1＝整片瓦礫都冒、加貼地薄煙（等導演選）"));
+static TAutoConsoleVariable<int32> CVarSmokeSpread(TEXT("azr.S3SmokeSpread"), 1, TEXT("會議中心倒了以後的煙：1＝整片瓦礫都冒、加貼地薄煙、中性灰（導演 12-31 選右邊這版），0＝照網頁版從五個定點冒"));
 
 namespace
 {
@@ -35,7 +35,7 @@ namespace
 	const TCHAR* StreetFile = TEXT("AzrWeather/Stage3Data/stage3_street_lamps.bin");
 	const TCHAR* const WarmLamp = TEXT("第三關路燈");
 	const TCHAR* const WarmChunk = TEXT("第三關倒塌的碎片");
-	constexpr double PoleCm = 1800, PoleCullCm = 400000, LampCellM = 1000, HaloM = 2.6, HaloFarM = 1500, StreetPoleM = 2200, StreetFarM = 4500, OwnSizeM = 900;      // 燈桿 18 m；4 km 外燈桿不到一個像素，不畫【提案】
+	constexpr double PoleCm = 1800, PoleCullCm = 400000, LampCellM = 1000, HaloM = 2.6, HaloFarM = 1500, StreetPoleM = 2200, StreetFarM = 4500, OwnSizeM = 900;      // 燈桿網格 18 m（實際高度在燈位檔）；4 km 外燈桿不到一個像素，不畫【提案】
 
 	template <class T> T* Part(AActor* Owner, UStaticMesh* Mesh, const FVector& At, bool bShadow)
 	{

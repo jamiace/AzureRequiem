@@ -398,6 +398,12 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 			}
 		}
 		// 加 -AzrTestShots=資料夾：每半秒（-AzrTestShotFps=每秒幾張）存一張含抬頭顯示的畫面，沒有人在電腦前也看得到
+		static bool bSkyChecked = false; if (TestAt - Dt <= 0) bSkyChecked = false;
+		if (!Dir.IsEmpty() && !bSkyChecked && FApp::CanEverRender() && int32(TestAt * ShotFps) != int32((TestAt - Dt) * ShotFps))      // 存第一張以前：雲、陽光拿錯就不錄
+		{
+			bSkyChecked = true; const AAzrWeatherDirector* const W = AAzrWeatherDirector::Find(GetWorld());
+			if (W && !W->RecordingSkyOk()) { Dir.Empty(); if (Cmd.IsEmpty()) FPlatformMisc::RequestExit(false); else TestAt = Secs; }      // 有指令檔的不關：停著等下一個指令，不用重新載入
+		}
 		if (!Dir.IsEmpty() && int32(TestAt * ShotFps) != int32((TestAt - Dt) * ShotFps)) FScreenshotRequest::RequestScreenshot(FPaths::Combine(Dir, FString::Printf(TEXT("jet_%05.2f.png"), TestAt)), true, false);
 		// -AzrTestSkim=N：雲端一格要畫幾秒到幾分鐘，整關看一遍只畫存圖前的 N 格，其他只算不畫
 		static const int32 Skim = [] { int32 V = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrTestSkim="), V); return V; }(); if (UGameViewportClient* V = GetWorld()->GetGameViewport(); V && Skim > 0 && !Dir.IsEmpty() && Dt > 0) { const bool bSkip = int32((TestAt + Skim * Dt) * ShotFps) == int32(TestAt * ShotFps) && int32(TestAt * ShotFps) == int32((TestAt - Dt) * ShotFps); V->bDisableWorldRendering = bSkip; if (static IConsoleVariable* const Env = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.F14Env")); Env) { static const int32 EnvWas = Env->GetInt(); Env->Set(bSkip ? 0 : EnvWas, ECVF_SetByConsole); } }
@@ -720,6 +726,7 @@ void AAzrJetPawn::FitResolution()
 	Set(TEXT("r.ScreenPercentage"), Pct); Set(TEXT("r.TSR.History.ScreenPercentage"), FMath::Max(100.f, 2 * Pct));
 }
 
+static TAutoConsoleVariable<float> CVarHasturStop(TEXT("azr.HasturStop"), 99999.f, TEXT("測試用：這一輪拍到第幾秒起，azr.HasturEye 的鏡頭停在原地不跟（看脈衝那圈水氣用）"));
 static TAutoConsoleVariable<FString> CVarHasturEye(TEXT("azr.HasturEye"), TEXT(""), TEXT("測試用：鏡頭掛在 Hastur 旁邊，前,右,上（公尺）；0,0,0＝回到玩家的鏡頭"));
 static TAutoConsoleVariable<FString> CVarAnzuEye(TEXT("azr.AnzuEye"), TEXT(""), TEXT("測試用：鏡頭掛在 ANZU 旁邊，前,右,上（公尺）[,看哪裡的前,右,上[,1＝前後左右照震盪束的方向，不照機頭]]；這時不畫抬頭顯示"));
 
@@ -776,6 +783,8 @@ void AAzrJetPawn::FeelLog(double Real, double Dt, const azrw::plane::PlaneState&
 void AAzrJetPawn::Tick(float DeltaSeconds)
 {
 	APawn::Tick(DeltaSeconds);      // 不走空拍機那一套移動
+	// 測試直接從 -AzrMission= 開打、不經過選單：第一格補做選單那條路的「換成這一關的天空、時刻、天氣」，錄到的才是玩家看到的。明寫 -AzrSkySet= 就照它，都不換
+	if (static bool bAsked = false; !bAsked) { bAsked = true; FString A; if (!bTitle && Fight == EAzrFight::Battle && FParse::Value(FCommandLine::Get(), TEXT("AzrMission="), A) && !FParse::Value(FCommandLine::Get(), TEXT("AzrSkySet="), A)) MissionSky(); }
 	ReadKeys(DeltaSeconds); FitResolution();
 	// 時間跳一段：前幾格留下來的光（TSR、雲、海、反射）全部不用，馬上就是新的時刻，不會慢慢換過去。做兩格，因為天氣導演可能比飛機先跑，新的時刻要到下一格才生效
 	if (ClockCut > 0) { ClockCut--; if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame(); }
@@ -829,8 +838,8 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	FVector HasturAt, HasturFwd; const bool bHasturEye = bReady && !HasturEye.IsZero() && Combat.HasturDrawn(HasturAt, HasturFwd);      // 測試用：鏡頭掛在 Hastur 旁邊（前、右、上，公尺）
 	if (bHasturEye)
 	{
-		static FVector Eye, At; static FAutoConsoleVariable Stop(TEXT("azr.HasturStop"), 99999.f, TEXT("測試用：這一輪拍到第幾秒起，azr.HasturEye 的鏡頭停在原地不跟（看脈衝那圈水氣用）"));
-		if (TestAt < Stop->GetFloat()) { At = HasturAt; Eye = HasturAt + FRotator(0, HasturFwd.Rotation().Yaw, 0).RotateVector(HasturEye); }
+		static FVector Eye, At;
+		if (TestAt < CVarHasturStop.GetValueOnGameThread()) { At = HasturAt; Eye = HasturAt + FRotator(0, HasturFwd.Rotation().Yaw, 0).RotateVector(HasturEye); }
 		P = {Eye.X, Eye.Y, Eye.Z}; R = (At - Eye).Rotation(); const FVector Fe = R.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1}; }
 	const auto* Boss = Combat.Boss(); const bool bAnzuEye = bReady && Boss && !AnzuEye.IsZero();      // 測試用：鏡頭掛在 ANZU 旁邊（前、右、上，公尺），只跟它的航向
 	if (bAnzuEye) { const FVector At(-Boss->pos.z, Boss->pos.x, Boss->pos.y); const auto& Face = AnzuSee.Num() > 3 ? Boss->beam.dir : Boss->fwd; const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(Face.x, -Face.z)); FVector Eye = At + FRotator(0, Yaw, 0).RotateVector(AnzuEye); Eye.Z = FMath::Max(Eye.Z, 40.0); P = {Eye.X, Eye.Y, Eye.Z}; R = (At + (AnzuSee.Num() > 2 ? FRotator(0, Yaw, 0).RotateVector(FVector(AnzuSee[0], AnzuSee[1], AnzuSee[2])) : FVector(0)) - Eye).Rotation(); const FVector Fe = R.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; U = {0, 0, 1}; }

@@ -6,8 +6,8 @@
 #define AZR_NIGHTCITY
 /** 每種外牆 16 m 裡有幾扇窗（0＝第 4 種帷幕，6 m 一格） */
 static const float AzrNC_Nx[20] = {1, 2, 1, 2, 0, 3, 1, 2, 2, 1, 1, 2, 2, 1, 1, 5, 1, 1, 1, 1};
-/** 亮著燈的戶數倍率。1＝照台北夜景照片；1.8＝熱鬧一點。顏色不受影響【提案】 */
-static const float AzrNC_Busy = 1.0;
+/** 亮著燈的戶數倍率。1.8＝導演 12-31 10:47 選的「亮一點」；1＝照台北夜景照片。顏色、熄燈時間不受影響 */
+static const float AzrNC_Busy = 1.8;
 /** 1＝辦公 */
 static const float AzrNC_Office[20] = {0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0};
 float AzrNC_H1(float2 p) { float3 q = frac(p.xyx * float3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return frac((q.x + q.y) * q.z); }

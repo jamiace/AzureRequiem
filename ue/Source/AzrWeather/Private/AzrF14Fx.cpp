@@ -198,7 +198,8 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 			const int32 V = B.Vert(At(FMath::Sin(An) * R * Y[0], FMath::Cos(An) * R * Y[0], Y[2] + U * Y[1]), (Ra - Ax * Dr).GetSafeNormal(), J / 48.0, U, 2, End, I, 0); if (K > 0 && J > 0) B.Quad(V - 50, V - 49, V, V - 1);
 		}
 		const auto Disc = [&](double Z, double R, double Kind, double A) { const int32 V = B.Vert(At(-R, -R, Z), Ax, 0, 0, Kind, End, A, 0); B.Vert(At(R, -R, Z), Ax, 1, 0, Kind, End, A, 0); B.Vert(At(R, R, Z), Ax, 1, 1, Kind, End, A, 0); B.Vert(At(-R, R, Z), Ax, 0, 1, Kind, End, A, 0); B.Quad(V, V + 1, V + 2, V + 3); };
-		Disc(.88, 1.12, 3, I * .9); if (Since < 3.9) { const double Ph = Since / 3.9, Bu = FMath::Min(I, BoomCone(PlaneState(), Since)); Disc(1.05 + 2.6 * Ph, 1.05 + 1.15 * Ph, 4, Bu * .6 * (1 - Ph) * FMath::Min(1.0, Ph * 7)); }
+		Disc(.88, 1.12, 3, I * .9);      // 錐口那片圓板，照網頁版；導演 12-31 選維持
+		if (Since < 3.9) { const double Ph = Since / 3.9, Bu = FMath::Min(I, BoomCone(PlaneState(), Since)); Disc(1.05 + 2.6 * Ph, 1.05 + 1.15 * Ph, 4, Bu * .6 * (1 - Ph) * FMath::Min(1.0, Ph * 7)); }
 	}
 	MistMat->SetScalarParameterValue(TEXT("Time"), WrapT(T));
 }

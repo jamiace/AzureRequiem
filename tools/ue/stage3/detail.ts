@@ -135,7 +135,7 @@ function lamps() {
           if (yy > y + 5) gap = Math.min(gap, yy - y);
         }
         if (bad) { st.onRoad++; continue; }
-        let H = 18; if (gap < H + 4) { H = gap - 4; if (H < 7) { st.low++; continue; } st.short++; }      // 橋面板厚約 3 m
+        let H = 12; if (gap < H + 4) { H = gap - 4; if (H < 7) { st.low++; continue; } st.short++; }      // 橋面板厚約 3 m
         out.push([x, y, z, Math.atan2(ox, oz), H, hw]);
       }
     }
@@ -147,7 +147,7 @@ function lamps() {
   fs.writeFileSync(path.join(OUT, 'stage3_lamps.bin'), b);
 }
 
-/** 燈桿（原點在路面、往路內側 +X 是 UE yaw 0；高 18 m【提案】，比照水平、垂直都是真實 2 倍）、遠景光點、倒塌的碎石 */
+/** 燈桿（原點在路面、往路內側 +X 是 UE yaw 0；網格高 18 m，照燈位檔的桿高縮放；高架用 12 m【提案】，和主要道路一樣：18 m 從上面看燈頭會飄到路外）、遠景光點、倒塌的碎石 */
 function parts() {
   const L = new Mesh(0, 0), I = new THREE.Matrix4(), steel = () => [0.2, 0.21, 0.21, 0], box = (sx: number, sy: number, sz: number, x: number, y: number, z: number) => { const g = new THREE.BoxGeometry(sx, sy, sz); g.translate(x, y, z); return new THREE.Mesh(g); };
   // 網頁座標（東, 高, 南）；UE 的 +X（北）＝ −z。燈位在路邊往內 1.5 m，桿子在它外側 1.1 m
