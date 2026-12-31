@@ -23,17 +23,16 @@ def material():
         w, t = g.node(cls, -2100), g.node(U.MaterialExpressionTransformPosition, -1900); bw.setp(t, "transform_source_type", U.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD); bw.setp(t, "transform_type", U.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_LOCAL); g.connect(w, "", t, ["", "Input"]); return t
     def vec(n, d): e = g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(e, "parameter_name", n); bw.setp(e, "default_value", U.LinearColor(*d)); return e
     ins = []
-    for n, d in (("Mid", (0, 0, 0, .05)), ("Size", (40, 20, 20, 0)), ("Stage", (-60, 0, 0, 0)), ("Glow", (9, .09, 2.0, .9)), ("Path", (0, 0, 0, 1))): e = vec(n, d); ins += [(n + "V", e), (n + "W", (e, "A"))]
+    for n, d in (("Mid", (0, 0, 0, .05)), ("Size", (40, 20, 20, 0)), ("Stage", (-60, 0, 0, 0)), ("Mix", (.5, 1, .5, 10)), ("Path", (0, 0, 0, 0))): e = vec(n, d); ins += [(n + "V", e), (n + "W", (e, "A"))]
     for n, t in (("MapT", "Map"), ("NoiT", "Noise")): e = g.texparam(U.load_asset("/Engine/EngineResources/DefaultVolumeTexture"), t); ins.append((n, e))      # 材質不直接抓著貼圖：離開第一關才放得掉
     code = """Cover = 0.0; if (Parameters.TwoSidedSign > 0.0) return 0.0;
-const float3 Ro = Cam * SizeV * 0.01 + MidV, Rp = Pix * SizeV * 0.01 + MidV; const float L = length(Rp - Ro); AzrPlasma S; S.On = 1.0; S.Front = StageV.x; S.Burn = StageV.y; S.Gone = StageV.z; S.T = StageW; S.Wide = SizeW; S.Gain = GlowV.z; S.Cover = GlowW; S.Mode = PathW; S.BendY = PathV.x; S.BendZ = PathV.y;
-const float4 c = AzrPl_Box(Ro, (Rp - Ro) / L, min(Depth / max(Parameters.SvPosition.w, 1e-3) * L, 1e7), MidW, Keep, GlowV.x, GlowV.y, S, MapT, MapTSampler, NoiT, NoiTSampler); Cover = c.a; return c.rgb * max(View.OneOverPreExposure, 1e-3);"""
+const float3 Ro = Cam * SizeV * 0.01 + MidV, Rp = Pix * SizeV * 0.01 + MidV; const float L = length(Rp - Ro); AzrPlasma S; S.On = 1.0; S.Front = StageV.x; S.Burn = StageV.y; S.Gone = StageV.z; S.T = StageW; S.Wake = MixV.x; S.Bolt = MixV.y; S.Ring = MixV.z; S.Gain = MixW; S.BendY = PathV.x; S.BendZ = PathV.y;
+const float4 c = AzrPl_Box(Ro, (Rp - Ro) / L, min(Depth / max(Parameters.SvPosition.w, 1e-3) * L, 1e7), MidW, Keep, S, MapT, MapTSampler, NoiT, NoiTSampler); Cover = c.a; return c.rgb * max(View.OneOverPreExposure, 1e-3);"""
     ins = [("Cam", local(U.MaterialExpressionCameraPositionWS)), ("Pix", local(U.MaterialExpressionWorldPosition)), ("Depth", g.node(U.MaterialExpressionSceneDepth, -1900)), ("Keep", f.keep(g))] + ins
     c = g.custom("電漿", code, ins, F3, include=USH, outputs=[("Cover", F1)])
     # 熱擾動用引擎的折射那一道（後燃器的熱浪本來就在用，不多開畫面緩衝）
     heat = """if (Parameters.TwoSidedSign > 0.0) return 0.0;
-const float3 Ro = Cam * SizeV * 0.01 + MidV, Rp = Pix * SizeV * 0.01 + MidV; const float L = length(Rp - Ro); AzrPlasma S; S.On = 1.0; S.Front = StageV.x; S.Burn = StageV.y; S.Gone = StageV.z; S.T = StageW; S.Wide = SizeW; S.Gain = 1.0; S.Cover = 0.0; S.Mode = PathW; S.BendY = 0.0; S.BendZ = 0.0;
-if (PathW > 8.5) return 0.0;
+const float3 Ro = Cam * SizeV * 0.01 + MidV, Rp = Pix * SizeV * 0.01 + MidV; const float L = length(Rp - Ro); AzrPlasma S; S.On = 1.0; S.Front = StageV.x; S.Burn = StageV.y; S.Gone = StageV.z; S.T = StageW; S.Gain = 1.0; S.Wake = 0.0; S.Bolt = 0.0; S.Ring = 0.0; S.BendY = 0.0; S.BendZ = 0.0;
 return Keep * AzrPl_Heat(Ro, (Rp - Ro) / L, min(Depth / max(Parameters.SvPosition.w, 1e-3) * L, 1e7), S, MapT, MapTSampler, NoiT, NoiTSampler) / max(MidW, 1e-3) * View.ViewSizeAndInvSize.zw;"""
     g.prop(g.custom("熱擾動", heat, ins, U.CustomMaterialOutputType.CMOT_FLOAT2, include=USH), P.MP_REFRACTION)
     g.prop(c, P.MP_EMISSIVE_COLOR); g.prop(c, P.MP_OPACITY, "Cover"); f.finish(m)

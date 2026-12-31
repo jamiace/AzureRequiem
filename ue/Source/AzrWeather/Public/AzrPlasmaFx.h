@@ -1,5 +1,5 @@
 // AAzrPlasmaFx：第一關暴君座機（Su-57）電漿匿蹤的光：點燃、維持、解除。只管畫，不認識 Sim；什麼時候開、開多久由 Game/AzrCombat 照規則給。說明 ue/docs/plasma.md
-//   一個方塊、一個半透明材質，沿視線一步一步取樣（Shaders/AzrPlasma.ush）。素材：tools/ue/plasma/bake.py → ue/Scripts/build_plasma.py
+//   一個方塊、一個半透明材質，全部的光在 Shaders/AzrPlasma.ush。素材：tools/ue/plasma/bake.py → ue/Scripts/build_plasma.py
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -25,10 +25,10 @@ public:
 	void Warm(const FVector& EyeCm, const FVector& Ahead);
 
 private:
-	void Show(const FTransform& Body, double Front, double Burn, double Gone, double Halo, const FVector& EyeM, double MPerPx);
+	void Show(const FTransform& Body, double Front, double Burn, double Gone, const FVector& EyeM, double MPerPx);
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Box;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Mat;
 	bool bStocked = false;
 	double T = 0, Age = -1, Off = -1;      // Age：點燃後幾秒，−1＝沒開；Off：解除後幾秒，−1＝不在解除
-	FVector WasAt = FVector::ZeroVector, WasV = FVector::ZeroVector; bool bWas = false; double BendY = 0, BendZ = 0;      // 彗尾怎麼彎
+	FVector WasAt = FVector::ZeroVector, WasV = FVector::ZeroVector; bool bWas = false; double BendY = 0, BendZ = 0;      // 尾跡怎麼彎
 };

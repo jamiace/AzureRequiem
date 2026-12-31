@@ -1,5 +1,5 @@
 // 不開 Unreal，直接用 ue/Shaders/AzrPlasma.ush 在處理器上畫暴君的電漿匿蹤，看形狀和三段時間。顏色沒有經過 Unreal 的調色，只看形狀
-//   g++ -O2 -fopenmp -I<repo>/ue/Shaders preview.cpp -o preview；./preview <tri.bin（浮點 3×3 個一片，機體座標）> <圖.rg8> <雜訊.rg8> <輸出.ppm> 寬 高 視角 距離 方位 仰角 On Front Burn Gone T 背景(0 藍天 1 白雲 2 黃昏) 光暈
+//   g++ -O2 -fopenmp -I<repo>/ue/Shaders preview.cpp -o preview；./preview <tri.bin（浮點 3×3 個一片，機體座標）> <圖.rg8> <雜訊.rg8> <輸出.ppm> 寬 高 視角 距離 方位 仰角 On Front Burn Gone T 背景(0 藍天 1 白雲 2 黃昏) 0 只畫哪一層(0 都不畫 1 尾跡 2 電弧 3 環 4 照遊戲的比例疊) 往右彎
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -49,9 +49,9 @@ static std::vector<unsigned char> Load(const char* p) { FILE* f = fopen(p, "rb")
 int main(int n, char** v)
 {
 	const auto raw = Load(v[1]); const float* tri = reinterpret_cast<const float*>(raw.data()); const size_t NT = raw.size() / 36; Map = Load(v[2]); Noi = Load(v[3]);
-	const int W = atoi(v[5]), H = atoi(v[6]); const float Fov = atof(v[7]) * M_PI / 180, D = atof(v[8]), Az = atof(v[9]) * M_PI / 180, El = atof(v[10]) * M_PI / 180; const AzrPlasma S0{float(atof(v[11])), float(atof(v[12])), float(atof(v[13])), float(atof(v[14])), float(atof(v[15])), 0}; const int Bg = atoi(v[16]); const float Halo = n > 17 ? atof(v[17]) : 0;
+	const int W = atoi(v[5]), H = atoi(v[6]); const float Fov = atof(v[7]) * M_PI / 180, D = atof(v[8]), Az = atof(v[9]) * M_PI / 180, El = atof(v[10]) * M_PI / 180; const AzrPlasma S0{float(atof(v[11])), float(atof(v[12])), float(atof(v[13])), float(atof(v[14])), float(atof(v[15])), 10}; const int Bg = atoi(v[16]);
 	const float3 At(-1.5, 0, 0), Dir(-cosf(Az) * cosf(El), sinf(Az) * cosf(El), sinf(El)), Eye = At + Dir * D, F = norm(At - Eye), R = norm(cross(float3(0, 0, 1), F)), U = cross(F, R); const float K = H / 2.f / tanf(Fov / 2), Px = D / K;
-	AzrPlasma S = S0; S.Wide = max(Px * .7f - .1f, 0); S.Gain = 10; S.Cover = .9f; S.Mode = n > 18 ? atof(v[18]) : 1; S.BendY = n > 19 ? atof(v[19]) : 0; S.BendZ = 0; const bool Off = S.Mode < .5f;
+	AzrPlasma S = S0; const int Only = n > 18 ? atoi(v[18]) : 4; S.Wake = Only == 4 ? .5f : Only == 1; S.Bolt = Only == 4 || Only == 2; S.Ring = Only == 4 ? .5f : Only == 3; S.BendY = n > 19 ? atof(v[19]) : 0; S.BendZ = 0; const bool Off = Only == 0;
 	std::vector<float> Z(W * H, 1e9f); std::vector<float3> Nr(W * H);
 	for (size_t i = 0; i < NT; i++)
 	{
@@ -66,7 +66,7 @@ int main(int n, char** v)
 	{
 		const float3 rd = norm(F * K + R * (x + .5f - W / 2.f) + U * (H / 2.f - y - .5f)); const float h = y / float(H); float3 b = Bg == 0 ? lerp(float3(.09, .22, .50), float3(.30, .48, .72), h) : Bg == 1 ? lerp(float3(.75, .80, .88), float3(.92, .93, .95), h) : lerp(float3(.05, .06, .14), float3(.55, .25, .10), h);
 		float zz = Z[y * W + x], tm = 1e9; if (zz < 1e8) { float3 nn = Nr[y * W + x]; if (dot(nn, rd) > 0) nn = nn * -1; const float l = .12f + .5f * max(dot(nn, Sun), 0) + .12f * nn.z; b = float3(.20, .22, .25) * (l * 1.6f); tm = zz / dot(rd, F); }
-		Reads = 0; const float4 g = Off ? float4(0, 0, 0, 0) : AzrPl_Box(Eye, rd, tm, Px, 1, 9 + Px * 5, Halo, S); if (Reads) { All += Reads; Hit++; } const float3 c = b * (1 - g.w) + float3(g.x, g.y, g.z) * .32f;      // .32：對過遊戲裡的亮度
+		Reads = 0; const float4 g = Off ? float4(0, 0, 0, 0) : AzrPl_Box(Eye, rd, tm, Px, 1, S); if (Reads) { All += Reads; Hit++; } const float3 c = b * (1 - g.w) + float3(g.x, g.y, g.z) * .32f;      // .32：對過遊戲裡的亮度
 		const float q[3] = {c.x, c.y, c.z}; for (int k = 0; k < 3; k++) { float e = q[k] < .8f ? q[k] : .8f + .2f * (1 - expf(-(q[k] - .8f) / .5f)); e = e <= .0031308f ? e * 12.92f : 1.055f * powf(e, 1 / 2.4f) - .055f; O[(y * W + x) * 3 + k] = (unsigned char)(saturate(e) * 255 + .5f); }
 	}
 	FILE* f = fopen(v[4], "wb"); fprintf(f, "P6\n%d %d\n255\n", W, H); fwrite(O.data(), 1, O.size(), f); fclose(f); printf("方塊裡 %ld 點，平均每點讀圖 %.1f 次\n", Hit, Hit ? double(All) / Hit : 0);
