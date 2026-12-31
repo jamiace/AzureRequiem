@@ -1729,7 +1729,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		FRDGBufferRef const List = GB.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(4, FMath::DivideAndRoundUp(Size.X, 2) * FMath::DivideAndRoundUp(Size.Y, 2) / 2 + Size.X + 65), TEXT("Azr.CloudSparseList")), Args = GB.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Azr.CloudSparseArgs"));
 		AddClearUAVPass(GB, GB.CreateUAV(List), 0u, Fl);
 		FAzrCloudReconCS::FParameters* X = FillRecon(Cloud2, Dist2); X->OutList = GB.CreateUAV(List); X->SparseThr = CVarSparse.GetValueOnRenderThread(); X->Parity = Parity;
-		if (bPush && DisNow.W > .2f) X->SparseThr = FMath::Min(X->SparseThr, CVarPushSparse.GetValueOnRenderThread());      // 震波還在推雲：補不準的點重算
+		if (bPush && FMath::Fmod(DisNow.W, 2.f) > .2f) X->SparseThr = FMath::Min(X->SparseThr, CVarPushSparse.GetValueOnRenderThread());      // 震波還在推雲（約 32 秒內）：補不準的點重算。W 加了 2＝azr.Nuke.Sweep 的記號，要先拿掉；以前沒拿，一直重算到洞合起來，每格多約 8 毫秒（12-31 遊戲電腦）
 		const TShaderMapRef<FAzrCloudSparseCS> SparseCS(Map); ClearUnusedGraphResources(SparseCS, X); FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("SparseCS"), Fl, SparseCS, X, FComputeShaderUtils::GetGroupCount(Size, 16));
 		if (X->SparseThr < 1.f)      // 1＝一律 1/8，沒有要補算的
 		{
