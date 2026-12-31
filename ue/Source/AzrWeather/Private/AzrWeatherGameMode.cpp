@@ -78,9 +78,8 @@ void AAzrWeatherGameMode::InitGame(const FString& MapName, const FString& Option
 
 void AAzrWeatherGameMode::PickSky(AAzrWeatherDirector& Director, double Hour, azrw::TakeoffSky Sky)
 {
-	// 自動測試、錄影固定用第 0 份，要別份就寫 -AzrSkySet=；指定了 -AzrTakeoff= 的測試照檔案選
-	const TCHAR* Cmd = FCommandLine::Get(); FString A;
-	if (FParse::Value(Cmd, TEXT("AzrSkySet="), A) || (!FParse::Value(Cmd, TEXT("AzrTakeoff="), A) && (FParse::Param(Cmd, TEXT("AzrUnfocused")) || FParse::Param(Cmd, TEXT("AzrStickTest")) || FParse::Value(Cmd, TEXT("AzrAutoStick="), A)))) return;
+	// 測試、錄影也照關卡和時刻選，和玩家看到的一樣；只有明寫 -AzrSkySet= 才換（以前帶測試參數固定第 0 份雲海，第一關錄成雲海，導演 12-31 罵過）
+	if (FString A; FParse::Value(FCommandLine::Get(), TEXT("AzrSkySet="), A)) return;
 	// 自動：白天（8～17 時）起飛一律晴天：第 1 份「認可白天05」（低雲蓋 28%）；第 0 份雲海蓋 79%，在雲下面像陰天（導演 12-27 23:54「我不是叫你做晴天」）。清晨、日落、夜裡照舊第 0 份。飛行途中不換
 	const bool bFair = Sky == azrw::TakeoffSky::Auto ? Hour >= 8.0 && Hour < 17.0 : Sky != azrw::TakeoffSky::Sea;
 	Director.ChooseSky(bFair && AAzrWeatherDirector::HasSky(1) ? 1 : 0);
