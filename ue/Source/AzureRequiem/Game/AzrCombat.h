@@ -127,6 +127,7 @@ public:
 	azr::ControlInput Mine;
 	/** 近處爆炸、打下王牌那一下的白光（0～.35）；有飛彈追著我時畫面邊上發紅多少（main.ts redPulse、blastFlash） */
 	double Blink() const { return FMath::Min(.35, Flash); } double Danger() const { return Red; }
+	double BeamGlare() const;      // 震盪束剛射出那一下：抬頭顯示的壓暗放開一部分，整個畫面閃亮一下【提案】
 	double BeamRed() const;      // 被震盪束打中：.65 秒的紅色閃爍蓋滿畫面（main.ts:2580）
 	double NukeWhite() const;      // 核爆閃光還剩幾成
 	void Feel(double Real, bool bActive);

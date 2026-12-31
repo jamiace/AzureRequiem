@@ -81,11 +81,11 @@ void AAzrWeatherDirector::CloudBeam(const FVector& FromCm, const FVector& Dir, d
 	const FVector P(FromCm.Y / 100.0 - WindOffsetYM, FromCm.X / 100.0 - WindOffsetXM, FromCm.Z / 100.0), D(Dir.Y, Dir.X, Dir.Z);
 	if (CloudBeams.IsEmpty() || !CloudBeams[0].bLive || (CloudBeams[0].Dir | D) < .99999)
 	{
-		if (CloudBeams.Num() >= 2) CloudBeams.Pop();
+		if (CloudBeams.Num() >= kBeams) CloudBeams.Pop();      // 25 秒一發、留 5 分鐘，剛好 12 個：第 13 發打出來時最舊的那個已經補滿
 		FCloudBeam B; B.P0 = B.P1 = P; B.Dir = D; B.Len = LengthM; CloudBeams.Insert(B, 0);
 		UE_LOG(LogAzrDisturb, Log, TEXT("震盪束打穿雲：起點 東 %.0f、北 %.0f、高 %.0f m，方向 %.3f %.3f %.3f"), FromCm.Y / 100.0, FromCm.X / 100.0, FromCm.Z / 100.0, D.X, D.Y, D.Z);
 	}
-	FCloudBeam& B = CloudBeams[0]; B.K = K; B.Miss = 0; if (K > .1) { B.P1 = P; B.Held = B.Age; }      // 光束快看不到了，洞才不再跟著起點平移【提案】
+	FCloudBeam& B = CloudBeams[0]; B.K = K; B.Miss = 0; if (K > .7) { B.P1 = P; B.Held = B.Age; }      // 光束還粗的時候一路掃過去、一路打穿；開始變細以後洞就停在原地【提案】
 }
 
 void AAzrWeatherDirector::ClearCloudBeams() { CloudBeams.Reset(); BeamN = 0; }
@@ -98,8 +98,8 @@ void AAzrWeatherDirector::UpdateCloudBeams(double Dt)
 	{
 		if (Dt > 0.0) { B.Age += Dt; if (B.bLive && ++B.Miss > 2) { B.bLive = false; B.K = 0.0; } }
 		const double Age = Hold >= 0.f ? Hold : B.Age, P0[3] = {B.P0.X, B.P0.Y, B.P0.Z}, P1[3] = {B.P1.X, B.P1.Y, B.P1.Z}, D[3] = {B.Dir.X, B.Dir.Y, B.Dir.Z}; azrw::CloudBeam O;
-		if (BeamN >= 2 || CVarBeam.GetValueOnGameThread() == 0 || !azrw::BeamHole(P0, P1, D, B.Len, Age, B.Held, Glow * B.K, O)) continue;
-		BeamA[BeamN] = FVector4f(O.a[0], O.a[1], O.a[2], O.a[3]); BeamB[BeamN] = FVector4f(O.b[0], O.b[1], O.b[2], O.b[3]); BeamC[BeamN] = FVector4f(O.c[0], O.c[1], O.c[2], O.c[3]); BeamD[BeamN] = FVector4f(O.d[0], O.d[1], O.d[2], O.d[3]); BeamN++; bBeamFast |= Age - B.Held < 4.0;
+		if (BeamN >= kBeams || CVarBeam.GetValueOnGameThread() == 0 || !azrw::BeamHole(P0, P1, D, B.Len, Age, B.Held, Glow * B.K * (1.0 + 7.0 * FMath::Exp(-3.0 * B.Age)), O)) continue;
+		BeamA[BeamN] = FVector4f(O.a[0], O.a[1], O.a[2], O.a[3]); BeamB[BeamN] = FVector4f(O.b[0], O.b[1], O.b[2], O.b[3]); BeamC[BeamN] = FVector4f(O.c[0], O.c[1], O.c[2], O.c[3]); BeamD[BeamN] = FVector4f(O.d[0], O.d[1], O.d[2], O.d[3]); BeamE[BeamN] = FVector4f(O.e[0], O.e[1], 0, 0); BeamN++; bBeamFast |= Age - B.Held < 6.0;
 	}
 	CloudBeams.RemoveAll([](const FCloudBeam& B) { return !B.bLive && B.Age >= azrw::kBeamBack; });
 }

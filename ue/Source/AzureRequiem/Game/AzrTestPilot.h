@@ -26,9 +26,12 @@ public:
   }
 
   /** 拍第二關用（azr.AnzuFace）：跟在 ANZU 後面 Keep 公尺、低 Keep×.09 公尺，跟它平行飛（azr.AnzuFaceLow 改低幾成）：它就在畫面上半，不被自己的尾流擋住。負的＝高 .10 倍（近防雷射只掃比 ANZU 高的飛機，拍雷射用 -650） */
+  // azr.AnzuShot：飛到旁邊以後一直對著這一點飛，不管 ANZU 去哪
+  void See(const Vector3& P) { seePt.copy(P); bSee = true; }
   void Face(Sim& s, Aircraft& a, double Want, double Low = -1, double Beam = 0) {
     const double Keep = std::fabs(Want), Up = Want < 0 ? .10 : Low >= 0 ? -Low : -.09;
     dt = clamp(s.time - was, 1e-3, 0.1); was = s.time; sim = &s; ac = &a; if (!s.s2 || !s.s2->hull || s.cine() || s.s2->sinking) return;
+    if (s.time < was) bSee = false; else if (bSee) { dt = clamp(s.time - was, 1e-3, 0.1); was = s.time; sim = &s; ac = &a; Vector3 aim; aim.subVectors(seePt, a.pos()); Steer(aim.normalize(), true); Speed(235); return; }
     const StingrayDirector& z = *s.s2; Vector3 to; to.subVectors(z.pos, a.pos()).addScaledVector(z.fwd, -Keep); to.y += Up * Keep; const double ahead = to.dot(z.fwd);
     Vector3 aim(to); aim.addScaledVector(z.vel, clamp(to.length() / 150, 5, 12));
     // azr.AnzuFaceBeam：充能到開火後 12 秒看光束。正的＝機頭慢慢轉去看光束上離 ANZU 幾公尺的地方；負的＝充能時就掉頭平飛離開 ANZU、偏開這麼多度，光束從背後過來、打進前面的雲
@@ -43,7 +46,7 @@ public:
   }
 
 private:
-  Sim* sim = nullptr; Aircraft* ac = nullptr; double was = 0, dt = 1. / 60, sP = 0, sR = 0, sY = 0, thr = .5, shotAt = -9, seeUntil = -99, firedAt = -99; int leg = 0;
+  Sim* sim = nullptr; Aircraft* ac = nullptr; Vector3 seePt; bool bSee = false; double was = 0, dt = 1. / 60, sP = 0, sR = 0, sY = 0, thr = .5, shotAt = -9, seeUntil = -99, firedAt = -99; int leg = 0;
 
   double Off(const Vector3& dir) const { return jsm::acos(clamp(dir.dot(ac->state.fwd), -1, 1)); }
   static double Smooth(double x) { return smooth01(x); }

@@ -54,6 +54,15 @@ bool AzrP_MapPt(float3 m);
 #define AZRH_OCC(m) (!AzrMapUse || AzrP_MapPt(m))
 #endif
 #define AZRV_LOOP [loop]
+#if defined(AZR_DISTURB) && (AZR_DISTURB == 1 || AZR_DISTURB == 3)
+int BeamN;      // ANZU 的光束打穿雲（AzrCloudBeam.ush），5 組數字、最多 12 個洞
+float4 BeamA[12];
+float4 BeamB[12];
+float4 BeamC[12];
+float4 BeamD[12];
+float4 BeamE[12];
+#define AZRB_BUF
+#endif
 #include "/Project/AzrWeather/AzrCloudVolSun.ush"
 #include "/Project/AzrWeather/AzrFlatSky.ush"
 #if !AZRP_AUX
@@ -129,13 +138,11 @@ float3 DisFire;
 float DisFireW;      // 夜裡把雲裡的火光照曝光縮小（1＝白天、日落）
 static int AzrPDisAll = 0;      // 真的有幾顆。AzrDisN 在碰不到事件的那一段會暫時設成 0，那裡就跟沒有核彈時一樣省
 #if AZRD_BEAM
-int BeamN;      // ANZU 的光束打穿雲（AzrCloudBeam.ush）
-float4 BeamA[2];
-float4 BeamB[2];
-float4 BeamC[2];
-float4 BeamD[2];
-#define AZRP_BEAMSET AzrBm_Set(BeamN, BeamA[0], BeamB[0], BeamC[0], BeamD[0], BeamA[1], BeamB[1], BeamC[1], BeamD[1]);
+#define AZRP_BEAMSET AzrBmN = BeamN;
+#define AZRP_BM(X) X      // 只有光束那一份才有的字
+#define AZRP_BEAMPICK AzrBm_Pick(CamM, d, 1500.0);      // 這條視線碰不到的洞，一步都不用問
 #else
+#define AZRP_BEAMPICK
 #define AZRP_BEAMSET
 #endif
 void AzrP_Dis() { AZRP_BEAMSET AzrDis_Set(DisA0, DisB0, DisA1, DisB1); AzrPDisAll = AzrDisN; AzrDis_SetFire(DisFireAt, DisFire * DisFireW); AzrP_SetLamps(); }
@@ -150,6 +157,9 @@ void AzrP_Dis() { }
 #endif
 #define AZRP_DISALL(K)
 #define AZRP_DISBACK
+#endif
+#ifndef AZRP_BM
+#define AZRP_BM(X)
 #endif
 float RedoneOn;
 void AzrP_Events()
@@ -867,7 +877,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	float ph0 = AzrP_Phase(dot(sd, l0)), ph1 = AzrP_Phase(dot(sd, l1));
 
 #if AZR_DISTURB
-	const float2 DisAt = AzrDis_Span(CamM, d, 1500.0);      // 這條視線哪一段碰得到核彈的洞。1,500 m＝一步最多跨多遠（跳空處 353 m、最遠那圈便宜的雲 1,200 m）
+	AZRP_BEAMPICK const float2 DisAt = AzrDis_Span(CamM, d, 1500.0);      // 這條視線哪一段碰得到核彈的洞。1,500 m＝一步最多跨多遠（跳空處 353 m、最遠那圈便宜的雲 1,200 m）
 	const float HiUp = DisAt.x < DisAt.y && DisAt.y > 0.0 ? min(850.0, 0.075 * DisB0.z) + (AzrPDisAll > 1 ? min(850.0, 0.075 * DisB1.z) : 0.0) : 0.0;      // 雲環最多把上層雲抬多高：碰得到洞的視線，上界跟著放寬
 #else
 	const float HiUp = 0.0;
@@ -889,7 +899,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #if AZR_DISTURB
 	float disGrow = 1.0; AzrDisDir = normalize(d);
 #endif
-	float gNear = 1e9; float t = AZRP_T0, gTau = 0.0, gT = 0.0, gPit = 0.0, gLen = 0.0, hiPhase = xi, gk = 1.0; bool bStart = true;      // gk＝薄的地方取樣間隔放寬幾倍（最多 2 倍）；一碰到濃的馬上收回來
+	AZRP_BM(float gBm = 0.0;) float gNear = 1e9; float t = AZRP_T0, gTau = 0.0, gT = 0.0, gPit = 0.0, gLen = 0.0, hiPhase = xi, gk = 1.0; bool bStart = true;      // gk＝薄的地方取樣間隔放寬幾倍（最多 2 倍）；一碰到濃的馬上收回來
 	// 雲的背後：前面的雲已經擋掉 98% 就不往後算，剩下 2% 用前面的顏色補滿（原本算到 99.5%）
 	// Core＞0：剩 Core 就停。朝太陽的方向留到四分之一以下才停，透亮的雲邊不會被當成不透明
 	//   視線經過火球、爆炸燈附近時漸漸退回半透明：火光比太陽亮很多，剩下的那 2% 也看得到
@@ -1116,7 +1126,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			if (AZRP_GAP(x, tq)) { bLit = true; it++; break; }
 			bInThin = (bInThin || gTau <= 1e-6) && x < 0.015 * len && sq > 0.0 && dq < 0.4 && glow < 0.01;      // 從上次打光到現在都在薄雲裡面
 			if (gTau <= 1e-6) tLay = t;
-			gTau += x; gT += x * tq; gPit += x * f.y; if (x > 1e-6) { gLen += len; tGap = t + len; } t += len;
+			AZRP_BM(gBm += x * AzrBmPit;) gTau += x; gT += x * tq; gPit += x * f.y; if (x > 1e-6) { gLen += len; tGap = t + len; } t += len;
 			// 雲面外面，或很薄：下一段走長一點。離線照同一條式子模擬四個角度，七個角度取樣是原本的三到五成、透光平均差千分之二以內
 			// 只在雲塔外面跨（sq < 0）：雲塔裡的溝壁很薄，跨過去會破洞，雲縫變成水渦一樣的碎紋（導演圈過的朝南那格右邊緣，12-27）
 			gk = Fast > 0.5 && t > 150.0 && (Plane <= 0.0 || t > 200.0) ? clamp(gk * min(0.06 / max(x, 1e-5), 1.6), 1.0, 2.0) : 1.0; if (Fast > 0.5 && t > 300.0 && f.x < -20.0 && sq < 0.0) t += max(min(0.5 * (-f.x - 10.0), 40.0) - len, 0.0);
@@ -1147,7 +1157,8 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			// 核爆火光。遠到最多也不到天光千分之四的地方看不出來，不算
 			if (DisFire.x > 0.0) { const float3 v = DisFireAt - q; if (max(DisFire.x, max(DisFire.y, DisFire.z)) * DisFireW * AZRD_FIRE_CD * (0.7 * 3.0 * AZRD_FIRE_GAIN) / (1.0 + dot(v, v) / 380000000.0) > 0.004 * max(o.Sky.x, max(o.Sky.y, o.Sky.z))) o.Sky += AzrVol_Fire(q, d, pl, P_VOL) * max(1.0 + AZRD_FIRE_RELIEF * AzrVolSun_Detail(pit, AzrPNear), 0.0); }      // 火光讀的是糊掉的雲形，小鼓包亮、凹處暗照天光、陽光同一條補上；不補的話，火光一蓋上去，近處的雲就變成一顆顆光滑的氣球（12-29 驗收）
 #if AZRD_BEAM
-			if (AzrDisN > 0) o.Sky += AzrBm_Light(q);      // 光束自己照亮旁邊的雲
+			// 洞壁凹的地方照到的天空少、凸的多：背光那一面沒有太陽，只靠小起伏分不出明暗，看起來像一塊布（12-31 量過）
+			if (AzrDisN > 0) { o.Sky *= 1.0 - AZRB_AO * gBm / gTau; o.Sky += AzrBm_Light(q); }      // 光束自己照亮旁邊的雲
 #endif
 #endif
 #if AZRP_LAMPON
@@ -1164,7 +1175,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			float w = A.T * (AirOpaque > 0.5 ? 1.0 - exp(-gTau) : gLen / AZRP_REFSTEP); A.WT += w * tm; A.WSum += w;
 			AzrP_AddLit(A, gTau, gTau / max(gLen, 0.1), alb, o.Sky, e0, e1, ph0, ph1, x0, x1, ms);
 			if (gNear > 1e8 && A.T < 0.99) gNear = tm;      // 同上層雲：看累積擋掉 1% 沒有
-			gTau = 0.0; gT = 0.0; gPit = 0.0; gLen = 0.0; if (bThin) layNext += layStep * max(ceil((1.0 - A.T - layNext) / layStep + 1e-4), 0.0);
+			AZRP_BM(gBm = 0.0;) gTau = 0.0; gT = 0.0; gPit = 0.0; gLen = 0.0; if (bThin) layNext += layStep * max(ceil((1.0 - A.T - layNext) / layStep + 1e-4), 0.0);
 		}
 	}
 	float hz = 1.0;
