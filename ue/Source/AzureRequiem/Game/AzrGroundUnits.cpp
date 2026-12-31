@@ -141,7 +141,11 @@ void AAzrGroundUnits::Step(const azr::sim::Sim& Sim, double Dt, AAzrBoom* Boom)
 			if (U.DeadAt < Life && Out > 0) Boom->Sim.SmokeColumn({At.X, At.Y, U.LandZ - G.sink + (U.Kind == Ship ? 14 : 6)}, U.Kind == Ship ? 2.2 : 1, Dt, FMath::Min(Out, (Life - U.DeadAt) / 15));
 		}
 		else if (U.Kind == Ship && !U.bFar && G.state.speed > .5 && FMath::Abs(G.tilt) < .3 && !G.flipped && !Swept(G.pos().x, G.pos().z))
-			azrwake::Spray(G.pos().x, G.pos().z, G.yaw, [] { return double(FMath::FRand()); }, [Boom, &U](double X, double Y, double Z, double Vx, double Vy, double Vz, double L, double S0, double S1, double R, double Gn, double B, double A, double Drag, double Rise) { Boom->Sim.Emit(azrw::fx::Smoke, P(X, Y + SeaAt(U, -Z, X), Z), P(Vx, Vy, Vz), L, S0, S1, R, Gn, B, A, Drag, Rise); });
+		{
+			// 遠到一顆浪花最大也不到兩個像素就漸漸淡掉，小於一個像素不冒：每顆至少畫一個像素、上百顆疊在一起，遠遠看是船尾一截死白，還每格跳（導演 12-31 圈的那排第一截）【提案】
+			const double PxM = PixelM * FVector::Dist(At, Eye);
+			azrwake::Spray(G.pos().x, G.pos().z, G.yaw, [] { return double(FMath::FRand()); }, [Boom, &U, PxM](double X, double Y, double Z, double Vx, double Vy, double Vz, double L, double S0, double S1, double R, double Gn, double B, double A, double Drag, double Rise) { const double Far = PxM > 0 ? FMath::SmoothStep(1., 2., S1 / PxM) : 1; if (Far > .01) Boom->Sim.Emit(azrw::fx::Smoke, P(X, Y + SeaAt(U, -Z, X), Z), P(Vx, Vy, Vz), L, S0, S1, R, Gn, B, A * Far, Drag, Rise); });
+		}
 	}
 	for (const FUnit& U : Units) if (U.Wake != INDEX_NONE) { double& K = Wakes[U.Wake]->Keep; K = FMath::Clamp(K + (U.G->active() && !U.G->flipped && FMath::Abs(U.G->tilt) < .3 ? Dt / 3 : -Dt / WakeFade), 0., 1.); }
 	for (const FUnit& U : Units) if (U.Wake != INDEX_NONE) Wakes[U.Wake]->bFresh |= Wakes[U.Wake]->W.Step(Sim.time, Dt, U.G->active(), U.G->pos().x, U.G->pos().z, U.G->yaw);
@@ -216,7 +220,7 @@ void AAzrGroundUnits::HideWarm() { for (UStaticMeshComponent* C : WarmUnits) if 
 
 void AAzrGroundUnits::Draw(double Back, const FVector& EyeM, double MPerPx)
 {
-	Eye = EyeM; HideWarm(); Ride(EyeM, false);
+	Eye = EyeM; PixelM = MPerPx; HideWarm(); Ride(EyeM, false);
 	for (int32 I = 0; I < Units.Num(); I++)
 	{
 		FUnit& U = Units[I]; const GroundUnit& G = *U.G; const bool bTilted = G.tilt != 0 || G.sink > 0;
