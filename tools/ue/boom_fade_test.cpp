@@ -23,7 +23,8 @@ int main()
 	for (double Fps : {30., 60., 144.})
 	{
 		const auto First = [](double t) { return std::min(500 + 15 * t, 780.); };      // 約 10.8 秒破音速，一路加速
-		R a = Run("第一次", Fps, 25, 0, First, false); Say("第一次破音速，之後保持超音速", a, a.diff < 1e-9);
+		R a = Run("第一次", Fps, 25, 0, First, false); Say("第一次破音速，之後保持超音速：不能有一格不見", a, a.jumpNew < 5.0 / Fps && a.jumpOld > .9);
+		R a2 = Run("第一次", Fps, 25, 11.0, First, false); Say("第一次破音速 .2 秒之後和網頁版同值", a2, a2.diff < 1e-9);
 		const auto Hit = [&](double t) { return t < 11.5 ? First(t) : 537.; };      // 破音速 .7 秒後撞海，一格掉到 537 節
 		R b = Run("撞海", Fps, 16, 11.4, Hit, false); Say("撞海一格掉到 537 節", b, b.jumpNew < 5.0 / Fps);
 		const auto Slow = [&](double t) { return t < 11.5 ? First(t) : std::max(672 - 40 * (t - 11.5), 500.); };
