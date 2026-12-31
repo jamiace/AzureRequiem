@@ -527,7 +527,9 @@ float4 AzrP_RingOne(Texture2D Tex, Texture2D Soft, Texture2D<float> Dist, float4
 	float4 o1 = Tex.SampleLevel(RingSmp, u, 0.0);
 	// 背景那層左右上下各半格平均一次，雲邊才柔
 	[branch] if (band > 0.0) { const float2 h = 0.75 / float2(8192.0, AZRP_RINGH); o1 = 0.25 * (Tex.SampleLevel(RingSmp, u + h, 0.0) + Tex.SampleLevel(RingSmp, u - h, 0.0) + Tex.SampleLevel(RingSmp, u + float2(h.x, -h.y), 0.0) + Tex.SampleLevel(RingSmp, u + float2(-h.x, h.y), 0.0)); }
-	const float4 s1 = Soft.SampleLevel(RingSmp, u, 0.0); const float k = AzrP_RingKeep(t); float T = lerp(lerp(o1.a, s1.a, (1.0 - k) * saturate((AZRP_LOOKZ - 3000.0) / 5000.0) * (1.0 - band)), 1.0, 1.0 - smoothstep(0.0, 0.25 * o.w, u.y * RingM.w * AZRP_RINGH));      // 背景最上面漸漸收掉，高的雲塔不會被切平
+	// 舊陰雨天從雲上面看：平均色至少取海平線下 .6 度的。海平線以上那幾列存的是暗的雲底，平均時上下會混到，海平線上就多一條暗線（12-31，20,000 ft 比旁邊的雲暗 30 級）
+	const float2 us = float2(u.x, RedoneOn < 0.0 && d.z < 0.0 ? max(u.y, (o.w + 0.0105 * smoothstep(1500.0, 3000.0, CamM.z)) / (RingM.w * AZRP_RINGH)) : u.y);
+	const float4 s1 = Soft.SampleLevel(RingSmp, us, 0.0); const float k = AzrP_RingKeep(t); float T = lerp(lerp(o1.a, s1.a, (1.0 - k) * saturate((AZRP_LOOKZ - 3000.0) / 5000.0) * (1.0 - band)), 1.0, 1.0 - smoothstep(0.0, 0.25 * o.w, u.y * RingM.w * AZRP_RINGH));      // 背景最上面漸漸收掉，高的雲塔不會被切平
 	const float3 c1 = lerp(s1.rgb / max(1.0 - s1.a, 1e-3), o1.rgb / max(1.0 - o1.a, 1e-3), k * saturate((1.0 - o1.a) * 20.0));
 	T *= 1.0 - band * AzrP_RingUnder(AZRP_LOOKZ, ResolvedView.AtmosphereLightDirection[0].z, d.z) * saturate((1.0 - s1.a) * 5.0);      // 那個方位遠處本來就沒有雲的，不補
 	T = lerp(T, 1.0, band * (RedoneOn < 0.0 ? smoothstep(1250.0, 1500.0, CamM.z) : 1.0 - AZRP_RINGSEE));      // 舊陰雨天：在雲底下時這幾列就是遠處的雲腹，全留；飛到雲上面，當時海平線以上沒有雲，照原樣不貼（貼了會多一排浮在海平線上、底是平的假山）
@@ -535,7 +537,7 @@ float4 AzrP_RingOne(Texture2D Tex, Texture2D Soft, Texture2D<float> Dist, float4
 	const float lim = max(CamM.z - LookUp - 1500.0, 0.0) * 1.0e-6, q = d.z < 0.0 ? hi * (1.0 - smoothstep(lim, 1.8 * lim, -d.z)) : 0.0;
 	[branch] if (q > 0.0)
 	{
-		float4 w = 0.0; UNROLL for (int j = -3; j <= 3; j++) w += Soft.SampleLevel(RingSmp, u + float2(float(j) * 0.0111, 0.0), 0.0);
+		float4 w = 0.0; UNROLL for (int j = -3; j <= 3; j++) w += Soft.SampleLevel(RingSmp, us + float2(float(j) * 0.0111, 0.0), 0.0);
 		// 左右 24 度都沒有雲的方位沒有雲色可用，不可以當成不透明：會變一條深藍黑的帶子（12-28 雲端 30,000 ft）
 		const float o2 = q * saturate((7.0 - w.a) * 2.0);
 		return float4((1.0 - T * (1.0 - o2)) * lerp(c1, lerp(w.rgb / max(7.0 - w.a, 1e-3), c1, 0.5), o2), T * (1.0 - o2));
@@ -770,7 +772,7 @@ float AzrP_Through(float3 q)
 }
 // 低雲這一點的天空光，加上散射兩次以上的陽光（直射一次的自己算，散射兩次以上的讀 VolSun，同 AzrVolSun_Media）。th＝上層雲、地平線、機影剩下幾成陽光
 #define AZRP_KITMAX 0.64       // VolV 的 a 開根號前最大多少（kit_look.py 的 KMAX）
-#define AZRP_OLDTOP 0.40      // 以前的陰雨天的雲頂：天光、陽光一起乘幾倍（明暗比例不變）。雲頂用的是平常雲海的光，可是這份天空的曝光是為了暗的雲底開的，不乘會整片爆白；對到當時 5 號 20,000 ft 的雲海亮度（157）【提案】
+#define AZRP_OLDTOP 0.50      // 以前的陰雨天的雲頂：天光、陽光一起乘幾倍（明暗比例不變）。雲頂用的是平常雲海的光，可是這份天空的曝光是為了暗的雲底開的，不乘會整片爆白；對到當時 5 號 20,000 ft 的雲海亮度（157）【提案】
 static float AzrPNear = 1.0;      // AzrP_LitAt 剛剛那一點離雲面多近（0～1），火光刻小鼓包用
 AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel, float3 d, float th)
 {
