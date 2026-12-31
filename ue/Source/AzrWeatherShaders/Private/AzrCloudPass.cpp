@@ -1166,7 +1166,11 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 		if (G.RingStrip >= 0) { G.RingOwe += Step * Total; From = G.RingStrip; To = FMath::Min(From + FMath::FloorToInt(G.RingOwe), Total); if (To < Total && To - From < CVarRingBatch.GetValueOnRenderThread()) To = From; G.RingOwe -= To - From; }      // 還沒湊滿就先欠著
 	}
 	auto& R = G.Ring[Into];
-	if (bFull || (To > From && From == 0)) { R.At = bFull ? Cam : Cam + (G.RingVel * (1.5f * Sec + kRingMixSec)).GetClampedToMaxSize(2500.0); R.At.Z = FMath::Max(R.At.Z, FMath::Min(Cam.Z, 100.0)); R.Top = FMath::Atan2(FMath::Max(kRingTopM - float(FMath::Min(Cam.Z, R.At.Z)), 0.f) + 600.f, Km.X * 920.f); R.Top = FMath::Max(R.Top, .08f); G.RingSun = G.In.SunDir; }
+	if (bFull || (To > From && From == 0)) { R.At = bFull ? Cam : Cam + (G.RingVel * (1.5f * Sec + kRingMixSec)).GetClampedToMaxSize(2500.0); 
+		// 高度別猜到雲的高度去：著色器照「(雲高 − 圈的高) ÷ (雲高 − 鏡頭高)」換算仰角，圈的高度太接近雲，遠雲就被上下拉長到 2.9 倍，變成一條條直邊、一塊方框（12-31 10,000 ft 上下飛 ±300 ft，圈猜成 2,660 m）。
+		//   往雲的高度靠近最多兩成；離開雲的那個方向照舊猜，爬升時才跟得上【提案】。雲高同 AzrP_RingUv 的 zc
+		if (!bFull) { const double CloudZ = 2500.0 + G.In.LookUp; if (Cam.Z > CloudZ) R.At.Z = FMath::Max(R.At.Z, Cam.Z - 0.2 * FMath::Max(Cam.Z - CloudZ, 500.0)); else R.At.Z = FMath::Min(R.At.Z, Cam.Z + 0.2 * FMath::Max(CloudZ - Cam.Z, 700.0)); }
+		R.At.Z = FMath::Max(R.At.Z, FMath::Min(Cam.Z, 100.0)); R.Top = FMath::Atan2(FMath::Max(kRingTopM - float(FMath::Min(Cam.Z, R.At.Z)), 0.f) + 600.f, Km.X * 920.f); R.Top = FMath::Max(R.Top, .08f); G.RingSun = G.In.SunDir; }
 	if (To > From)
 	{
 		RDG_EVENT_SCOPE_STAT(GB, AzrCloudRing, "AzrCloudRing");
