@@ -3,7 +3,8 @@ import { flattenAirports } from './d03AirportFlat';
 import { flattenReservoirs } from './d03ResFlat';
 import { perfRun } from './perfLog';
 import { COMMON } from '../data/common';
-import { tunnelAt, tunnelCeil, tunnelOnBore, tunnelOpenLen } from './tunnel';
+import { TunnelHit, tunnelAt, tunnelCeil, tunnelOnBore, tunnelOpenLen } from './tunnel';
+import { UE_PORTALS, abovePortal } from './guanyinPortals';
 import { outerBase72 } from './d03Outer';
 import { SHIMEN_R } from './d03Shimen';
 import { shimenCover } from './d03Shimen';
@@ -260,6 +261,18 @@ export function staticTopHeight(x: number, z: number): number {
  * 第 45.28 版（導演：橋的碰撞要跟模型一樣）：(x, y, z) 這一點的碰撞用地表高度。和 terrainHeight 一樣，但橋（淡江大橋、關渡大橋、情人橋）
  *   照立體的形狀判斷：在橋面底下、索與索之間時不算，撞到橋墩、塔、拱、索本身才算（撞上時回傳的高度會高於 y）。
  */
+/** Unreal 版觀音山隧道的碰撞（洞口照坡面斜切，露天段只有路面和護欄；C++ 在 AzrM3Geo.cpp 的 tunnelTop） */
+function portalTop(t: TunnelHit, y: number, g: number): number | null {
+  const al = Math.abs(t.lat);
+  if (t.open || t.out > 0) {
+    if (y > t.deck - 2.2 && y < t.ceil + 3.5) { if (al < t.hw - 1.5) return Math.max(g, t.deck); if (al < t.hw) return Math.max(g, t.deck + 2.4); return null; }
+    return y <= t.deck - 2.2 && g < t.deck - 4 && al < t.hw && Math.abs((((t.s % 40) + 40) % 40) - 20) < 2.5 && Math.abs(al - t.hw * 0.45) < 3 ? t.deck - 2.2 : null;
+  }
+  const up = abovePortal(t.bore, t.s, t.len, y - t.deck);
+  if (up > 0.5) return null;      // 洞口坡面的外面：照整理過的山坡
+  if (y > t.deck - 2 && y < t.ceil + 3.5) return al < t.hw - 1 && y < tunnelCeil(t) - 1.2 ? t.deck : y + 3;
+  return null;
+}
 const D03_ON = () => terrainMap() === 'D03';
 export function terrainHeightAt(x: number, y: number, z: number): number {
   if (TERRAIN.flat) return 0;
@@ -267,6 +280,7 @@ export function terrainHeightAt(x: number, y: number, z: number): number {
   // 45.28（導演：觀音山隧道必須挖空進得去）：隧道裡的地面是路面、頂上是拱頂；兩側的牆、洞門（洞口外 2.5 m 的混凝土牆）會撞
   if (g > 60 && D03_ON()) {
     const t = tunnelAt(x, z, true, 4.5, 2.5);
+    if (t && UE_PORTALS.on && t.bore < 2) { const r = portalTop(t, y, g); if (r !== null) return r; } else
     // 46.04：露天段（沒有拱頂）：路面；兩側是擋土牆（到地面上 0.6 m，最高到拱頂高度）或 1.2 m 護欄；路面底下只有橋墩（每 40 m 一對）會撞
     if (t && t.open) {
       const al = Math.abs(t.lat);
@@ -285,7 +299,7 @@ export function terrainHeightAt(x: number, y: number, z: number): number {
     }
     // 45.89（隧道路面改成水平）：較低那一端洞口附近路面高出地面（最多約 40 m），路面底下到地面是混凝土箱涵（Viaducts 外殼往下延伸），也會撞
     //   洞口外 0～2 m 的洞門比外殼寬（到 hw + 4 m），也一路往下接到地面
-    if (t && !t.open && y <= t.deck - 2 && g < t.deck - 2 && Math.abs(t.lat) < t.hw + (t.out > 0 ? 4.25 : 1)) return t.deck;
+    if (t && !(UE_PORTALS.on && t.bore < 2) && !t.open && y <= t.deck - 2 && g < t.deck - 2 && Math.abs(t.lat) < t.hw + (t.out > 0 ? 4.25 : 1)) return t.deck;
   }
   const f = TERRAIN_EXTRA.fn3 || null;
   return f ? Math.max(g, f(x, y, z)) : TERRAIN_EXTRA.fn ? Math.max(g, TERRAIN_EXTRA.fn(x, z)) : g;

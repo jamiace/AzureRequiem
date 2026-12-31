@@ -113,6 +113,7 @@ void MissionStore::setUserPath(const std::string& path) {
   if (path.empty()) return;
   try { g_userMem = json::parseFile(path); } catch (...) { g_userMem.reset(); }      // 讀不到／壞掉 = 沒有（網頁版 catch → null）
 }
+bool MissionStore::loaded() { return g_loaded; }
 Value MissionStore::defaults() { needLoaded(); return g_default; }
 Value MissionStore::user() { return g_userMem ? *g_userMem : Value(); }
 const Value& MissionStore::get() {

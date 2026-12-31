@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const argv = process.argv.slice(2);
 const opt = (k, d) => { const i = argv.indexOf('--' + k); if (i < 0) return d; const v = argv[i + 1]; argv.splice(i, 2); return v; };
-const PROFILE = opt('profile', path.join(os.tmpdir(), 'azr_flick'));
+const PROFILE = opt('profile', path.join('D:/Azure_Unreal/_work/tmp', 'azr_flick'));
 const ONLY = (opt('only', '') || '').split(',').filter(Boolean);
 const NOSEED = argv.includes('--noseed'); if (NOSEED) argv.splice(argv.indexOf('--noseed'), 1);
 const WX = +opt('x', 740), WY = +opt('y', 460);

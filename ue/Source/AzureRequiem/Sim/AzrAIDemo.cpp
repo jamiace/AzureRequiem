@@ -1,6 +1,6 @@
 // src/ai/AIController.ts 的 demo 分支：自動飛行（玩家的飛機交給 AI 開）。選目標、纏鬥、選兵裝、齊射、下僚機命令、雷射和機砲追蹤。
 //   每幀控制的主流程在 AzrAIController.cpp；網頁版寫進共用向量 _aim 的，這裡改成參數 aim。
-//   省略【待接】：第二關（Stingray 的部件、閃避、補給）、打地面目標（demoGround）。
+//   第二關（Stingray 的部件、閃避、補給）在 AzrAIStage2.cpp。
 #include "AzrAIController.h"
 #include "AzrSim.h"
 #include "AzrTerrain.h"
@@ -68,16 +68,25 @@ bool AIController::targetHeld() {
 Aircraft* AIController::demoPick(std::vector<Aircraft*>& hs) {
   const FlightState& s = ac->state; Vector3 v;
   Aircraft* cur = ac->target && ac->target->active() ? ac->target : nullptr;
-  if (cur) {
+  // 還有敵機（不論多遠）就先打敵機；地面／海上目標只有在沒有敵機時才打
+  const bool airAny = std::any_of(hs.begin(), hs.end(), [](const Aircraft* h) { return !h->ground && h->active(); });
+  const bool airNear = std::any_of(hs.begin(), hs.end(), [&](const Aircraft* h) { return !h->ground && h->pos().distanceTo(ac->pos()) < 20000; });
+  if (cur && !(airAny && cur->ground && !cur->bossPart)) {
     const double R = cur->pos().distanceTo(ac->pos()), ata = jsm::acos(clamp(v.subVectors(cur->pos(), ac->pos()).normalize().dot(s.fwd), -1, 1));
-    if (R < 2200 && ata < 0.35 && sim->story.damageMul(*cur) >= 1) return cur;
+    if (R < 2200 && ata < 0.35 && sim->story.damageMul(*cur) >= 1 && !cur->bossPart && !(sim->s2 && sim->s2->revealed)) return cur;
   }
   std::vector<Aircraft*> friends;
   for (Aircraft* f : sim->friendsOf(*ac)) if (f != ac && f->alive) friends.push_back(f);
+  Aircraft* only = nullptr; if (stingrayTargets(hs, only)) return only;
+  const StingrayDirector* s2 = sim->s2.get(); const bool s2On = s2 && s2->revealed && !s2->cloaked && s2->stage == "boss" && !s2->sinking;
+  const bool uavMany = s2 && s2->uavsAlive() >= STINGRAY().cloak.uavN, chased = s2 && std::any_of(hs.begin(), hs.end(), [&](const Aircraft* h) { return !h->ground && h->target == ac && h->pos().distanceTo(ac->pos()) < 3000; });
   Aircraft* best = nullptr; Aircraft* resc = nullptr; double bestS = 1e9, curS = 1e9;
   for (Aircraft* h : hs) {
     const double R = h->pos().distanceTo(ac->pos()), off = jsm::acos(clamp(v.subVectors(h->pos(), ac->pos()).normalize().dot(s.fwd), -1, 1));
     double sc = R / 1000 + off * 1.6 - h->damagePct() * 0.02;
+    if (h->bossPart) { if (!partScore(*h, R, off, chased, uavMany, sc)) continue; }
+    else if (h->ground) { const GroundUnit* gu = h->asGround(); sc += airAny ? 1000 : airNear ? 14 : 1.5 - (gu && gu->kind == "sam" ? 1 : 0); }      // 飛彈車威脅較大，先處理
+    else if (s2On && h->target != ac && !uavMany) sc += 12;      // Stingray 開打時，沒在咬我的無人機排在部件後面
     Aircraft* saving = nullptr;
     for (Aircraft* f : friends) {
       if (h->target != f) continue;
@@ -204,6 +213,46 @@ AIController::SpeedCmd AIController::demoEngage(double dt, Aircraft& t, double c
   return { speed, highG, brake };
 }
 
+/** 攻擊地面與海上目標：在上空約 2,400 公尺接近 → 7 公里內淺俯衝開火 → 拉起脫離，再轉回來下一輪 */
+AIController::SpeedCmd AIController::demoGround(double dt, Aircraft& t, double corner, Vector3& aim) {
+  const FlightState& s = ac->state; Gnd& Gd = gnd; Vector3 rel, los;
+  rel.subVectors(t.pos(), ac->pos());
+  const double R = std::max(1.0, rel.length()), horiz = hypot2(rel.x, rel.z);
+  los.copy(rel).multiplyScalar(1 / R);
+  const double ATA = jsm::acos(clamp(los.dot(s.fwd), -1, 1));
+  const double gy = t.pos().y, agl = ac->pos().y - gy, cruiseAlt = gy + 2400; const bool beam = ac->weapons->laser.on;
+  auto set = [&](const char* ph) { if (Gd.phase != ph) { Gd.phase = ph; Gd.since = sim->time; } };
+  auto leave = [&] { set("egress"); Gd.side = mathRandom() < 0.5 ? -1 : 1; };
+  if (Gd.phase == "approach" && horiz < 7000 && agl > 1500 && ATA < 0.6) set("dive");
+  else if (Gd.phase == "dive" && !beam && (agl < 1150 || R < 1500 || (ATA > 0.7 && sim->time - Gd.since > 2.5))) leave();
+  else if (Gd.phase == "dive" && beam && agl < 800) leave();
+  else if (Gd.phase == "egress" && sim->time - Gd.since > 5 && (horiz > 5500 || sim->time - Gd.since > 14) && agl > 1700) set("approach");
+  double speed = corner * 1.15; bool highG = false;
+  if (Gd.phase == "approach") {
+    aim.set(rel.x, 0, rel.z).normalize();
+    aim.y = clamp((cruiseAlt - ac->pos().y) / 3000, -0.25, 0.3);
+    speed = ac->def->cruiseSpeed * 1.1;
+    note = "GND APPROACH";
+  } else if (Gd.phase == "dive") {
+    aim.copy(los);
+    speed = std::min(corner * 1.15, ac->def->cruiseSpeed * 1.05);
+    note = "GND ATTACK";
+    demoTLS(t, R, ATA);
+    fireControl(dt, t, R, ATA);
+    if (!ac->weapons->laser.on && !ac->cmdFire && salvoAt < 0 && ac->weapons->readyRails() <= 0) demoWeapon(t);
+  } else {
+    const double a = jsm::atan2(rel.x, rel.z) + kPi + Gd.side * 0.6;      // 偏離目標方向 35°、往上爬
+    aim.set(jsm::sin(a), 0, jsm::cos(a));
+    aim.y = clamp((cruiseAlt + 300 - ac->pos().y) / 1500, 0.05, 0.45);
+    speed = ac->def->maxSpeed;
+    highG = sim->time - Gd.since < 1.5 && s.speed > corner;
+    note = "GND EGRESS";
+  }
+  aim.normalize();
+  engageTimer += dt;
+  return { speed, highG, false };
+}
+
 /** 對僚機下命令：被咬 → 掩護；目標是王牌而且在 6 公里內 → 集中攻擊；其他 → 自由交戰 */
 void AIController::demoOrders(double dt) {
   orderT -= dt; if (orderT > 0) return; orderT = 2;
@@ -218,7 +267,7 @@ void AIController::demoOrders(double dt) {
     if (v.dot(h->state.fwd) > 0.85 && v.dot(ac->state.fwd) > 0.3) { chased = true; break; }
   }
   const Aircraft* t = ac->target;
-  const WingOrder want = returningToResupply || chased ? "cover" : t && t->active() && (t->ace || t->boss()) && t->pos().distanceTo(ac->pos()) < 6000 ? "attack" : "free";
+  const WingOrder want = returningToResupply || (sim->s2 && sim->s2->stage == "boss") || chased ? "cover" : t && t->active() && (t->ace || t->boss()) && t->pos().distanceTo(ac->pos()) < 6000 ? "attack" : "free";
   const WingOrder cur = sim->wingOrder ? *sim->wingOrder : "free";
   if (want != cur && (sim->time - orderAt > 15 || (want == "cover" && sim->time - orderAt > 6))) { sim->commandWingmen(want); orderAt = sim->time; }
   if (!sim->wingSpecial && sim->time - orderAt > 3) sim->toggleWingSpecial();
@@ -284,18 +333,20 @@ void AIController::demoWeapon(Aircraft& t) {
   if (weaponHeld()) return;
   WeaponSystem& ws = *ac->weapons;
   if (ws.laser.on) return;      // 照射中換武器會中斷
-  const auto ok = [&](int i) { const WeaponSlot& sl = ws.slots[size_t(i)]; return sl.ammo > 0 && ws.readyRails(&sl) > 0 && ws.canTarget(t, &sl) && ws.inEnvelope(t, &sl) && demoFits(sl.def->id, t); };
+  const auto ok = [&](int i) { const WeaponSlot& sl = ws.slots[size_t(i)]; return sl.ammo > 0 && ws.readyRails(&sl) > 0 && ws.canTarget(t, &sl) && ws.inEnvelope(t, &sl) && !hullResisted(&t, sl.def->id) && (t.bossPart || demoFits(sl.def->id, t)); };
+  if (t.bossPart) for (int i = 1; i < int(ws.slots.size()); i++) if (ok(i) && ws.slots[size_t(i)].def->kind != "laser") { if (i != ws.selected) ws.select(i); return; }      // 打 Stingray 先用特殊兵裝
   bool locking = false;
   for (const auto& l : ws.locks) if (l.target == &t) { locking = l.progress > 0.5 && ws.slots[size_t(ws.selected)].ammo > 0 && ws.readyRails() > 0; break; }
-  if (ws.selected != 0 && ok(0)) { ws.select(0); return; }
+  if (ws.selected != 0 && ok(0) && !t.bossPart) { ws.select(0); return; }
   if (ok(ws.selected) || locking) return;
   for (int i = 0; i < int(ws.slots.size()); i++) if (i != ws.selected && ok(i)) { ws.select(i); return; }
 }
 
-/** 飛去關卡給的位置，到了就在旁邊繞圈待命。【待接】第二關的 shadow、analyze、probe */
+/** 飛去關卡給的位置，到了就在旁邊繞圈待命。第二關的 shadow、analyze、probe 在 AzrAIStage2.cpp */
 void AIController::followGoal(const PilotGoal& g, Vector3& aim) {
   const Vector3& p = ac->pos(); const double dh = hypot2(g.pos.x - p.x, g.pos.z - p.z), R = g.radius.value_or(3000), corner = cornerSpeed(*ac->def);
   note = g.note;
+  if (g.mode != "go") { followStage2Goal(g, aim); return; }
   if (dh > R) { aim.set(g.pos.x - p.x, 0, g.pos.z - p.z).normalize(); goalSpeed = dh > 6000 ? ac->def->maxSpeed : std::max(corner, ac->def->cruiseSpeed * 1.15); }
   else {
     Vector3 v(p.x - g.pos.x, 0, p.z - g.pos.z); const double r = std::max(1.0, v.length()); v.multiplyScalar(1 / r);
@@ -308,6 +359,7 @@ void AIController::followGoal(const PilotGoal& g, Vector3& aim) {
 void AIController::demoCruise(Vector3& aim) {
   const Vector3& p = ac->pos(); goalSpeed = 0;
   if (ac->isPlayer) if (const auto g = sim->story.pilotGoal()) { followGoal(*g, aim); return; }
+  if (cruiseStingray(aim)) return;
   Aircraft* n = nullptr;
   for (Aircraft* h : sim->hostilesOf(*ac)) if (h->active() && (!n || h->pos().distanceToSquared(p) < n->pos().distanceToSquared(p))) n = h;
   const double alt = sim->roster.settings.altitude;
@@ -366,7 +418,7 @@ void AIController::gunSteer(const Aircraft& t) {
 
 /** 閃飛彈：早的時候機鼻照樣對著目標，越接近越往側面帶，最後約 1 秒橫越飛彈航線急轉；閃避中照樣開火。to＝往飛彈的方向 */
 AIController::SpeedCmd AIController::demoEvade(double dt, const Missile& m, Aircraft* t, const Vector3& to, double tti, double agl, double corner, Vector3& aim) {
-  const FlightState& s = ac->state; Vector3 beam, base; const double noticeT = 4.5; bool highG = false;
+  const FlightState& s = ac->state; Vector3 beam, base; const double noticeT = sim->s2 && sim->s2->stage == "boss" ? 3.2 : 4.5; bool highG = false;
   beam.crossVectors(to, UP()).normalize();
   if (evadingMissileId != m.id || sim->time - beamT > 1.4) {
     if (t) base.subVectors(t->pos(), ac->pos()).normalize(); else base.copy(s.fwd);

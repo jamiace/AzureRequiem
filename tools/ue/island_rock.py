@@ -1,19 +1,25 @@
 """把 55 公尺一格的島，離線算成有真立體岩壁的網格（2026-12-24【提案】）。
 原本的岩壁像布幕，是因為底下只有光滑的大面；這裡依序做：雨水沖溝 → 有稜角的大岩塊（沿法線推出去），陡的地方自動切細。
-輸出在 D:/azr_store/island_rock（不進 GitHub）：tile_*.bin（位置、法線、三角形）、height.bin（種樹用的高度）、preview.png。
+輸出在 D:/Azure_Unreal/ue_import/island_rock（不進 GitHub）：tile_*.bin（位置、法線、三角形）、height.bin（種樹用的高度）、preview.png。
 12/25（導演：峭壁修緩、加綠化）：高度先經過 soften_islands.py 削緩；岩塊只留在還很陡的地方和少數新崩塌的疤（Scar，和 AzrIslandReal.ush 的 AzrIsland_Scar 同一條式子），其餘是長得住草木的坡。
 12/25 晚（導演看到岩面有黑色裂口、兩層殼）：岩塊往旁邊推的時候，窄溝兩側會互相穿過去、三角形翻面。改成：太窄的溝先墊寬；推完逐個三角形檢查，翻面或太陡的地方把推出量收小，直到一個都沒有
 （從正上方看每個三角形都沒翻面，地表就不會重疊）；整座島存成一塊，沒有接縫也就不用裙邊；height.bin 直接從成品網格量，樹才貼地。要切塊就設環境變數 AZR_ROCK_TILES=8。
-用法：python tools/ue/island_rock.py [輸出資料夾] [高度檔]　高度檔預設 islands_soft.bin；給原本的 islands.bin 就是沒削緩的地形"""
-import os, sys, time, json
+用法：python tools/ue/island_rock.py [輸出資料夾] [高度檔] [哪一座，預設 D01:0]　D01:0～6＝第一關、D02:0～5＝第二關；D01:0（El Hierro）以外的島用同一套做法，只是沒有照導演圈圖調過的那幾處。高度檔預設 islands_soft.bin；給原本的 islands.bin 就是沒削緩的地形"""
+import os, re, sys, time, json
 import numpy as np
 from numba import njit, prange
 from scipy import ndimage as nd
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else "D:/azr_store/island_rock"
-SRC = sys.argv[2] if len(sys.argv) > 2 else "D:/azr_store/assets_source/terrain/islands_soft.bin"
-N0, B, OFF, Z0 = 606, 16625.0, 0, -100.0            # El Hierro（AzrIslandData.generated.h）
-CX, CY = 4000.0, -6000.0                             # 島中心：UE X（北）、Y（東），公尺
+OUT = sys.argv[1] if len(sys.argv) > 1 else "D:/Azure_Unreal/ue_import/island_rock"
+SRC = sys.argv[2] if len(sys.argv) > 2 else "D:/Azure_Unreal/ue_import/terrain/islands_soft.bin"
+MAP, ISLE = (sys.argv[3] if len(sys.argv) > 3 else "D01:0").split(":"); ISLE = int(ISLE); MAIN = MAP == "D01" and ISLE == 0
+def island(m, k):
+    """格數、半寬、從第幾個數開始、基準高、中心（UE X 北、Y 東，公尺）。D02 的位置在同一個表；D01 的在 AzrTerrain.cpp 的 islandsD01"""
+    src = os.path.dirname(os.path.abspath(__file__)) + "/../../ue/Source/AzureRequiem/Sim/"; a = open(src + "AzrIslandData.generated.h", encoding="utf-8").read().split("ISLAND_HM_D02")[1 if m == "D02" else 0]
+    n_, b_, off_, z_, x_, zz_ = re.findall(r'\{(\d+), ([\d.]+), (\d+), [\d.]+, (-?[\d.]+), "(?:[^"\\]|\\.)*", (-?[\d.]+), (-?[\d.]+)', a)[k]
+    if m == "D01": x_, zz_ = re.findall(r"\{(-?\d+), (-?\d+), \d+, H\[\d\]\.peak", open(src + "AzrTerrain.cpp", encoding="utf-8").read())[k]
+    return int(n_), float(b_), int(off_), float(z_), -float(zz_), float(x_)
+N0, B, OFF, Z0, CX, CY = island(MAP, ISLE)
 K = 4                                                # 底網格：每格切幾份（13.7 m）
 TILES = int(os.environ.get("AZR_ROCK_TILES", "1"))      # 1＝整座島一塊（沒有接縫）
 SLOT = 11.0                                          # 溝底最多比四周平均低這麼多（m），更深更窄的墊起來【提案】
@@ -28,7 +34,7 @@ BLUFF_NO = ((2700.0, 560.0, 520.0), (2725.0, -2600.0, 450.0))      # 不要崖�
 SLOPE_MAX = 1.55                                     # 地形本身最陡 57 度（岩塊推出來後會再陡一些）【提案】
 BLOCK, BLOCK_K, LIFT = 84.0, float(os.environ.get("AZR_ROCK_BLOCK", "0.66")), float(os.environ.get("AZR_ROCK_LIFT", "9"))      # 岩體：大岩塊平均幾公尺、凸多少；整塊岩體比旁邊的草坡高出幾公尺【提案】
 CALM = (((-30000.0, 10000.0, 122.0), 335.0), ((-12268.0, 3289.0, 122.0), 281.0))      # 導演認可的 05、08／09 機位（北、東、高，公尺；朝向）：這些畫面裡看得到的崖面，岩體收小，明暗才不會變【提案】
-CALM_K, CALM_NO = float(os.environ.get("AZR_ROCK_CALM", "1")), (2280.0, -2450.0, 1150.0)      # 收多少（0＝不收）；不收的地方（北、東、半徑 m）：導演圈的那片，05 在 32 km 外也看得到【提案】
+CALM_K, CALM_NO = float(os.environ.get("AZR_ROCK_CALM", "1" if MAIN else "0")), (2280.0, -2450.0, 1150.0)      # 收多少（0＝不收）；不收的地方（北、東、半徑 m）：導演圈的那片，05 在 32 km 外也看得到【提案】
 BULGE = float(os.environ.get("AZR_ROCK_BULGE", "60"))      # 大岩體往上隆起多少公尺【提案】
 EDGE_ROCK = float(os.environ.get("AZR_ROCK_EDGE", "8.9"))      # 岩面最後再切細到幾公尺；9.5＝不再切。岩體只占一部分，省下來的三角形用在這裡【提案】
 SKIRT = 40.0                                         # 裙邊深度（m）：25 km 外一個像素約 20 m，要比它深【提案】
@@ -313,14 +319,15 @@ if GULLY > 0:
     sp = GULLY_SP[0] + (GULLY_SP[1] - GULLY_SP[0]) * ss(0.30, 0.70, noise2(X, Y, 700.0, 141, 3)) ** 1.3      # 間距大小不一：多半是小溝，隔幾條才有一條大谷
     F0 = H + ((noise2(X, Y, 620.0, 143, 4) - 0.5) * 150 + (noise2(X, Y, 170.0, 145, 3) - 0.5) * 40) * M; F0 = erode(F0, F0, dx, 0.02, 10); C0 = stems(F0, dx, M, sp)
     KS = 0.44 + 0.24 * ss(0.3, 0.7, noise2(X, Y, 330.0, 147, 3)); D0 = keep_ * np.minimum(np.minimum(GULLY * 0.32 * sp * (0.45 + 1.25 * ss(0.32, 0.68, noise2(X, Y, 400.0, 149, 2))) * ss(0.04, 0.60, M), 165.0), 0.42 * np.maximum(H - 22.0, 0.0))
-    qb = noise2(X, Y, 620.0, 151, 3); CL = ss(-0.025, 0.030, qb - np.quantile(qb[M > 0.5], 1.0 - BLUFF)) * ss(0.25, 0.75, M) if BLUFF > 0 else 0 * M      # 崖段
-    if BLUFF > 0:
+    MS = M > 0.5 if (M > 0.5).any() else M >= M.max()      # 小島（Malpelo）可能沒有大陡坡
+    qb = noise2(X, Y, 620.0, 151, 3); CL = ss(-0.025, 0.030, qb - np.quantile(qb[MS], 1.0 - BLUFF)) * ss(0.25, 0.75, M) if BLUFF > 0 else 0 * M      # 崖段
+    if BLUFF > 0 and MAIN:
         for bx, by, br in BLUFF_AT: CL = np.maximum(CL, (1 - ss(0.55 * br, 1.35 * br, np.hypot(X[:, None] - bx, Y[None, :] - by) + 260 * (noise2(X, Y, 210.0, 153, 3) - 0.5))) * ss(0.40, 0.80, M))
     cs = H[::16, ::16]; rw = max(3, int(900.0 / (16 * dx))) | 1; rel = nd.zoom(nd.gaussian_filter(nd.maximum_filter(cs, rw) - np.maximum(nd.minimum_filter(cs, rw), 0.0), 2.0), 16, order=1)[:H.shape[0], :H.shape[1]]; rel = np.pad(rel, ((0, H.shape[0] - rel.shape[0]), (0, H.shape[1] - rel.shape[1])), 'edge'); CL = CL * ss(330.0, 520.0, rel)
     for bx, by, br in BLUFF_NO: CL = CL * ss(0.8 * br, 1.2 * br, np.hypot(X[:, None] - bx, Y[None, :] - by))      # 只長在高差大的崖面；矮丘上會變成坑
     KS = KS * (1 + 0.55 * CL); D0 = D0 * (1 + 0.35 * CL)
     G1 = carve(C0, D0, KS, dx); G0 = (nd.gaussian_filter(G1, 1.4) * (1 - CL) + nd.gaussian_filter(G1, 0.6) * CL) * ss(12.0, 40.0, H); G0 = np.minimum(G0, np.maximum(H - 14.0, 0.0))      # 脊收圓：約 20 m 的平滑
-    log("崖段占陡坡 %.0f%%" % (100 * (CL > 0.5)[M > 0.5].mean())); log("大溝", int(C0.sum()), "格；挖深 中位 %.0f、九成 %.0f、最深 %.0f m；動到陸地 %.0f%%" % (*np.percentile(G0[M > 0.5], [50, 90]), G0.max(), 100 * (G0 > 2)[H > 2].mean()))
+    log("崖段占陡坡 %.0f%%" % (100 * (CL > 0.5)[MS].mean())); log("大溝", int(C0.sum()), "格；挖深 中位 %.0f、九成 %.0f、最深 %.0f m；動到陸地 %.0f%%" % (*np.percentile(G0[MS], [50, 90]), G0.max(), 100 * (G0 > 2)[H > 2].mean()))
 def shape(H, Hq, rough, bluff=0.0):
     """沖溝和岩階；rough＝陡坡上的起伏多少（1＝原樣）"""
     nz = grads(nd.gaussian_filter(H, 2.0), dx)[2]; steep = ss(0.90, 0.72, nz); land = ss(3.0, 40.0, H)
@@ -351,15 +358,20 @@ for _ in range(3): H = H + sl_ * np.maximum(nd.gaussian_filter(H, 1.6) - SLOT - 
 for cx_, cy_, r_ in ((2672.0, 1395.0, 120.0),): w_ = (1 - ss(r_ - 60.0, r_, np.hypot(X[:, None] - cx_, Y[None, :] - cy_))) * ss(18.0, 32.0, H); H = H * (1 - w_) + nd.gaussian_filter(H, 5.0) * w_
 # 岩體以外的陡坡是乾淨的草坡：抹掉幾十公尺以下的碎起伏，大溝和大稜留著【提案】
 RM = ss(0.47, 0.54, masses(X, Y)); CA = np.zeros_like(H)
-for (cx_, cy_, cz_), yw_ in CALM: CA[::4, ::4] = np.maximum(CA[::4, ::4], seen(H[::4, ::4].astype(np.float64), X[0], Y[0], 4 * dx, cx_, cy_, cz_, np.deg2rad(yw_)))
+for (cx_, cy_, cz_), yw_ in (CALM if CALM_K > 0 else ()): CA[::4, ::4] = np.maximum(CA[::4, ::4], seen(H[::4, ::4].astype(np.float64), X[0], Y[0], 4 * dx, cx_, cy_, cz_, np.deg2rad(yw_)))
 CA = nd.gaussian_filter(nd.maximum_filter(nd.zoom(CA[::4, ::4], 4, order=0)[:H.shape[0], :H.shape[1]], 9), 5.0); CA = CALM_K * CA * ss(0.75 * CALM_NO[2], 1.1 * CALM_NO[2], np.hypot(X[:, None] - CALM_NO[0], Y[None, :] - CALM_NO[1]))
 nz_ = grads(nd.gaussian_filter(H, 2.0), dx)[2]; H = H + 0.4 * CA * rk_ * D2      # 收小的地方照原來的細溝
 cl_ = ss(25.0, 60.0, H) * (1 - nd.gaussian_filter(RM, 2.0)) * ss(0.95, 0.85, nz_) * (1 - CA); H = H + 0.45 * cl_ * (nd.gaussian_filter(H, 4.0) - H)
 H = H + cl_ * ((noise2(X, Y, 130.0, 161, 3) - 0.5) * 26 + (noise2(X, Y, 48.0, 163, 2) - 0.5) * 9)      # 草坡有緩緩的鼓起和凹溝，不是一片平板【提案】
 # 岩體在地形上真的隆起：離邊越遠越高，寬的變成大岩壁、窄的變成刀脊；高低再乘上大小不一的變化【提案】
 nz_ = grads(nd.gaussian_filter(H, 4.0), dx)[2]; sr_ = nd.gaussian_filter(ss(0.88, 0.76, nz_) * ss(45.0, 130.0, H) * (keep_ if GULLY > 0 else 1.0), 6.0)
-DI = nd.distance_transform_edt((RM > 0.5) & (sr_ > 0.25)) * dx; UP = np.minimum(0.85 * DI, BULGE * (0.35 + 1.3 * ss(0.30, 0.70, noise2(X, Y, 260.0, 157, 3)))); UP = nd.gaussian_filter(UP, 0.8) * sr_ * (1 - CA); H = H + UP; log("岩體隆起 中位 %.0f、九成 %.0f、最多 %.0f m" % (*np.percentile(UP[UP > 1], [50, 90]), UP.max()))
+DI = nd.distance_transform_edt((RM > 0.5) & (sr_ > 0.25)) * dx; UP = np.minimum(0.85 * DI, BULGE * (0.35 + 1.3 * ss(0.30, 0.70, noise2(X, Y, 260.0, 157, 3)))); UP = nd.gaussian_filter(UP, 0.8) * sr_ * (1 - CA); H = H + UP; log("岩體隆起 中位 %.0f、九成 %.0f、最多 %.0f m" % (*np.percentile(UP[UP > 1] if (UP > 1).any() else [0.0], [50, 90]), UP.max()))
 H = H + ss(1.0, 6.0, UP) * (0.5 * (cone(H, 2.0 * dx, 1.0) + cone(H, 2.0 * dx, -1.0)) - H)
+# 山頂、稜線補回網頁版的高度：上面修緩、攤平的步驟會把貼著海的高山再削掉一截（Lord Howe）。只補整片矮掉的份，溝和岩石的細部照留；最陡約 71 度【提案】
+from soften_islands import RIDGE, lost
+if ISLE in RIDGE[MAP]:
+    w_ = np.clip(nd.zoom(lost(np.maximum(raw, 0.0), nd.gaussian_filter(H, 1.5)[::K, ::K] - 14.0, dx * K), n / N0, order=1, mode="nearest", grid_mode=False), 0, 1)
+    for _ in range(2): up_ = w_ * nd.gaussian_filter(np.maximum(nd.gaussian_filter(cone(Hb, 2.9 * dx, 1.0) - H, 2.5), 0.0), 1.0) * ss(14.0, 40.0, H); H = H + up_; log("稜線補高：動到陸地 %.0f%%，最多 %.0f m" % (100 * (up_ > 1)[H > 2].mean(), up_.max()))
 NX, NY, NZ = grads(nd.gaussian_filter(H, 0.7), dx); W = nd.gaussian_filter(np.maximum(ss(0.70, 0.56, NZ), np.maximum(SC * ss(0.92, 0.80, NZ), np.maximum(CL * ss(0.84, 0.70, NZ), RM * (1 - CA) * ss(0.80, 0.68, NZ)))), 0.8).astype(np.float32); log("岩體占岩壁 %.0f%%" % (100 * RM[W > 0.3].mean())); W = (W * np.maximum(RM, CA)).astype(np.float32); NX, NY, NZ = grads(nd.gaussian_filter(H, 1.6), dx); H = H.astype(np.float32); BD = ss(5.0, 14.0, nd.gaussian_filter(np.abs(nd.laplace(H)), 0.8)) * (H > 12)      # 彎得急的地方（溝底、稜線）
 log("台階；岩壁占陸地 %.0f%%" % (100 * (W > 0.3)[H > 2].mean()))
 # 3 網格：海底只留淺的；陡的地方把長邊對切，切到約 9.5 m，裸岩再切到 EDGE_ROCK
@@ -386,6 +398,7 @@ O[:, :2] = P + s[:, None] * (O[:, :2] - P); O[:, 2] = B0 + s * (O[:, 2] - B0); H
 fn = np.cross(O[tri[:, 1]] - O[tri[:, 0]], O[tri[:, 2]] - O[tri[:, 0]]); Nn = np.stack([np.bincount(tri.ravel(), np.repeat(fn[:, k], 3), len(P)) for k in range(3)], 1); sg = np.sign(Nn[:, 2].sum()); Nn /= np.linalg.norm(Nn, axis=1)[:, None] + 1e-9; Nn *= sg
 log("法線方向", sg)
 # 4 輸出：單位公分、相對島中心
+os.makedirs(OUT, exist_ok=True)
 for old in os.listdir(OUT):
     if old.startswith("tile_") and old.endswith(".bin"): os.remove(OUT + "/" + old)
 cen = P[tri].mean(1); ti = np.clip(((cen[:, 0] - X[0]) / (2 * B) * TILES).astype(int), 0, TILES - 1) * TILES + np.clip(((cen[:, 1] - Y[0]) / (2 * B) * TILES).astype(int), 0, TILES - 1); cnt = 0

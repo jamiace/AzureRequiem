@@ -1,0 +1,5 @@
+#!/bin/bash
+# draw.sh <記錄檔> <出圖資料夾> <參數…>：畫畫面、關掉慢的（雲、影子、反射），只看抬頭顯示、字幕、過場、選單
+L=$1; O=$2; shift 2; mkdir -p $O; export XDG_RUNTIME_DIR=/tmp/xr VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json; mkdir -p /tmp/xr; unset GHCR_TOKEN
+R="[/Script/Engine.RendererSettings]"; V="[ConsoleVariables]"
+exec /opt/ue5/Engine/Binaries/Linux/UnrealEditor /opt/azr/proj/ue/AzureRequiem.uproject -game -RenderOffScreen -AllowSoftwareRendering -vulkan -sm5 -ResX=${W:-1280} -ResY=${H:-720} -ForceRes -unattended -nosound -nosplash -UseFixedTimeStep -AzrTestShots=$O "-ddc=(EnginePak=InstalledEnginePak,Local)" -LocalDataCachePath=/opt/azr/ddc -stdout -FullStdOutLogOutput "-ini:Engine:[DevOptions.Shaders]:bAllowAsynchronousShaderCompiling=False,$R:r.DynamicGlobalIlluminationMethod=0,$R:r.ReflectionMethod=0,$R:r.Shadow.Virtual.Enable=0,$R:r.GenerateMeshDistanceFields=False,$V:azr.IslandFile=/data/src/islands_soft.bin,$V:azr.IsleTrees=0,$V:azr.IsleGround=0${CV-,$V:azr.CloudVol=0,$V:azr.CloudHigh=0,$V:azr.SunVol=0,$V:azr.Prewarm=0,$V:azr.CloudShadowMap=0,$V:azr.IsleShadowMap=0,$V:r.ShadowQuality=0,$V:r.ScreenPercentage=33,$V:r.AntiAliasingMethod=0}" "$@" > $L 2>&1

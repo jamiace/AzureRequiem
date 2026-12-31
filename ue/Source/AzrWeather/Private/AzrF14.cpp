@@ -9,6 +9,7 @@
 #include "AzrTone.h"
 
 #include "AzrWeatherDirector.h"
+#include "Ground/AzrStage3Actor.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SceneCaptureComponentCube.h"
@@ -25,11 +26,14 @@
 #include "Misc/Paths.h"
 #include "RenderingThread.h"
 #include "StaticMeshAttributes.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "TextureResource.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrF14, Log, All);
+
+CSV_DEFINE_CATEGORY(AzrPlaneCut, true);
 
 static TAutoConsoleVariable<int32> CVarF14Env(TEXT("azr.F14Env"), 64, TEXT("飛機四周實景一面幾點（起飛前設定）。雲端用 CPU 算圖時改 32；0＝不拍，機身只剩太陽直射（除錯用）"));
 
@@ -235,6 +239,7 @@ void AAzrF14::StepEnv(const FVector& At)
 	const bool bAll = CVarF14EnvFaces.GetValueOnGameThread() <= 0 || EnvWarm < CVarF14EnvWarm.GetValueOnGameThread();
 	EnvWarm++;
 	EnvCap->bCaptureEveryFrame = bAll;
+	CSV_CUSTOM_STAT(AzrPlaneCut, EnvShot, 0, ECsvCustomStatOp::Set);
 	const int32 Save = CVarF14EnvSave.GetValueOnGameThread(), Pace = CVarF14EnvPace.GetValueOnGameThread(); int32 Every = Save & 1 ? 2 : 1;      // 六面照世界方向拍，滾轉不會讓它過時
 	for (USceneCaptureComponent* C : {static_cast<USceneCaptureComponent*>(EnvCap.Get()), static_cast<USceneCaptureComponent*>(EnvFaceCap.Get())}) C->ShowFlags.SetDynamicShadows(!(Save & 2));
 	// 引擎每個畫面（主畫面、四周實景）都先算一組「半透明東西受光」的立體圖。這個遊戲會受光的半透明只有座艙玻璃，它逐像素打光，不讀這組圖
@@ -263,6 +268,7 @@ void AAzrF14::StepEnv(const FVector& At)
 	static const FVector Fwd[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}, Up[6] = {{0, 1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}};      // 引擎六面的朝向（CalcCubeFaceViewRotationMatrix）
 	EnvFaceCap->SetWorldRotation(FRotationMatrix::MakeFromXZ(Fwd[EnvFace], Up[EnvFace]).ToQuat());
 	EnvFaceCap->CaptureSceneDeferred(); if (Every > 1 && Pace > 0) AzrCloudPassRest();
+	CSV_CUSTOM_STAT(AzrPlaneCut, EnvShot, 1, ECsvCustomStatOp::Set);      // 這一格有拍四周實景：平均 .5＝兩格一次、.25＝四格一次
 }
 
 void AAzrF14::Apply(const azrw::plane::PlaneState& S)
@@ -336,6 +342,7 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 				Pt.NozAft = -FVector(S.fwd.x, S.fwd.y, S.fwd.z); Pt.NozRad = 47.f - 7.f * float(azrw::plane::NozzleClose(S)); Pt.NozDeep = 256.f;      // 模型量的：開口半徑 .47 m、收口時小 .07、內壁到渦輪 2.55 m
 				Pt.V[4] = FVector4f(Su.x, Su.y, Su.z, Dusk); const FLinearColor Lc[] = {Hs, Hg, D, C, Fi, Mn}; for (int32 K = 0; K < 6; K++) Pt.V[5 + K] = FVector4f(Lc[K]); for (int32 K = 0; K < 2; K++) Pt.V[11 + K] = FVector4f(Tone.i[K * 4], Tone.i[K * 4 + 1], Tone.i[K * 4 + 2], Tone.i[K * 4 + 3]);
 				Pt.V[13] = FVector4f(Look); Pt.V[14] = FVector4f(SunK); Pt.V[15] = FVector4f(.75f, .8075f, .07f, CVarF14CloudSun.GetValueOnGameThread() * (1 - FMath::SmoothStep(8.f, 15.f, float(ElS))) * FMath::SmoothStep(-6.f, -3.f, float(ElS))); Pt.Env = EnvRT; Pt.Show = CVarF14RateShow.GetValueOnGameThread();
+				if (AAzrStage3Actor::TunnelAxis && AAzrStage3Actor::Find(GetWorld()) && AAzrStage3Actor::TunnelAxis(GetActorLocation(), Pt.TunO, Pt.TunA, Pt.TunB)) { Pt.TunB.Z = FMath::SmoothStep(-.02f, .08f, float(-Su.z)); Pt.TunEye = AAzrStage3Actor::EyeLit; }      // 夜裡隧道燈調暗偏暖，和牆面同一條
 			}
 			const auto Give = [&](UMaterialInstanceDynamic* I, const FLinearColor& Lk) { I->SetVectorParameterValue(TEXT("SunDir"), FLinearColor(Su.x, Su.y, Su.z, 0.f)); for (int32 K = 0; K < 4; K++) I->SetVectorParameterValue(SkN[K], FLinearColor(Sk[K].x * Rs, Sk[K].y * Rs, Sk[K].z * Rs, Wk)); I->SetVectorParameterValue(TEXT("Look"), Lk); I->SetVectorParameterValue(TEXT("MoonDir"), D); I->SetVectorParameterValue(TEXT("SunK"), SunK); I->SetVectorParameterValue(TEXT("HemiSky"), Hs); I->SetVectorParameterValue(TEXT("HemiGround"), Hg); I->SetVectorParameterValue(TEXT("MoonCol"), C); I->SetVectorParameterValue(TEXT("MoonFill"), Fi); I->SetVectorParameterValue(TEXT("MoonScene"), Mn); AzrSetTone(I, Tone); };
 			for (UMaterialInstanceDynamic* I : Mids) Give(I, Look); for (UMaterialInstanceDynamic* I : Guests) Give(I, FLinearColor(Look.R, Look.G, Look.B, 0.f));      // 其他飛機在材質裡自己算光，不走隔點算

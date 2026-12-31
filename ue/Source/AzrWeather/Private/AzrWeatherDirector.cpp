@@ -3,11 +3,14 @@
 #include "AzrSkyInfo.h"
 
 #include "AzrWeatherParamNames.h"
+#include "AzrWeatherGameMode.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "AzrCloudPass.h"
 #include "AzrLocalExposure.h"
+#include "AzrSunRing.h"
 #include "Ground/AzrIslandActor.h"
+#include "Ground/AzrStage3Actor.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -40,6 +43,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/PackagePath.h"
+#if WITH_EDITOR
+#include "TextureCompiler.h"
+#endif
 #include "UObject/LinkerInstancingContext.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -284,6 +290,11 @@ static TAutoConsoleVariable<float> CVarAirShadow(TEXT("azr.AirShadow"), 0.f, TEX
 static TAutoConsoleVariable<int32> CVarSunVol(TEXT("azr.SunVol"), 1, TEXT("固定立體雲的陽光：1＝散射兩次以上的光讀預先算好的 VolSun（bake_sun.py），0＝引擎的一階多重散射（舊）"));
 static TAutoConsoleVariable<int32> CVarTrueSun(TEXT("azr.TrueSun"), 1, TEXT("（azr.CloudVol 1 才生效）1＝真的太陽光：雲、天空、曝光只由太陽和月亮在哪決定；0＝固定立體雲配舊的打光【提案】"));
 static TAutoConsoleVariable<int32> CVarCloudHigh(TEXT("azr.CloudHigh"), 1, TEXT("（azr.CloudVol 1、azr.TrueSun 1 才生效）1＝固定立體雲上面加中層雲、卷雲絲、一整片高空薄雲（AzrCloudVolHigh.ush）；2＝中層雲滿天、分兩層（照基準_日落09）；3＝中層雲只有兩側少量（照基準_日落08）；0＝只有低雲。整片雲固定在世界座標，飛行途中不要換【提案】"));
+// 中層雲另外兩種分布（T_AzrVolHi2，85 MB）只有 azr.CloudHigh 2、3 會讀；遊戲固定用 1（AzrWeatherGameMode）。材質預設接一張 4×4 的小圖（T_AzrVolHi2_Stub），要用時才載真的、接到每個材質上。著色器在 HiKind < 1.5 時完全不讀這張，所以 CloudHigh 1 的畫面和以前逐點一樣
+static TAutoConsoleVariable<int32> CVarHi2Lazy(TEXT("azr.Hi2Lazy"), 1, TEXT("1＝T_AzrVolHi2（中層雲另外兩種分布，azr.CloudHigh 2、3 用）要用到才載；0＝一開始就載、一直接著（舊做法，比對用）"));
+// 雲的陽光圖顯示卡裡只留 8 份、一格補一份（AzrSunRing.h）。現在換天空還是照舊載整張，所以開了也還沒省；先拿來比對畫面一不一樣、量補一份要多久。接天空和打包要等 ROG 量過
+static TAutoConsoleVariable<int32> CVarSunRing(TEXT("azr.SunRing"), 0, TEXT("1＝雲的陽光讀 8 份的環（Content/AzrWeather/SunSlots 的切檔，azr.ExportSunSlots 切）；0＝讀整張 VT_AzrVolSun（現在的做法）。沒有切檔時自動讀整張【提案】"));
+static bool Hi2Wanted() { return CVarHi2Lazy.GetValueOnGameThread() == 0 || CVarCloudHigh.GetValueOnGameThread() >= 2; }
 static double VolZeroSteps(bool bHighLayers) { const double N = FMath::Max(1.0, FMath::FloorToDouble(100.0 / VolStepM())); return bHighLayers ? 2.0 * FMath::FloorToDouble((N - 1.0) * 0.5) + 1.0 : N; }      // 空的地方一次跳幾步（約 100 m，和 AzrVol_Near 的 185 m 配合）；有上層雲時一定是單數，同 AzrHi_SkipSteps
 static TAutoConsoleVariable<int32> CVarKitWetMode(TEXT("azr.KitWetMode"), -1, TEXT("陰、雨、雷雨的雲：-1＝全解析度直接畫、0＝四分之一解析度累積、1＝二分之一"));
 static TAutoConsoleVariable<int32> CVarDuskKeys(TEXT("azr.DuskKeys"), 1, TEXT("日落到入夜的光色照 AzrDuskKeys.json 的關鍵點連續變化：0＝關、1＝開（遊戲預設；拍圖不套）、2＝拍圖也套（拍玩家看到的樣子）。開著時太陽低於 8 度的光色由關鍵點決定，認可的日落 08、09 會變【提案】"));
@@ -669,6 +680,8 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 	// 精簡版：天空的內容變了、或開關改了就重選；元件自己會略過同一個材質，這裡先比是為了不要每格重設
 	if (CloudComp && KitCloudMat && RealLook(A) && RealCloudMat && ArtMPC && A[P::CloudRealKit] > 0.5) if (UMaterialInterface* M = KitMaterial(); CloudComp->Material.Get() != M) CloudComp->SetMaterial(M);
 
+	// 中層雲另外兩種分布：azr.CloudHigh 換到 2、3 才載（真的太陽光開著時下面那段不跑，所以放在外面）
+	if (const bool bHi2 = Hi2Wanted(); bHi2 != bHi2Was) { bHi2Was = bHi2; RebindHi2(bHi2); }
 	// ---- 太陽（每格：方向會跟時間走）
 	if (SunLight && !bTrueSunWas)
 	{
@@ -1128,6 +1141,7 @@ void AAzrWeatherDirector::ApplyToScene(bool bForce)
 		S.bOverride_AutoExposureBias = true;
 		// 網頁整個畫面的曝光 EXPOSURE 10 × 天氣 exp：exp 走曝光補償 log2(exp)（三種模式都算）
 		S.AutoExposureBias = F(A[P::PostExposureBias] + azrw::WebExposureBiasEV(A[P::CloudExposure]) + (RealLook(A) ? A[P::PostRealDuskEV] * azrw::RealDuskEV(SunState.elevationDeg) + A[P::PostRainDuskEV] * azrw::RainDuskEV(SunState.elevationDeg) : 0.0) + DuskLiftEV * DuskLift(A, SunState.elevationDeg));
+		S.AutoExposureBias += FMath::Log2(FMath::Max(1.f, AAzrStage3Actor::EyeGain));      // 第三關：鏡頭在隧道深處時眼睛適應暗處
 		// 布局天空：爬高以後畫面幾乎全是被太陽直射的雲頂，像相機一樣收光（8,000 呎起、28,000 呎收 0.6 級），雲頂才有起伏、不會一片死白；只在白天【提案】
 		if (RealLook(A) && A[P::CloudRealSky] > 0.0)      // 換天空的途中 CloudRealSky 是 0～1：這幾處都照比例，不要過半才一次跳
 		{
@@ -1562,10 +1576,82 @@ void AAzrWeatherDirector::BindSky(UMaterialInstanceDynamic* Mid) const
 		if (!Mid->GetTextureParameterValue(FHashedMaterialParameterInfo(Param), Old)) continue;
 		if (UTexture* T = SkyTexture(Name); T && T != Old) Mid->SetTextureParameterValue(Param, T);
 	}
+	// T_AzrVolHi2：要用時接真的；不用時接回材質原本的（小圖），真的那張才放得掉
+	static const FName PHi2(TEXT("AzrVolHi2"));
+	if (UTexture* Old = nullptr; Mid->GetTextureParameterValue(FHashedMaterialParameterInfo(PHi2), Old))
+	{
+		UTexture* Def = nullptr; if (Mid->Parent) Mid->Parent->GetTextureParameterValue(FHashedMaterialParameterInfo(PHi2), Def);
+		UTexture* const T = Hi2Tex ? Hi2Tex.Get() : Def;
+		if (T && T != Old) Mid->SetTextureParameterValue(PHi2, T);
+	}
+}
+
+// 引擎的雲平常直接用材質本身：要換接貼圖時換成一份實例才接得上
+void AAzrWeatherDirector::EnsureSkyMat()
+{
+	if (SkyMat || !VolSunMat) return;
+	const UMaterialInterface* const Drawn = CloudComp ? CloudComp->Material.Get() : nullptr;
+	SkyMat = UMaterialInstanceDynamic::Create(VolSunMat, this); BindSky(SkyMat);
+	if (CloudComp && Drawn == VolSunMat) CloudComp->SetMaterial(SkyMat);
+}
+
+// 引擎的雲材質讀陽光的那張跟著環開關換（自己的雲繪製步驟在 PushCloudPass 換）。換天空時 BindSky 會接回整張，這裡每格看一次
+void AAzrWeatherDirector::BindSunRing()
+{
+	static const FName PSun(TEXT("AzrVolSun"));
+	if (bSunRingOn) EnsureSkyMat();
+	if (!SkyMat) return;
+	UTexture* Old = nullptr;
+	if (!SkyMat->GetTextureParameterValue(FHashedMaterialParameterInfo(PSun), Old)) return;
+	UTexture* const Want = bSunRingOn && SunRingFeed ? SunRingFeed->Texture() : SkyTexture(TEXT("VT_AzrVolSun"));
+	if (Want && Want != Old) SkyMat->SetTextureParameterValue(PSun, Want);
+}
+
+#if WITH_EDITOR
+// 從每份天空的 VT_AzrVolSun 切出 32 個檔（AzrSunRing::ExportSky）。重匯陽光圖以後要重跑（ue/Scripts/export_sun_slots.py）
+static FAutoConsoleCommand CmdExportSunSlots(TEXT("azr.ExportSunSlots"), TEXT("把每份天空的雲陽光圖 VT_AzrVolSun 切成 32 個檔，放 Content/AzrWeather/SunSlots/<天空>/（azr.SunRing 讀）"), FConsoleCommandDelegate::CreateLambda([]()
+{
+	for (int32 N = 0; N < 6; N++)
+	{
+		const FString P = SkyPath(N, TEXT("VT_AzrVolSun"));
+		if (!FPackageName::DoesPackageExist(P)) continue;
+		UTexture* const T = LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("%s.VT_AzrVolSun"), *P));
+		if (T) FTextureCompilingManager::Get().FinishCompilation({T});      // 還在編的貼圖拿不到資料
+		FString Err; const int32 K = T ? AzrSunRing::ExportSky(T, N, Err) : 0;
+		if (K) { UE_LOG(LogAzrWeather, Display, TEXT("陽光切檔：第 %d 份天空切好 %d 份"), N, K); }
+		else { UE_LOG(LogAzrWeather, Error, TEXT("陽光切檔：第 %d 份天空失敗：%s"), N, T ? *Err : TEXT("載不到 VT_AzrVolSun")); }
+	}
+}));
+#endif
+
+// 載 T_AzrVolHi2（打包時在 Textures/CloudsHi2，DefaultGame.ini 整個資料夾帶；舊專案還在 CloudsReal）
+UTexture* AAzrWeatherDirector::LoadHi2()
+{
+	for (const TCHAR* P : {TEXT("/Game/AzrWeather/Textures/CloudsHi2/T_AzrVolHi2.T_AzrVolHi2"), TEXT("/Game/AzrWeather/Textures/CloudsReal/T_AzrVolHi2.T_AzrVolHi2")})
+		if (UTexture* T = LoadObject<UTexture>(nullptr, P, nullptr, LOAD_NoWarn | LOAD_Quiet)) return T;
+	UE_LOG(LogAzrWeather, Error, TEXT("找不到 T_AzrVolHi2：azr.CloudHigh 2、3 的中層雲只剩原本那種"));
+	return nullptr;
+}
+
+// azr.CloudHigh 換到 2、3（或從 2、3 換回）時：載或放 T_AzrVolHi2，所有接雲圖的材質重接一次（海、F-14 看 SkySerial 換了自己重接）
+void AAzrWeatherDirector::RebindHi2(bool bWant)
+{
+	Hi2Tex = bWant ? LoadHi2() : nullptr;
+	if (bWant) EnsureSkyMat();
+	SkySerial++;
+	BindSky(SkyMat);
+	for (UMaterialInstanceDynamic* M : ShMid) BindSky(M);
+	if (IcMid) BindSky(IcMid);
+	BindSky(SunShadowMid);
+	BindSky(IsleMoonMid);
+	CloudPassTex.Reset();      // 自己的雲繪製步驟下一次重抓七張
+	UE_LOG(LogAzrWeather, Display, TEXT("中層雲另外兩種分布 T_AzrVolHi2：%s"), Hi2Tex ? TEXT("載入") : TEXT("不載"));
 }
 
 // 顯示記憶體只留這次起飛的那份天空。兩份都留著會頂到上限，飛行中一直搬進搬出：約 5 秒頓一下、18 秒大頓一下（12-29 ROG）
 static TAutoConsoleVariable<int32> CVarSkyFree(TEXT("azr.SkyFree"), 1, TEXT("1＝換到別份天空後，把上一份的雲圖從顯示卡拿掉；0＝兩份都留著（比對用）"));
+
+static TAutoConsoleVariable<int32> CVarSkyIdle(TEXT("azr.SkyIdle"), 1, TEXT("1＝換天空時，等顯示卡真的放掉舊的那份才載新的；0＝不等（比對用）"));
 
 // 打包後，雲圖上傳過顯示卡就不留在記憶體，原來那個物件拿掉以後叫不回來：再用到時，用新的名字從檔案重新載一份
 bool AAzrWeatherDirector::LoadSky(int32 N, TArray<TObjectPtr<UTexture>>& Out)
@@ -1590,6 +1676,10 @@ bool AAzrWeatherDirector::LoadSky(int32 N, TArray<TObjectPtr<UTexture>>& Out)
 		if (!T) { UE_LOG(LogAzrWeather, Error, TEXT("第 %d 份天空的 %s 載不進來"), N, SkyVols[I]); return false; }
 		Out.Add(T);
 	}
+#if WITH_EDITOR
+	// 編輯器裡貼圖是背景轉檔，沒轉好先給一張空的代替：換天空後好幾格雲沒有散開的光，變成死白（12-29 雲端）。安裝版的圖早就轉好，沒有這件事
+	{ TArray<UTexture*> Busy; for (UTexture* T : Out) if (T->IsCompiling()) Busy.Add(T); if (Busy.Num() > 0) FTextureCompilingManager::Get().FinishCompilation(Busy); }
+#endif
 	return true;
 }
 
@@ -1639,7 +1729,8 @@ bool AAzrWeatherDirector::ChooseSky(int32 N)
 #endif
 		for (UTexture* T : Was) if (T) T->WaitForPendingInitOrStreaming();
 		TArray<int32> Set; Set.Init(SkySet, Was.Num()); bDropped = DropSky(Was, Set);
-		if (bDropped) { ENQUEUE_RENDER_COMMAND(AzrDropSky)([](FRHICommandListImmediate& R) { R.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources); }); FlushRenderingCommands(); }
+		// 叫顯示卡放掉以後，它要把手上的格子畫完才真的還。不等的話新的那份先載進來，兩份疊一段（ROG 12-29 換的當下多 0.4 GB，推測是這個，還沒量證）
+		if (bDropped) { const bool bIdle = CVarSkyIdle.GetValueOnGameThread() != 0; for (int32 I = 0; I < (bIdle ? 2 : 1); I++) { ENQUEUE_RENDER_COMMAND(AzrDropSky)([bIdle](FRHICommandListImmediate& R) { if (bIdle) R.SubmitAndBlockUntilGPUIdle(true); else R.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources); }); FlushRenderingCommands(); } }
 	}
 	bool bOk = LoadSky(N, Next);
 	if (!bOk)      // 原本那份已經拿掉的話要重新載，材質也要跟著下面全部重接
@@ -1651,7 +1742,7 @@ bool AAzrWeatherDirector::ChooseSky(int32 N)
 	if (!bDropped && CVarSkyFree.GetValueOnGameThread() != 0) { for (UTexture* T : Was) { SkyOld.Add(T); SkyOldN.Add(SkySet); } SkyFreeIn = 10; }      // 海、飛機下一格才換接，等 10 格再拿掉
 	SkyNow = Next; SkySet = N; SkySerial++;
 	const UMaterialInterface* const Drawn = CloudComp ? CloudComp->Material.Get() : nullptr; const bool bSwap = Drawn && (Drawn == VolSunMat || Drawn == SkyMat);
-	SkyMat = N == 0 && (SkyFreed & 1) == 0 ? nullptr : UMaterialInstanceDynamic::Create(VolSunMat, this); BindSky(SkyMat);
+	SkyMat = N == 0 && (SkyFreed & 1) == 0 && !Hi2Tex && !bSunRingOn ? nullptr : UMaterialInstanceDynamic::Create(VolSunMat, this); BindSky(SkyMat);
 	if (bSwap) CloudComp->SetMaterial(SkyMat ? static_cast<UMaterialInterface*>(SkyMat.Get()) : VolSunMat.Get());      // 引擎的雲也當場換，不等下一次 ApplyToScene
 	CloudPassTex.Reset(); CloudPassSun = nullptr; bCloudPassSunTried = bCloudPassSunCounted = false;
 	// 雲影圖整張重畫：等新的雲形載完才開始，不留舊影子
@@ -1666,6 +1757,34 @@ bool AAzrWeatherDirector::ChooseSky(int32 N)
 	if (bDropped && bDrawing) PushCloudPass();      // 舊的已經拿掉了：這一格就要接上新的
 	UE_LOG(LogAzrWeather, Display, TEXT("這次起飛的天空：第 %d 份"), N);
 	return bOk;
+}
+
+bool AAzrWeatherDirector::RecordingSkyOk() const
+{
+	const TCHAR* const Cmd = FCommandLine::Get(); const auto Bytes = [](int32 N) { FString F; return FPackageName::DoesPackageExist(SkyPath(N, TEXT("VT_AzrVolS")), &F) ? IFileManager::Get().FileSize(*F) : int64(-1); };
+	const auto Clock = [](double H) { const int32 M = FMath::RoundToInt(H * 60); return FString::Printf(TEXT("%d:%02d"), M / 60, M % 60); };
+	const double Hour = Applied()[P::TimeHour]; const int64 Size = Bytes(SkySet); FString Bad, A;
+	UTexture* const Sun = SkyTexture(TEXT("VT_AzrVolSun"));
+#if WITH_EDITOR
+	if (Sun && Sun->IsCompiling()) FTextureCompilingManager::Get().FinishCompilation({Sun});
+#endif
+	const IConsoleVariable* const FirstVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudPass.SunFirst"));
+	const int32 Num = Sun ? FMath::RoundToInt(Sun->GetSurfaceWidth() / 512.f * Sun->GetSurfaceDepth() / 32.f) : 0, First = FirstVar ? FirstVar->GetInt() : 0;
+	const azrw::TrueSunVolSlot Need = azrw::TrueSunVol(SunState.azimuthDeg, SunState.elevationDeg); const int32 Lo = int32(Need.slot), Hi = Lo + (Need.mix > .001 ? 1 : 0);      // 要混的兩份都要有；太陽 −4 度以下不用這張
+	if (Need.gain > 0 && (Lo < First || Hi >= First + Num))
+		Bad += FString::Printf(TEXT("陽光圖只裝了第 %d～%d 份，%s 要第 %d～%d 份，雲的明暗會是別的時刻的。正式的有 32 份。雲端縮小版要寫對第一份的編號：晴天裝 Content_晴天雲_認可白天05_只給雲端_1231.tar、加 azr.CloudPass.SunFirst=18，只能拍 13:30～17:20；雲海 0607 那包加 azr.CloudPass.SunFirst=27，只能拍 17:44～17:53。"), First, First + Num - 1, *Clock(Hour), Lo, Hi);
+#if WITH_EDITOR      // 打包後雲圖的資料不在這個檔裡，大小比不出來
+	if (SkySet > 0 && Size > 0 && FMath::Abs(Size - Bytes(0)) < 4096)      // 內容一樣時只差路徑長度，十幾個位元組
+		Bad += FString::Printf(TEXT("第 %d 份天空其實是雲海的複製品（Content_AzrWeather_0607 那包就是），不是晴天。裝 Content_晴天雲_認可白天05_只給雲端_1231.tar。"), SkySet);
+#endif
+	// 開飛機時天空照關卡選（AAzrWeatherGameMode::PickSky）；拍照單、AzrFly 沒有關卡，白天沒寫要哪一份就會默默拍成雲海
+	if (SkySet == 0 && Hour >= 8.0 && Hour < 17.0 && !AAzrWeatherGameMode::JetMode() && !SkyVar.Current() && Applied().I(P::WeatherType) == 0 && !FParse::Value(Cmd, TEXT("AzrSkySet="), A))
+		Bad += TEXT("白天的晴天在第 1 份，現在是第 0 份雲海。加 -AzrSkySet=1；真的要雲海就寫 -AzrSkySet=0。");
+	UE_LOG(LogAzrWeather, Display, TEXT("錄影檢查：%s，天空第 %d 份（%s），VT_AzrVolS %lld 位元組，陽光 %d 份（第 %d～%d 份）"), *Clock(Hour), SkySet, SkySet == 0 ? TEXT("雲海") : SkySet == 1 ? TEXT("晴天") : TEXT("其他"), Size, Num, First, First + Num - 1);
+	if (Bad.IsEmpty()) return true;
+	if (FParse::Param(Cmd, TEXT("AzrAnySky"))) { UE_LOG(LogAzrWeather, Warning, TEXT("錄影檢查沒過，寫了 -AzrAnySky 所以照拍，不能給導演看：%s"), *Bad); return true; }
+	UE_LOG(LogAzrWeather, Error, TEXT("錄影檢查沒過，不錄：%s 故意要拍（只比程式）就加 -AzrAnySky"), *Bad);
+	return false;
 }
 
 // 飛行中直接換天空，量「換的那一下」顯示記憶體最高多少、雲有沒有空一格用；遊戲裡重新起飛走的是同一段
@@ -1683,7 +1802,9 @@ void AAzrWeatherDirector::PushCloudPass()
 	if (In.bOn && CloudPassTex.Num() == 0)
 		for (const TCHAR* N : {TEXT("VT_AzrVolS"), TEXT("VT_AzrVolV"), TEXT("VT_AzrVolG0"), TEXT("VT_AzrVolG1"), TEXT("VT_AzrRealShape"), TEXT("T_AzrVolHi"), TEXT("T_AzrVolHi2")})
 		{
-			CloudPassTex.Add(SkyTexture(N));
+			const bool bHi2 = FCString::Strcmp(N, TEXT("T_AzrVolHi2")) == 0;
+			CloudPassTex.Add(bHi2 ? Hi2Tex.Get() : SkyTexture(N));
+			if (bHi2) continue;      // 沒要用就是空的（照跑，中層雲只剩原本那種）
 			if (!CloudPassTex.Last()) UE_LOG(LogAzrWeather, Error, TEXT("azr.CloudPass 開不了：沒有貼圖 %s"), N);
 			// 匯入到一半被中斷時，貼圖會停在單色格式：G0 只剩「朝上」，雲分不出哪面朝哪，日落的雲整片又平又青（12-27 雲端踩到）
 			if (const int32 I = CloudPassTex.Num(); I >= 2 && I <= 4 && CloudPassTex.Last() && CloudPassTex.Last()->CompressionSettings != TC_VectorDisplacementmap) UE_LOG(LogAzrWeather, Error, TEXT("%s 是單色格式（匯入沒做完），雲的光是錯的，不能拿來錄影或比對：重跑 build_cloud_vol_sun.py"), N);
@@ -1708,7 +1829,7 @@ void AAzrWeatherDirector::PushCloudPass()
 			else if (N == 32) { UE_LOG(LogAzrWeather, Display, TEXT("雲的陽光：裝了 32 份（要 32 份）")); }
 			else { UE_LOG(LogAzrWeather, Error, TEXT("雲的陽光只有 %d 份，不是 32 份：除了對應的那個時刻，雲的明暗都是錯的，不能拿來錄影或比對"), N); }
 		}
-		In.VolSun = CloudPassSun;
+		In.VolSun = bSunRingOn && SunRingFeed ? SunRingFeed->Texture() : CloudPassSun.Get();      // 和雲材質讀同一張（BindSunRing）
 		In.WindM = GetCloudWindOffsetM();
 		// 和雲材質讀同一份參數（ApplyTrueSun 剛寫進去的），兩邊的光才會一模一樣
 		const UWorld* W = GetWorld(); UMaterialParameterCollectionInstance* Inst = W ? const_cast<UWorld*>(W)->GetParameterCollectionInstance(SunMPC) : nullptr;
@@ -1717,11 +1838,12 @@ void AAzrWeatherDirector::PushCloudPass()
 		for (int32 I = 0; I < 6; I++) In.Sky[I] = V(Names[I]);
 		for (int32 I = 0; I < 9; I++) In.Band[I] = FVector4f(TrueSunBand[I]);
 		for (int32 I = 0; I < 6; I++) In.Lid[I] = FVector4f(TrueSunLid[I]);
-		if (W) if (TActorIterator<AAzrIslandActor> It(const_cast<UWorld*>(W)); It) { const FVector L = It->GetActorLocation() * .01; In.Isle = FVector4f(F(L.Y), F(L.X), F(It->GetIslandHalfM()), 0.f); }
+		if (const AAzrIslandActor* It = AAzrIslandActor::Find(W)) { const FVector L = It->GetActorLocation() * .01; In.Isle = FVector4f(F(L.Y), F(L.X), F(It->GetIslandHalfM()), 0.f); }
 		if (In.VolSun) In.SunVol = V(TEXT("SunVol"));
 		In.PlanePos = V(TEXT("PlanePos")); In.PlaneFwd = V(TEXT("PlaneFwd")); In.PlaneUp = V(TEXT("PlaneUp"));
 		In.BlastDust = BlastDust; In.DisFireW = FireWhite(); In.bDisturb = bDisturb; In.bDisturbFast = bDisturbFast; In.DisturbSec = bDisturb ? DisturbSec : 0.f; In.DisFireAt = FVector3f(DisFireAt); In.DisFire = FVector3f(DisFire); In.BlastAt = FVector3f(BlastAt.R, BlastAt.G, BlastAt.B); In.BlastRgb = FVector3f(BlastRgb.R, BlastRgb.G, BlastRgb.B);
-		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; }
+		for (int32 I = 0; I < 2; I++) { In.DisA[I] = DisA[I]; In.DisB[I] = DisB[I]; In.BeamA[I] = BeamA[I]; In.BeamB[I] = BeamB[I]; In.BeamC[I] = BeamC[I]; In.BeamD[I] = BeamD[I]; }
+		In.BeamN = BeamN; In.bBeamFast = bBeamFast;
 		if (LowUpOf != SkySerial)      // 低雲移高幾公尺寫在雲圖自己身上，換雲圖就跟著換；沒寫的是舊雲圖＝0
 		{
 			LowUpOf = SkySerial; UTexture* Shape = SkyTexture(SkyVols[0]); const UAzrSkyInfo* Info = Shape ? Cast<UAzrSkyInfo>(Shape->GetAssetUserDataOfClass(UAzrSkyInfo::StaticClass())) : nullptr;
@@ -1917,7 +2039,22 @@ void AAzrWeatherDirector::ApplyTrueSun(bool bFirst)
 			Inst->SetVectorParameterValue(TEXT("LimbDir"), FLinearColor(F(FMath::Sin(LAz) * FMath::Cos(LEl)), F(FMath::Cos(LAz) * FMath::Cos(LEl)), F(FMath::Sin(LEl)), FMath::Clamp(CVarCloudHigh.GetValueOnGameThread(), 0, 3)));      // 第四個數＝有沒有上層雲
 			const azrw::TrueSunVolSlot Vol = CVarSunVol.GetValueOnGameThread() > 0 ? azrw::TrueSunVol(SunState.azimuthDeg, SunState.elevationDeg) : azrw::TrueSunVolSlot{};
 			const double VolGain = Vol.gain > 0.0 ? Vol.gain + (azrw::kTrueSunClearVol - azrw::kTrueSunClearSun) * ClrSky : 0.0;
-			Inst->SetVectorParameterValue(TEXT("SunVol"), FLinearColor(F(Vol.slot), F(Vol.mix), F(VolGain), F(FMath::RoundToDouble(azrw::TrueSunCloudScale(T.sunElevationDeg) * 256.0) / 256.0)));      // 第四個數和 CloudK 送給引擎的一樣
+			FLinearColor SunVolNow(F(Vol.slot), F(Vol.mix), F(VolGain), F(FMath::RoundToDouble(azrw::TrueSunCloudScale(T.sunElevationDeg) * 256.0) / 256.0));
+			bSunRingOn = false;
+			if (CVarSunRing.GetValueOnGameThread() > 0)      // 環：x 換成「在環裡第幾格」；要的兩份還沒進來就照用上一格
+			{
+				if (!SunRingFeed) SunRingFeed = MakeShared<FAzrSunRingFeeder>();
+				double X = Vol.slot;
+				switch (SunRingFeed->Tick(SkySet, SkyTexture(TEXT("VT_AzrVolSun")), Vol.slot, Vol.gain, X))
+				{
+				case FAzrSunRingFeeder::EUse::Ring: SunVolNow.R = F(X); SunRingHeld = SunVolNow; bSunRingOn = true; break;
+				case FAzrSunRingFeeder::EUse::Hold: SunVolNow = SunRingHeld; bSunRingOn = true; break;
+				default: break;
+				}
+			}
+			else if (SunRingFeed) SunRingFeed.Reset();      // 關掉就把環（64 MB）放掉，比對顯存時才準
+			Inst->SetVectorParameterValue(TEXT("SunVol"), SunVolNow);
+			BindSunRing();      // 第四個數和 CloudK 送給引擎的一樣
 			for (int32 I = 0; I < 6; I++) Inst->SetVectorParameterValue(Names[I], FLinearColor(F(T.sky[I][0]), F(T.sky[I][1]), F(T.sky[I][2]), 1.f));
 		}
 

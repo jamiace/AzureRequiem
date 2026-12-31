@@ -35,6 +35,7 @@ ONLY = os.environ.get("AZR_GROUND_ONLY", "")      # ocean_v2＝只重建 M_AzrOc
 HALF_USH = "/Project/AzrWeather/AzrShadowHalf.ush"      # 山影、雲影隔點算
 SEA_SHADOW_USH = "/Project/AzrWeather/AzrSeaShadow.ush"      # 雲影落在海面
 OCEAN_V2_MAT = MAT_DIR + "/M_AzrOceanV2"
+S3_USH, S3_RIVER = "/Project/AzrWeather/AzrStage3.ush", "/Game/AzrWeather/Stage3/City/T_S3_River"      # 第三關的河
 SUN_SHADOW_MAT = MAT_DIR + "/M_AzrSunCloudShadow"      # 島、樹、飛機的雲影：掛在太陽上的 Light Function
 ISLE_CLOUD_MAT = MAT_DIR + "/M_AzrIsleCloudMap"      # 高過雲底的山坡：雲影畫成固定在島上的圖（AzrIsleCloudMap.cpp）
 PLANE_SHADE_USH = "/Project/AzrWeather/AzrPlaneShade.ush"
@@ -522,7 +523,7 @@ def _tex_settings(tex, mips):
 def ocean_v2_textures():
     """6 張浪貼圖（第 0、1、2 層 × A、B）→ VolumeTexture。回傳 {"A0": tex, ...}；缺檔回傳 None"""
     out = {}
-    if ONLY == "ocean_v2":      # 只重建海面材質：貼圖用已經匯好的
+    if ONLY in ("ocean_v2", "ocean_s3"):      # 只重建海面材質：貼圖用已經匯好的
         out = {t + str(c): EAL.load_asset(OCEAN_V2_TEX_DIR + "/VT_AzrOceanV2_%s%d" % (t, c)) for c in range(3) for t in ("A", "B")}
         if all(out.values()):
             return out
@@ -575,7 +576,9 @@ def custom_define(name, value="1"):
 
 def shadow_inputs(g, name, use_map=True):
     """雲影要的輸入：風、固定立體雲的貼圖、開關（name）、濃度（name + K）。海面和太陽的雲影共用"""
-    vols = [EAL.load_asset("/Game/AzrWeather/Textures/CloudsReal/" + n) for n in ("VT_AzrVolS", "VT_AzrVolV", "VT_AzrRealShape", "T_AzrVolHi", "T_AzrVolHi2")]
+    import build_cloud_vol_sun as _s      # AzrVolHi2 預設接 4×4 小圖，azr.CloudHigh 2、3 時程式才接真的（AZR_HI2_LAZY=0 回舊做法）
+    vols = [EAL.load_asset("/Game/AzrWeather/Textures/CloudsReal/" + n) for n in ("VT_AzrVolS", "VT_AzrVolV", "VT_AzrRealShape", "T_AzrVolHi")]
+    vols.append(EAL.load_asset(_s.HI2_DIR + "/T_AzrVolHi2") if os.environ.get("AZR_HI2_LAZY", "1") == "0" else _s.hi2_stub())
     if not all(vols):
         fail("缺 VT_AzrVolS、VT_AzrVolV、VT_AzrRealShape、T_AzrVolHi 或 T_AzrVolHi2：先跑 build_cloud_vol.py、build_cloud_vol_sun.py，海面和島才有雲影")
         return None
@@ -766,11 +769,12 @@ def build_isle_cloud_map(mpc):
     return mat
 
 
-def build_ocean_v2(mpc):
+def build_ocean_v2(mpc, river=None):
+    """river＝第三關的河水比例圖：另外建一份 M_AzrOceanV2_S3（河染成深濁綠、浪壓小），第一、二關用的那份一個字都不變"""
     tex = ocean_v2_textures()
     if tex is None:
         return None
-    mat = fresh_material(OCEAN_V2_MAT)
+    mat = fresh_material(OCEAN_V2_MAT + ("_S3" if river else ""))
     if mat is None:
         return None
     has_slw = hasattr(unreal.MaterialShadingModel, "MSM_SINGLE_LAYER_WATER") and hasattr(unreal, "MaterialExpressionSingleLayerWaterMaterialOutput")
@@ -802,6 +806,11 @@ def build_ocean_v2(mpc):
     T = g.param("OceanTimeSec")
     W, C, G = g.param("OceanPackWave"), g.param("OceanPackShape"), g.param("OceanPackGrid")
     Gain, Fm, ShP, Mi, Box = (g.param(n) for n in ("OceanV2PackGain", "OceanV2PackFoam", "OceanV2PackShore", "OceanV2PackMisc", "OceanShoreBox"))
+    if river:      # 河裡的浪高、碎浪、白浪收小【提案】：網頁版的河和海是同一片浪，只換顏色
+        riv, F4 = [("RivT", g.texobj(river)), ("P", wp)], unreal.CustomMaterialOutputType.CMOT_FLOAT4
+        Gain = g.custom("河：浪高", "return float4(X.xyz * lerp(1.0, 0.12, AzrS3_River(RivT, RivTSampler, P)), X.w);", [("X", Gain)] + riv, F4, include=S3_USH)
+        ShP = g.custom("河：沒有碎浪", "return float4(X.x * (1.0 - AzrS3_River(RivT, RivTSampler, P)), X.yzw);", [("X", ShP)] + riv, F4, include=S3_USH)
+        Fm = g.custom("河：沒有白浪", "float K = 1.0 - AzrS3_River(RivT, RivTSampler, P); return float4(X.xy, X.zw * K);", [("X", Fm)] + riv, F4, include=S3_USH)
     texin = [("OcA0", g.texobj(tex["A0"])), ("OcB0", g.texobj(tex["B0"])), ("OcA1", g.texobj(tex["A1"])), ("OcB1", g.texobj(tex["B1"])),
              ("OcA2", g.texobj(tex["A2"])), ("OcB2", g.texobj(tex["B2"]))]
     shore = g.node(unreal.MaterialExpressionTextureObjectParameter, -1900)
@@ -965,7 +974,7 @@ def build_ocean_v2(mpc):
                "return Jn.xyz;")
     surf = g.custom("新海面：法線＋粗糙度＋泡沫＋水色＋浪頭透光", ps_code, ps_in, F3, include=inc + [SEA_SHADOW_USH, ISLE_SHADOW_USH, PLANE_SHADE_USH],
                     outputs=[("AzrRough", F1), ("AzrFoam", F1), ("AzrScat", F3), ("AzrAbs", F3), ("AzrSss", F3), ("AzrDeep", F1), ("AzrIsl", F3), ("AzrHit", F1), ("AzrLit", F3)])
-    g.prop(surf, unreal.MaterialProperty.MP_NORMAL)
+    g.prop(g.custom("河：水面平一點", "return normalize(lerp(N, float3(0.0, 0.0, 1.0), 0.6 * AzrS3_River(RivT, RivTSampler, P)));", [("N", surf)] + riv, F3, include=S3_USH) if river else surf, unreal.MaterialProperty.MP_NORMAL)
     g.prop(surf, unreal.MaterialProperty.MP_ROUGHNESS, "AzrRough")
     gweb = g.param("OceanGridWeb")
     hz_mul, hz_add, hz_note = haze_nodes(g, wp, cam, camrel)
@@ -1001,6 +1010,9 @@ def build_ocean_v2(mpc):
     out = g.node(unreal.MaterialExpressionSingleLayerWaterMaterialOutput, -200)
     body = g.custom("海水濃淡（V2）", "if (frac(floor(OcOff / 32.0) * 0.5) > 0.25) return Scat;\nreturn Scat * lerp(1.0, AzrOcean_BodyVar(PosCm, T, W.z, lerp(0.25, 1.0, saturate(Tq.a * 2.5))), lerp(0.15, 0.75, smoothstep(500.0, 4000.0, length(CamRelCm) * 0.01)));",      # 近處收掉：不然低飛時像一塊塊礁石，蓋過浪
                     [("PosCm", wp), ("CamRelCm", camrel), ("T", T), ("W", W), ("Scat", kept[0]), ("Tq", g.param("OceanScattering")), ocsw[1]], F3)
+    if river:      # 散射、吸收換成濁水的：顏色由太陽和天空照出來，夜裡跟著暗
+        body = g.custom("河：散射", "return lerp(S, AZR_S3_RIVER * AZR_S3_MURK, AzrS3_River(RivT, RivTSampler, P));", [("S", body)] + riv, F3, include=S3_USH)
+        kept[1] = g.custom("河：吸收", "return lerp(S, (1.0 - AZR_S3_RIVER) * AZR_S3_MURK, AzrS3_River(RivT, RivTSampler, P));", [("S", kept[1])] + riv, F3, include=S3_USH)
     g.connect(mul_node(g, body, keep), "", out, ["ScatteringCoefficients", "Scattering Coefficients"])
     g.connect(kept[1], "", out, ["AbsorptionCoefficients", "Absorption Coefficients"])
     g.connect(g.param("OceanPhaseG"), "", out, ["PhaseG", "Phase G"])
@@ -1109,8 +1121,14 @@ def main():
     mpc = ensure_mpc()
     if mpc is None:
         return
+    if ONLY == "ocean_s3":      # 只建第三關的海面（先跑 build_stage3.py 的 R 步驟）
+        x = EAL.load_asset(S3_RIVER)
+        build_ocean_v2(mpc, x) if x else fail("沒有第三關的河水比例圖 " + S3_RIVER)
+        log("完成（第三關的海面）")
+        return
     if ONLY == "ocean_v2":
         build_ocean_v2(mpc)
+        if EAL.does_asset_exist(S3_RIVER): build_ocean_v2(mpc, EAL.load_asset(S3_RIVER))
         build_sun_shadow(mpc)
         build_isle_shadow(mpc)
         build_blast_shade(mpc)

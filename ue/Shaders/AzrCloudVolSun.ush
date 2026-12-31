@@ -154,7 +154,8 @@ float4 AzrVolSun_Slot(float3 u, float k, float3 Size, Texture3D VolSun, SamplerS
 float4 AzrVolSun_Vol(float3 u, float4 S, Texture3D VolSun, SamplerState Smp)
 {
 	uint w, h, d; VolSun.GetDimensions(w, h, d); const float3 Size = float3(w, h, d); const float n = Size.x / 512.0 * Size.z / 32.0, k = clamp(floor(S.x + 0.5), 0.0, n - 1.0);      // 份數看貼圖多大（正式 32 份；雲端試拍記憶體不夠，只裝幾份）
-	return lerp(AzrVolSun_Slot(u, k, Size, VolSun, Smp), AzrVolSun_Slot(u, min(k + 1.0, n - 1.0), Size, VolSun, Smp), S.y);
+	// 下一份：只有 8 份的環（azr.SunRing）第 7 格繞回第 0 格；其他份數停在最後一份。雲端試拍只裝 2 份，也除餘數的話會混到第 0 份，雲面明暗就錯（2026-12-31 比對抓到）
+	return lerp(AzrVolSun_Slot(u, k, Size, VolSun, Smp), AzrVolSun_Slot(u, n == 8.0 ? fmod(k + 1.0, n) : min(k + 1.0, n - 1.0), Size, VolSun, Smp), S.y);
 }
 // 查大氣透射表用的位置：只看高度。引擎的大氣是一顆球，直接拿遠處的點去查，同一片雲越遠太陽角度就差越多（100 km 差 0.9 度）；世界是平的，所以一律當作在鏡頭正上（下）方。p＝從大氣球心算的位置
 float3 AzrVolSun_AirPos(float3 p) { return float3(0.0, 0.0, p.z); }

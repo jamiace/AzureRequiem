@@ -37,17 +37,21 @@ struct IslandInfo {
 };
 /** 第一關（D01）七座島，順序與網頁版 ISLANDS 相同（0 = El Hierro，最大） */
 const std::vector<IslandInfo>& D01Islands();
-/** 半徑最大的那座島的索引（El Hierro = 0） */
-int LargestIsland();
+/** 第幾關的島（1＝D01 七座、2＝D02 六座；其他＝沒有島）。順序和高度圖檔、Sim/AzrTerrain 相同 */
+const std::vector<IslandInfo>& Islands(int map);
+/** 半徑最大的那座島的索引（El Hierro = 0；第二關 Lord Howe = 0） */
+int LargestIsland(int map = 1);
 
-/** 解碼後的第一關高度圖（islands.bin：uint16 小端序） */
+/** 解碼後的一關高度圖（第一關 islands.bin、第二關 islands_d02.bin：uint16 小端序） */
 class Heightfield {
  public:
+  explicit Heightfield(int map = 1) : map_(map) {}
+  const std::vector<IslandInfo>& List() const { return Islands(map_); }
   /** 讀入 islands.bin 的全部位元組。太小回傳 false 並寫 err */
   bool Load(const uint8_t* bytes, size_t size, std::string* err = nullptr);
   bool Loaded() const { return !hm_.empty(); }
-  static size_t BytesNeeded();
-  int Count() const { return int(D01Islands().size()); }
+  static size_t BytesNeeded(int map = 1);
+  int Count() const { return int(List().size()); }
   /** 第 i 座島、相對島中心 (dx, dz) 的高度（含海面下）：原版 sampleIsland */
   double SampleIsland(int i, double dx, double dz) const;
   /** 世界座標 (x, z) 含海面下的高度：onlyIsland < 0 → 原版 terrainHeightSigned（所有島取最大）；否則只看那一座島 */
@@ -55,6 +59,7 @@ class Heightfield {
   /** 原版 visualHeight：畫面上的地表高度（陸地抬高 14 m、海面下用較陡的坡接下去） */
   static double VisualHeight(double h);
  private:
+  int map_ = 1;
   std::vector<std::vector<float>> hm_;
 };
 
@@ -227,6 +232,8 @@ OceanV2State OceanV2Compute(const OceanV2Inputs& in);
 struct ShoreParams {
   int res = 1024;             // 每邊幾格【提案】（El Hierro：(16.6 km＋3 km)×2／1024 ≈ 38 m 一格）
   double marginM = 3000;      // 高度圖範圍外再多幾公尺（外面一律當外海）【提案】
+  bool all = false;           // 岸線、水深把鄰島也算進來（第一關 El Hierro 和 Fogo 有 7 平方公里疊在一起）；圓只包自己
+  bool snap = false;          // 範圍對齊 kShoreSnapM：好幾座島拼一張圖時，範圍要寫進圖裡
 };
 /** 一張 res×res 的貼圖：每格 4 個 float（離岸距離 m（陸上為負）、水深 m、離岸方向 X、Y）。索引 j*res + i：i 沿 UE X（北）、j 沿 UE Y（東） */
 struct ShoreField {
@@ -255,7 +262,32 @@ constexpr int kIsleTabN = 256, kIsleTabA = 128;
 /** 表的邊長（m）：島的圓外面再留 8.45 km【提案】；著色器裡同一個式子 */
 inline double IsleTabSizeM(double discR) { return 2.0 * (discR + 8450.0); }
 /** 烤第 a 個方向（0～kIsleTabA−1，角度＝2π(a＋0.5)／kIsleTabA，從 X 往 Y）：out 是 kIsleTabN² 格 × 3 個數（稜線仰角的正切、正切 × 稜線多遠 m、正切 × 第一塊陸地多遠 m；看不到島＝全 0）。可以好幾條執行緒各烤各的方向 */
-void BuildIsleTabDir(const ShoreField& sf, int a, float* out);
+void BuildIsleTabDir(const ShoreField& sf, int a, float* out, int n = kIsleTabN);
+
+// ------------------------------------------------------------------ 好幾座島拼在同一張圖
+/**
+ * 好幾座島拼一張：每座島多大由「一格最多幾公尺」決定，讓誤差和主島（El Hierro，導演認可的那座）差不多；位置由 PackIsles 排，寫進圖裡，著色器照圖上寫的找。
+ *   主島固定 N×N；別的島最少 N/2（原本的大小，不因此變粗）、最多 N。影子圖、岸邊距離場、倒影山高表各排各的
+ */
+struct AtlasTile { int x = 0, y = 0, n = 0; };
+struct IslePack { int w = 0, h = 0; std::vector<AtlasTile> t; };
+// El Hierro 一格：影子 15.2、岸邊 38.3、倒影 188 m。影子：和 4096 的正解比，Fogo 1024 差 .0035、1536 差 .0018，主島 .0019（仰角 25°，平均差幾成陽光）；
+// 倒影：Fogo 每邊 128 和 240 對正解都差 .005（isle_tab_check），所以倒影不用跟主島一樣細
+constexpr double kIsleShadowCellM = 18.5, kIsleShoreCellM = 38.5, kIsleTabCellM = 350;
+constexpr int kIsleShadowStep = 512;
+/** 第 slot 座島的邊長（像素）：sizeM＝範圍的邊長、cellM＝一格最多幾公尺、step＝對齊到幾的倍數 */
+int IsleTileN(int slot, int N, double sizeM, double cellM, int step);
+/** 排位置：第 0 座在左上角，其他由大到小放進最低的空位；試幾種寬度，取總面積最小的。寬、高不超過 maxDim */
+IslePack PackIsles(const std::vector<int>& sizes, int step, int maxDim = 16000);
+/** 第 island 座島的岸邊距離場範圍邊長（m） */
+double ShoreSizeM(const IslandInfo& I, const ShoreParams& p);
+/** 岸邊拼圖最下面多 kShoreTable 列：左邊 kShoreTable×kShoreTable 是「世界這一格歸哪座島」（0＝沒有、k＝第 k−1 座；一格 kShoreOwnerM，中心在原點），
+ *  右邊第 kShoreTable＋4k 起四格是第 k 座島的：範圍左下 X、Y、邊長（除以 kShoreSnapM，半精度才存得準）；包住島的圓和最高點（m）；在這張圖裡的左上角和邊長（像素，8 的倍數）；在山高表裡的左上角和邊長 */
+constexpr int kShoreTable = 64;
+constexpr double kShoreOwnerM = 1536, kShoreSnapM = 32;
+struct ShoreAtlas { int w = 0, h = 0; std::vector<float> rgba; IslePack tab; };      // tab＝山高表怎麼排（tabN＝主島那塊的邊長）
+/** 把好幾座島的岸邊距離場拼成一張（只有一座＝原樣）。fields 要用 ShoreParams::snap 建 */
+ShoreAtlas PackShore(const std::vector<ShoreField>& fields, int tabN = kIsleTabN);
 
 } // namespace ground
 } // namespace azr

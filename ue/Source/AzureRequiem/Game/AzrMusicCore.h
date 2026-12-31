@@ -31,6 +31,7 @@ struct Want
 	int cue = 0; double fade = 0;      // 要第幾號（0＝停）；fade＝指定淡換秒數，0＝照規則
 	int after = 0; double afterFade = XFade;      // 只播一次的曲子快播完時接第幾號，0＝不接
 	bool paused = false, duck = false; double volume = .6, master = 1, level = 1;      // 網頁版設定的預設值；level＝這一首的音量倍率（打輸時結尾那首 .6）
+	bool full = false; uint32_t hold = 0;      // full：墜機演出，音量開到 1、台詞不壓低；hold 變了＝正在放的這首播完就好，不再循環（網頁版 fullTarget、holdLoop）
 	uint32_t serial = 0;      // 變了才算一次新的指令
 };
 
@@ -45,6 +46,7 @@ public:
 	void Render(const Want& W, float* Out, int Frames, double SR)
 	{
 		if (W.serial != Serial) { Serial = W.serial; Level = W.level; Play(W.cue, W.fade); }
+		if (W.hold != Held) { Held = W.hold; for (Track& t : tracks) if (t.cue == cue) { t.handed = true; t.loop = false; } }
 		Update(W, Frames / SR);
 		if (W.paused) return;
 		for (Track& t : tracks)
@@ -60,10 +62,11 @@ public:
 			t.pos += Frames / SR; if (t.loop && Len > 0) t.pos = std::fmod(t.pos, Len);
 		}
 	}
-	double Volume(const Want& W, const Track& t) const { return std::max(0.0, std::min(1.0, W.volume * W.master * t.gain * (t.target > 0 ? Duck * Level : 1))); }
+	double Volume(const Want& W, const Track& t) const { return std::max(0.0, std::min(1.0, (W.volume + (1 - W.volume) * Full) * W.master * t.gain * (t.target > 0 ? (Duck + (1 - Duck) * Full) * Level : 1))); }
 	/** 只走時間、不出聲（比對用） */
 	void Update(const Want& W, double dt)
 	{
+		Full = W.full ? std::min(1.0, Full + dt / 2) : std::max(0.0, Full - dt / 4);      // 進 2 秒、退 4 秒
 		const double To = W.duck ? .5 : 1; Duck += (To - Duck) * std::min(1.0, dt * (To < Duck ? 6 : 2));
 		for (size_t i = 0; i < tracks.size(); i++)
 		{
@@ -96,6 +99,6 @@ private:
 	{
 		const std::vector<int>& L = GetCue(n).list; Track t{Open(L[size_t(idx)]), gain, 1, n, L[size_t(idx)], idx, false, L.size() < 2 && !GetCue(n).once, fade, 0, 0, 2, {0, 0}, {0, 0}}; if (t.src) tracks.push_back(t);
 	}
-	double Duck = 1, Level = 1; uint32_t Serial = 0; std::vector<float> Buf;
+	double Duck = 1, Level = 1, Full = 0; uint32_t Serial = 0, Held = 0; std::vector<float> Buf;
 };
 }  // namespace azrmus

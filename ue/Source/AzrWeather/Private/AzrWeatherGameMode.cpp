@@ -70,6 +70,7 @@ void AAzrWeatherGameMode::InitGame(const FString& MapName, const FString& Option
 	SetVar(TEXT("azr.CloudVol"), TEXT("1")); SetVar(TEXT("azr.CloudHigh"), TEXT("1"));
 	if (!FParse::Param(FCommandLine::Get(), TEXT("AzrOldCloud"))) SetVar(TEXT("azr.CloudPass"), TEXT("1"));      // 快速雲；0.50.0 漏了這個，每格都把整個畫面的雲重算一次，FPS 只有 1。-AzrOldCloud＝比對用
 	SetVar(TEXT("r.AntiAliasingMethod"), TEXT("4")); SetVar(TEXT("r.TSR.RejectionAntiAliasingQuality"), TEXT("2"));      // 和錄影一樣；解析度在 AzrJetPawn 照視窗大小設
+	SetVar(TEXT("r.Water.SingleLayer.RefractionDownsampleFactor"), TEXT("2"));      // 5.9 的海水取水下的顏色和深度差一格，水面下的船邊會拿到背後天空的亮度，變成一排青色亮點。水下那張縮一半就沒有（12-30 雲端關開比過，第一關淺水邊看不出差別）【提案】
 	if (bPerf) { SetVar(TEXT("r.TSR.History.ScreenPercentage"), TEXT("200")); SetVar(TEXT("r.VSync"), TEXT("0")); }
 	SetVar(TEXT("t.MaxFPS"), bPerf ? TEXT("0") : TEXT("60"));      // 每秒最多 60 張，每張間隔才會一樣長（網頁版 src/main.ts:2084；導演的螢幕 240 Hz）。跟不上 60 時要不要再拉平，等 ROG 量過間隔
 	GAreScreenMessagesEnabled = false;
@@ -77,9 +78,8 @@ void AAzrWeatherGameMode::InitGame(const FString& MapName, const FString& Option
 
 void AAzrWeatherGameMode::PickSky(AAzrWeatherDirector& Director, double Hour, azrw::TakeoffSky Sky)
 {
-	// 自動測試、錄影固定用第 0 份，要別份就寫 -AzrSkySet=；指定了 -AzrTakeoff= 的測試照檔案選
-	const TCHAR* Cmd = FCommandLine::Get(); FString A;
-	if (FParse::Value(Cmd, TEXT("AzrSkySet="), A) || (!FParse::Value(Cmd, TEXT("AzrTakeoff="), A) && (FParse::Param(Cmd, TEXT("AzrUnfocused")) || FParse::Param(Cmd, TEXT("AzrStickTest")) || FParse::Value(Cmd, TEXT("AzrAutoStick="), A)))) return;
+	// 測試、錄影也照關卡和時刻選，和玩家看到的一樣；只有明寫 -AzrSkySet= 才換（以前帶測試參數固定第 0 份雲海，第一關錄成雲海，導演 12-31 罵過）
+	if (FString A; FParse::Value(FCommandLine::Get(), TEXT("AzrSkySet="), A)) return;
 	// 自動：白天（8～17 時）起飛一律晴天：第 1 份「認可白天05」（低雲蓋 28%）；第 0 份雲海蓋 79%，在雲下面像陰天（導演 12-27 23:54「我不是叫你做晴天」）。清晨、日落、夜裡照舊第 0 份。飛行途中不換
 	const bool bFair = Sky == azrw::TakeoffSky::Auto ? Hour >= 8.0 && Hour < 17.0 : Sky != azrw::TakeoffSky::Sea;
 	Director.ChooseSky(bFair && AAzrWeatherDirector::HasSky(1) ? 1 : 0);

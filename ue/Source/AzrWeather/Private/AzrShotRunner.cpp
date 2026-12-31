@@ -433,6 +433,8 @@ void AAzrShotRunner::Tick(float DeltaSeconds)
 				if (PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame();
 			}
 			if (Frames == 4) ApplyArt(S);
+			if (Frames == 5)      // 時刻、太陽已經套好：雲、陽光拿錯的這一張不拍
+				if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld()); Dir && !Dir->RecordingSkyOk()) { Failed++; UE_LOG(LogAzrShots, Error, TEXT("沒拍：%s（原因看上一行）"), *FromUtf8(S.name)); NextShot(); return; }
 			const int32 Need = S.settleFrames >= 0 ? S.settleFrames : List.settleFrames;
 			++Frames;
 			if (ReadyFrames > 5) { GpuMsSum += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()); ++GpuMsCount; }
@@ -734,7 +736,7 @@ void AAzrShotRunner::TickFly(float DeltaSeconds)
 		int32 NSh = 0, NPso = 0, NStr = 0; PendingWork(NSh, NPso, NStr);
 		if (NSh > 0 && Now - StageStart < 900.0) { if (Frames % 600 == 1) UE_LOG(LogAzrShots, Log, TEXT("起飛前等著色器：剩 %d"), NSh); Frames = 1 + Frames % 600; ReadyAt = 0; return; }
 		if (!FAzrPrewarm::Get().Tick()) { Frames = 1 + Frames % 600; ReadyAt = 0; return; }      // 和自己飛的時候用同一套預熱
-		if (ReadyAt == 0) { ReadyAt = Now; Frames = 1; UE_LOG(LogAzrShots, Log, TEXT("著色器剩 %d，等了 %.0f 秒，準備起飛"), NSh, Now - StageStart); }
+		if (ReadyAt == 0) { ReadyAt = Now; Frames = 1; UE_LOG(LogAzrShots, Log, TEXT("著色器剩 %d，等了 %.0f 秒，準備起飛"), NSh, Now - StageStart); if (!bPerf && !Dir->RecordingSkyOk()) { Stage = EStage::Done; FPlatformMisc::RequestExit(false, TEXT("AzrFly")); return; } }      // 雲、陽光拿錯就不錄
 		int32 Warm = 240; FParse::Value(FCommandLine::Get(), TEXT("AzrFlySettle="), Warm);      // 雲端用 CPU 算圖時改小；預設不變
 		if (Frames < Warm || Now - ReadyAt < 6.0) return;
 		if (bPerf) { StartPerfHold(); return; }

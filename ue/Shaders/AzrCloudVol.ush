@@ -147,6 +147,17 @@ float AzrVol_PileS(float3 m, AzrDisPt o, float two, float pix, AZRV_ARGS)
 	// 挖的深淺每走 1 m 最多差約 .7 m，所以挖掉的地方離雲多遠要打折，跨步才不會跨過旁邊的雲。直接卡在 −35 m 試過：糊邊會在外面留一圈薄殼
 	const float d = s - AZRD_LUMP * c * smoothstep(0.5, 0.95, o.pile.z); return d < 0.0 ? 0.6 * d : d;
 }
+#if AZRD_BEAM
+// 光束的切口：洞邊再挖成一團一團。不挖的話整圈是一片光滑的面，像擠出來的牙膏（12-30 晴天實拍）。只往外挖、不往洞裡長，所以洞中間離雲多遠照舊是低估；挖的地方斜，離雲多遠再打對折，跨步才不會跨過頭。只有洞邊那一圈多讀兩次
+static const float AZRB_BITE = 260.0;      // 最多挖進去幾公尺【提案】
+float AzrVol_BeamCut(float3 m, float hole, float pix, AZRV_ARGS)
+{
+	if (hole > 250.0 || hole < -AZRB_BITE) return -hole;
+	float c = 0.65 * smoothstep(0.32, 0.72, AZRV_N(F3(m.x + 0.35 * m.z, m.y - 0.2 * m.z, 1.2 * m.z) / 2300.0, 0.0).y);
+	if (pix < 24.0) c += 0.35 * (1.0 - smoothstep(10.0, 24.0, pix)) * smoothstep(0.32, 0.72, AZRV_N(F3(m.y, m.x + 0.3 * m.z, 1.1 * m.z) / 900.0, 0.0).y);
+	const float d = -hole - AZRB_BITE * c * AzrBm_Open() * smoothstep(-AZRB_BITE, 0.4 * -AZRB_BITE, hole) * (1.0 - smoothstep(100.0, 250.0, hole)); return d < 0.0 ? 0.5 * d : d;
+}
+#endif
 // 離雲面多遠（m，正＝裡面）。pix＝一個像素在這裡多寬（m）
 float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 {
@@ -158,9 +169,19 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 	{
 		const AzrDisPt o = AzrDis_Low(m); if (o.far > 400.0) { AzrDisV = 1.0; AzrDisFar = o.far; return -o.far; }
 		AzrDisV0 = AzrDis_Speed(o); AzrDisV = AzrDisV0 + o.steep; AzrDisFar = o.far; if (o.cut >= AZRD_GONE && o.pile.z <= 0.0) return -300.0;
-		const float raw = AzrVol_Raw(AzrVol_Keep(m + o.d), l, AZRV_PASS); AzrDisRaw = raw + o.hump; if (o.pile.z <= 0.0) return raw - o.cut;
+		const float raw = AzrVol_Raw(AzrVol_Keep(m + o.d), l, AZRV_PASS); AzrDisRaw = raw + o.hump;
+#if AZRD_BEAM
+		if (o.pile.z <= 0.0) return min(raw - o.cut, AzrVol_BeamCut(m, o.hole, pix, AZRV_PASS));
+#else
+		if (o.pile.z <= 0.0) return raw - o.cut;
+#endif
 		// 雲牆：從洞裡推出來的那批疊在上面，兩批取厚的（AZRD_PILE）
-		const float two = AzrVol_Raw(AzrVol_Keep(AzrDis_Pile(m, o)), l, AZRV_PASS); AzrDisRaw = max(AzrDisRaw, two + AZRD_FAT + AZRD_PEAK_FAT); return max(raw - o.cut, AzrVol_PileS(m, o, two, pix, AZRV_PASS));
+		const float two = AzrVol_Raw(AzrVol_Keep(AzrDis_Pile(m, o)), l, AZRV_PASS); AzrDisRaw = max(AzrDisRaw, two + AZRD_FAT + AZRD_PEAK_FAT);
+#if AZRD_BEAM
+		return min(max(raw - o.cut, AzrVol_PileS(m, o, two, pix, AZRV_PASS)), AzrVol_BeamCut(m, o.hole, pix, AZRV_PASS));
+#else
+		return max(raw - o.cut, AzrVol_PileS(m, o, two, pix, AZRV_PASS));
+#endif
 	}
 	return AzrVol_Raw(m, l, AZRV_PASS);
 }
@@ -190,7 +211,11 @@ float AzrVol_Den(float3 m, float pix, AZRV_ARGS) { const float dn = AzrVol_DenAt
 float AzrVol_Haze(float3 m, AZRV_ARGS)
 {
 	float3 u = AzrVol_Uvw(m); float s = AZRV_S(u, 1.0) * 640.0 - AZRV_OUT;
+#if AZRD_BEAM
+	if (AzrDisN > 0) { const AzrDisPt o = AzrDis_Sum(m); s = min(s - o.cut, -o.hole); }
+#else
 	if (AzrDisN > 0) s -= AzrDis_Sum(m).cut;
+#endif
 	return 0.985 * smoothstep(-90.0, 90.0, s);
 }
 // AzrVol_FineP 要的三個大尺度的量：這裡是不是雲底（0～1）、多濃、離大塊雲身多近。自己的雲繪製步驟（AzrCloudPass.usf）用同樣這三條式子事先算好存成一張貼圖，include 前先把這三個名字換成讀那張
@@ -300,24 +325,29 @@ float AzrVol_LightExt(float3 m, float3 L, float run, float pix, AZRV_ARGS)
 //   照網頁版 VolumetricSky.ts 的 uBlastEnergy 那一段和 three-clouds 的 clouds.frag：往爆心走 3 步（33、67、133 m）、8 階多重散射、g .84 和 −.25 各佔 .42、.58。d＝視線方向
 float AzrVol_FireHG(float g, float c) { const float x = max(1.0 + g * g - 2.0 * g * c, 1e-4); return 0.0795775 * (1.0 - g * g) / (x * sqrt(x)); }
 // K＝往火光走幾步，看低雲擋掉多少（0＝這裡在低雲上面，沒有東西擋）
-float3 AzrVol_FireK(float3 m, float3 d, int K, AZRV_ARGS)
+// far＝0～1，遠處才大於 0：遠處一步 60～120 m，取樣點落在雲面裡面多深是每個像素自己抽的，抽到淺的全亮、抽到深的全暗，雲牆變成一格一格亮暗交錯的方格，還會跳（12-30 雲端 17:45，
+//   查證退件）。遠處一律當成在雲面往裡 AZRD_FIRE_SKIN 公尺來算，抽到淺的、深的都一樣。45＝雲牆的平均亮度跟以前隨便抽的一樣（167、169）；只擋深的、不管淺的試過：25 太亮又平、50 格子回來一半、80 等於沒改【提案】
+#define AZRD_FIRE_SKIN 45.0
+float3 AzrVol_FireK(float3 m, float3 d, int K, float far, AZRV_ARGS)
 {
 	const float3 v = AzrDisFireAt - m; const float r2 = max(dot(v, v), 1.0); const float3 L = v / sqrt(r2); float od = 0.0, t = 0.0, st = 100.0 / 3.0;
 	const float B = 3.0 * AZRV_VOX;      // 讀糊掉的雲形：照原本的格子讀，火光從側面照過來，雲面上會一格一格像積木（12-29 雲端 17:45 第 3 秒）
 	// 往爆心這 233 m 裡，推的量幾乎一樣：換一次座標，三步都在推開以前的雲裡走，不用每一步再問三次「被推到哪」。那裡沿著往爆心的方向拉長了 1＋o.c 倍，走的方向跟著拉長
 	float3 at = m, go = L, at2 = m; float cut = 0.0, gain = 1.0, pile = 0.0, cut2 = 0.0;
 	if (AzrDisN > 0 && K > 0) { const AzrDisPt o = AzrDis_Sum(m); at = m + o.d; cut = o.cut; gain = o.gain; go.x *= 1.0 + o.c; go.y *= 1.0 + o.c; pile = o.pile.z; if (pile > 0.0) { at2 = AzrDis_Pile(m, o); cut2 = AzrDis_PileCut(o, m.z); } }
+	float sink = 0.0;      // 這一點比「雲面往裡 45 m」深多少（比較淺就是負的）
+	AZRD_BRANCH if (K > 0 && far > 0.0) { float s = AzrVol_Raw(at, log2(B / AZRV_VOX), AZRV_PASS) - cut; if (pile > 0.0) s = max(s, AzrVol_Raw(AzrVol_Keep(at2), log2(B / AZRV_VOX), AZRV_PASS) - cut2); sink = far * max(s - AZRD_FIRE_SKIN, -AZRD_FIRE_SKIN); }
 	for (int k = 0; k < K; k++)
 	{
 		const float3 q = at + go * (t + 0.5 * st);
 		if (q.z > AZRV_Z0 && q.z < AZRV_Z0 + AZRV_H) { float s = AzrVol_Raw(q, log2(B / AZRV_VOX), AZRV_PASS) - cut;
 			if (pile > 0.0) s = max(s, AzrVol_Raw(AzrVol_Keep(at2 + L * (t + 0.5 * st)), log2(B / AZRV_VOX), AZRV_PASS) - cut2);      // 雲牆疊上來的那批也要擋火光，不然牆沒有暗面、整片發黃（12-29 雲端白天 4～8 秒）
-			if (s > -B - 20.0) od += gain * AzrVol_Ext(s, B, q.z, max(AZRV_DEN0(AzrVol_Uvw0(AzrVol_Keep(AzrVolT > 0.0 ? q + AZRW_MOVE(q) : q)), B), 0.9 * smoothstep(0.15, 0.6, pile)), 0.0) * st; }
+			s -= sink; if (s > -B - 20.0) od += gain * AzrVol_Ext(s, B, q.z, max(AZRV_DEN0(AzrVol_Uvw0(AzrVol_Keep(AzrVolT > 0.0 ? q + AZRW_MOVE(q) : q)), B), 0.9 * smoothstep(0.15, 0.6, pile)), 0.0) * st; }
 		t += st; st *= 2.0;
 	}
 	// 背光面看得到大小團塊：糊到約 350 m 的雲形，凸出來的團塊那裡淺、團和團之間的溝那裡深。四面被照亮的雲和天空，凸的看得到多、溝裡看得到少。以前背光面整片一樣暗，像石頭（12-29 驗收第 7 版）【提案】
 	float relief = 1.0;
-	if (K > 0) { float s = AzrVol_Raw(at, 2.0, AZRV_PASS) - cut; if (pile > 0.0) s = max(s, AzrVol_Raw(AzrVol_Keep(at2), 2.0, AZRV_PASS) - cut2); relief = lerp(1.0, lerp(1.7, 0.35, smoothstep(-90.0, 130.0, s)), 1.0 - exp(-0.7 * od)); }
+	if (K > 0) { float s = AzrVol_Raw(at, 2.0, AZRV_PASS) - cut; if (pile > 0.0) s = max(s, AzrVol_Raw(AzrVol_Keep(at2), 2.0, AZRV_PASS) - cut2); s -= sink; relief = lerp(1.0, lerp(1.7, 0.35, smoothstep(-90.0, 130.0, s)), 1.0 - exp(-0.7 * od)); }
 	const float c = dot(L, d); float ms = 0.0, a = 1.0;
 	for (int o = 0; o < 8; o++) { ms += a * exp(-1.65 * od * a) * (0.42 * AzrVol_FireHG(0.84 * a, c) + 0.58 * AzrVol_FireHG(-0.25 * a, c)); a *= 0.5; }
 	// 後面那一項：光在厚雲裡一路散射，慢慢才暗，所以靠爆心的邊有一圈寬的金橘光，背面也帶一點暖色，不是灰藍的石頭（12-29 驗收）【提案】
@@ -326,7 +356,8 @@ float3 AzrVol_FireK(float3 m, float3 d, int K, AZRV_ARGS)
 	const float hit = AzrDisN > 0 && K > 0 ? AzrDis_Flash(m) * (0.10 + 0.95 * exp(-0.35 * od)) : 0.0; const float3 gold = F3(1.0, 0.72, 0.36) * (min(max(AzrDisFire.x, max(AzrDisFire.y, AzrDisFire.z)), 2.2) * (hit * AZRD_FLASH * AZRD_FIRE_CD * AZRD_FIRE_GAIN / (1.0 + r2 / 380000000.0)));
 	return gold + AzrDisFire * (AZRD_FIRE_CD * AZRD_FIRE_GAIN * (0.009 + 0.44 * direct) * relief / (1.0 + r2 / 380000000.0) * (1.0 + 2.0 / (1.0 + r2 / 40000000.0)));      // 照多遠同網頁版（約 19 公里減半）；約 6 公里內再加亮，最多 3 倍，爆心附近的雲才會明顯比遠處亮【提案】
 }
-float3 AzrVol_Fire(float3 m, float3 d, AZRV_ARGS) { return AzrVol_FireK(m, d, 3, AZRV_PASS); }
+// pix＝一個像素寬幾公尺
+float3 AzrVol_Fire(float3 m, float3 d, float pix, AZRV_ARGS) { return AzrVol_FireK(m, d, 3, smoothstep(8.0, 24.0, pix), AZRV_PASS); }
 // 爆炸、飛彈尾焰照亮附近的雲：照網頁版 VolumetricSky.ts 的 uCloudPLGain 那一段（45.20）。只算距離，不算被雲擋住；單位和用法同 AzrVol_Fire
 float3 AzrVol_Lamps(float3 m)
 {

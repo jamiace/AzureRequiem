@@ -3,6 +3,8 @@
 #include "Fonts/CompositeFont.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/IConsoleManager.h"
+#include "ImageUtils.h"
 #include "Misc/Paths.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
@@ -16,15 +18,18 @@ namespace
 // 顏色和光暈照抄網頁版 src/ui/CombatHUD.ts 的 C 與 halo()，順序同 azr::HudColor。改這裡之前先改網頁版
 //   List 以後是打靶場的字（main.ts drawRangeHud）和中央橫條；深綠字沒有光暈
 const FColor CoreColor[] = {FColor(0x86, 0xff, 0xb4), FColor(0xff, 0xd8, 0x66), FColor(0xff, 0x4d, 0x5e), FColor(0xf2, 0xff, 0xf7), FColor(0xff, 0x6f, 0x86), FColor(0x55, 0xd4, 0xff), FColor(134, 255, 180), FColor(255, 255, 255), FColor(200, 255, 220), FColor(90, 255, 150), FColor(255, 70, 100), FColor(8, 40, 22),
-	FColor(2, 20, 11), FColor(70, 220, 130), FColor(110, 255, 170), FColor(120, 255, 170), FColor(255, 77, 94), FColor(120, 205, 255), FColor(255, 95, 105), FColor(160, 170, 175)};      // 第二行：雷達底、島、島的線、格線、作戰區邊界、任務成功、失敗、墜落的僚機
-constexpr float CoreAlpha[] = {1, 1, 1, 1, 1, 1, .5f, .72f, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, .55f};
+	FColor(2, 20, 11), FColor(70, 220, 130), FColor(110, 255, 170), FColor(120, 255, 170), FColor(255, 77, 94), FColor(120, 205, 255), FColor(255, 95, 105), FColor(160, 170, 175),
+	FColor(255, 66, 52), FColor(242, 255, 247), FColor(0, 0, 0), FColor(232, 185, 92), FColor(216, 38, 44), FColor(185, 190, 196), FColor(241, 230, 214), FColor(244, 241, 236), FColor(238, 240, 242), FColor(244, 246, 248), FColor(4, 8, 14),
+	FColor(70, 6, 10), FColor(170, 20, 28), FColor(0xff, 0x3a, 0x46), FColor(120, 20, 26), FColor(150, 255, 235), FColor(0xff, 0x50, 0x50), FColor(190, 255, 215), FColor(0xff, 0x2a, 0x3a), FColor(0x2a, 0xe6, 0xff), FColor(150, 0, 0), FColor(0xff, 0xcf, 0x4a)};      // 第三行是第二關：震盪束警告的底、鎖定那一下、亮格、熄掉的格、雷達漣漪、射擊軌道、干擾雪花、恢復時的紅青錯開、紅閃
+//      // 第二行：雷達底、島、島的線、格線、作戰區邊界、任務成功、失敗、墜落的僚機
+constexpr float CoreAlpha[] = {1, 1, 1, 1, 1, 1, .5f, .72f, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, .55f, 1, .82f, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 const FColor HaloColor[] = {FColor(50, 255, 140), FColor(255, 200, 60), FColor(255, 70, 100), FColor(190, 255, 225), FColor(255, 70, 100), FColor(70, 200, 255), FColor(50, 255, 140), FColor(255, 255, 255), FColor(50, 255, 140), FColor(50, 255, 140), FColor(255, 70, 100), FColor(8, 40, 22),
-	FColor(2, 20, 11), FColor(70, 220, 130), FColor(110, 255, 170), FColor(50, 255, 140), FColor(255, 77, 94), FColor(120, 205, 255), FColor(255, 95, 105), FColor(50, 255, 140)};
-constexpr float HaloAlpha[] = {.24f, .24f, .26f, .22f, .26f, .34f, .24f, .14f, .24f, .24f, .26f, 0, 0, 0, 0, .24f, 0, 0, 0, .24f};
+	FColor(2, 20, 11), FColor(70, 220, 130), FColor(110, 255, 170), FColor(50, 255, 140), FColor(255, 77, 94), FColor(120, 205, 255), FColor(255, 95, 105), FColor(50, 255, 140), FColor(255, 255, 255), FColor(50, 255, 140), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(255, 200, 60)};
+constexpr float HaloAlpha[] = {.24f, .24f, .26f, .22f, .26f, .34f, .24f, .14f, .24f, .24f, .26f, 0, 0, 0, 0, .24f, 0, 0, 0, .24f, .55f, .24f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, .24f};
 static_assert(UE_ARRAY_COUNT(CoreColor) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(HaloColor) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(CoreAlpha) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(HaloAlpha) == int32(azr::HudColor::Count));
-constexpr float HaloWidth = 4.5f, TextHalo = 5.5f;      // 光暈比線寬多少；字的光暈描邊多粗（一半在字外面）
+constexpr float HaloWidth = 4.5f;      // 光暈比線寬多少
+TAutoConsoleVariable<float> CVarHudWide(TEXT("azr.HudGlowWide"), .24f, TEXT("字外面那層寬而淡的柔光多濃；0 只留貼著筆畫的光"));
 constexpr float GlowBlur[] = {9, 4};      // 發光：抄網頁版 textGlow()，同色模糊兩層，寬 9 和 4
-constexpr float WideBlur = 24, WideGain = .3f;      // 中央的警告字再加一層寬的光（導演 12-28「發光質感要加強」；寬度和濃度是【提案】）。和前兩層取大的那個，不相加：貼著字的地方才會跟網頁版一樣亮，字縫不會被填滿
 FLinearColor Tint(const FColor& C, double A) { FLinearColor L = FLinearColor::FromSRGBColor(C); L.A = float(A); return L; }
 
 /** 寬 2*Half 的線模糊兩層之後，離中線 D、超出線頭 E 的地方多濃 */
@@ -107,6 +112,9 @@ bool ClipSegment(FVector2f& A, FVector2f& B, const FVector2f& Lo, const FVector2
 }
 }  // namespace
 
+/** 一份清單裡所有字的光暈，一個字一個方塊，一次畫完 */
+struct FGlowMesh { TArray<FSlateVertex> V; TArray<SlateIndex> Ix; };
+
 void SAzrFlightHud::Construct(const FArguments&)
 {
 	SetVisibility(EVisibility::HitTestInvisible); SetCanTick(false); ForceVolatile(true);      // 每格都在動，不要存起來重用
@@ -114,31 +122,112 @@ void SAzrFlightHud::Construct(const FArguments&)
 	if (FPaths::FileExists(File))
 	{
 		const TSharedRef<FStandaloneCompositeFont> F = MakeShared<FStandaloneCompositeFont>(NAME_None, File, EFontHinting::Default, EFontLoadingPolicy::LazyLoad); FString Zh = FPaths::ConvertRelativePathToFull(FPaths::EngineContentDir() / TEXT("Slate/Fonts/DroidSansFallback.ttf"));
-		for (const TCHAR* W : {TEXT("C:/Windows/Fonts/msjhbd.ttc"), TEXT("C:/Windows/Fonts/msjh.ttc")}) if (FPaths::FileExists(W)) { Zh = W; break; }      // 中文和 ∞：網頁在 Windows 用的是微軟正黑體，和選單同一套找法
+		for (const TCHAR* W : {TEXT("C:/Windows/Fonts/msjh.ttc"), TEXT("C:/Windows/Fonts/msjhbd.ttc")}) if (FPaths::FileExists(W)) { Zh = W; break; }      // 中文和 ∞：網頁在 Windows 用的是微軟正黑體標準粗細（沒有指定粗體）；粗體的筆畫會把小字的縫填滿
 		F->FallbackTypeface.Typeface.AppendFont(TEXT("Regular"), Zh, EFontHinting::Default, EFontLoadingPolicy::LazyLoad); Face = F;
+		GlyphGlow = MakeUnique<FAzrGlyphGlow>(); GlyphGlow->AddFont(File); GlyphGlow->AddFont(Zh);
 	}
 	else UE_LOG(LogTemp, Warning, TEXT("抬頭顯示：找不到字型 %s，改用引擎的等寬字"), *File);
+	// 演出的介紹：網頁在 Windows 用的是 Palatino Linotype 粗體，中文用正黑粗體
+	FString Latin; for (const TCHAR* W : {TEXT("C:/Windows/Fonts/palab.ttf"), TEXT("C:/Windows/Fonts/timesbd.ttf"), TEXT("/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf")}) if (Latin.IsEmpty() && FPaths::FileExists(W)) Latin = W;
+	if (!Latin.IsEmpty())
+	{
+		const TSharedRef<FStandaloneCompositeFont> F = MakeShared<FStandaloneCompositeFont>(NAME_None, Latin, EFontHinting::Default, EFontLoadingPolicy::LazyLoad); FString Zh = FPaths::ConvertRelativePathToFull(FPaths::EngineContentDir() / TEXT("Slate/Fonts/DroidSansFallback.ttf")); if (FPaths::FileExists(TEXT("C:/Windows/Fonts/msjhbd.ttc"))) Zh = TEXT("C:/Windows/Fonts/msjhbd.ttc");
+		F->FallbackTypeface.Typeface.AppendFont(TEXT("Regular"), Zh, EFontHinting::Default, EFontLoadingPolicy::LazyLoad); Serif = F;
+	}
+	LoadPics();
 }
 
-void SAzrFlightHud::PaintText(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const azr::HudText& T, float K) const
+void SAzrFlightHud::LoadPics()
 {
-	const float Px = FMath::Max(9.f, FMath::RoundToFloat(float(T.px) * K)) * .75f;      // 字級是點，網頁是像素：差 0.75 倍
-	FSlateFontInfo Font = Face.IsValid() ? FSlateFontInfo(Face, Px) : FCoreStyle::GetDefaultFontStyle("Mono", Px);
-	const FString S = UTF8_TO_TCHAR(T.s.c_str()); const FVector2f Size(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(S, Font)); const FVector2f At(float(T.x) * K - Size.X * (T.align + 1) * .5f, float(T.y) * K - Size.Y * .5f);
-	const auto Draw = [&](int32 L, float Shift, const FLinearColor& C) { FSlateDrawElement::MakeText(Out, L, G.ToPaintGeometry(Size + FVector2f(2 * Shift), FSlateLayoutTransform(At - FVector2f(Shift))), S, Font, ESlateDrawEffect::None, C); };
-	// 光暈：字型外框由大到小疊，每一圈補到那個距離該有的濃度；最後一圈是網頁版的淡光暈。引擎的外框只能是整數像素
-	const float Dpi = FMath::Max(.1f, G.GetAccumulatedLayoutTransform().GetScale()); const int32 C = int32(T.col); float Have = 0; int32 Last = MAX_int32;
-	const auto Outline = [&](int32 Ring, const FColor& Col, float A) {
-		Font.OutlineSettings = FFontOutlineSettings(Ring, Tint(Col, A));
-		Draw(Layer, FMath::RoundToFloat(Ring * Dpi) / Dpi, FLinearColor(0, 0, 0, .0005f)); };      // 只要外框不要字（完全透明的字引擎會整個跳過，連外框也不畫）；加了外框的字會往右下推一個框寬，這裡推回來
-	const bool bWide = T.col == azr::HudColor::Alert && T.px >= 22;
-	for (const float R : {20.f, 15.f, 11.f, 8.f, 6.f, 4.f, 3.f, 2.f, 1.f})
+	const auto Keep = [this](const FString& Name, UTexture2D* T) { if (!T) return; TSharedPtr<FPic> P = MakeShared<FPic>(); P->Tex.Reset(T); P->Brush.SetResourceObject(T); P->Brush.ImageSize = FVector2f(float(T->GetSizeX()), float(T->GetSizeY())); P->Brush.DrawAs = ESlateBrushDrawType::Image; Pics.Add(Name, P); };
+	for (const TCHAR* N : {TEXT("J2"), TEXT("J3"), TEXT("J4"), TEXT("TY"), TEXT("CB"), TEXT("LG"), TEXT("RV"), TEXT("lumen_logo"), TEXT("lumen_title"), TEXT("cerberus_logo"), TEXT("cerberus_title"), TEXT("anzu_logo"), TEXT("anzu_title")})
 	{
-		const int32 Ring = FMath::RoundToInt(R * K); if (Ring < 1 || Ring >= Last || (R > 8 && !bWide)) continue; Last = Ring;
-		const float Half = Px * .06f, D = Half + Ring - .5f * K, Wide = bWide ? WideGain * .5f * std::erfc((D - Px * .3f) / (WideBlur * K / 2 * UE_SQRT_2)) : 0, Want = FMath::Max(Blurred(Half, D, -1e6f, K), Wide) * float(T.alpha) * CoreAlpha[C]; if (HaloAlpha[C] > 0) Outline(Ring, CoreColor[C], 1 - (1 - Want) / (1 - Have)); Have = Want;      // 筆畫寬約字高的 .09
+		const FString File = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("AzrWeather/Story"), FString(N) + TEXT(".png")); UTexture2D* T = FPaths::FileExists(File) ? FImageUtils::ImportFileAsTexture2D(File) : nullptr;
+		if (T) Keep(N, T); else UE_LOG(LogTemp, Warning, TEXT("無線電：少了圖 %s（要先跑 make_story.py）"), *File);
 	}
-	if (HaloAlpha[C] > 0) Outline(FMath::Max(1, FMath::RoundToInt(FMath::Max(3.f, TextHalo * K) / 2)), HaloColor[C], HaloAlpha[C] * T.alpha);
-	Font.OutlineSettings = FFontOutlineSettings::NoOutline; Draw(Layer + 1, 0, Tint(CoreColor[C], T.alpha * CoreAlpha[C]));
+	for (int32 I = 0; I < 4; I++)      // 電子花：96 點見方，一半的點透明
+	{
+		UTexture2D* T = UTexture2D::CreateTransient(96, 96, PF_B8G8R8A8); if (!T) continue; T->Filter = TF_Nearest; T->SRGB = true; FRandomStream R(I + 1); FColor* D = static_cast<FColor*>(T->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE));
+		for (int32 J = 0; J < 96 * 96; J++) D[J] = FColor(255, 255, 255, R.FRand() < .5f ? uint8(R.RandRange(0, 255)) : 0); T->GetPlatformData()->Mips[0].BulkData.Unlock(); T->UpdateResource(); Keep(FString::Printf(TEXT("noise%d"), I), T);      // 網頁是「加上去」，這裡用白點照亮度當濃度蓋過去，看起來一樣
+	}
+}
+
+/** 同一張圖的很多條併成一塊網格一次畫 */
+void SAzrFlightHud::PaintImages(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const azr::HudList& Src, float K) const
+{
+	const FSlateRenderTransform Tr = G.GetAccumulatedRenderTransform(); TArray<FSlateVertex> V; TArray<SlateIndex> Ix;
+	for (size_t I = 0; I < Src.images.size();)
+	{
+		const char* Name = Src.images[I].name; V.Reset(); Ix.Reset(); const TSharedPtr<FPic>* P = Pics.Find(UTF8_TO_TCHAR(Name));
+		for (; I < Src.images.size() && !FCStringAnsi::Strcmp(Src.images[I].name, Name); I++)
+		{
+			const azr::HudImage& M = Src.images[I]; const int32 At = V.Num(); const FColor C(255, 255, 255, uint8(255 * FMath::Clamp(M.alpha, 0., 1.) + .5));
+			for (int32 J = 0; J < 4; J++) { const bool bR = J == 1 || J == 2, bB = J >= 2; V.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Tr, FVector2f(float(M.x + (bR ? M.w : 0)) * K, float(M.y + (bB ? M.h : 0)) * K), FVector2f(float(bR ? M.u1 : M.u0), float(bB ? M.v1 : M.v0)), FVector2f(1, 1), C)); }
+			for (const int32 J : {0, 1, 2, 0, 2, 3}) Ix.Add(SlateIndex(At + J));
+		}
+		if (P) FSlateDrawElement::MakeCustomVerts(Out, Layer, FSlateApplication::Get().GetRenderer()->GetResourceHandle((*P)->Brush), V, Ix, nullptr, 0, 0);
+	}
+}
+
+void SAzrFlightHud::PaintText(const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const azr::HudText& T, float K, FGlowMesh& Glow) const
+{
+	const FString S = UTF8_TO_TCHAR(T.s.c_str()); float Want = float(T.px) * K; bool bZh = false; for (const TCHAR W : S) bZh |= W >= 0x3400 && W < 0xA000;
+	if (bZh) Want = FMath::Max(Want, FMath::Min3(15.f, float(T.px), Want * 1.35f));      // 小視窗裡的中文：12 點放不下「擊、墜」的筆畫，放大到 15 點，最多三成半，也不比 1080 時大（1080 以上不變）【提案】
+	const float Px = FMath::Max(9.f, FMath::RoundToFloat(Want)) * .75f;      // 字級是點，網頁是像素：差 0.75 倍
+	FSlateFontInfo Font = Face.IsValid() ? FSlateFontInfo(Face, Px) : FCoreStyle::GetDefaultFontStyle("Mono", Px);
+	if (T.serif && Serif.IsValid()) { Font = FSlateFontInfo(Serif, Px); Font.LetterSpacing = 113; }
+	const FVector2f Size(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(S, Font)); const FVector2f At(float(T.x) * K - Size.X * (T.align + 1) * .5f, float(T.y) * K - Size.Y * .5f);
+	if (T.serif)      // 演出的介紹：深色描邊，沒有發光
+	{
+		const auto Draw = [&](int32 L, float Shift, const FLinearColor& C) { FSlateDrawElement::MakeText(Out, L, G.ToPaintGeometry(Size + FVector2f(2 * Shift), FSlateLayoutTransform(At - FVector2f(Shift))), S, Font, ESlateDrawEffect::None, C); };
+		const float Dpi = FMath::Max(.1f, G.GetAccumulatedLayoutTransform().GetScale()); const int32 Ring = FMath::Max(1, FMath::RoundToInt(float(T.px) * .07f * K));      // 引擎的外框只能是整數像素
+		Font.OutlineSettings = FFontOutlineSettings(Ring, Tint(FColor::Black, .85f * float(T.alpha))); Draw(Layer, FMath::RoundToFloat(Ring * Dpi) / Dpi, FLinearColor(0, 0, 0, .0005f));      // 只要外框不要字（完全透明的字引擎會整個跳過，連外框也不畫）；加了外框的字會往右下推一個框寬，這裡推回來
+		Font.OutlineSettings = FFontOutlineSettings::NoOutline; Draw(Layer + 1, 0, Tint(CoreColor[int32(T.col)], T.alpha)); return;
+	}
+	const int32 C = int32(T.col); const FPaintGeometry Geo = G.ToPaintGeometry(Size, FSlateLayoutTransform(At)); const float Dpi = FMath::Max(.1f, Geo.DrawScale);
+	const FShapedGlyphSequenceRef Run = FSlateApplication::Get().GetRenderer()->GetFontCache()->ShapeUnidirectionalText(S, Font, Dpi, TextBiDi::ETextDirection::LeftToRight, ETextShapingMethod::KerningOnly);
+	if (HaloAlpha[C] > 0 && GlyphGlow.IsValid())
+	{
+		const float Side = Px / .75f, Base = (Run->GetMaxTextHeight() + Run->GetTextBaseline()) / Dpi; FColor Col = HaloColor[C]; Col.A = uint8(255 * FMath::Clamp(float(T.alpha) * CoreAlpha[C], 0.f, 1.f) + .5f); float Pen = 0; const FSlateRenderTransform Tr = G.GetAccumulatedRenderTransform();
+		const FVector2f Lo = T.clip ? FVector2f(float(T.cx0) * K, float(T.cy0) * K) : FVector2f(-1e9f), Hi = T.clip ? FVector2f(float(T.cx1) * K, float(T.cy1) * K) : FVector2f(1e9f);
+		const TArray<FShapedGlyphEntry>& All = Run->GetGlyphsToRender(); const auto Seen = [&](int32 I) { return All.IsValidIndex(I) && All[I].bIsVisible; }; const float Blend = .13f * Side, Wide = CVarHudWide.GetValueOnAnyThread() * FMath::Clamp((float(T.px) - 10) / 16, .4f, 1.f);      // 小字的柔光淡一點，僚機名字在白雲前才讀得出來
+		for (int32 N = 0; N < All.Num(); N++)
+		{
+			const FShapedGlyphEntry& E = All[N]; const float X0 = At.X + Pen / Dpi, X1 = X0 + E.XAdvance / Dpi; Pen += E.XAdvance; if (!E.bIsVisible || !S.IsValidIndex(E.SourceIndex)) continue;
+			const FAzrGlyphGlow::FCell Q = GlyphGlow->Find(S[E.SourceIndex]); if (!Q.bInk) continue;
+			if (Wide > 0)      // 寬的柔光先畫在底下；相鄰的字本來就該連成一片，不用接手
+			{
+				const FVector2f W0(X0 - FAzrGlyphGlow::WidePad * Side, At.Y + Base - (FAzrGlyphGlow::WidePad + FAzrGlyphGlow::Ascent) * Side), W1 = W0 + FVector2f(FAzrGlyphGlow::WideSpan * Side), A = FVector2f::Max(W0, Lo), B = FVector2f::Min(W1, Hi);
+				if (A.X < B.X && A.Y < B.Y)
+				{
+					FColor Dot = Col; Dot.A = uint8(Col.A * Wide + .5f); const int32 I0 = Glow.V.Num();
+					for (int32 J = 0; J < 4; J++) { const FVector2f P(J & 1 ? B.X : A.X, J & 2 ? B.Y : A.Y); Glow.V.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Tr, P, Q.Wide0 + (P - W0) / (W1 - W0) * (Q.Wide1 - Q.Wide0), FVector2f(1, 1), Dot)); }
+					for (const int32 J : {0, 1, 3, 0, 3, 2}) Glow.Ix.Add(SlateIndex(I0 + J));
+				}
+			}
+			// 隔壁有字的那一側，光在兩個字的交界互相接手，不會兩份疊在一起把字距填滿
+			const FVector2f P0(X0 - FAzrGlyphGlow::Pad * Side, At.Y + Base - (FAzrGlyphGlow::Pad + FAzrGlyphGlow::Ascent) * Side), P1 = P0 + FVector2f(FAzrGlyphGlow::Span * Side); const float Y0 = FMath::Max(P0.Y, Lo.Y), Y1 = FMath::Min(P1.Y, Hi.Y); if (Y0 >= Y1) continue;
+			TArray<FVector2f, TInlineAllocator<8>> Cut;      // X＝位置，Y＝幾成
+			if (Seen(N - 1)) { Cut.Add({X0 - Blend, 0}); Cut.Add({X0, .35f}); Cut.Add({X0 + Blend, 1}); } else Cut.Add({P0.X, 1});
+			if (Seen(N + 1)) { Cut.Add({FMath::Max(X1 - Blend, Cut.Last().X), 1}); Cut.Add({X1, .35f}); Cut.Add({X1 + Blend, 0}); } else Cut.Add({P1.X, 1});
+			int32 Before = -1;
+			for (const FVector2f& W : Cut)
+			{
+				const float X = FMath::Clamp(W.X, Lo.X, Hi.X); FColor Dot = Col; Dot.A = uint8(Col.A * W.Y + .5f); const int32 I0 = Glow.V.Num();
+				for (const float Y : {Y0, Y1}) Glow.V.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Tr, FVector2f(X, Y), Q.Uv0 + (FVector2f(X, Y) - P0) / (P1 - P0) * (Q.Uv1 - Q.Uv0), FVector2f(1, 1), Dot));
+				if (Before >= 0) for (const int32 J : {Before, I0, I0 + 1, Before, I0 + 1, Before + 1}) Glow.Ix.Add(SlateIndex(J));
+				Before = I0;
+			}
+		}
+	}
+	const int32 Fills = CVarHudWide.GetValueOnAnyThread() > 0 && HaloAlpha[C] > 0 && (!bZh || K >= 1) ? 2 : 1;      // 網頁版 textGlow() 也是同一行字填兩次：細筆畫的邊才夠實，字比光亮。小視窗的中文只填一次，筆畫才不會黏在一起
+	for (int32 N = 0; N < Fills; N++) FSlateDrawElement::MakeShapedText(Out, Layer + 1, Geo, Run, ESlateDrawEffect::None, Tint(CoreColor[C], T.alpha * CoreAlpha[C]), FLinearColor::Transparent);
+}
+
+void SAzrFlightHud::PaintGlow(FSlateWindowElementList& Out, int32 Layer, FGlowMesh& Glow) const
+{
+	if (Glow.Ix.IsEmpty() || !GlyphGlow.IsValid()) return;
+	GlyphGlow->Flush(); FSlateDrawElement::MakeCustomVerts(Out, Layer, FSlateApplication::Get().GetRenderer()->GetResourceHandle(GlyphGlow->GetBrush()), Glow.V, Glow.Ix, nullptr, 0, 0);
 }
 
 /** 一份清單：塗滿的面、線、實心塊、字，照這個順序疊 */
@@ -146,6 +235,7 @@ int32 SAzrFlightHud::PaintList(const FGeometry& G, FSlateWindowElementList& Out,
 {
 	auto Zone = [&](double X0, double Y0, double X1, double Y1) { Out.PushClip(FSlateClippingZone(G.ToPaintGeometry(FVector2f(float(X1 - X0) * K, float(Y1 - Y0) * K), FSlateLayoutTransform(FVector2f(float(X0) * K, float(Y0) * K))))); };
 	const FSlateBrush* Solid = FCoreStyle::Get().GetBrush("WhiteBrush");
+	if (!Src.images.empty()) PaintImages(G, Out, Layer, Src, K);
 	const FSlateRenderTransform Tr = G.GetAccumulatedRenderTransform(); FLineMesh Mesh(Tr); const float Edge = .5f / FMath::Max(.1f, G.GetAccumulatedLayoutTransform().GetScale());
 	const auto Stroke = [&](TConstArrayView<FVector2f> P, const azr::HudLine& L, bool bClose) {
 		if (P.Num() < 2) return; const float W = FMath::Max(1.f, float(L.width) * K); const int32 C = int32(L.col);
@@ -185,12 +275,13 @@ int32 SAzrFlightHud::PaintList(const FGeometry& G, FSlateWindowElementList& Out,
 	if (Mesh.Ix.Num()) FSlateDrawElement::MakeCustomVerts(Out, Layer + 1, White, Mesh.V, Mesh.Ix, nullptr, 0, 0);
 	for (const azr::HudFill& F : Src.fills)
 		FSlateDrawElement::MakeBox(Out, Layer + 1, G.ToPaintGeometry(FVector2f(float(F.w) * K, float(F.h) * K), FSlateLayoutTransform(FVector2f(float(F.x) * K, float(F.y) * K))), Solid, ESlateDrawEffect::None, Tint(CoreColor[int32(F.col)], F.alpha * CoreAlpha[int32(F.col)]));
-	for (const azr::HudText& T : Src.texts)
+	FGlowMesh Glow; for (const azr::HudText& T : Src.texts)
 	{
 		if (T.clip) Zone(T.cx0, T.cy0, T.cx1, T.cy1);
-		PaintText(G, Out, Layer + 2, T, K);
+		PaintText(G, Out, Layer + 2, T, K, Glow);
 		if (T.clip) Out.PopClip();
 	}
+	PaintGlow(Out, Layer + 2, Glow);
 	return Layer + 3;
 }
 
@@ -208,31 +299,37 @@ void SAzrFlightHud::PaintFeel(const FGeometry& G, FSlateWindowElementList& Out, 
 	}
 	FSlateDrawElement::MakeCustomVerts(Out, Layer, FSlateApplication::Get().GetRenderer()->GetResourceHandle(*FCoreStyle::Get().GetBrush("GenericWhiteBox")), V, Ix, nullptr, 0, 0);
 	if (Flash > .002 || bWarm) FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(1, .86f, .66f, float(FMath::Max(Flash, .002))));      // 網頁是加上去，這裡是蓋過去，亮的地方會淡一點
+	if (Hit > .002) FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(FColor(245, 22, 32)).CopyWithNewOpacity(float(Hit)));      // 被震盪束打中的紅閃
 }
 
 int32 SAzrFlightHud::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_AzrHudPaint);
 	const float K = float(G.GetLocalSize().Y / 1080.0); if (K <= 0) return Layer;
-	if (Danger > .002 || Flash > .002 || bWarm) PaintFeel(G, Out, Layer);
+	if (Danger > .002 || Flash > .002 || Hit > .002 || bWarm) PaintFeel(G, Out, Layer);
 	if (bWarm && List.Empty())      // 幾乎看不見地畫一次，字型貼圖就做好了
 	{
-		const auto Make = [&](const char* S, double Px, azr::HudColor C) { azr::HudText T; T.s = S; T.x = 100; T.y = 100; T.px = Px; T.col = C; T.align = -1; T.alpha = .004; PaintText(G, Out, Layer, T, K); };
+		FGlowMesh Glow; const auto Make = [&](const char* S, double Px, azr::HudColor C) { azr::HudText T; T.s = S; T.x = 100; T.y = 100; T.px = Px; T.col = C; T.align = -1; T.alpha = .004; PaintText(G, Out, Layer, T, K, Glow); };
 		Make("0123456789SPEEDALTNW", 25, azr::HudColor::Hud); Make("-0123456789", 15, azr::HudColor::Hud); Make("A/B", 17, azr::HudColor::Warn); Make("PULL UP STALL", 30, azr::HudColor::Alert);
 		for (const azr::HudColor C : {azr::HudColor::Hud, azr::HudColor::Tgt, azr::HudColor::Dim}) { Make("0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ-×", 16, C); Make("0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ-×", 20, C); }
 		Make("GUNMSLQA4FLRDMG0123456789%->∞", 27, azr::HudColor::Hud); Make("0123456789%-", 27, azr::HudColor::Dim); Make("MSLQA4READY", 22, azr::HudColor::Hud); Make("SHOOT", 25, azr::HudColor::Hud); Make("NEXT", 15, azr::HudColor::Hud);
 		Make("ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789%", 25, azr::HudColor::BandText); Make("0123456789 READYSTHIPMCF.s×", 15, azr::HudColor::List); Make("HITS 0123456789", 20, azr::HudColor::Hud);
-		Make("MISSILE ALERT", 30, azr::HudColor::Alert); Make("WARNING", 28, azr::HudColor::Alert); Make("CRITICAL", 22, azr::HudColor::Alert); Make("OUT OF AREA 0123456789", 24, azr::HudColor::Alert); Make("RETURN TO COMBAT AREA", 22, azr::HudColor::Warn);
+		Make("MISSILE ALERT", 30, azr::HudColor::Alert); Make("WARNING", 28, azr::HudColor::Alert); Make("CRITICAL", 22, azr::HudColor::Alert); Make("LASER WARNINGAAFIRE", 26, azr::HudColor::Alert); Make("SYSTEM REBOOTUNKNOWN ALERT", 30, azr::HudColor::Alert); Make("00:123456789", 40, azr::HudColor::Alert); Make("SHOCK WARNING", 19, azr::HudColor::Alert); Make("INCOMING SHOCK WAVE", 13, azr::HudColor::Alert); Make(TCHAR_TO_UTF8(TEXT("倒數12秒鎖定打前置量（預測位）你當下的")), 13, azr::HudColor::Alert); Make("MODE AB", 16, azr::HudColor::Alert); Make("ANZU ENGINES 0123456789/SHOCK GEN", 16, azr::HudColor::Warn); Make("0123456789. KM", 26, azr::HudColor::Hud); Make("0123456789. KM", 26, azr::HudColor::Warn); Make("0123456789. KM", 26, azr::HudColor::Alert); Make("LOST", 11, azr::HudColor::Friend); Make(TCHAR_TO_UTF8(TEXT("ANZU → FIRING POSITION OPTICAL CAMOUFLAGE ACTIVE ANALYZE — CLOSE 1,000%")), 15, azr::HudColor::Dim); Make("ANALYZING 0123456789%", 15, azr::HudColor::Warn); Make("OUT OF AREA 0123456789", 24, azr::HudColor::Alert); Make("RETURN TO COMBAT AREA", 22, azr::HudColor::Warn);
 		Make("TIME: SCORE TARGET <> + 0123456789 ABDFHJKLNPQUVWXYZ-", 26, azr::HudColor::Hud); Make("NESWADCFTOYRMBPI 0123456789:", 18, azr::HudColor::Hud); Make("NESW", 22, azr::HudColor::Hud); Make("0123456789 AREMP", 18, azr::HudColor::Dim); Make("MISSION ACCOMPLISHED FAILED", 25, azr::HudColor::White);
+		for (const double Px : {15., 16., 19., 20., 22., 32., 36.}) { Make("YELOWSIGHKPNATURTC 0123456789:.%/", Px, azr::HudColor::Sigh); Make("0123456789./ TARGELOSFIHDNY", Px, azr::HudColor::Alert); }      // 第三關
+		Make("FRIENDLY FIRE DEFENSES COMPROMISED IFF UNRELIABLE CHECK", 17, azr::HudColor::Alert); Make("SENSORY ATTACK", 28, azr::HudColor::Alert); Make("SENSOR DAMAGE CONTACT JUMP", 24, azr::HudColor::Warn); Make("CENTER INTEGRITY EVAC DONE 0123456789%", 16, azr::HudColor::Friend);
 		Make(TCHAR_TO_UTF8(TEXT("晴多雲海陰雨雷霧超級好天氣")), 18, azr::HudColor::Hud); Make("DAMAGE COCKPITFUSELAGEWINGTAILPROXIMITYBURSTDIRECTHIT熱焰彈誘開了來襲飛彈", 22, azr::HudColor::White);
+		PaintGlow(Out, Layer, Glow);
 	}
 	if (List.Empty()) return Layer;
 	const FSlateBrush* Solid = FCoreStyle::Get().GetBrush("WhiteBrush");
-	FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), Solid, ESlateDrawEffect::None, Tint(FColor(0, 7, 4), .2 * (1 - Bleach)));      // 網頁版：整體畫面壓暗一點，凸顯 HUD 的發光感。核爆閃光那一下不壓，不然全白只會是灰的
+	if (!List.cine) FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), Solid, ESlateDrawEffect::None, Tint(FColor(0, 7, 4), .2 * (1 - Bleach) * Shade));      // 網頁版：整體畫面壓暗一點，凸顯 HUD 的發光感。核爆閃光那一下不壓，不然全白只會是灰的
 	for (const azr::HudLayer& R : List.layers)      // 雷達：只在自己的框裡
 	{
 		Out.PushClip(FSlateClippingZone(G.ToPaintGeometry(FVector2f(float(R.x1 - R.x0) * K, float(R.y1 - R.y0) * K), FSlateLayoutTransform(FVector2f(float(R.x0) * K, float(R.y0) * K)))));
 		Layer = PaintList(G, Out, Layer + 1, R.list, K); Out.PopClip();
 	}
-	return PaintList(G, Out, Layer + 1, List, K);
+	Layer = PaintList(G, Out, Layer + 1, List, K); for (const azr::HudLayer& R : List.over) Layer = PaintList(G, Out, Layer + 1, R.list, K);
+	if (List.veil > 0) FSlateDrawElement::MakeBox(Out, ++Layer, G.ToPaintGeometry(), Solid, ESlateDrawEffect::None, FLinearColor(0, 0, 0, float(List.veil)));      // 第三關的全盲：連抬頭顯示一起蓋掉
+	return Layer;
 }

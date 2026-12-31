@@ -1,5 +1,5 @@
 // src/game/Director.ts：劇情導演（波次、敵機戰術、無線電台詞、任務目標、配樂；全部讀任務腳本）
-//   只有宣告（實作待寫：約 650 行）。腳本 S 是 json::Value（網頁版 any）；對外只透過 sim.emit 送出 scene／music／objective
+//   實作在 AzrDirector.cpp。腳本 S 是 json::Value（網頁版 any）；對外只透過 sim.emit 送出 scene／music／objective
 #pragma once
 #include "AzrMissionScript.h"
 #include "AzrS2State.h"
@@ -13,8 +13,8 @@ namespace director_detail {
 constexpr double FT = 0.3048;
 constexpr double START_ALT = 8000 * FT;
 const std::vector<std::string>& SLOTS();      // 'wing1', 'wing2', 'wing3'
-/** 網頁版 LINE_WHO：radio-lines.json 原檔（不含腳本覆寫）裡這句的說話者；沒有 = 空 */
-std::optional<std::string> LINE_WHO(const std::string& id);
+/** 網頁版 LINE_WHO：這句的說話者（網頁版讀的 linesJson 和 LINES 是同一個物件，腳本覆寫也算在內）；沒有 = 空字串 */
+std::string LINE_WHO(const std::string& id);
 }
 
 class Director {
@@ -23,6 +23,8 @@ public:
   int music = 0;
   /** 擊墜時不播台詞的飛機 id（網頁版 Set<number>） */
   std::set<int> muteKill;
+  /** 任務名稱（戰果報告用）；腳本沒寫就用網頁版的預設 */
+  std::string missionName() const { return S["name"].isString() ? S["name"].asString() : std::string("D01 FIRST CONTACT"); }
 private:
   Sim* sim;
   json::Value S;                 // 任務腳本（建構時的 missionScript()）
@@ -36,7 +38,7 @@ private:
   std::map<int, Pref> pref;      // 飛機 id → 優先目標（網頁版 Map；只用 get／set／delete）
   double hgStartSpeed = 0;
   int pleas = 0; double lastPlea = -99;
-  int c4Flip = 0; int c4Side = 0;
+  double c4Flip = 0; int c4Side = 0;
   /** 這一次觸發的情境資料（給台詞的 if 條件用）；hasKiller／hasTarget = 網頁版有沒有這個鍵 */
   struct Ctx { Aircraft* killer = nullptr; Aircraft* target = nullptr; std::optional<std::string> dir; bool hasKiller = false, hasTarget = false; } ctx;
 public:
@@ -48,7 +50,7 @@ public:
   double startAltitude() const { return baseAltitude(); }
 private:
   bool once(const std::string& k);
-  struct PendMusic { int cue; json::Value list; double t; };
+  struct PendMusic { int cue; std::vector<Aircraft*> list; double t; };
   std::optional<PendMusic> pendMusic;
   double cruiseAt = -1;
   void setMusic(int n);
@@ -67,6 +69,7 @@ private:
   bool onTail(const Aircraft& a, const Aircraft& b, double range);
   /** 腳本 beats[name]（enabled === false → 空） */
   const json::Value* beat(const std::string& name) const;
+  const json::Value& pleasCfg() const { return S["tyrant"]["pleas"]; }
   static double num(const json::Value& b, const std::string& k, double def);
   bool needOk(const json::Value& need);
   bool cond(const std::string& name);
@@ -78,7 +81,7 @@ private:
   };
   bool play(const json::Value* b, const PlayOpt& opt);
   bool play(const json::Value* b);      // opt = {}（巢狀結構不能當預設引數，改成多載）
-  json::Value waveCfg(int w);
+  const json::Value& waveCfg(int w) const;
   bool engagedWith(const std::vector<Aircraft*>& list, double range);
   void spawn(int index, bool skipLines = false);
   struct Form { Aircraft* lead; std::vector<Aircraft*> list; double t0; Vector3 p0, v; Quaternion q; std::map<int, Vector3> start; double tight; std::map<int, std::vector<double>> slots; };
@@ -92,11 +95,14 @@ public:
 private:
   json::Value pendObj;
   void flushObj();
-  struct Cine { std::string name; json::Value cfg; std::string phase; /* 'wait' | 'lines' | 'hold' */ double at, t0; };
+  struct Cine { int id; std::string name; json::Value cfg; std::string phase; /* 'wait' | 'lines' | 'hold' */ double at, t0; };
   std::optional<Cine> cine;
+  int cineSerial = 0;      // 認得「還是同一段演出」用（網頁版比物件本身）
   bool holdSplit = false;
   int cineMusic = 0;
-  json::Value pendSplit;
+  std::optional<SimEvent> pendSplit;
+  /** Cerberus 隊員說的台詞顯示二號機的呼號；二號機已被擊落就不說 */
+  void cerbLines(const json::Value& list, std::vector<std::string>& ids, std::map<std::string, std::string>& names);
   const json::Value* cineCfg(const std::string& name) const;
   std::vector<Aircraft*> cineUnits(const json::Value& cfg);
   void queueCine(const std::string& name, bool now = false);
@@ -107,7 +113,8 @@ public:
   bool released = false;
 private:
   AIGroup phaseStats(const std::string& name);      // 'held' | 'free'
-  double escortsLeftToRelease();
+  double escortsLeftToRelease() const;
+  void applyStats(Aircraft& ty, const AIGroup& g, double frac);
   void restrainTyrant(const std::vector<Aircraft*>& list);
   void releaseTyrant(Aircraft& ty, bool talk = true);
 public:

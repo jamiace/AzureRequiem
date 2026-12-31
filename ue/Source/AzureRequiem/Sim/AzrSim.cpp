@@ -1,7 +1,6 @@
-// src/game/Sim.ts 的實作：接好自由飛行、打靶場、空戰（一般模式：敵機一波一波進場，settings.story = false）。
+// src/game/Sim.ts 的實作：接好自由飛行、打靶場、空戰、第一關劇情（settings.story = true：AzrDirector 決定波次、台詞、演出）。
 //   已實作：建構、名單與目標選擇、傷害、擊毀、機砲彈／飛彈／電磁砲彈／熱焰彈、敵機與僚機的 AI、波次、匿蹤、音爆事件、碰撞、邊界、勝敗、每一步的次序、威脅資訊。
-//   還沒接（位置用【待接】標出，次序照網頁版留好）：劇情導演（Director）、地面與艦艇開火（updateGround）、
-//     特殊兵裝（SpecialWeapons）、第二關（StingrayDirector）、重播紀錄。核爆在 AzrSimNuke.cpp。
+//   還沒接（位置用【待接】標出，次序照網頁版留好）：特殊兵裝（SpecialWeapons）、重播紀錄。第二關的分支在 AzrSimS2.cpp。核爆在 AzrSimNuke.cpp。
 //   玩家的飛行：遊戲裡由 AAzrJetPawn 每 1/60 秒飛好（手感、撞地、墜毀都在那裡），這裡用 flyPlayer 把狀態抄進來；沒掛 flyPlayer 就照網頁版自己飛。
 #include "AzrSim.h"
 #include "AzrAIController.h"
@@ -15,35 +14,52 @@ static bool has(const std::vector<Aircraft*>& v, const Aircraft* a) { return std
 
 Sim::Sim(const MissionRoster& r) : roster(r) {
   resetEntityIds();
-  setTerrainMap(roster.settings.mission == "D02" ? "D02" : "D01");
+  setTerrainMap(roster.settings.mission == "D02" ? "D02" : roster.settings.mission == "D03" ? "D03" : "D01");
   resetNukeScars();
+  s3Structs();
   const auto d = DIFFICULTIES().find(roster.settings.difficulty);
   diff = d != DIFFICULTIES().end() ? d->second : DIFFICULTIES().at("normal");
   missileCapOnPlayer = diff.missileCap;
-  // 【待接】story／s2：Director、StingrayDirector（劇情模式、第二關）
-  story.sim = this;
-  for (size_t i = 0; i < roster.waves.size() && story.cerbWave < 0; i++) for (const auto& u : roster.waves[i].units) if (u.pilot == "TYRANT") { story.cerbWave = int(i) + 1; break; }
-  freeFlight = wideArea = roster.settings.freeFlight;
+  if (roster.settings.mission == "D02") { s2 = std::make_unique<StingrayDirector>(*this); story.s2 = s2.get(); }
+  else if (roster.settings.mission == "D03" && roster.settings.d03Mission && !roster.settings.freeFlight) { m3 = std::make_unique<HasturDirector>(*this); story.m3 = m3.get(); }
+  else { d1Owned = std::make_unique<Director>(*this); story.d1 = d1Owned.get(); }
+  if (story.story()) firstWaveDelay = story.firstWaveAt();
+  const bool d03 = terrainMap() == "D03";
+  freeFlight = roster.settings.freeFlight; wideArea = d03 ? !roster.settings.d03Mission : freeFlight;
   if (roster.allies.empty()) return;
-  // ---- 我方：玩家＋僚機，從西側邊緣的中央朝東進場；自由飛行只有玩家自己一架。【待接】我方艦艇、島上防空
-  const double alt = roster.settings.altitude;
+  // ---- 我方：玩家＋僚機，從西側邊緣的中央朝東進場；自由飛行只有玩家自己一架
+  const double alt = d03 ? 1200 : story.startAltitude();
   for (size_t i = 0; i < roster.allies.size() && i < 4 && !(freeFlight && i > 0); i++) {
     const UnitLoadout& lo = roster.allies[i]; const double* f = FORMATION_SLOTS[i];
     Aircraft* ac = make<Aircraft>(&AircraftRegistry::get(lo.aircraft), "ally", lo);
     ac->isPlayer = i == 0; if (ac->isPlayer) ac->__sim = this;
-    place(*ac, -ARENA_HALF * 0.95 - f[2], alt + f[1], f[0], 90);
+    place(*ac, (d03 ? -25000 : -ARENA_HALF * 0.95) - f[2], alt + f[1], f[0], 90);
     ac->spawned = true;
     if (!ac->isPlayer) ac->ai = std::make_unique<AIController>(ac, this, int(i));
     aircraft.push_back(ac);
   }
   player = aircraft[0];
   player->weapons->infiniteGun = diff.infiniteGun != 0;
+  if (!freeFlight && terrainMap() == "D01") {      // 我方艦艇三艘；島上的敵方防空陣地
+    for (auto* g : ships(*this, 0)) ground.push_back(g);
+    if (roster.settings.groundDefenses.value_or(true)) for (auto* g : islandDefenses(*this, 10)) ground.push_back(g);
+  }
+  if (d03 && !freeFlight) d03Ground();
+  if (s2 && !freeFlight) s2->setup();
+  if (m3) m3->setup();
   formUpWingmen();
   for (const auto& w : roster.waves) totalEnemies += int(w.units.size());
 }
-Sim::~Sim() = default;
+Sim::~Sim() { s3Release(); }
 
-void Sim::emit(SimEvent e) { events.push_back(std::move(e)); }
+void Sim::emit(SimEvent e) {
+  // 第三關的可破壞建築：先排進事件，再算建築受損（倒塌會再發事件，所以先把要用的抄下來）
+  const bool ex = e.type == "explosion" && !e.noBlast, hit = destructOn && e.pos && (ex || e.type == "splash");
+  if (!hit) { events.push_back(std::move(e)); return; }
+  const Vector3 p = *e.pos; const double size = e.size.value_or(1), mpbm = e.mpbm.value_or(0); const bool missile = e.isMissile; const Aircraft* u = e.hitUnit;
+  events.push_back(std::move(e));
+  s3Blast(p, ex, size, mpbm, missile, u);
+}
 void Sim::say(const std::string& kind, const std::string& text) {
   log.push_back({ time, text, kind });
   if (log.size() > 60) log.erase(log.begin());
@@ -55,7 +71,7 @@ void Sim::place(Aircraft& ac, double x, double y, double z, double headingDeg) {
   ac.state.vel.copy(ac.state.fwd).multiplyScalar(ac.def->cruiseSpeed);
 }
 bool Sim::frozen(const Aircraft& ac) const {
-  if (_cine && !has(_cine->target, &ac)) return true;
+  if ((_cine && !has(_cine->target, &ac)) || s2Frozen(ac)) return true;
   return cheats.freezeAll ? !ac.isPlayer : cheats.freezeEnemies && ac.faction == "enemy";
 }
 
@@ -67,8 +83,8 @@ std::vector<Aircraft*> Sim::hostilesOf(const Aircraft& ac) const { std::vector<A
 std::vector<Aircraft*> Sim::friendsOf(const Aircraft& ac) const { std::vector<Aircraft*> v; for (auto* a : aircraft) if (a->faction == ac.faction && a->active() && a != &ac) v.push_back(a); return v; }
 /** 可以當成目標的敵對單位：敵機＋敵方的地面與艦艇單位（Stingray 的部件只有玩家會去打） */
 std::vector<Aircraft*> Sim::targetsOf(const Aircraft& ac) const {
-  std::vector<Aircraft*> v = hostilesOf(ac);      // 【待接】s2.partsLocked
-  for (auto* g : ground) if (g->faction != ac.faction && g->active() && (ac.isPlayer || !g->bossPart)) v.push_back(g);
+  std::vector<Aircraft*> v = hostilesOf(ac);
+  for (auto* g : ground) if (g->faction != ac.faction && g->active() && !s2PartOff(ac, *g) && (ac.isPlayer || !g->ysTrueAlly)) v.push_back(g);
   return v;
 }
 std::vector<Aircraft*> Sim::entities() const { std::vector<Aircraft*> v = aircraft; v.insert(v.end(), ground.begin(), ground.end()); return v; }
@@ -89,8 +105,8 @@ double Sim::selectRange(const Aircraft& ac) const {
 std::vector<Aircraft*> Sim::selectableOf(const Aircraft& ac) const {
   if (!ac.isPlayer) return hostilesOf(ac);
   const double r = selectRange(ac), r2 = r * r;
-  std::vector<Aircraft*> v;      // 【待接】s2：恢復中的部件、在本體下方時選不到
-  for (auto* h : targetsOf(ac)) if (h->pos().distanceToSquared(ac.pos()) <= r2 && !h->hidden) v.push_back(h);
+  std::vector<Aircraft*> v;      // 在 Stingray 本體下方選不到它的部件
+  for (auto* h : targetsOf(ac)) if (h->pos().distanceToSquared(ac.pos()) <= r2 && !h->hidden && !(h->bossPart && belowStingray(ac.pos().y))) v.push_back(h);
   return v;
 }
 std::vector<Aircraft*> Sim::selectableFor(const Aircraft& ac) const {
@@ -102,14 +118,12 @@ std::vector<Aircraft*> Sim::selectableFor(const Aircraft& ac) const {
 bool Sim::isCerbEscort(const Aircraft& ac) { return ac.faction == "enemy" && ac.pilot != "TYRANT" && ac.wave > 0 && ac.wave == story.tyrantWave(); }
 bool Sim::wingFeints(const Aircraft& victim) { return victim.ace && victim.faction == "enemy" && !isCerbEscort(victim); }
 bool Sim::aceImmuneTo(const Aircraft& victim, const Aircraft* attacker) {
-  return wingFeints(victim) && victim.pilot != "TYRANT" && attacker && attacker->faction == "ally" && !attacker->isPlayer;
+  return (wingFeints(victim) && victim.pilot != "TYRANT" && attacker && attacker->faction == "ally" && !attacker->isPlayer) || hasturDodges(victim, attacker);
 }
 int Sim::enemiesRemaining() const { int n = 0; for (auto* e : enemies()) if (!e->alive && e->wave != 999) n++; return totalEnemies - n; }
 int Sim::enemiesOnField() const { int n = 0; for (auto* e : enemies()) if (e->alive && e->wave != 999) n++; return n; }
 bool Sim::isStealth(const Aircraft& ac) const { return ac.stealth || ac.pilot == "TYRANT" || ac.def->stealth; }
-double Sim::solidTop(double x, double y, double z) const { return terrainHeightAt(x, y, z); }
-/** 一步之間穿過的建築：只有第三關有 */
-double Sim::sweepSolid(const Vector3&, const Vector3&, Vector3&) { return -1; }
+double Sim::solidTop(double x, double y, double z) const { const double h = terrainHeightAt(x, y, z); return destructOn ? std::max(h, centerTop(x, z)) : h; }
 
 // ------------------------------------------------------------------ 選目標
 double Sim::targetScore(const Aircraft& ac, const Aircraft& h) {
@@ -182,18 +196,21 @@ void Sim::damage(Aircraft& hit, double amount, Aircraft* source, const std::stri
   if (!target.alive) return;
   if (target.isPlayer && time < target.invulUntil) return;
   if (source && source != &target && source->faction == "ally" && target.faction == "ally") return;      // 我方所有兵裝都不會傷到友方
-  // 【待接】sw.absorb（AEGIS 吸收）、第二關部件的減傷與分攤
+  // 【待接】sw.absorb（AEGIS 吸收）
+  if (!s2PartHit(target, amount, cause, part)) return;
   if (target.plasmaOn() && !target.cloakManual) amount *= 0.1;      // 電漿匿蹤中，所有傷害減 90%
   if (target.isPlayer) {
-    if (godMode || cheats.noDamage) return;
+    if (godMode || cheats.noDamage || (s2 && s2->stage == "end")) return;
     // 玩家耐久以「可承受幾發標準飛彈」定義，與所選機體無關
     amount *= (target.maxHp / (std::max(0.2, diff.playerHits) * WEAPONS("MSL")->damage)) * 1.0001 * (cause == "GUN" ? diff.gunVsPlayer : cause == "TLS" ? 0.135 : 1);
   }
-  amount *= story.damageMul(target);      // Tyrant 還有隊員時的減傷
+  amount *= m3 ? m3->damageMul(target, source, cause) : story.damageMul(target);      // Tyrant 還有隊員時的減傷；第三關要知道傷害來源
   target.hp -= amount;
   target.lastHitTime = time; target.lastHitBy = source;
   SimEvent e = SimEvent::of("damage"); e.target = &target; e.amount = amount; e.source = source; e.cause = cause; e.part = part; emit(std::move(e));
-  if (target.hp <= 0) destroy(target, source, cause);
+  s2Share(target, amount, source, cause, part);
+  story.onDamage(target, source);
+  if (target.hp <= 0) { if (s2 && s2->vetoDestroy(target)) target.hp = 0; else destroy(target, source, cause); }
 }
 void Sim::destroy(Aircraft& victim, Aircraft* killer, const std::string& cause) {
   if (!victim.alive) return;
@@ -203,11 +220,11 @@ void Sim::destroy(Aircraft& victim, Aircraft* killer, const std::string& cause) 
   say(victim.faction == "enemy" ? "kill" : "loss", killer
     ? killer->name() + " 以 " + cause + " 擊墜 " + victim.callsign + (victim.pilot.empty() ? "" : "「" + victim.pilot + "」") + "（" + victim.def->shortName + "）"
     : victim.callsign + " " + cause);
-  SimEvent e = SimEvent::of("destroyed"); e.victim = &victim; e.killer = killer; e.cause = cause; e.pos = victim.pos(); e.vel = victim.vel(); emit(std::move(e));
+  SimEvent e = SimEvent::of("destroyed"); e.victim = &victim; e.killer = killer; e.cause = cause; e.pos = victim.pos(); e.vel = victim.vel(); emit(std::move(e)); rec.kill(*this, victim, killer, cause);
   for (auto* a : aircraft) if (a->target == &victim) { a->target = nullptr; a->weapons->locks.clear(); }
   for (auto* g : ground) if (g->target == &victim) g->target = nullptr;
   for (auto* m : missiles) if (m->target == &victim) m->target = nullptr;
-  story.onDestroyed(victim, killer);      // 【待接】rec.kill、sw.onKill
+  story.onDestroyed(victim, killer);      // 【待接】sw.onKill
 }
 /** 玩家因撞擊損失一定比例的耐久（不受飛彈傷害倍率影響）。回傳是否因此被擊墜 */
 bool Sim::hurtPlayer(double frac, const std::string& cause, Aircraft* other) {
@@ -227,43 +244,54 @@ void Sim::bump(Aircraft& ac, double amount, Aircraft& other) {
   SimEvent e = SimEvent::of("damage"); e.target = &ac; e.amount = amount; e.source = &other; e.cause = "IMPACT"; emit(std::move(e));
   if (ac.hp <= 0) destroy(ac, &other, "空中相撞");
 }
-/** 擊墜分數。【待接】地面單位（防空飛彈 150、防空砲 100） */
+/** 擊墜分數。地面單位：防空飛彈 150、防空砲 100 */
 double Sim::valueOf(const Aircraft& ac) const {
-  if (ac.ground) return 0;
+  if (ac.ysTrueAlly) return 0;      // Yellow Sigh 控制中的友軍不算戰果
+  if (ac.ground) { const auto* g = const_cast<Aircraft&>(ac).asGround(); return !g ? 0 : g->kind == "sam" ? 150 : g->kind == "aagun" ? 100 : 0; }
   return jsRound((ac.def->maxSpeed * 0.6 + ac.def->pitchRate * 4) / 10) * 10 * (ac.ace ? 2 : 1);
 }
 int Sim::missilesOn(const Aircraft& t) const { int n = 0; for (auto* m : missiles) if (m->target == &t) n++; return n; }
 
-// ------------------------------------------------------------------ 沒有導演時 Tyrant 那一波的規則（Director.ts 同名函式）
-int StoryRef::tyrantWave() const { return cerbWave; }
-Aircraft* StoryRef::tyrant() const { for (auto* e : sim->enemies()) if (e->active() && e->pilot == "TYRANT") return e; return nullptr; }
-int StoryRef::cerberusAlive() { int n = 0; if (cerbWave > 0) for (auto* e : sim->enemies()) if (e->wave == cerbWave && e->active()) n++; return n; }
-bool StoryRef::ravenOffLimits(const Aircraft&) { return false; }
-Aircraft* StoryRef::preferTarget(Aircraft&) { return nullptr; }
-static void setGroup(Aircraft& ty, const char* name, double frac) {
-  const AIGroup& g = AI_GROUPS().at(name);
-  ty.ai->override = AIGroupPartial{ g.aggression, g.accuracy, g.evasion, g.hp, g.dmgTaken }; ty.ai->applyGroup();
-  ty.maxHp = ty.def->maxHP * std::max(0.1, g.hp); ty.hp = ty.maxHp * frac;
+// ------------------------------------------------------------------ 劇情導演的介面（第二關是 StingrayDirector）
+bool StoryRef::story() const { return m3 ? m3->story : s2 ? s2->story : d1 && d1->story; }
+double StoryRef::firstWaveAt() const { return m3 ? 1e9 : s2 ? s2->firstWaveAt() : d1->firstWaveAt(); }
+double StoryRef::startAltitude() const { return m3 ? 1200 : s2 ? s2->startAltitude() : d1->startAltitude(); }
+int StoryRef::tyrantWave() const { return m3 ? -1 : s2 ? s2->tyrantWave : d1->tyrantWave(); }
+double StoryRef::assistChance() const { return m3 ? 0 : s2 ? s2->assistChance : d1->assistChance(); }
+std::set<int>& StoryRef::muteKill() { return m3 ? m3->muteKill : s2 ? s2->muteKill : d1->muteKill; }
+int StoryRef::music() const { return m3 ? m3->music : s2 ? s2->music : d1->music; }
+double StoryRef::damageMul(const Aircraft& t) { return m3 ? m3->damageMul(const_cast<Aircraft&>(t)) : s2 ? s2->damageMul(const_cast<Aircraft&>(t)) : d1->damageMul(t); }
+Aircraft* StoryRef::preferTarget(Aircraft& ac) { return m3 ? nullptr : s2 ? s2->preferTarget(ac) : d1->preferTarget(ac); }
+bool StoryRef::assist(Aircraft& member) { return !m3 && (s2 ? s2->assist(member) : d1->assist(member)); }
+void StoryRef::onDestroyed(Aircraft& victim, Aircraft* killer) { if (m3) m3->onDestroyed(victim, killer); else if (s2) s2->onDestroyed(victim, killer); else d1->onDestroyed(victim, killer); }
+void StoryRef::onDamage(Aircraft& target, Aircraft* source) { if (m3) m3->onDamage(target, source); else if (s2) s2->onDamage(target, source); else d1->onDamage(target, source); }
+void StoryRef::onMissileEnd(Missile& m) { if (m3) return; if (s2) s2->onMissileEnd(m); else d1->onMissileEnd(m); }
+void StoryRef::onResult(const std::string& r, const std::string& reason) { if (m3) m3->onResult(r, reason); else if (s2) s2->onResult(r, reason); else d1->onResult(r, reason); }
+void StoryRef::afterFlight(double dt) { if (m3) m3->afterFlight(dt); else if (s2) s2->afterFlight(dt); else d1->afterFlight(dt); }
+void StoryRef::update(double dt) { if (m3) m3->update(dt); else if (s2) s2->update(dt); else d1->update(dt); }
+std::optional<PilotGoal> StoryRef::pilotGoal() { return m3 ? std::nullopt : s2 ? s2->pilotGoal() : d1->pilotGoal(); }
+int StoryRef::cerberusAlive() { return m3 ? 0 : s2 ? 0 : d1->cerberusAlive(); }
+bool StoryRef::ravenOffLimits(const Aircraft& h) { return s2 && s2->ravenOffLimits(h); }
+
+// ------------------------------------------------------------------ 演出
+/** 換成另一段演出（名稱不同）時先把場上的武器全部拿掉 */
+void Sim::setCine(const std::optional<Cine>& c) {
+  const bool start = c && (!_cine || _cine->name != c->name);
+  _cine = c;
+  if (start) clearForCine();
 }
-/** 隊員全滅：解放 Tyrant（電漿匿蹤、換一組數值；已受的損傷比例維持） */
-void StoryRef::releaseTyrant(Aircraft& ty) {
-  if (released || !ty.ai) return;
-  released = true; ty.plasma = true;
-  setGroup(ty, "tyrantFree", ty.maxHp > 0 ? ty.hp / ty.maxHp : 1);
-}
-void StoryRef::update(double) {      // Tyrant 那一波進場時進入壓抑階段
-  if (sim->result.empty() && cerbWave > 0 && sim->wave >= cerbWave && !nsCerb) {
-    nsCerb = true;
-    if (Aircraft* ty = tyrant()) { if (cerberusAlive() - 1 <= 0) releaseTyrant(*ty); else setGroup(*ty, "tyrantHeld", 1); }
+/** 拿掉的飛彈不算命中也不算閃過（不觸發劇情、無線電的「飛彈已脫鎖」） */
+void Sim::clearForCine() {
+  for (auto* m : missiles) if (m->alive) { m->alive = false; if (m->outcome == "flying") m->outcome = "miss"; m->cineCut = true; }
+  for (auto& b : bullets) b.alive = false;
+  for (auto& b : slugs) b.alive = false;
+  for (auto* f : flares) f->alive = false;
+  for (auto* ac : aircraft) if (ac->weapons) {
+    auto& L = ac->weapons->laser; if (L.on) { L.on = false; L.power = 0; L.hit = nullptr; L.dmg = 0; L.surf.clear(); }
+    ac->weapons->gunFiring = false;
   }
-}
-double StoryRef::damageMul(Aircraft& t) {
-  if (t.pilot != "TYRANT" || t.faction != "enemy" || cerbWave < 0 || released || cerberusAlive() - 1 <= 0) return 1;
-  return AI_GROUPS().at("tyrantHeld").dmgTaken.value_or(0.1);
-}
-void StoryRef::onDestroyed(Aircraft& victim, Aircraft*) {
-  if (victim.faction != "enemy" || victim.wave != cerbWave) return;
-  if (Aircraft* ty = tyrant(); ty && !released && cerberusAlive() - 1 <= 0) releaseTyrant(*ty);
+  extraBeams.clear();      // 【待接】sw.clear
+  emit(SimEvent::of("cineClear"));
 }
 
 // ------------------------------------------------------------------ 波次、僚機、匿蹤、音爆
@@ -286,14 +314,14 @@ void Sim::formUpWingmen() {
     place(*w, pl.pos().x + rx * s[0] + bx * s[2], pl.pos().y + s[1], pl.pos().z + rz * s[0] + bz * s[2], head);
     w->state.speed = pl.state.speed; w->state.vel.copy(w->state.fwd).multiplyScalar(pl.state.speed); w->prevVel.copy(w->state.vel);
     w->state.pitchRate = w->state.rollRate = w->state.yawRate = 0; w->state.stalled = false;
-    if (w->ai) { w->ai->scriptGo.reset(); w->target = nullptr; w->weapons->locks.clear(); w->ai->setState("formation"); }
+    if (w->ai) { w->ai->scriptGo.reset(); w->ai->resetFormation(); w->target = nullptr; w->weapons->locks.clear(); w->ai->setState("formation"); }
   }
 }
 /** 讓第 index 波（0 起算）進場：此時才依編成建立每架敵機的實體、兵裝與 AI */
-void Sim::spawnWave(int index, const Vector3& center, double headingDeg) {
+std::vector<Aircraft*> Sim::spawnWave(int index, const Vector3& center, double headingDeg) {
   const double h = headingDeg * DEG;
   const Vector3 right(jsm::cos(h), 0, jsm::sin(h)), back(-jsm::sin(h), 0, jsm::cos(h));
-  const auto& units = roster.waves[size_t(index)].units;
+  const auto& units = roster.waves[size_t(index)].units; std::vector<Aircraft*> out;
   for (int i = 0; i < int(units.size()); i++) {
     Aircraft* ac = make<Aircraft>(&AircraftRegistry::get(units[size_t(i)].aircraft), "enemy", units[size_t(i)]);
     ac->wave = index + 1;
@@ -302,22 +330,13 @@ void Sim::spawnWave(int index, const Vector3& center, double headingDeg) {
     Vector3 p(center); p.addScaledVector(right, col * 320).addScaledVector(back, row * 500 + std::fabs(col) * 140);
     place(*ac, p.x, p.y + (i % 2) * 180, p.z, headingDeg);
     ac->spawned = true;
-    aircraft.push_back(ac);
+    aircraft.push_back(ac); out.push_back(ac);
     SimEvent e = SimEvent::of("spawn"); e.aircraft = ac; emit(std::move(e));
   }
   wave = index + 1; lastWaveTime = time;
+  return out;
 }
 /** 各波的固定進場點，一律朝西飛：第一波地圖正中央、第二波中央與東側邊緣的正中間、第三波以後東側邊緣的中央 */
-/** 兩波之間沒有敵機時，自動飛行先飛去下一波進場位置前方 9 km 等（Director.pilotGoal） */
-std::optional<PilotGoal> StoryRef::pilotGoal() {
-  const auto en = sim->enemies();
-  if (std::any_of(en.begin(), en.end(), [](const Aircraft* e) { return e->active(); }) || sim->wave >= int(sim->roster.waves.size())) return std::nullopt;
-  const double alt = sim->roster.settings.altitude; const Vector3& p = sim->player->pos();
-  Vector3 d(sim->waveEntry(sim->wave, alt).c); if (sim->wave == 0) d.x = ARENA_HALF * 0.05;      // 第一波照 mission-script.json 的 entry，另外兩波和 waveEntry 一樣
-  d.sub(p).setY(0); const double L = d.length();
-  PilotGoal g; g.mode = "go"; g.pos.copy(p); if (L > 9000) g.pos.addScaledVector(d.normalize(), L - 9000);
-  g.pos.y = alt; g.radius = 3500; g.note = "TO NEXT WAVE ENTRY"; return g;
-}
 Sim::WaveEntry Sim::waveEntry(int index, double alt) { return { Vector3(ARENA_HALF * (index <= 0 ? 0 : index == 1 ? 0.5 : 1), alt, 0), 270, "east" }; }
 void Sim::nextWave(const std::string& reason) {
   if (wave >= int(roster.waves.size())) return;
@@ -392,12 +411,14 @@ void Sim::updateBooms(double dt) {
   }
 }
 void Sim::finish(const std::string& r, const std::string& reason) {
-  result = r; resultTime = time; resultReason = reason;
-  SimEvent e = SimEvent::of("result"); e.name = r; e.reason = reason; emit(std::move(e));      // 【待接】rec.finish、story.onResult
+  result = r; resultTime = time; resultReason = reason; rec.finish(*this, r);
+  SimEvent e = SimEvent::of("result"); e.name = r; e.reason = reason; emit(std::move(e));
+  story.onResult(r, reason);
 }
 
 // ------------------------------------------------------------------ 飛彈、機砲彈、電磁砲彈、熱焰彈
 void Sim::stepProjectiles(double dt) {
+  s3Update(dt);
   hitList = aircraft;
   hitList.insert(hitList.end(), ground.begin(), ground.end());
   hitList.insert(hitList.end(), hitProxies.begin(), hitProxies.end());
@@ -407,7 +428,8 @@ void Sim::stepProjectiles(double dt) {
   std::vector<Missile*> flying;
   for (Missile* m : missiles) {
     if (m->alive) { flying.push_back(m); continue; }
-    SimEvent e = SimEvent::of("missileEnd"); e.missile = m; emit(std::move(e));      // 【待接】rec.missileEnd、story.onMissileEnd
+    SimEvent e = SimEvent::of("missileEnd"); e.missile = m; emit(std::move(e)); rec.missileEnd(*this, *m);
+    if (!m->cineCut) story.onMissileEnd(*m);
   }
   missiles = std::move(flying);
 
@@ -418,7 +440,7 @@ void Sim::stepProjectiles(double dt) {
     for (Aircraft* ac : hitList) {
       if (!ac->active() || ac->faction == b.owner->faction || aceImmuneTo(*ac, b.owner)) continue;
       if (ac->bossPart && ac->isHull() && !ac->proxyOf) continue;      // Stingray 本體由命中判定球負責
-      if (segmentSphere(b.prev, b.pos, ac->pos(), r(*ac))) return ac;      // 【待接】partBehindProxy
+      if (segmentSphere(b.prev, b.pos, ac->pos(), r(*ac))) { Aircraft* q = ac->proxyOf ? partBehindProxy(b.prev, b.pos, *ac, r) : nullptr; return q ? q : ac; }
     }
     return nullptr;
   };
@@ -433,6 +455,7 @@ void Sim::stepProjectiles(double dt) {
       SimEvent e = SimEvent::of("gunHit"); e.pos = b.pos; e.target = ac; e.owner = b.owner; emit(std::move(e));
       damage(*ac, GUN().damage * (b.owner->isPlayer ? GUN().playerDamageMul : 1), b.owner, "GUN");
     }
+    if (Vector3 q; b.alive && sweepSolid(b.prev, b.pos, q) >= 0) { b.pos.copy(q); b.alive = false; splash(b.pos); }      // 一步之間穿過的建築也擋
     if (b.alive && b.pos.y <= solidTop(b.pos.x, b.pos.y, b.pos.z)) { b.alive = false; splash(b.pos); }
   }
   bullets.erase(std::remove_if(bullets.begin(), bullets.end(), [](const Bullet& b) { return !b.alive; }), bullets.end());
@@ -449,6 +472,7 @@ void Sim::stepProjectiles(double dt) {
       boom(ac->pos(), 0.8);
       damage(*ac, b.def->damage, b.owner, b.def->name);
     }
+    if (Vector3 q; b.alive && sweepSolid(b.prev, b.pos, q) >= 0) { b.pos.copy(q); b.alive = false; boom(b.pos, 0.5); }
     if (b.alive && b.pos.y <= solidTop(b.pos.x, b.pos.y, b.pos.z)) { b.alive = false; boom(b.pos, 0.5); }
   }
   slugs.erase(std::remove_if(slugs.begin(), slugs.end(), [](const Slug& b) { return !b.alive; }), slugs.end());
@@ -466,9 +490,9 @@ void Sim::step(double dt) {
   if (!nukeWaves.empty()) updateNukeWaves(dt);
   if (!mushrooms.empty()) updateMushrooms(dt);
   if (!blasted.empty()) updateBlast(dt);
-  story.update(dt);
+  if (!(cheats.freezeAll && s2)) story.update(dt);      // 「停止所有物件」時 Stingray 也停住
   // ---- 一般模式：場上敵機夠少、或距上一波夠久，就讓下一波進場（自由飛行沒有敵機）
-  if (!freeFlight && result.empty() && wave < int(roster.waves.size())) {
+  if (!story.story() && !freeFlight && result.empty() && wave < int(roster.waves.size())) {
     if (wave == 0) { if (time >= firstWaveDelay) nextWave("開場"); }
     else if (enemiesOnField() <= roster.settings.nextWaveRemain) nextWave("場上敵機已減少");
     else if (roster.settings.waveInterval > 0 && time - lastWaveTime >= roster.settings.waveInterval) nextWave("時間已到");
@@ -478,7 +502,7 @@ void Sim::step(double dt) {
   updateContact();
   for (size_t i = 0; i < aircraft.size(); i++) if (Aircraft* ac = aircraft[i]; ac->active() && ac->ai && !frozen(*ac)) ac->ai->update(dt);
   if (playerManual && pl->ai && pl->active() && !frozen(*pl)) playerManual(*pl);      // 自動飛行中玩家的操作蓋在 AI 上面（玩家優先）
-  // 【待接】updateGround
+  if (!cheats.freezeAll && !_cine) updateGround(*this, dt);      // 演出中地面與艦艇也暫停
   // ---- 玩家目標：超出可選擇距離立刻解除；沒有目標時自動補選最靠近畫面中央的
   if (!pl->ai && pl->target && pl->target->active()) {
     const double r = selectRange(*pl);
@@ -500,6 +524,7 @@ void Sim::step(double dt) {
     if (ac->frozenVel) { ac->vel().copy(*ac->frozenVel); ac->prevVel.copy(*ac->frozenVel); if (ac->frozenSpeed) ac->state.speed = *ac->frozenSpeed; ac->frozenVel.reset(); }
     if (ac->isPlayer) {
       ac->weapons->lockMul = cheats.lockMul; ac->weapons->mslSpeedMul = cheats.mslSpeedMul;
+      if (m3 && m3->active(m3->fx.sensor)) ac->weapons->lockMul = 0.001;      // Hastur 的雷射打壞感測器：暫時無法鎖定
       if (cheats.noMslCooldown) for (auto& s : ac->weapons->slots) std::fill(s.rails.begin(), s.rails.end(), 0.0);
       if (cheats.infMissiles) for (auto& s : ac->weapons->slots) s.ammo = std::max(s.ammo, s.maxAmmo);
       if (cheats.infFlares) ac->flares = std::max(ac->flares, ac->def->flareCount);
@@ -508,20 +533,25 @@ void Sim::step(double dt) {
     ac->prevVel.copy(ac->vel());
     // 【待接】特殊兵裝的飛行狀態（sw.flight）
     const bool outside = ac->isPlayer && flyPlayer;      // 外面飛的玩家：電磁干擾、翻滾、被推走也由外面套（FAzrCombat::Jam、Knock）
-    if (outside) flyPlayer(*ac, dt); else stepFlight(ac->state, *ac->def, nukeInput(*ac, ac->input, dt), dt);
+    if (outside) flyPlayer(*ac, dt); else if (m3 && m3->stepOnce && ac == m3->hastur) {} else stepFlight(ac->state, *ac->def, nukeInput(*ac, ac->input, dt), dt);
     if (ac->blastDrift.lengthSq() > 0) { if (!outside) ac->pos().addScaledVector(ac->blastDrift, dt); ac->blastDrift.multiplyScalar(jsm::exp(-dt * 1.35)); }
     if (dt > 1e-5) { Vector3 a; a.subVectors(ac->vel(), ac->prevVel).multiplyScalar(1 / dt); ac->accel.lerp(a, std::min(1.0, dt * 8)); }      // 加速度估計：機砲前置量用
     ac->flareCooldown = std::max(0.0, ac->flareCooldown - dt);
     if (ac->cmdFlare) deployFlares(*ac, *this, ac->coverFor);
     ac->weapons->update(dt, *this);
   }
+  story.afterFlight(dt);      // 演出前後的編隊鎖定
   // ---- 撞地：玩家在遊戲裡由 AAzrJetPawn 判（flyPlayer 有掛）
   for (Aircraft* ac : aircraft) {
     if (!ac->active() || frozen(*ac)) continue;
     ac->bumpCd = std::max(0.0, ac->bumpCd - dt);
     if (ac->noTerrain || (ac->isPlayer && flyPlayer)) continue;
-    Vector3& p = ac->pos(); const double floorY = solidTop(p.x, p.y, p.z);
+    Vector3& p = ac->pos();
+    if (destructOn) { Vector3 from(p), q; from.addScaledVector(ac->state.vel, -dt); if (sweepSolid(from, p, q) >= 0) p.copy(q); }      // 這一步之間穿過的建築、橋墩也算撞到
+    const double floorY = solidTop(p.x, p.y, p.z);
+    if (ac->isPlayer) tunnelNote(*ac);
     if (p.y > floorY + 2) continue;
+    if (ac->isPlayer && tunnelBounce(*ac)) continue;      // 隧道裡撞牆、撞頂：在隧道裡反彈，3 秒無敵
     SimEvent e = SimEvent::of("explosion"); e.pos = p; e.size = 2.2;
     if (ac->isPlayer && diff.crashDamage < 1) {      // 依難度扣耐久，並把機體彈回空中、機鼻抬起
       if (ac->bumpCd <= 0 && !hurtPlayer(diff.crashDamage, "墜毀")) {
@@ -539,7 +569,7 @@ void Sim::step(double dt) {
     const bool forced = ac->lastHitBy && time - ac->lastHitTime < 6;
     destroy(*ac, forced ? ac->lastHitBy : nullptr, forced ? "迫使墜毀" : "墜毀");
   }
-  // ---- 機體互撞：只有敵我之間才會相撞。【待接】撞上 Stingray
+  // ---- 機體互撞：只有敵我之間才會相撞
   for (size_t i = 0; i < aircraft.size(); i++) {
     Aircraft& a = *aircraft[i]; if (!a.active()) continue;
     for (size_t j = i + 1; j < aircraft.size(); j++) {
@@ -555,18 +585,24 @@ void Sim::step(double dt) {
       }
     }
   }
+  s2Collide();
   stepProjectiles(dt);
   // ---- 威脅資訊（HUD 警告與 AI 迴避用）
   for (Aircraft* ac : hitList) { ac->incoming.clear(); ac->lockedBy = 0; ac->lockingBy = 0; }
   for (Missile* m : missiles) if (m->target && m->alive && !m->swStealth) m->target->incoming.push_back(m);
   for (Aircraft* ac : aircraft) if (ac->active()) for (auto& l : ac->weapons->locks) { if (l.locked) l.target->lockedBy++; else l.target->lockingBy++; }
-  // ---- 作戰區邊界、勝敗（自由飛行不會結束）。【待接】rec.update
+  rules(dt); rec.update(*this);
+}
+// ---- 作戰區邊界、勝敗（自由飛行不會結束）
+void Sim::rules(double dt) {
+  Aircraft* pl = player;
   if (freeFlight || !result.empty()) return;
+  if (s2) { s2Rules(); return; }
   if (pl->alive) {
     if (arenaDist(pl->pos().x, pl->pos().z) > arenaLimits(wideArea).hard) { outOfAreaTimer += dt; if (outOfAreaTimer > 15) { finish("defeat", "脫離作戰區域"); return; } }
     else outOfAreaTimer = 0;
   } else { finish("defeat", pl->cause == "墜毀" ? "玩家墜毀" : "玩家遭 " + (pl->killedBy.empty() ? std::string("不明原因") : pl->killedBy) + " 擊墜"); return; }
-  if (wave < int(roster.waves.size())) return;
+  if (m3 || wave < int(roster.waves.size())) return;      // 第三關任務：勝敗由關卡導演決定
   // 所有波次都進場後：任務目標（TGT）全數擊墜即勝利；完全沒有 TGT 則需全數擊墜
   const auto foes = enemies(); std::vector<Aircraft*> tg;
   for (auto* e : foes) if (e->tgt) tg.push_back(e);

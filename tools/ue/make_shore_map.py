@@ -1,5 +1,5 @@
 """離岸距離圖 T_AzrShore.png（2048×2048，涵蓋參考島高度圖的範圍；R＝離岸距離 −200～1000 m → 0～1，正＝海）。海水近岸翠綠、往外轉藍用。
-用法：python tools/ue/make_shore_map.py D:/azr_store/assets_source/terrain/islands.bin <輸出資料夾>；印出的半寬（m）要和 AzrOcean.ush AZR_SHORE_HALF_M 相同"""
+用法：python tools/ue/make_shore_map.py D:/Azure_Unreal/ue_import/terrain/islands.bin <輸出資料夾>；印出的半寬（m）要和 AzrOcean.ush AZR_SHORE_HALF_M 相同"""
 import os, sys
 import numpy as np
 from PIL import Image

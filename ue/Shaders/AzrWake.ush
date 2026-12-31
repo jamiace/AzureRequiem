@@ -1,0 +1,32 @@
+// AzrWake.ush：艦艇航跡（ue/Scripts/build_ground_units.py 建 M_AzrWake；帶子由 Game/AzrGroundUnits.cpp 排）
+//   顏色、濃淡照網頁版 src/render/GroundView.ts wakeMat：rgb .93／.97／1，濃度 aA ×（1 − aS²）。網頁直接輸出螢幕顏色，夜裡也一樣白；這裡當成白沫的反照率，只吃太陽、月亮和天空（專案規則：不畫固定顏色）
+#pragma once
+#include "/Project/AzrWeather/AzrAircraftFx.ush"
+#include "/Project/AzrWeather/AzrSeaShadow.ush"
+// 貼著浪：帶子平躺在 .35 m，只用來決定畫面上哪些點要算；真正上白沫的是畫面深度裡那一點海面，浪高到哪白沫就到哪，浪背後的被浪擋住。材質不做前後比較（disable_depth_test），擋不擋由這裡判斷。不用材質位移
+static const float4 AZRWK_HULL = float4(119.0, 17.0, 6.0, 125.0);      // 船身（m）：中心到船首、半寬、船首往內收的長度、中心到船尾（模型水線處的船尾在 125）。船身上不塗白沫
+// 畫面上這一點真正看到的東西在哪（cm）
+float3 AzrWake_Seen(float3 W, float3 Cam, float SceneZ, float PixelZ) { return Cam + (W - Cam) * (SceneZ / max(PixelZ, 1.0)); }
+// 遠處從低空斜看只看得到一個個浪頭，照真的高低算，兩道細的波會變成一段一段的虛線：150～600 m 之間漸漸改成只剩 15% 起伏，還是畫在海面上【提案】
+// AS：濃度、離中線幾個半寬；G：每往北、往東 1 m 離中線多幾個半寬；S：真正看到的那一點；Hull：船的北、東（m）、朝向 cos、sin
+float AzrWake_Alpha(float2 AS, float2 G, float3 W, float3 S, float3 Cam, float4 Hull)
+{
+	const float D = length(W - Cam) * 0.01; const float2 d = (S.xy - W.xy) * 0.01 * lerp(1.0, 0.15, smoothstep(150.0, 600.0, D)), q = S.xy * 0.01 - Hull.xy, h = float2(dot(q, Hull.zw), abs(dot(q, float2(-Hull.w, Hull.z))));
+	const float s = AS.y + dot(G, d), up = S.z * 0.01;
+	const float sea = (1.0 - smoothstep(7.0, 9.0, up)) * smoothstep(-14.0, -10.0, up);      // 太高：船樓、島、飛機；太低：沒有東西（天空、海底）
+	const float hull = h.x > -AZRWK_HULL.w && h.x < AZRWK_HULL.x && h.y < AZRWK_HULL.y * saturate((AZRWK_HULL.x - h.x) / AZRWK_HULL.z) ? 1.0 : 0.0;
+	return AS.x * saturate(1.0 - s * s) * sea * (1.0 - hull) * (1.0 - smoothstep(250.0, 400.0, length(d)));
+}
+// S：白沫所在的那一點海面（cm）、WindM：東、北
+float3 AzrWake_Color(float3 S, float2 WindM, float ShK, TextureCube Env, SamplerState SE, AZRSM_ARGS, SamplerState SS)
+{
+	const float2 q = S.xy * 0.01;      // 北、東，m
+	float3 L = ResolvedView.AtmosphereLightDirection[0].xyz; float sh = 1.0;
+	[branch] if (ShW.y > 0.0 && ShK > 0.0 && L.z > 0.02)      // 和海面同一張雲影圖
+	{
+		const float2 m = float2(q.y, q.x) - WindM + float2(L.y, L.x) * (AZRSM_ZA / L.z);
+		sh = lerp(1.0, lerp(AzrSM_Read(ShA, SS, m - ShC.xy, ShW.z), AzrSM_Read(ShB, SS, m - ShC.zw, ShW.w), ShW.x), ShW.y * ShK * smoothstep(0.02, 0.05, L.z));
+	}
+	const float3 e = ResolvedView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * saturate(L.z) * sh + ResolvedView.AtmosphereLightIlluminanceOnGroundPostTransmittance[1].rgb * saturate(ResolvedView.AtmosphereLightDirection[1].z);
+	return AzrFx_Lin(float3(0.93, 0.97, 1.0)) * (e / 3.14159265 + AzrAir_Irr(Env, SE, float3(0, 0, 1)));
+}

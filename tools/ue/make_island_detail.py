@@ -6,7 +6,7 @@ import os, sys
 import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
-SRC = sys.argv[1] if len(sys.argv) > 1 else "D:/azr_store/assets_source/terrain"
+SRC = sys.argv[1] if len(sys.argv) > 1 else "D:/Azure_Unreal/ue_import/terrain"
 OUT = sys.argv[2] if len(sys.argv) > 2 else "D:/Azure_Unreal/ue_import/island_near"
 os.makedirs(OUT, exist_ok=True); blur = lambda a, s: nd.gaussian_filter(a, s, mode="wrap")
 def even(a, s):

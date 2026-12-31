@@ -88,7 +88,8 @@ int main(int argc, char** argv) {
     near(g["nb"], double(sim.bullets.size()), 0, P + "砲彈數"); if (g["b"].size() && !sim.bullets.empty()) vec(g["b"], sim.bullets.back().pos, 0.01, P + "砲彈");
     near(g["nf"], double(sim.flares.size()), 0, P + "熱焰彈數");
     std::string a, b; for (size_t i = 0; i < g["ev"].size(); i++) { const Value& e = g["ev"][i]; a += e[0].asString() + "/" + json::numberToString(e[1].asNumber()) + "/" + e[2].asString() + "/" + e[3].asString() + " "; }
-    for (const auto& e : sim.events) b += e.type + "/" + json::numberToString(e.size.value_or(0)) + "/" + e.part + "/" + e.reason + " ";
+    for (const auto& e : sim.events) if (e.type != "music") b += e.type + "/" + json::numberToString(e.size.value_or(0)) + "/" + e.part + "/" + e.reason + " ";
+    // 網頁版這一場把 story.update 換成空的（見 export-weapons.ts），C++ 的導演照常跑，開場會多一筆 music
     chk(a == b, P + "事件：網頁版 " + a + "｜C++ " + b);
     sim.events.clear();
     for (size_t i = 0; i < 5; i++) { const auto& t = *range.targets[i]; near(g["hits"][i], t.hits, 0, P + "標靶命中"); near(g["down"][i], t.downT, 1e-9, P + "倒下秒數"); near(g["ang"][i], t.angle, 1e-9, P + "倒下角度"); }
