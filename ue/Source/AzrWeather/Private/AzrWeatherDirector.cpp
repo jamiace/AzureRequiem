@@ -1871,7 +1871,7 @@ void AAzrWeatherDirector::PushCloudPass()
 			LowUpOf = SkySerial; UTexture* Shape = SkyTexture(SkyVols[0]); const UAzrSkyInfo* Info = Shape ? Cast<UAzrSkyInfo>(Shape->GetAssetUserDataOfClass(UAzrSkyInfo::StaticClass())) : nullptr;
 			LowCloudUpM = Info ? Info->LowUpM : 0.0; UE_LOG(LogAzrWeather, Display, TEXT("第 %d 份天空：低雲移高 %.0f m（%s）"), SkySet, LowCloudUpM, Info ? TEXT("雲圖寫的") : TEXT("雲圖沒寫，照原本高度"));
 		}
-		In.LookUp = float(LowCloudUpM);
+		In.LookUp = float(LowCloudUpM); In.LowCover = SkySet == 1 ? .2f : .82f;      // 晴天的低雲只蓋兩成。以前晴天也照雲海的八成扣空氣的光，藍光扣掉太多，海平線和雲底之間剩一條灰褐色的帶子（導演 12-31 18:05 圈的第一關 08:32、2,300 ft）【提案】
 		if (GreyLid.W > 0.f)
 		{
 			if (!bGreyLidTried) { bGreyLidTried = true; GreyLidTex = LoadObject<UTexture>(nullptr, TEXT("/Game/AzrWeather/Skies/3/T_AzrGreyLid.T_AzrGreyLid")); if (!GreyLidTex) UE_LOG(LogAzrWeather, Error, TEXT("沒有 T_AzrGreyLid：雷雨頭上的灰雲會是一片平的灰")); }

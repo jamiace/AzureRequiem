@@ -60,6 +60,7 @@ struct FAzrCloudPassInput
 	FVector4f GreyLid = FVector4f(0.f, 0.f, 0.f, 0.f);      // 那片雲的底有多亮（nits）；w＝有沒有
 	float GreyQ = 0.f;      // 厚薄的比例
 	float GreyPass = 1.f;      // 雲頂剩下幾成直射的陽光；1＝沒有那片雲
+	float LowCover = 0.82f;      // 這份天空的低雲蓋住幾成：白天雲底下的空氣有幾成曬不到太陽，照這個扣
 	float Redone = 1.f;      // 1＝這份天空有重做過的那兩處雲（只有第 0 份雲海）
 	float FlowT = 0.f;      // 雲隨時間變形：過了幾秒；0＝不變形，用沒有這個功能的那一份著色器
 	bool bFlowJump = false;      // 時間突然跳了：整份重算

@@ -38,7 +38,7 @@ FQuat Facing(const azrw::plane::PlaneState& S) { return FRotationMatrix::MakeFro
 /** 打在建築上（bldSmoke.ts bldAt）：12 m 內有比地面高 4 m 以上的屋頂，而且不高於屋頂 15 m。這種爆炸的煙是灰的 */
 bool OnBuilding(const Vector3& At)
 {
-	for (const auto& [X, Z] : {std::pair{0., 0.}, {12., 0.}, {-12., 0.}, {0., 12.}, {0., -12.}}) { const double Top = terrainHeight(At.x + X, At.z + Z), G = groundHeight(At.x + X, At.z + Z); if (Top > G + 4 && At.y <= Top + 15 && At.y >= G - 5) return true; } return false;
+	for (const auto& [X, Z] : {std::pair{0., 0.}, {12., 0.}, {-12., 0.}, {0., 12.}, {0., -12.}}) { const double Top = terrainHeight(At.x + X, At.z + Z), Gnd = groundHeight(At.x + X, At.z + Z); if (Top > Gnd + 4 && At.y <= Top + 15 && At.y >= Gnd - 5) return true; } return false;
 }
 FString Kind(const Aircraft& A) { return FString(UTF8_TO_TCHAR(A.def->id.c_str())); }
 }
