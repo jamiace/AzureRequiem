@@ -7,6 +7,8 @@
 #include "AzrIslandActor.h"
 #include "AzrOceanActor.h"
 #include "AzrStage3Actor.h"
+#include "AzrStage3Beacon.h"
+#include "AzrStage3Detail.h"
 #include "AzrJetBridge.h"
 #include "AzrPrewarm.h"
 #include "AzrTakeoffFile.h"
@@ -144,16 +146,25 @@ bool AAzrJetPawn::MissionSky()
 /** 這一關要第幾張地圖：1＝第一關、自由飛行，2＝第二關，3＝第三關 */
 int32 AAzrJetPawn::MissionMap() const { return Fight != EAzrFight::Battle ? 1 : Combat.Plan.Mission.StartsWith(TEXT("D02")) ? 2 : Combat.Plan.Mission.StartsWith(TEXT("D03")) ? 3 : 1; }
 
+// 叫顯示卡把放掉的東西真的還出來：它要把手上的格子畫完才還。不等的話，下一張地圖先載進來，兩份疊在一起
+static void WaitGpuFree()
+{
+	for (int32 I = 0; I < 2; I++) { ENQUEUE_RENDER_COMMAND(AzrDropMap)([](FRHICommandListImmediate& R) { R.SubmitAndBlockUntilGPUIdle(true); }); FlushRenderingCommands(); }
+}
+
 /** 要換地圖時，先把上一關的收乾淨。不收的話，舊島、舊城市要等引擎自己回收（最久約一分鐘），這段時間和新地圖一起佔顯示卡。只在讀取畫面後面叫。傳回 true＝收了 */
 bool AAzrJetPawn::DropMap(bool bStarting)
 {
 	AAzrIslandActor* A = AAzrIslandActor::Find(GetWorld()); if (!A || A->CurrentMap() == MissionMap()) return false;
 	A->UseMap(3); if (AAzrStage3Actor* S3 = AAzrStage3Actor::Find(GetWorld())) S3->Destroy();
+	for (TActorIterator<AAzrStage3Detail> It(GetWorld()); It; ++It) It->Destroy();      // 第三關的地標、路燈、航空警示燈跟城市是分開的，不一起收就要等下一次回收
+	for (TActorIterator<AAzrStage3Beacon> It(GetWorld()); It; ++It) It->Destroy();
 	for (TActorIterator<AAzrOceanActor> It(GetWorld()); It; ++It) It->DropIsle();
 	if (bStarting) return true;
 	if (MissionMap() != 1) Combat.StockPlasma(false);      // 趁這次回收一起放掉
 	if (MissionMap() != 2) Combat.StockAnzu(false);      // 趁這次回收一起放掉
-	const double T0 = FPlatformTime::Seconds(); CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); FlushRenderingCommands(); UE_LOG(LogTemp, Display, TEXT("上一關的地圖收掉了，%.2f 秒，ANZU 的貼圖%s"), FPlatformTime::Seconds() - T0, FindObject<UObject>(nullptr, TEXT("/Game/AzrWeather/Anzu/T_Anzu_Base0.T_Anzu_Base0")) ? TEXT("還在") : TEXT("不在")); return true;
+	const double T0 = FPlatformTime::Seconds(); CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); WaitGpuFree(); bMapSwapped = true;      // 第三關換第一關是同一份天空，沒有換天空那次等待；少了這一步，舊城市和新的島疊在一起，顯存 6,239 MB（遊戲電腦 01-01）
+	UE_LOG(LogTemp, Display, TEXT("上一關的地圖收掉了，%.2f 秒，ANZU 的貼圖%s"), FPlatformTime::Seconds() - T0, FindObject<UObject>(nullptr, TEXT("/Game/AzrWeather/Anzu/T_Anzu_Base0.T_Anzu_Base0")) ? TEXT("還在") : TEXT("不在")); return true;
 }
 
 /** 換成這一關的島：第一關、自由飛行 7 座，第二關 6 座，第三關不用這些島，開那張城市地圖 */
@@ -709,6 +720,10 @@ bool AAzrJetPawn::Waiting()
 	StatusText = T.Replace(TEXT("\n"), TEXT("　")); StatusUntil = N.sec + 5;
 	if (!bDone && !GUsingNullRHI) return true;      // -nullrhi（雲端不畫畫面、整關快轉驗收）：沒有畫面可以預熱，等不到
 	bReady = true; StatusUntil = 0; UE_LOG(LogTemp, Display, TEXT("讀取完成：%.1f 秒，畫面最久停住 %.1f 秒"), N.sec - LoadStart, LoadWorst);
+	if (bMapSwapped)      // 換過地圖：海面換材質那些要到載入途中才放手，趁讀取畫面還蓋著再收一次，不等引擎自己收（最久約一分鐘）
+	{
+		bMapSwapped = false; const double T0 = FPlatformTime::Seconds(); CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); WaitGpuFree(); UE_LOG(LogTemp, Display, TEXT("換地圖後再收一次，%.2f 秒"), FPlatformTime::Seconds() - T0);
+	}
 	const bool bPlasmaOff = MissionMap() != 1 && Combat.StockPlasma(false), bAnzuOff = MissionMap() != 2 && Combat.StockAnzu(false);
 	if (bPlasmaOff || bAnzuOff)      // 開遊戲時為了預熱載過一次 ANZU 和暴君的電漿匿蹤：趁讀取畫面還蓋著就放掉，不等引擎自己收
 	{
