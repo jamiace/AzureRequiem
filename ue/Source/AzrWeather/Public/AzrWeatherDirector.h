@@ -137,7 +137,8 @@ public:
 	/** 0＝/Game/AzrWeather/Textures/CloudsReal，N＝/Game/AzrWeather/Skies/N（ue/Scripts/build_sky_set.py 建）。那一份缺檔就不換、回傳 false */
 	bool ChooseSky(int32 N);
 	/** 第 4 份＝導演 12-31 選的日落（日落09）：不是立體雲海，用 AzrCloudKit.usf 那片雲和認可圖當時的光。17:20～18:15 起飛用 */
-	static constexpr int32 kKitSky = 4, kKitSky8 = 5;      // 4＝日落09（17:50）、5＝日落08（17:58）：素材同一份，只差參數
+	static constexpr int32 kKitSky = 4;      // 日落09（17:50）
+	static constexpr int32 kKitSky8 = 5;      // 日落08（17:58）：素材跟 4 同一份，只差參數。兩個不可寫在同一行宣告，Windows 編不過（C2487）
 	static constexpr bool IsKit(int32 N) { return N == kKitSky || N == kKitSky8; }
 	bool KitSky() const { return IsKit(SkySet); }
 	static bool HasSky(int32 N);
