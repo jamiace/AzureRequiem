@@ -29,7 +29,7 @@ TAutoConsoleVariable<int32> CVarNukeSweep(TEXT("azr.Nuke.Sweep"), 1, TEXT("1＝�
 TAutoConsoleVariable<int32> CVarNukeEvap(TEXT("azr.Nuke.Evap"), 1, TEXT("1＝閃光把火球周圍約 4.8 公里的低雲當下蒸發，看得到整顆火球；0＝照舊，等震波到了才散【提案】"));
 TAutoConsoleVariable<float> CVarNukeFrom(TEXT("azr.Nuke.CloudFrom"), 0.f, TEXT("拍照核對用：新的核彈從引爆後第幾秒開始，只看某一段時不用從頭拍"));
 TAutoConsoleVariable<float> CVarNukeRate(TEXT("azr.Nuke.Rate"), 1.f, TEXT("拍照核對用：引爆 20 秒以後走快幾倍（整朵要 150 秒才散完，雲端拍一格約 5 秒）；1＝照真的時間"));
-TAutoConsoleVariable<float> CVarNukeFootCap(TEXT("azr.Nuke.FootCap"), 6e4f, TEXT("核爆的燈：爆心正下方海面的照度上限（乘上畫面全白的亮度）。再亮會存不下，整片海白一格（ROG 12-30，引爆後 .97 秒）。1e12＝不限（只給對照用）"));
+TAutoConsoleVariable<float> CVarNukeFootCap(TEXT("azr.Nuke.FootCap"), 6e4f, TEXT("核爆的燈：爆心正下方海面的照度上限（乘上畫面全白的亮度）。1e12＝不限（只給對照用）"));
 TAutoConsoleVariable<float> CVarHoldKm(TEXT("azr.Nuke.HoldKm"), 25.f, TEXT("上面那顆放在鏡頭前方幾公里"));
 
 TAutoConsoleVariable<float> CVarFlow(TEXT("azr.CloudFlow"), 0.f, TEXT("雲隨時間慢慢變形（依據見 tools/ue/cloud_flow/README.md）：1＝照真實時間、大於 1＝快幾倍；0＝關。導演還沒看過，預設關"));
@@ -243,8 +243,11 @@ void AAzrWeatherDirector::UpdateBlastLight(double Lit)
 	BlastPoint->SetWorldLocation(FVector(BlastAt.R, BlastAt.G, BlastAt.B) * 100.0);
 	BlastPoint->SetLightColor(Col, false);
 	if (BlastShadeMid) BlastShadeMid->SetVectorParameterValue(TEXT("AzrBlastAt"), BlastAt);
-	const double Foot = CVarNukeFootCap.GetValueOnGameThread() * FMath::Square(FMath::Max(double(BlastAt.B), 100.0));      // 爆心正下方的海面最多這麼亮【提案】：ROG 在引爆後 .97 秒整片海白一格，那一格正好是火球開始上升的前一格，正下方最亮；12-29 收閃光那次也是收這盞燈才好的。雲端拍不出那個白格，這是推測，要 ROG 開關各拍一次才算數
-	BlastPoint->SetIntensity(float(FMath::Min(5.0 * (FMath::Min(1.6e10 * Flash, 1.5e9) + 2e9 * Glow), Foot) * White));
+	const double Foot = CVarNukeFootCap.GetValueOnGameThread() * FMath::Square(FMath::Max(double(BlastAt.B), 100.0));      // 爆心正下方的海面最多這麼亮【提案】。原本拿它修「海面白一格」，那一格的原因是下面這個上限，不是它
+	// 引擎給海用的那份燈（LightGridInjection.cpp 的 PackLightColor）先把紅、綠、藍平方相加再開根號：顏色乘亮度（每平方公分）超過 1.84e19，平方就超過單精度上限變成無限大，整片海死白一格。
+	// 正午全白的亮度最高，閃光頭 .7 秒（被全白蓋住）和爆後 1.0 秒前後會超過（ROG 12-31：關掉燈就沒有）。島和飛機走另一條路，不會。收在 1.7e19：太陽 44 度以上、頭 1.4 秒才碰得到，1.0 秒那一格最多暗約一成半
+	const double Most = 1.7e19 / 1e4 / FMath::Sqrt(double(Col.R * Col.R + Col.G * Col.G + Col.B * Col.B));
+	BlastPoint->SetIntensity(float(FMath::Min(FMath::Min(5.0 * (FMath::Min(1.6e10 * Flash, 1.5e9) + 2e9 * Glow), Foot) * White, Most)));
 }
 
 // 火球、蕈狀雲、衝擊波：位置和引爆後幾秒交給 AzrNukePass 畫。煙受的光、遠方霧的顏色照網頁版，會隨太陽高度變暗
