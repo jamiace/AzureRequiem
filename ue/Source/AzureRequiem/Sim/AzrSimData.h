@@ -276,7 +276,7 @@ struct StingrayPartDef { std::string name; double hp = 0, r = 0; };
 struct StingrayParams {
   double hp = 0, resupplySec = 0, speed = 0;
   std::map<PartKind, StingrayPartDef> part;
-  struct { double hullDamage = 0; } collide;
+  struct Collide { double hullDamage = 0; } collide;      // 要有名字：微軟編譯器下，回傳沒名字的結構，別的檔連不到
   std::map<std::string, double> hullResist;
   double p4LockSec = 0, coreBonusDamage = 0;
   std::vector<double> phaseHp;
