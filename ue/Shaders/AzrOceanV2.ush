@@ -971,7 +971,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		AzrV2_gGust = max(AzrV2_gGust, kitLow * saturate(1.0 - 0.95 * lo / max(up, 1e-6)));
 	}
 	// 認可的日落，飛高以後：濾波把遠海的浪收進粗糙度，太陽的倒影被攤到看不見，2,000 ft 以上光路整條不見（12-31 往上飛第 6～8 秒）。補回太陽正下方那一道：映的是太陽旁邊那塊天，寬窄照太陽仰角加俯角。400 ft 不補【提案，估算】
-	const float kitUp = kitSea * AZR_SEA_KITGLOW * smoothstep(200.0, 800.0, -CamRelCm.z * 0.01) * smoothstep(-1.2, -0.1, SunDir.w);
+	const float kitUp = kitSea * AZR_SEA_KITGLOW * smoothstep(200.0, 800.0, -CamRelCm.z * 0.01) * smoothstep(-1.2, -0.1, SunDir.w) * lerp(1.0, 0.3, smoothstep(1.5, 2.5, SunDir.w));      // 17:50 太陽還高一點，本來的光路就看得到，照 17:58 補會亮得像一條燈
 	[branch] if (kitUp > 0.0)
 	{
 		const float az = acos(clamp(-dot(vh, sh), -1.0, 1.0)), wd = 0.012 + 0.12 * (radians(max(SunDir.w, 0.0)) + tanC), g = exp(-0.5 * az * az / (wd * wd)) * exp(-tanC / 0.12);
