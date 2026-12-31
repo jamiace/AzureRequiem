@@ -295,6 +295,10 @@ def at(rev):
 def merging(): return subprocess.run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd=ROOT, capture_output=True, timeout=60).returncode == 0
 def changed(): return [f for f in git("diff", "--cached", "--name-only", "--no-renames").decode().split("\n") if f]
 WHOLE = ("refs/heads/claude/project-thread-vtjtcp", "refs/heads/main")      # 整合分支才擋；各組自己的分支照推，併進來時才拍
+def same(rev, bad, dirty=None):
+    """檢查用的是硬碟上的檔，要和推上去的那份一樣。12-31：名單改到一半、還沒 commit，就把本來會擋的一筆放過去了"""
+    f = git("diff", "--name-only", rev, "--", "tools/ue/look_gate.py", "tools/ue/gate.py").decode().split() if dirty is None else dirty
+    if f: bad.add("R36", "commit " + rev[:8], "檢查工具在硬碟上改過，和要推的不一樣：" + "、".join(f), RULES["R36"][1], "先把檢查工具單獨 commit（或還原），再推")
 def looked(rev, bad, was=None):
     """雲、天空、海、光和上一次比過的不一樣，就要重拍"""
     r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/look_gate.py"), "check", rev] + ([was] if was else []), cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
@@ -306,7 +310,7 @@ def push():
     for l in sys.stdin.read().split("\n"):
         w = l.split()
         if len(w) != 4 or w[1] == zero: continue
-        if w[2] in WHOLE: looked(w[1], bad, w[3] if w[3] != zero else None)
+        if w[2] in WHOLE: same(w[1], bad); looked(w[1], bad, w[3] if w[3] != zero else None)
         for c in git("rev-list", "--no-merges", *([w[1]] if w[3] == zero else [w[3] + ".." + w[1]]), "--not", "--remotes").decode().split():
             fs = [f for f in git("diff-tree", "-r", "--no-commit-id", "--no-renames", "--name-only", c).decode().split("\n") if f]
             if any(CRIT.match(f) for f in fs): mixed(fs, bad, "commit " + c[:8]); message(git("log", "-1", "--format=%B", c).decode("utf-8", "replace"), fs, looser(at(c + "~1"), at(c)), bad, "commit " + c[:8])
@@ -393,6 +397,7 @@ def test():
     def lim(k, v): t = real(crit); return looser(real, lambda p: re.sub(r'(?m)^(    "%s":\s*)(None|[\d.]+)' % k, lambda m: m.group(1) + v, t) if p == crit else real(p))
     for name, text, loose, want in (("改標準沒寫", "修一下", [], True), ("寫不變、其實放寬", "x\n檢查標準：不變", lim("white_most", ".50"), True), ("放寬沒有協調者的話", "x\n檢查標準：放寬", lim("fly_sec", "5"), True), ("放寬、有協調者的話", "x\n檢查標準：放寬\n協調者：可以", lim("fly_sec", "5"), False), ("收緊", "x\n檢查標準：收緊", lim("white_most", ".05"), False), ("偷偷刪一條規則", "x\n檢查標準：不變", looser(real, swap("tools/ue/gate.py", '    "R21": (', "    'R21': (")), True), ("多放行一個檔", "x\n檢查標準：不變", looser(real, lambda p: real(p) + "\na.png\n" if p.endswith("allow.txt") else real(p)), True)): expect(name, lambda b: message(text, [crit], loose, b), want)
     expect("改了雲沒重拍就推整合分支", lambda b: looked(git("rev-list", "--max-parents=0", "HEAD").decode().split()[0], b)); r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/look_gate.py"), "test"], capture_output=True, timeout=60); n[0] += 1; r.returncode and lost.append("look_gate.py test")
+    expect("檢查工具改到一半就推", lambda b: same("HEAD", b, ["tools/ue/look_gate.py"])); expect("檢查工具沒動過", lambda b: same("HEAD", b, []), False)
     expect("檢查工具不見", lambda b: older(b, here=tempfile.gettempdir() + "/沒有"))
     with tempfile.TemporaryDirectory() as d:
         for name, code, secs in (("檢查卡住不動", "import time; time.sleep(30)", 1), ("檢查自己壞掉", "raise RuntimeError('壞了')", 20)):

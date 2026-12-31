@@ -1,0 +1,6 @@
+// 由 tools/ue/anzu/hex/bake.py 產生，不要手改；要和 T_AnzuHex.png 同一次產生
+#pragma once
+#define AZR_HEX_LO float3(-512, -72, -192)
+#define AZR_HEX_13 float4(6.0, 43, 6, 16), float4(0, 4128, 68832, 106796)
+#define AZR_HEX_5 float4(2.5, 103, 13, 39), float4(111578, 163799, 574295, 782022)
+#define AZR_HEX_32 float4(12.0, 22, 3, 8), float4(814206, 814734, 829518, 836404)
