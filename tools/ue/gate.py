@@ -77,7 +77,7 @@ REST_OFF = [(A + "Private/AzrF14.cpp", "azr.F14EnvPace", 0, "01-01 各飛一趟�
             (A + "Private/AzrIslandShadowMap.cpp", "azr.NightShadowSkip", 0, "夜晚還沒並排過"),
             (A + "Ground/AzrOceanActor.cpp", "azr.OceanNoise", 0, "只在日落、夜晚省約 .26 毫秒，還沒並排過"),
             (A + "Private/AzrWeatherDirector.cpp", "azr.LightRate", 1, "2＝環境光也隔點算，毫秒還沒量"),
-            ("ue/Config/DefaultEngine.ini", "r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice", 2, ".5 雲端比過白天、黃昏看不出差，等 ROG 量毫秒")]
+            ("ue/Config/DefaultEngine.ini", "r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice", 2, "ROG 01-02 量過沒省：第一關平飛每 3 秒交替，2 對 .5 差在 .1 毫秒以內；空戰誤差太大看不出來")]
 # 預設 0 但不是省法：核對用、測速用、拍圖用，或是總開關
 SAVE_NOT = {"azr.CloudBeam.Off", "azr.CloudPass", "azr.CloudPass.SunFirst", "azr.CloudPass.NukeTest", "azr.CloudPass.ShowSky", "azr.CloudPass.LightOnly", "azr.CloudPass.ExactLight", "azr.CloudPass.Stats", "azr.CloudRing.SeaHaze", "azr.CloudRing.Only"}
 RULE = lambda name: "R03" if "視角" in name else "R01" if "幾秒" in name else "R04"
