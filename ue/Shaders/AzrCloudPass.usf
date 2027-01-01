@@ -54,7 +54,7 @@ bool AzrP_MapPt(float3 m);
 #define AZRH_OCC(m) (!AzrMapUse || AzrP_MapPt(m))
 #endif
 #define AZRV_LOOP [loop]
-#if defined(AZR_DISTURB) && (AZR_DISTURB == 1 || AZR_DISTURB == 3)
+#if (defined(AZR_DISTURB) && (AZR_DISTURB == 1 || AZR_DISTURB == 3)) || AZRP_BEAMGEN
 int BeamN;      // ANZU 的光束打穿雲（AzrCloudBeam.ush），5 組數字、最多 12 個洞
 float4 BeamA[12];
 float4 BeamB[12];
@@ -62,6 +62,8 @@ float4 BeamC[12];
 float4 BeamD[12];
 float4 BeamE[12];
 #define AZRB_BUF
+Texture3D<float4> BeamTex;      // 一發一塊網格（BeamCS）：推開多遠、在缺口裡多深、圓柱的光
+SamplerState BeamSmp;
 #endif
 #include "/Project/AzrWeather/AzrCloudVolSun.ush"
 #include "/Project/AzrWeather/AzrFlatSky.ush"
@@ -117,6 +119,14 @@ Texture3D Shape;
 SamplerState Smp;
 float AzrP_Up(float3 m, float pix)
 {
+#if AZR_DISTURB == 3
+	// 只有光束：是不是雲底照這塊雲推開以前的樣子看，讀兩次雲形就好。現場重問上下兩點的話，每個取樣多讀 8 張圖，是光束那幾秒變慢的大宗
+	[branch] if (AzrDisN > 0 && AzrVolT <= 0.0)
+	{
+		float3 b = AzrVol_Q(m); b.z = clamp(b.z, AZRV_Z0 + 30.0, AZRV_Z0 + AZRV_H - 30.0); const float3 u = AzrVol_Uvw0(b), h = float3(0.0, 0.0, 30.0 / AZRV_H); const float l = max(log2(max(pix, 1.0) / AZRV_VOX), 0.0);
+		return smoothstep(0.35, 0.85, (AZRV_S(u + h, l) - AZRV_S(u - h, l)) * (640.0 / 60.0));
+	}
+#endif
 	if (AzrDisN > 0 || AzrVolT > 0.0 || m.z < AZRV_Z0 + 30.0 || m.z > AZRV_Z0 + AZRV_H - 30.0)
 	{ float e = 0.0; [loop] for (int k = 0; k < 2; k++) { const float w = k == 0 ? 1.0 : -1.0; e += w * AzrVol_Dist(m + float3(0.0, 0.0, 30.0 * w), pix, VolS, VolV, Shape, Smp); } return smoothstep(0.35, 0.85, e / 60.0); }
 	float3 u = AzrVol_Uvw(m), h = float3(0.0, 0.0, 30.0 / AZRV_H); float l = max(log2(max(pix, 1.0) / AZRV_VOX), 0.0);
@@ -142,6 +152,16 @@ float LampSee;       // 燈照出來的光超過天光幾成，厚雲後面才�
 void AzrP_SetLamps() { AzrDisLampN = LampN; UNROLL for (int i = 0; i < 4; i++) { AzrDisLampAt[i] = LampAt[i]; AzrDisLamp[i] = Lamp[i].rgb; } }
 #endif
 // 核彈：沒有事件時用 AZR_DISTURB 0 的那一份著色器，讀雲的地方和加這個功能以前一字不差，不多花時間（AzrCloudDisturb.ush）
+// 視線碰得到事件的那一段往外多留幾公尺。核彈：一步最多跨多遠。只有光束：跨步在門口停一下（AZRP_DISDOOR），只要留往太陽取樣的長度；留 1,500 m 的話，網格外面一圈雲和整層中層雲都走慢的那條路
+#if AZR_DISTURB == 3
+#define AZRP_DISPAD 300.0
+#define AZRD_BEAMONLY true
+#define AZRP_DISDOOR(X) X
+#else
+#define AZRP_DISPAD 1500.0
+#define AZRD_BEAMONLY false
+#define AZRP_DISDOOR(X)
+#endif
 #if AZR_DISTURB
 float4 DisA0;
 float4 DisB0;
@@ -154,7 +174,7 @@ static int AzrPDisAll = 0;      // 真的有幾顆。AzrDisN 在碰不到事件�
 #if AZRD_BEAM
 #define AZRP_BEAMSET AzrBmN = BeamN;
 #define AZRP_BM(X) X      // 只有光束那一份才有的字
-#define AZRP_BEAMPICK AzrBm_Pick(CamM, d, 1500.0);      // 這條視線碰不到的洞，一步都不用問
+#define AZRP_BEAMPICK AzrBm_Pick(CamM, d, AZRP_DISPAD);      // 這條視線碰不到的洞，一步都不用問
 #else
 #define AZRP_BEAMPICK
 #define AZRP_BEAMSET
@@ -187,6 +207,32 @@ void AzrP_Events()
 	AzrVolT = FlowT;
 #endif
 }
+
+#if AZRP_BEAMGEN
+#include "/Project/AzrWeather/AzrCloudBeam.ush"
+// 震盪束的網格：光束亮著時每格算一次（ANZU 邊飛邊射，光束跟著平移），熄了就不再算
+RWTexture3D<float4> OutBeam;
+int BeamK;
+[numthreads(4, 4, 4)]
+void BeamCS(uint3 Id : SV_DispatchThreadID)
+{
+	const int K = BeamK % 100;
+	const float4 A = BeamA[K], B = BeamB[K], C = BeamC[K], D = BeamD[K], E = BeamE[K]; const float2 up = float2(E.z, C.z);
+	const float3 u = (float3(Id) + 0.5) / float3(192.0, 48.0, 48.0); const float s = u.x * (B.w + 2000.0) - 1000.0, y = (2.0 * u.y - 1.0) * (0.5 * D.y + AZRB_HALF), z = (2.0 * u.z - 1.0) * AZRB_HALF; const float3 g = AzrBm_Cell(s, y, z, D.y, B.w, up);
+	// 有限長的發光圓柱：照到的光和離軸心多遠成反比、乘上看得到它多長（兩端的夾角）。表面＝1
+	const float rho = max(AzrBm_Rho(clamp(s, 0.0, B.w)), 1.0), ny = y - D.z, r = max(length(float2(ny, z)), 1.0), face = max(r, rho); float e = rho / face * (atan((B.w - s) / face) + atan(s / face)) / PI;
+	// 中間的雲：從光束表面走到這一格，照推開以後的樣子讀 8 點。雲裡的光會散開，不是直直被擋掉，所以只算兩成的厚度【提案】
+	float tau = 0.0; const float len = max(r - rho, 0.0);
+	[branch] if (BeamK < 100) [loop] for (int i = 0; i < 8; i++)
+	{
+		const float q = lerp(rho, r, (float(i) + 0.5) / 8.0) / r, py = D.z + ny * q, pz = z * q; const float3 h = AzrBm_Cell(s, py, pz, D.y, B.w, up); if (h.z > 0.0) continue;
+		const float3 m = A.xyz + B.xyz * s + E.xyz * (py + h.x) + C.xyz * (pz + h.y); if (m.z < AZRV_Z0 || m.z > AZRV_Z0 + AZRV_H) continue;
+		tau += smoothstep(-60.0, 60.0, AzrVol_Raw(m, 1.0, VolS, VolV, Shape, Smp)) * len / 8.0;
+	}
+	e *= exp(-0.2 * AZRV_EXT * 0.6 * tau) * (1.0 - smoothstep(0.7, 1.0, max(abs(z) / AZRB_HALF, abs(y) / (0.5 * D.y + AZRB_HALF))));
+	OutBeam[uint3(Id.xy, Id.z + uint(C.w) * 48u)] = float4(g, max(e, 0.0));
+}
+#endif
 
 #if AZRP_FLOWGEN
 RWTexture3D<float4> OutFlow;
@@ -795,9 +841,9 @@ float3 AzrP_Facing(float3 q)
 		{
 			const float l = length(o.d.xy); if (o.cut > 0.0 || o.cut < -15.0 || AzrDisN > 1 || AzrVolT > 0.0) bTab = false;
 #if AZRD_BEAM
-			else if (o.hole > -1e5) bTab = false;      // 光束往四面推，不是從爆心往外：現場算
+			else if (o.hole > -300.0) bTab = false;      // 光束往四面推：切口附近（六點碰得到的距離）才現場算，再外面只是整塊搬開一點，照搬開以前的朝向
 #endif
-			else if (l > 1.0) { const float2 v = q.xy - AzrDisA[0].xy; const float r = max(length(v), 1.0); out2 = v / r; c = o.c; e = l / r; }
+			else if (!AZRD_BEAMONLY && l > 1.0) { const float2 v = q.xy - AzrDisA[0].xy; const float r = max(length(v), 1.0); out2 = v / r; c = o.c; e = l / r; }
 			w = AzrVol_Keep(q + o.d);
 		}
 	}
@@ -988,7 +1034,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	float ph0 = AzrP_Phase(dot(sd, l0)), ph1 = AzrP_Phase(dot(sd, l1));
 
 #if AZR_DISTURB
-	AZRP_BEAMPICK const float2 DisAt = AzrDis_Span(CamM, d, 1500.0);      // 這條視線哪一段碰得到核彈的洞。1,500 m＝一步最多跨多遠（跳空處 353 m、最遠那圈便宜的雲 1,200 m）
+	AZRP_BEAMPICK const float2 DisAt = AzrDis_Span(CamM, d, AZRP_DISPAD);      // 這條視線哪一段碰得到核彈的洞。1,500 m＝一步最多跨多遠（跳空處 353 m、最遠那圈便宜的雲 1,200 m）
 	const float HiUp = DisAt.x < DisAt.y && DisAt.y > 0.0 ? min(850.0, 0.075 * DisB0.z) + (AzrPDisAll > 1 ? min(850.0, 0.075 * DisB1.z) : 0.0) : 0.0;      // 雲環最多把上層雲抬多高：碰得到洞的視線，上界跟著放寬
 #else
 	const float HiUp = 0.0;
@@ -1074,7 +1120,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			if (inTop.x && !inBot.x) bandAt = 0; else if (HighOn > 0.5 && inTop.y && !inBot.y) bandAt = 1; else if (HighOn > 0.5 && inTop.z && !inBot.z) bandAt = 2;
 		}
 		const int band = bandAt; float tEnd = tNext;
-		tEnd = min(tEnd, tMax);
+		tEnd = min(tEnd, tMax); AZRP_DISDOOR(const bool bDoor = DisAt.x < DisAt.y && t < DisAt.x - 1.0; if (bDoor) tEnd = min(tEnd, DisAt.x);)
 #if !AZRP_CUBE && !AZRP_RING
 		const bool bPast = bTail && band < 2 && t >= tCut;
 #else
@@ -1221,6 +1267,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		else if (skip > 0.0)
 		{
 			t += max(skip * 0.92, bT ? max(ds, 25.0 * smoothstep(150.0, 600.0, t)) : ds); gk = 1.0; bStart = true;
+			AZRP_DISDOOR(if (bDoor) t = min(t, DisAt.x);)
 			bFlush = gTau > 0.0 && !bT;      // 分層時走出雲面不打光，留到下一個門檻（擦著雲面飛的視線以前因此打很多次）
 		}
 		else

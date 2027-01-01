@@ -166,6 +166,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAzrCloudCommon, )
 	SHADER_PARAMETER_ARRAY(FVector4f, BeamC, [12])
 	SHADER_PARAMETER_ARRAY(FVector4f, BeamD, [12])
 	SHADER_PARAMETER_ARRAY(FVector4f, BeamE, [12])
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float4>, BeamTex)
+	SHADER_PARAMETER_SAMPLER(SamplerState, BeamSmp)
 	SHADER_PARAMETER_ARRAY(FVector4f, LampAt, [4])
 	SHADER_PARAMETER_ARRAY(FVector4f, Lamp, [4])
 	SHADER_PARAMETER(int32, LampN)
@@ -222,6 +224,24 @@ class FAzrCloudFlowCS : public FGlobalShader
 	}
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrCloudFlowCS, "/Project/AzrWeather/AzrCloudPass.usf", "FlowCS", SF_Compute);
+
+/** ANZU 震盪束的網格：一發一塊（AzrCloudBeam.ush） */
+class FAzrCloudBeamCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FAzrCloudBeamCS);
+	SHADER_USE_PARAMETER_STRUCT(FAzrCloudBeamCS, FGlobalShader);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FAzrCloudCommon, C)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float4>, OutBeam)
+		SHADER_PARAMETER(int32, BeamK)
+	END_SHADER_PARAMETER_STRUCT()
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(P, E); for (const TCHAR* N : {TEXT("AZRP_AUX"), TEXT("AZRP_BEAMGEN")}) E.SetDefine(N, 1); for (const TCHAR* N : {TEXT("AZR_DISTURB"), TEXT("AZR_FLOW")}) E.SetDefine(N, 0);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FAzrCloudBeamCS, "/Project/AzrWeather/AzrCloudPass.usf", "BeamCS", SF_Compute);
 
 class FAzrCloudLightCS : public FGlobalShader
 {
@@ -770,6 +790,7 @@ struct FState
 	FTextureReferenceRHIRef Tex[8];      // 最後兩張（VolSun、VolHi2）可以沒有
 	FTextureRHIRef Fx[4];      // 給半透明特效讀的雲：顏色和透過率、距離，各兩張輪流（azr.CloudFxDirect）
 	TRefCountPtr<IPooledRenderTarget> Tau[2], Aux, Flow;
+	TRefCountPtr<IPooledRenderTarget> Beam;      // 震盪束的網格，12 塊（192×48×576，42 MB）：有光束時才有，全部補滿就還回去
 	int32 FlowZ = 0;      // 下一格從第幾層更新
 	TRefCountPtr<IPooledRenderTarget> Thr; int32 ThrRow = 0; float ThrKind = 0.f; FVector3f ThrSun = FVector3f::ZeroVector; FVector2D ThrAt = FVector2D::ZeroVector; FRHITexture* ThrFrom[2] = {};      // 上層雲擋掉幾成陽光（azr.CloudPass.HighTab）、是照什麼算的
 	TRefCountPtr<IPooledRenderTarget> Face; FRHITexture* FaceFrom = nullptr;      // 雲面朝哪邊（azr.CloudPass.FaceTab）、是照哪一張雲形算的
@@ -1418,10 +1439,32 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 
 	const FVector Cam = P.ViewMatrix.Inverse().GetOrigin() * 0.01;      // m
 	FAzrCloudCommon C; const FVector2D At = FillCommon(C, Cam, TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer));
+	// ---- 震盪束的網格。每一種雲都要（立體雲海、認可的那片日落雲），所以空白圖一開始就給：沒開過砲、換關、讀取時用得到 BeamTex 的著色器才不會因為沒給值當掉（1/1 遊戲電腦，azr.CloudVol 0）
+	C.BeamSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); C.BeamTex = GSystemTextures.GetVolumetricBlackDummy(GB);
+	const auto Beams = [&](bool bNoOcc)      // bNoOcc：不算中間的雲擋掉多少光（那片日落雲不是用立體雲海的貼圖）
+	{
+		if (G.In.BeamN <= 0) { if (!bCap) G.Beam.SafeRelease(); }
+		else
+		{
+			const bool bNew = !G.Beam; FRDGTextureRef Grid = bNew ? GB.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(192, 48, 48 * 12), PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudBeam")) : GB.RegisterExternalTexture(G.Beam);
+			if (bNew) G.Beam = GB.ConvertToExternalTexture(Grid);
+			if (bNew || !bCap)
+			{
+				RDG_EVENT_SCOPE_STAT(GB, AzrCloudLight, "AzrCloudBeam"); const TShaderMapRef<FAzrCloudBeamCS> CS(Map); FRDGTextureUAVRef Uav = GB.CreateUAV(Grid, ERDGUnorderedAccessViewFlags::SkipBarrier);
+				for (int32 I = 0; I < G.In.BeamN; I++)
+				{
+					if (!bNew && G.In.BeamE[I].W < .5f) continue;
+					FAzrCloudBeamCS::FParameters* X = GB.AllocParameters<FAzrCloudBeamCS::FParameters>(); X->C = C; X->OutBeam = Uav; X->BeamK = I + (bNoOcc ? 100 : 0); ClearUnusedGraphResources(CS, X);
+					FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("BeamCS %d", I), CS, X, FIntVector(48, 12, 12));
+				}
+			}
+			C.BeamTex = Grid;
+		}
+	};
 
 	// 認可的那片日落雲不用下面這些先算好的圖（那是照立體雲海算的）
 	FRDGTextureRef Tau[2] = {}, Mid = nullptr; FAzrSkyJob SkyJob; bool bRing = false; const bool bKit = G.In.bKit;
-	if (bKit) C.Aux = Tau[0] = Tau[1] = GSystemTextures.GetVolumetricBlackDummy(GB);
+	if (bKit) { C.Aux = Tau[0] = Tau[1] = GSystemTextures.GetVolumetricBlackDummy(GB); Beams(true); }
 	else
 	{
 	// ---- 雲形的三個大尺度的量：雲形貼圖換了才重算
@@ -1479,6 +1522,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		C.FlowTex = Flow; C.FlowSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI();
 	}
 	else if (!bCap) G.Flow.SafeRelease();
+	Beams(false);
 	if (!bCap) RunProbe(GB, Map, C);
 
 	// ---- 立體陽光資料：平常每格更新幾排；第一次、光源或鏡頭突然跳很遠時整份重算
@@ -1683,7 +1727,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	// 核彈推雲：上一格的洞多大，沿用上一格時把雲搬回去（AzrCloudPass.usf 的 AzrP_Pushed）。只看最新那一顆【提案】
 	const FVector4f DisNow = G.In.bDisturb && C.DisA0.Z > 1.f ? FVector4f(C.DisA0.Z, C.DisB0.Z, C.DisB0.X, (C.DisB0.Y >= 2.f ? 2.f : 0.f) + FMath::Clamp((FMath::Fmod(C.DisB0.Y, 2.f) - .3f) / .7f, 0.f, 1.f)) : FVector4f(0, 0, 0, 0), DisWas = G.LastDis; const FVector2f DisAt(C.DisA0.X, C.DisA0.Y);
 	const bool bPush = DisNow.X > 1.f && DisWas.X > 1.f && FVector2f::Distance(DisAt, G.LastDisAt) < 1000.f && !(DisNow == DisWas); if (!bCap) { G.LastDis = DisNow; G.LastDisAt = DisAt; }
-	const bool bHist = Stride == 2 && G.Hist && G.HistDist && G.Hist->GetDesc().Extent == Size && Move.Size() < 100000.0 && !View.bCameraCut;
+	const bool bHist = Stride == 2 && G.Hist && G.HistDist && G.Hist->GetDesc().Extent == Size && Move.Size() < 100000.0 && !View.bCameraCut && G.In.BeamAge > .1f;      // 開砲那一瞬間雲全變了（A.w 的 .02 秒）：沿用上一格的話，砲口前會留著半秒多的舊雲，把光束和三圈擋住（39e56ce2）
 	const bool bSparse = bHist && CVarSparse.GetValueOnRenderThread() > 0.f; const uint32 Parity = Who >> 2;
 	const FUintVector2 Off = Stride == 2 ? Order[bSparse ? Who & 3 : Turn[(Tick >> 2) & 7][Tick & 3]] : FUintVector2(0, 0);
 	FRDGBufferSRVRef const NoList = GB.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GB));
@@ -1731,7 +1775,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		if (Args) FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("KitCS sparse"), Fl, KitCS, K, Args, 0); else FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("KitCS y%d", Y0), Fl, KitCS, K, Groups);
 	};
 	// 遠的雲先歇（azr.CloudPass.Rest）：輪到要算的點，先看能不能沿用上一格，不能的才排進名單
-	const bool bFar = !bKit && RestN > 1 && !bCap && bSparse && !Smoke && !G.In.bDisturb && G.Glide <= 0 && !G.bRingFull && G.WasDepth.IsValid() && G.WasDepth->GetDesc().Extent == P.DepthTexture->Desc.Extent && G.WasNear.IsValid() && G.WasNear->Desc.NumElements == uint32(NearN.X * NearN.Y);
+	const bool bFar = !bKit && RestN > 1 && !bCap && bSparse && !Smoke && !G.In.bDisturb && G.In.BeamAge > 1.f && G.Glide <= 0 && !G.bRingFull && G.WasDepth.IsValid() && G.WasDepth->GetDesc().Extent == P.DepthTexture->Desc.Extent && G.WasNear.IsValid() && G.WasNear->Desc.NumElements == uint32(NearN.X * NearN.Y);
 	FRDGBufferRef RestList = nullptr, RestArgs = nullptr;
 	if (bFar)
 	{
@@ -2019,6 +2063,13 @@ bool AzrCloudAnswer(TArray<float>& SeeM)
 	SeeM = GProbeSee; return true;
 }
 
+void AzrSetCloudBeams(const FAzrCloudPassInput& In)
+{
+	ENQUEUE_RENDER_COMMAND(AzrSetCloudBeams)([N = In.BeamN, bFast = In.bBeamFast, Age = In.BeamAge, A = TArray<FVector4f>(In.BeamA, In.BeamN), B = TArray<FVector4f>(In.BeamB, In.BeamN), V = TArray<FVector4f>(In.BeamC, In.BeamN), D = TArray<FVector4f>(In.BeamD, In.BeamN), E = TArray<FVector4f>(In.BeamE, In.BeamN)](FRHICommandListImmediate&)
+	{
+		G.In.BeamN = N; G.In.bBeamFast = bFast; G.In.BeamAge = Age; for (int32 I = 0; I < N; I++) { G.In.BeamA[I] = A[I]; G.In.BeamB[I] = B[I]; G.In.BeamC[I] = V[I]; G.In.BeamD[I] = D[I]; G.In.BeamE[I] = E[I]; }
+	});
+}
 void AzrSetCloudPass(const FAzrCloudPassInput& In)
 {
 	static bool bHooked = false;
@@ -2052,7 +2103,7 @@ void AzrSetCloudPass(const FAzrCloudPassInput& In)
 		for (int32 I = 0; I < 4; I++) G.Fx[I] = FxRes[I] ? FxRes[I]->GetRenderTargetTexture() : nullptr;
 		for (int32 I = 0; I < 8; I++) G.Tex[I] = Ref[I];
 		G.GreyTex = Grey;
-		if (!Copy.bOn) { G.bHold = false; G.Thr.SafeRelease(); G.Face.SafeRelease(); G.FaceFrom = nullptr; G.Tau[0].SafeRelease(); G.Tau[1].SafeRelease(); G.Map.SafeRelease(); G.Mid.SafeRelease(); G.MidDrop(); G.MidNew.SafeRelease(); G.Aux.SafeRelease(); G.Flow.SafeRelease(); G.Low.SafeRelease(); G.AuxFrom[0] = G.AuxFrom[1] = nullptr; for (auto& S : G.Sky) S.SafeRelease(); for (auto& R : G.Ring) R = FState::FRing(); }
+		if (!Copy.bOn) { G.bHold = false; G.Thr.SafeRelease(); G.Face.SafeRelease(); G.FaceFrom = nullptr; G.Tau[0].SafeRelease(); G.Tau[1].SafeRelease(); G.Map.SafeRelease(); G.Mid.SafeRelease(); G.MidDrop(); G.MidNew.SafeRelease(); G.Aux.SafeRelease(); G.Flow.SafeRelease(); G.Beam.SafeRelease(); G.Low.SafeRelease(); G.AuxFrom[0] = G.AuxFrom[1] = nullptr; for (auto& S : G.Sky) S.SafeRelease(); for (auto& R : G.Ring) R = FState::FRing(); }
 	});
 }
 

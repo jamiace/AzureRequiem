@@ -233,6 +233,8 @@ FVector AAzrF14::PointAt(const azrw::plane::PlaneState& S, int32 Node, const FVe
 	return FVector(S.pos.x, S.pos.y, S.pos.z) * 100.0 + FRotationMatrix::MakeFromXZ(FVector(S.fwd.x, S.fwd.y, S.fwd.z), FVector(S.up.x, S.up.y, S.up.z)).ToQuat().RotateVector(P);
 }
 
+static TAutoConsoleVariable<float> CVarF14Beam(TEXT("azr.F14Beam"), 1.f, TEXT("ANZU 的震盪束照在 F-14 上多亮【提案】；0＝不照"));
+int32 AAzrF14::EnvBurst = 0;
 // 上一格拍好的那一面抄進四周實景、重做模糊層，再拍下一面
 void AAzrF14::StepEnv(const FVector& At)
 {
@@ -243,6 +245,7 @@ void AAzrF14::StepEnv(const FVector& At)
 	const FVector Sun = Dir ? FRotator(Dir->GetSun().elevationDeg, Dir->GetSun().azimuthDeg, 0.0).Vector() : FVector::UpVector;
 	if (FVector::DistSquared(At, EnvAt) > FMath::Square(50000.0) || FVector::DotProduct(Sun, EnvSun) < 0.99996) { EnvWarm = bEnvWarmed ? FMath::Max(CVarF14EnvWarm.GetValueOnGameThread() - 24, 0) : 0; bEnvFresh = true; }      // 開場拍滿 60 格；之後換位置、換時間只要 24 格：重飛的黑幕只有 .9 秒，60 格拍不完，亮回來還有一兩秒每格多十幾毫秒【提案】
 	EnvAt = At; EnvSun = Sun;
+	if (EnvBurst > 0) { EnvBurst = 0; EnvWarm = FMath::Min(EnvWarm, FMath::Max(CVarF14EnvWarm.GetValueOnGameThread() - 2, 0)); }
 	const bool bAll = CVarF14EnvFaces.GetValueOnGameThread() <= 0 || EnvWarm < CVarF14EnvWarm.GetValueOnGameThread();
 	EnvWarm++;
 	EnvCap->bCaptureEveryFrame = bAll;
@@ -366,6 +369,7 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 		}
 		const azrw::ToneTable Tone = AzrToneAt(Dir->GetSun().elevationDeg); Fx.SetTone(AzrFlameToneAt(Dir->GetSun().elevationDeg, Dir->NukeLook()));
 		FAzrPlaneToneInput Pt; Pt.Center = GetActorLocation(); ON_SCOPE_EXIT { AzrSetPlaneTone(Pt); };
+		Pt.BmGain = CVarF14Beam.GetValueOnGameThread(); Pt.BmK = float(Dir->BeamNow(Pt.BmAt, Pt.BmDir, Pt.BmLen) * Dir->DisplayWhite() * Pt.BmGain);
 		{
 			const double El = Dir->GetSun().elevationDeg; Pt.W = CVarF14DayTone.GetValueOnGameThread() * float(1 - AzrToneNight(El)); Pt.Kp = PlaneContrast(El, Storm); Pt.Dusk = DuskReal(El);
 			if (FAzrPrewarm::Get().Drawing() && CVarF14DayTone.GetValueOnGameThread() > 0) Pt.W = FMath::Max(Pt.W, 1e-4f);      // 夜裡起飛、飛到天亮才第一次用到，讀取時先畫

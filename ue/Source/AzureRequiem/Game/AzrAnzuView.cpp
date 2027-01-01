@@ -5,6 +5,7 @@
 #include "AzrBoom.h"
 #include "Game/AzrCombat.h"
 #include "Game/AzrFlightSound.h"
+#include "AzrF14.h"
 #include "AzrWeatherDirector.h"
 #include "Engine/World.h"
 #include "Sim/AzrTerrain.h"
@@ -48,6 +49,8 @@ bool Hot(const BossPart& B) { return B.part == "engine" || B.part == "mainEngine
 bool Engine(const BossPart& B) { return B.part == "engine" || B.part == "mainEngine"; }
 double Radius(const BossPart& B) { return B.def->collisionShape.radius; }
 double Land(const FVector& V) { return terrainHeight(V.Y, -V.X); }
+// 震盪束照在 ANZU 自己身上的光。kBeamPart：膠囊光多長（引擎上限 655，見 AzrAnzu.cpp）。kBeamGlow：光束每公尺幾燭光（還沒乘 AzrAnzu.cpp 的 .36）【提案】。玩家的機身不吃引擎的燈（陰雨天會被壓到看不見），在 AzrPlaneLight.usf 照整根光束直接算
+constexpr double kBeamPart = 650, kBeamGlow = 5e6 / ((200 - 91.44) * (200 - 91.44)) * 200 / 2;
 }
 
 void FAzrAnzuView::Init(UWorld* World, AAzrBoom* InBoom, UTextureRenderTargetCube* Env)
@@ -104,7 +107,7 @@ void FAzrAnzuView::Event(const SimEvent& E, Sim& Sim)
 	}
 	else if (T == "s2beam")
 	{
-		if (E.phase == "fire") { Shot.bOn = true; Shot.From = U(Sim.s2->beam.origin); Shot.Dir = U(Sim.s2->beam.dir); Shot.EndAt = -1; Shot.FireAt = Sim.time; } else if (E.phase == "end" && Shot.bOn && Shot.EndAt < 0) Shot.EndAt = Sim.time;
+		if (E.phase == "fire") { AAzrF14::EnvBurst = 1; Shot.bOn = true; Shot.From = U(Sim.s2->beam.origin); Shot.Dir = U(Sim.s2->beam.dir); Shot.EndAt = -1; Shot.FireAt = Sim.time; } else if (E.phase == "end" && Shot.bOn && Shot.EndAt < 0) Shot.EndAt = Sim.time;
 	}
 	else if (T == "s2beamHit" && E.target) Wave(U(E.target->pos()), 5, 70, 2.4, .5);
 	else if (T == "destroyed" && E.victim && E.victim->bossPart && E.pos)
@@ -191,17 +194,18 @@ void FAzrAnzuView::Engines(Sim& Sim, double Dt)
 	Charge += ((bOn ? .35 + .65 * K : 0) - Charge) * FMath::Min(1.0, Dt * 5); if (Charge < .01) Charge = 0; if (!bOn) return;
 	for (ChgAcc += Dt * (14 + 46 * K); ChgAcc >= 1; ChgAcc--)
 	{
-		const FVector O = At(U(Core->local)) + Rnd(16 * SZ, 0, .7 * 16 * SZ); const double Lf = R(.3, .6); X.Emit(azrw::fx::Fire, P(O), P(Vel + Rnd(3, 4, 14)), Lf, 10 + 22 * K, 18 + 34 * K, .55, .8, 1, .85, 0);
-		if (R01() < .6) { const double Ls = R(2.5, 4); X.Emit(azrw::fx::Smoke, P(O), P(Vel + Rnd(4, 6, 16)), Ls, 14 + 16 * K, 50 + 60 * K, .8, .9, 1, .5, 0, 1.5); }
+		const FVector O = At(U(Core->local)) + Rnd(16 * SZ, 0, .7 * 16 * SZ); const double Lf = R(.3, .6); X.Emit(azrw::fx::Fire, P(O), P(Vel + Rnd(3, 4, 14)), Lf, 10 + 22 * K, 18 + 34 * K, .74, .79, .85, .85, 0);
+		// 煙活不過開砲前 0.1 秒，最後 0.6 秒不再冒：以前活 2.5～4 秒，開砲後還留在砲口，疊在光束前面變成一團灰影（1/1 遊戲裡第 7 秒拍到）
+		if (const double Left = S.beam.dur - S.beam.t - .1; R01() < .6 && Left > .5) { const double Ls = FMath::Min(R(2.5, 4), Left * R(.7, 1)); X.Emit(azrw::fx::Smoke, P(O), P(Vel + Rnd(4, 6, 16)), Ls, 14 + 16 * K, 50 + 60 * K, .8, .9, 1, .5, 0, 1.5); }
 	}
 }
 
 void FAzrAnzuView::Beam(Sim& Sim, double Dt)
 {
 	L.Beam.K = L.Beam.Charge = 0; L.Lights.Reset(); StingrayDirector& S = *Sim.s2; const auto& B = STINGRAY().beam;
-	if (!Shot.bOn)      // 充能：出口的光球和它照在機身上的光。位置就是等一下射出來的地方
+	if (!Shot.bOn)      // 充能：出口的光球和它照在機身上的光。位置就是等一下射出來的地方。開火前 0.2 秒縮小熄掉再爆開：皇牌空戰 X 155.40、Zero 399.73（導演 1/1 12:09 要照別款遊戲做）
 	{
-		if (Charge <= 0 || !L.bShow || S.sinking) return; auto& Q = L.Beam; Q.Charge = Charge; Q.From = U(S.beam.origin); Q.Dir = U(S.beam.dir).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector); Q.Radius = B.radius; L.Lights.Add({Q.From, 2.5e6 * Charge * Charge, 4000}); return;
+		if (Charge <= 0 || !L.bShow || S.sinking) return; auto& Q = L.Beam; Q.Charge = Charge * FMath::SmoothStep(.04, .22, S.beam.dur - S.beam.t); Q.From = U(S.beam.origin); Q.Dir = U(S.beam.dir).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector); Q.Radius = B.radius; L.Lights.Add({Q.From, 2.5e6 * Q.Charge * Q.Charge, 4000}); return;
 	}
 	{ Vector3 O = W(Shot.From); const Vector3 Way = W(Shot.Dir); S.beamShift(O, Way); Shot.From = U(O); }      // 射出後方向固定，起點跟著機體平移
 	const double K = Shot.EndAt < 0 ? 1 : FMath::Max(0.0, 1 - (Sim.time - Shot.EndAt) / B.fadeSec), Age = Sim.time - Shot.FireAt; if (K <= 0) { Shot.bOn = false; return; }
@@ -229,11 +233,13 @@ void FAzrAnzuView::Beam(Sim& Sim, double Dt)
 			}
 		}
 	}
-	// 光（收尾淡得和光束一樣快，AzrShock.ush 的 AzrSk_Gone）：發射口一盞，另外三盞放在光束上離最近三架飛機最近的地方，至少離機身 80 公尺
-	const double Surge = K * FMath::Exp(-7 * (1 - K)) * (1 + 1.2 * FMath::Exp(-Age * 6)); L.Lights.Add({Q.From + Q.Dir * (B.radius * 3), 5e6 * Surge, 8000});
-	struct FNear { FVector P; double D, T; }; TArray<FNear> Near; for (const Aircraft* A : Sim.aircraft) if (A->active() && !A->bossPart) { const FVector O = U(A->pos()); const double T = FMath::Clamp((O - Q.From) | Q.Dir, 0.0, B.range), D = FVector::Dist(O, Q.From + Q.Dir * T); if (D < 2500) Near.Add({O, D, T}); }
-	Near.Sort([](const FNear& X, const FNear& Y) { return X.D < Y.D; });
-	for (int32 I = 0; I < FMath::Min(3, Near.Num()); I++) { FVector O = Q.From + Q.Dir * Near[I].T; const FVector V = Near[I].P - O; if (V.Size() > B.radius) O += V.GetSafeNormal() * B.radius * K; const FVector Gap = O - Near[I].P; if (Gap.Size() < 80) O = Near[I].P + Gap.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector) * 80; L.Lights.Add({O, 5e6 * Surge, 3000}); }
+	// 光：照整根發光圓柱算，一開砲整根就亮。這盞是砲口那段，照 ANZU
+	//   亮度跟著看得到的粗細走：三條式子同 AzrShock.ush 的 AzrSk_Thin、AzrSk_Grow、AzrSk_Gone，那邊改這邊要跟著改
+	const double Past = B.fadeSec * (1 - K), Thin = .05 + .95 * FMath::Pow(1 - FMath::Clamp(Past / 1.15, 0.0, 1.0), 2.2), U1 = FMath::Max(Age, 0.0) / .25, Grow = FMath::Lerp(.3, 1.0, FMath::SmoothStep(0.0, .12, Age)) + FMath::Pow(FMath::Max(U1, 1e-4) * FMath::Exp(1 - U1), 3.0), Gone = 1 - FMath::SmoothStep(.9, 1.9, Past);
+	const double Lum = kBeamGlow * Thin * FMath::Max(Grow, 1.0) * Gone; if (Lum <= 0) return;
+	const double Fat = FMath::CeilToDouble(B.radius * .5 * Thin * Grow / 5) * 5;      // 半徑給一半：引擎對貼近的粗光源會算太亮（離中心 100 公尺多三成），一半時和真的圓柱差 5% 以內。5 公尺一階，不用每格重建燈【提案】
+	const auto Add = [&](double Mid, double Len, double Candela, double Range) { L.Lights.Add({Q.From + Q.Dir * Mid, Candela, Range, Q.Dir, Len, Fat}); };
+	Add(kBeamPart * .5756, kBeamPart, Lum * kBeamPart * (UE_DOUBLE_PI / 4), 1500);      // 砲口是圓弧，平均 π/4 粗、重心在 .5756。只照 1.5 公里：再遠的是玩家那盞在算
 }
 
 /** 現形、隱形：照 Sim 的隱形狀態，一片片打開或關上。登場演出從第 azr.AnzuRevealAt 秒開始、掃 azr.AnzuRevealSec 秒；打鬥中快一點。能不能鎖定、打不打得到照舊由 Sim 決定，這裡只管畫面 */

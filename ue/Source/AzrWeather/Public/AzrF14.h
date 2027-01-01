@@ -65,6 +65,9 @@ private:
 	UPROPERTY() TObjectPtr<UTextureRenderTargetCube> EnvRT;
 	UPROPERTY() TObjectPtr<USceneCaptureComponent2D> EnvFaceCap;
 	UPROPERTY() TObjectPtr<UTextureRenderTarget2D> EnvFaceRT;
+public:
+	static int32 EnvBurst;      // 設成 1：下一格六面一次拍滿（震盪束開砲）。平常一格拍一面，四周突然變亮時機身會先全黑、再一塊一塊亮（1/1 遊戲電腦）
+private:
 	void StepEnv(const FVector& At);      // 四周實景每格更新一面
 	bool bEnvFresh = true, bEnvWarmed = false;      // 換位置後還沒清掉舊的混色；開場那 60 格拍滿過沒有
 	int32 EnvFace = -1, EnvWarm = 0, EnvStep = 0, EnvDense = 0;      // EnvDense：四周變得快，還要密集拍幾格
