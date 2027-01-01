@@ -34,6 +34,9 @@ public:
   void BuildMap();
   /** 勝負確定後第幾秒出現 MISSION ACCOMPLISHED／FAILED（−1＝還沒）：什麼時候出現由 FAzrCombat 看無線電講完了沒 */
   double endAt = -1;
+  /** 這架飛機這一格畫在哪（前一步和這一步之間）。框和名字要用這個：用戰鬥算到的位置會超前機身最多 1/60 秒（270 m/s 是 4.5 m），每格差得不一樣，框就一直跳（導演 2027-01-02 01:06「隊友飛機上的框框與名字都不停在跳動」） */
+  std::function<V3(const sim::Aircraft&)> where;
+  V3 At(const sim::Aircraft& a) const { return where ? where(a) : V3(a.pos().x, a.pos().y, a.pos().z); }
   // ---- AzrStoryHud.cpp
   /** 無線電字幕、頭像、戰況訊息、任務目標。接在 Build 後面 */
   void Story(HudList& out, sim::Sim& sim, sim::Radio* radio, const HudView& view, double emp);

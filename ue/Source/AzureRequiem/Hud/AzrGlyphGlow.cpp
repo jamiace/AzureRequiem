@@ -10,7 +10,7 @@ THIRD_PARTY_INCLUDES_END
 
 namespace
 {
-constexpr int32 Em = 32, Cell = 64, Over = 2, Cols = 16, Rows = 48, Fine = Cell * Over;      // 貼圖 1024×3072；一個字兩格（貼著筆畫的光、外面的柔光），放得下 384 個字
+constexpr int32 Em = 32, Cell = 64, Over = 2, Cols = 32, Rows = 80, Fine = Cell * Over;      // 貼圖 2048×5120（40 MB）；一個字兩格（貼著筆畫的光、外面的柔光），放得下 1,280 個字。三關的台詞和任務文字約 1,020 個中文字；以前只有 384 個，滿了就全部重做，玩到後面字幕一換就停
 static_assert(Cell == int32(Em * FAzrGlyphGlow::Span));
 // 光的樣子（以字級為 1）【提案】：貼著筆畫的一圈細光，加上一層淡的柔光；窄縫裡只留幾成
 constexpr float NearAmp = .30f, NearWidth = .06f, SoftAmp = .24f, SoftWidth = .20f, GapWidth = .15f, GapKeep = .12f, WideSigma = .36f;
@@ -61,8 +61,15 @@ void FAzrGlyphGlow::AddFont(const FString& File)
 const FAzrGlyphGlow::FCell& FAzrGlyphGlow::Find(TCHAR C)
 {
 	if (const FCell* Have = Cells.Find(C)) return *Have;
-	if (Used + 2 > Cols * Rows) { Cells.Reset(); Used = 0; }      // 滿了就從頭放。遊戲裡會用到的字遠不到 384 個
+	if (Used + 2 > Cols * Rows) { UE_LOG(LogTemp, Warning, TEXT("抬頭顯示：光暈的貼圖滿了（%d 個字），從頭放"), Cells.Num()); Cells.Reset(); Used = 0; }
 	FCell New; if (Tex.IsValid()) Bake(C, New); return Cells.Add(C, New);
+}
+
+void FAzrGlyphGlow::Step(double Ms)
+{
+	if (Next >= Todo.Len()) return; const double T0 = FPlatformTime::Seconds(); double Now = T0;
+	while (Next < Todo.Len() && (Now - T0) * 1000 < Ms) { const TCHAR C = Todo[Next++]; if (!Cells.Contains(C)) { Find(C); Now = FPlatformTime::Seconds(); } }
+	Flush(); Spent += Now - T0; if (Next >= Todo.Len()) UE_LOG(LogTemp, Display, TEXT("抬頭顯示：字的光暈先做好了，共 %d 個字，花 %.0f 毫秒"), Cells.Num(), Spent * 1000);
 }
 
 void FAzrGlyphGlow::Bake(TCHAR C, FCell& Out)

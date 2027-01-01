@@ -70,6 +70,10 @@ void FAzrCombat::LoadStory()
 {
 	if (MissionStore::loaded()) return; Talker.Load(); FString Script, Lines; const FString Dir = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("AzrWeather/Story"));
 	if (!FFileHelper::LoadFileToString(Script, *(Dir / TEXT("mission-script.json"))) || !FFileHelper::LoadFileToString(Lines, *(Dir / TEXT("radio-lines.json")))) { UE_LOG(LogTemp, Error, TEXT("找不到任務腳本 %s，這次沒有劇情"), *Dir); return; }
+	{
+		TSet<TCHAR> Seen; const FString Extra = TEXT("》』【】串仰俯元削卡噴因均存官尺扳抬掃插搖撞擬攝敏昏晴暗朗材柱橘殘沿浪滾濃煞牙盯祖素緒縮繪脈船花蔽薄藍製譯迫遮鍵陰雨霧靈靶驗骸鳥＝");      // 程式裡自己寫的中文
+		for (const FString& S : {Lines, Script, Extra}) for (const TCHAR C : S) if (C >= 0x2E80 && !Seen.Contains(C)) { Seen.Add(C); StoryChars.AppendChar(C); }
+	}
 	try { MissionStore::loadFrom(azr::json::parse(TCHAR_TO_UTF8(*Script)), azr::json::parse(TCHAR_TO_UTF8(*Lines))); } catch (const std::exception& E) { UE_LOG(LogTemp, Error, TEXT("任務腳本讀不懂：%s"), UTF8_TO_TCHAR(E.what())); }
 }
 
@@ -620,9 +624,14 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 	Arms->Boards(Boards);
 }
 
-void FAzrCombat::DrawHud(azr::HudList& Out, const azr::AircraftState& Now, const azr::HudView& View, double Dt) {
+void FAzrCombat::DrawHud(azr::HudList& Out, const azr::AircraftState& Now, const azr::HudView& View, double Dt, double Frac) {
 	if (!Sim) return; const double E = Radio ? Radio->emp : 0; if (InCrash()) { Out.Clear(); return; }      // 墜毀鏡頭整個抬頭顯示都清掉（main.ts 2578）
 	 if (InCine()) { Hud.Cine(Out, *Sim, Radio.Get(), View, E, Dt); return; }
+	Hud.where = [this, Back = (Frac - 1) / 60](const Aircraft& A)      // 和 Draw 畫機身的算法同一套
+	{
+		if (const auto* W = Paths.Find(A.id)) { const azrw::plane::PlaneState S = (*W)->At((*W)->End() + Back); return azr::V3(S.pos.y, S.pos.z, -S.pos.x); }
+		const Vector3& P = A.pos(); const Vector3& V = A.bossPart && Sim->s2 ? Sim->s2->vel : A.vel(); return azr::V3(P.x + V.x * Back, P.y + V.y * Back, P.z + V.z * Back);
+	};
 	Hud.Build(Out, *Sim, Range.Get(), Now, View, Dt); if (Radio) Hud.Story(Out, *Sim, Radio.Get(), View, E); Hud.Stage2(Out, *Sim, View, Dt); Glitch.Apply(Out, Range ? 0 : Interference(), FPlatformTime::Seconds(), Dt, View.w, View.h);
 }
 void FAzrCombat::ViewDir(const azr::V3& V) { if (Sim && !InCine()) Sim->viewDir = Vector3(V.x, V.y, V.z); }

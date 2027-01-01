@@ -98,7 +98,7 @@ private:
 	/** 雲一律算 1080 條線（和錄影同樣多的點），視窗更大時由 TSR 放大到滿 */
 	void FitResolution();
 	/** 抬頭顯示：算出這一格要畫的線和字，交給疊在視窗上的 SAzrFlightHud */
-	void DrawFlightHud(const azr::AircraftState& Now, const azr::CameraOut& C, double Dt);
+	void DrawFlightHud(const azr::AircraftState& Now, const azr::CameraOut& C, double Dt, double Frac);
 	mutable TWeakObjectPtr<class AAzrIslandActor> Island;
 	double GroundAt(double NorthM, double EastM) const;
 	bool HitGround(double Dt);

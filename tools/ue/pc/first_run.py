@@ -485,9 +485,12 @@ def test():
         open(real, "ab").write(b"!"); expect("開的那份和要上線的差一個位元組", judge(first(cannot, man, root, os.path.join(tmp, "t"), say=lambda s: 0, dirs=[cache]), "first", man_sha(man), full), "同一包")
     # 真的入口：r2_ue.py check --go，雲端那頭換成假的。沒過就不可以寫到線上清單
     sys.path.insert(0, HERE); import contextlib, io, r2_ue
-    text = json.dumps({"version": "1", "files": [{"path": "a", "parts": [{"url": "parts/x.bin", "size": 3}]}], "setup": {"url": "parts/s.bin", "size": 4}}); before = json.dumps({"version": "0", "bytes": 1.5e9, "download": 1.3e9}); pack = hashlib.sha256(text.encode()).hexdigest(); ok1, ok2 = but(good, manifest_sha256=pack, to_fly_sec=75), but(nk, manifest_sha256=pack)
-    for name, a, b, want in (("兩份紀錄都過", ok1, ok2, True), ("沒有開過的紀錄", None, ok2, False), ("沒有核爆紀錄", ok1, None, False), ("開過的是別包", good, ok2, False), ("著色器上限未定，沒給協調者看", ok1, ok2, False), ("著色器上限未定，協調者看過", ok1, ok2, True), ("比上一包慢兩成，沒說原因", but(ok1, to_fly_sec=88), ok2, False), ("比上一包慢兩成，說了原因", but(ok1, to_fly_sec=88), ok2, True), ("掉幀沒過，協調者看過", ok1, ok2, True), ("掉幀沒過，沒給協調者看", ok1, ok2, False), ("掉幀沒過，卻說修好", ok1, ok2, False), ("掉幀過了", ok1, ok2, True), ("R2 滿了", ok1, ok2, False), ("核爆夜裡死白", ok1, but(ok2, runs__night__frames=[[s, 1.0] for s, _ in film]), False)):
-        shop = {r2_ue.NEXT: json.dumps({"manifest": text, "parts": {"parts/x.bin": [3, "e"], "parts/s.bin": [4, "e"]}}).encode(), r2_ue.LIVE: before.encode()}; shop[key("first", hashlib.sha256(before.encode()).hexdigest())] = json.dumps(but(good, to_fly_sec=70)).encode(); shop.update({key(k, pack): json.dumps(v).encode() for k, v in (("first", a), ("nuke", b), ("heat", but(ht, manifest_sha256=pack, **({"legs__level__game__frame_p99_ms": 63.5} if "掉幀沒過" in name else {})))) if v})
+    made = lambda v: json.dumps({"version": v, "files": [{"path": "版本.txt", "parts": [{"url": "parts/x.bin", "size": 3}]}], "setup": {"url": "parts/s.bin", "size": 4}}); before = json.dumps({"version": "0", "bytes": 1.5e9, "download": 1.3e9}); A1, A2 = but(good, manifest_sha256="這一包", to_fly_sec=75), but(nk, manifest_sha256="這一包")
+    head = r2_ue.seen.full("HEAD"); pic = os.path.join(tempfile.gettempdir(), "azr_seen_%d.png" % os.getpid()); open(pic, "wb").write(b"\x89PNG\r\n\x1a\n" + bytes(6000)); eye = {"what": "光束三圈", "message": "cmsg_" + "A" * 24, "shots": {pic: r2_ue.seen.sha(pic)}, "shot_commit": head, "commits": ["b85b14ad"], "shot_by": "Maker", "seen_by": "Eye", "verdict": "過", "note": "三圈分得開"}
+    for name, a, b, want in (("兩份紀錄都過", A1, A2, True), ("沒有開過的紀錄", None, A2, False), ("沒有核爆紀錄", A1, None, False), ("開過的是別包", good, A2, False), ("著色器上限未定，沒給協調者看", A1, A2, False), ("著色器上限未定，協調者看過", A1, A2, True), ("比上一包慢兩成，沒說原因", but(A1, to_fly_sec=88), A2, False), ("比上一包慢兩成，說了原因", but(A1, to_fly_sec=88), A2, True), ("掉幀沒過，協調者看過", A1, A2, True), ("掉幀沒過，沒給協調者看", A1, A2, False), ("掉幀沒過，卻說修好", A1, A2, False), ("掉幀過了", A1, A2, True), ("R2 滿了", A1, A2, False), ("核爆夜裡死白", A1, but(A2, runs__night__frames=[[s, 1.0] for s, _ in film]), False), ("看圖：0.61.3 沒有看圖紀錄", A1, A2, False), ("看圖：0.61.3 有一項退回", A1, A2, False), ("看圖：0.61.3 都有別人看過", A1, A2, True)):
+        text = made("0.61.3" if "看圖" in name else "0.61.2"); pack = hashlib.sha256(text.encode()).hexdigest(); a, b = [x and dict(x, manifest_sha256=pack if x["manifest_sha256"] == "這一包" else x["manifest_sha256"]) for x in (a, b)]
+        r2_ue.seen.load = lambda v: {"version": v, "items": [] if "沒有看圖" in name else [eye, dict(eye, verdict="退回", note="裂口黑")] if "退回" in name else [eye]}
+        shop = {"ue/parts/x.bin": ("版本\r\n程式 " + head).encode(), r2_ue.NEXT: json.dumps({"manifest": text, "parts": {"parts/x.bin": [3, "e"], "parts/s.bin": [4, "e"]}}).encode(), r2_ue.LIVE: before.encode()}; shop[key("first", hashlib.sha256(before.encode()).hexdigest())] = json.dumps(but(good, to_fly_sec=70)).encode(); shop.update({key(k, pack): json.dumps(v).encode() for k, v in (("first", a), ("nuke", b), ("heat", but(ht, manifest_sha256=pack, **({"legs__level__game__frame_p99_ms": 63.5} if "掉幀沒過" in name else {})))) if v})
         def call(path, data=None, method="GET", raw=False):
             k = r2_ue.urllib.parse.unquote(path.split("/objects/")[1]) if "/objects/" in path else ""
             if method == "PUT": shop[k] = data; return
@@ -503,7 +506,8 @@ def test():
             try: r2_ue.check(True, "空戰掉幀修好了" if "卻說修好" in name else "多了敵機" if "說了原因" in name else "", "" if "沒給協調者看" in name else "可以")
             except SystemExit as e: stop = str(e)
         LIMITS.update(keep); live = shop[r2_ue.LIVE] == text.encode(); expect("check --go：" + name, [] if live and not stop else ["沒上線" if not live and stop else "寫了線上卻又報錯"], None if want else "沒上線")
-    print("自我測試：%d 種，%s" % (n[0], "全部正確" if not lost else "不對的：" + "、".join(lost))); return 2 if lost else 0
+        if "看圖" in name and not want and "R37" not in out.getvalue(): lost.append(name + "：不是因為看圖擋的")
+    os.remove(pic); print("自我測試：%d 種，%s" % (n[0], "全部正確" if not lost else "不對的：" + "、".join(lost))); return 2 if lost else 0
 
 def main(a):
     if a == ["test"]: return test()
