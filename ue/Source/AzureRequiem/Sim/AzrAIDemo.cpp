@@ -436,7 +436,7 @@ AIController::SpeedCmd AIController::demoEvade(double dt, const Missile& m, Airc
   } else {
     aim.copy(beam).addScaledVector(s.fwd, 0.35);
     aim.y = clamp(aim.y + (agl > 1500 ? -0.06 : 0.12), -0.15, 0.2);
-    highG = azr::RealTurn() ? tti < 1.1 && s.speed > corner * 0.5 : tti < 0.7 && s.speed > corner * 0.85;      // 照真飛機轉得慢：早一點按急轉 note = "BREAK";
+    highG = azr::RealTurn() ? tti < 1.1 && s.speed > corner * 0.5 : tti < 0.7 && s.speed > corner * 0.85; note = "BREAK";      // 照真飛機轉得慢：早一點按急轉
   }
   aim.normalize();
   const double speed = std::max(corner * 1.05, std::min(ac->def->maxSpeed, s.speed + 40));

@@ -289,7 +289,8 @@ void StepFlight(AircraftState& s, const AircraftDef& def, const FlightCommon& C,
   } else thrust = clamp(drag + (def.cruiseSpeed - speed) * 0.35, 0, milT);
   thrust *= altFactor;
   const double eb = def.energyBleed;
-  const double turnDrag = eb * (real ? spec.loss * speed * speed : C.turnDrag * speed) * s.pathRate * s.pathRate / (real ? lerp(1, TurnHardMul * TurnHardMul, hg) * spec.mul * spec.mul : 1);
+  const double turnDrag = real ? eb * spec.loss * speed * speed * s.pathRate * s.pathRate / (lerp(1, TurnHardMul * TurnHardMul, hg) * spec.mul * spec.mul)
+    : eb * C.turnDrag * speed * s.pathRate * s.pathRate;      // 網頁版那一行乘的順序不能換，逐格比對才會 0 不符
   const double sa = std::sin(std::min(s.aoa, kPi / 2));
   const double aoaDrag = s.psm == PsmPhase::Active ? 0 : eb * C.aoaDrag * speed * speed * sa * sa;
   const double hgDrag = (real ? 0 : eb * C.hgDrag) * hg * (0.35 + 0.65 * std::max(0.0, p));
