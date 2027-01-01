@@ -135,8 +135,8 @@ float4 AzrShock_Pillar(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 		// 立體（導演 1/1 11:28）：兩側只收暗一點點、縫也只暗一點點，不准把藍壓黑（1316834c 各壓 45%、35%，遊戲裡變成深藍布條）
 		const float shade = lerp(1.0 - 0.15 * smoothstep(0.55, 1.05, p), 1.0, white);
 		// 藍的數值是用遊戲的底片曲線反算的：導演選的那張圖裡的藍絲約 (106, 162, 199)，抬頭顯示會再壓暗兩成，所以要給到這麼亮
-		const float3 blue = lerp(lerp(float3(0.015, 0.28, 1.5), float3(0.05, 0.68, 3.6), fire), float3(0.09, 1.10, 5.2), ice) * clamp(1.0 + 1.7 * thin1, 0.45, 1.8);
-		float3 cc = (lerp(lerp(blue, float3(0.42, 1.75, 6.0), 0.75 * glint * fire), AZRSK_CORE * (3.2 + 3.0 * pow(white, 10.0)), white) * (skin * face * shade) + float3(0.004, 0.110, 0.50) * ((1.0 + 1.6 * bang) * aura * (1.0 - skin))) * lit;
+		const float3 blue = lerp(lerp(float3(0.0, 0.27, 1.55), float3(0.0, 0.58, 3.1), fire), float3(0.0, 0.79, 3.6), ice) * clamp(1.0 + 1.7 * thin1, 0.38, 1.35);
+		float3 cc = (lerp(lerp(blue, float3(0.0, 1.10, 4.5), 0.75 * glint * fire), AZRSK_CORE * (3.2 + 3.0 * pow(white, 10.0)), pow(white, 1.5)) * (skin * face * shade) + float3(0.004, 0.110, 0.50) * ((1.0 + 1.6 * bang) * aura * (1.0 - skin))) * lit;
 		// 砲口的亮點：光束從這裡出來。少了它，遠的那一頭融在天空裡，看不出是從遠處打過來
 		const float tp = max(-dot(O, D), 0.0), mq = length(O + D * tp) / R, mz = gone * (1.0 - smoothstep(2.5, 4.6, mq)) * smoothstep(-2.6, -0.8, (oa + da * tp) / R) * (tp > 0.0 && tp < Far + R ? 1.0 : 0.0), ball = exp(-mq * mq * 1.5);
 		cc += (AZRSK_CORE * (5.0 * ball) + AZRSK_BLUE * ((0.9 + 1.2 * bang) * exp(-mq * 1.1))) * (mz * (1.0 - body * smoothstep(0.0, 4.0, s)));
