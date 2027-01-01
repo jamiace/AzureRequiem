@@ -297,7 +297,8 @@ void AAzrJetPawn::CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane:
 void AAzrJetPawn::Respawn(bool bRandom)
 {
 	// 剛開遊戲那一次不選：時刻還是預設值，會白載一份馬上又換掉的天空；等 AAzrWeatherGameMode::StartPlay 照設定檔選
-	if (AAzrWeatherDirector* Sky = GetWorld()->HasBegunPlay() ? AAzrWeatherDirector::Find(GetWorld()) : nullptr) AAzrWeatherGameMode::PickSky(*Sky, Sky->Target()[azrw::P::TimeHour], TakeoffDone.sky);      // 玩家改過時間：飛行途中不換雲，重飛才照新的時刻選；起飛設定檔指定了天氣就照檔案
+	bool bNewSky = false;
+	if (AAzrWeatherDirector* Sky = GetWorld()->HasBegunPlay() ? AAzrWeatherDirector::Find(GetWorld()) : nullptr) { const int32 SkyWas = Sky->CurrentSky(); AAzrWeatherGameMode::PickSky(*Sky, Sky->Target()[azrw::P::TimeHour], TakeoffDone.sky); bNewSky = Sky->CurrentSky() != SkyWas; }      // 玩家改過時間：飛行途中不換雲，重飛才照新的時刻選；起飛設定檔指定了天氣就照檔案
 	bRandom &= Fight == EAzrFight::Free;      // 打靶場、空戰一律回自己的起點
 	if (bRandom) bFileStart = false; else if (bFileStart && Fight == EAzrFight::Free) LiftStart();
 	// 晴天那份雲（第 1 份天空）：從 16 個算過的點挑一個。前方 12 公里低雲 10% 以下、腳下和頭頂沒有雲、前方 6 公里沒有 200 m 以上的地、離島中心 8～25 公里（12-28 用雲資料和島的高度圖算的）【提案】
@@ -330,6 +331,8 @@ void AAzrJetPawn::Respawn(bool bRandom)
 	Combat.Reset(Fight); Combat.SetAuto(bAutoFly); if (Fight != EAzrFight::Free) { const auto S = Combat.Spawn(); static const double AltArg = [] { double V = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrTestAltM="), V); return V; }(); const double TestAlt = CVarTestAltM.GetValueOnGameThread() > 0 ? CVarTestAltM.GetValueOnGameThread() : AltArg; Air.pos = azr::V3(S.pos.x, TestAlt > 0 ? TestAlt : S.pos.y, S.pos.z); Air.SetHeading(S.headingDeg, S.pitchDeg); Air.UpdateAxes(); Air.vel = azr::V3(Air.fwd.x * Air.speed, Air.fwd.y * Air.speed, Air.fwd.z * Air.speed); }
 	Path.Clear(); Path.Push(azrjet::ToPlane(Air)); Path.Push(azrjet::ToPlane(Air)); Chase.Reset(); Hud.Reset(); Acc = SimStep; /* 先多備一步，畫的就是現在這一刻；從 0 開始會永遠晚 1/60 秒，網頁版沒有這一步 */ Hull = 1; BumpCd = 0; DeadFor = -1; bFrozen = false; Revive = bReady ? 1.4 : 0; if (Boom) Boom->bHush = false;      // 換位置那一下引擎要重載四周、會頓，張數也會掉：先全黑 .9 秒，再 .5 秒亮回來【提案】
 	if (Boom) Boom->Sim.Clear(); if (Sound && Intro >= 3) Sound->Intro = 1; ScoutBegin();
+	// 飛的時候重飛，剛好換到另一份天空（例如中午調到 17:45 再重飛）：新天空的著色器還沒編，以前蓋著黑幕邊飛邊編，停 60～230 毫秒（遊戲電腦 01-01）。改成走讀取畫面，全部好了才飛
+	if (bNewSky && bReady && !bTitle && Menu.IsValid()) { bFlyNext = bPaused = true; StartLoad(); ShowMenu(EAzrPage::Loading); }      // 讀取中算暫停，同起飛那條路：不然按暫停、手把斷線會把讀取頁換成暫停頁
 }
 
 /** 空戰的出擊點是網頁版固定的一點（高 2,500 m），那裡的雲跟網頁版不同，傍晚那份天空剛好在雲裡，前幾秒整片灰。開打前先問顯示卡：從那裡往前 5 km 看不看得到；
@@ -587,9 +590,9 @@ void AAzrJetPawn::BuildMenu()
 	H.Fullscreen = [View]() { View->ConsoleCommand(TEXT("ToggleFullscreen")); };
 	H.DebugPanel = [this]() { TogglePanel(); };
 	H.Freeze = [this]() { bFrozen = !bFrozen; SetPaused(false); };
-	H.Elsewhere = [this]() { Respawn(true); SetPaused(false); };
-	H.Range = [this]() { ToggleRange(); SetPaused(false); };
-	H.Battle = [this]() { ToggleBattle(); SetPaused(false); };
+	H.Elsewhere = [this]() { SetPaused(false); Respawn(true); };      // 先關暫停頁：重飛可能要打開讀取畫面
+	H.Range = [this]() { SetPaused(false); ToggleRange(); };
+	H.Battle = [this]() { SetPaused(false); ToggleBattle(); };
 	H.Arm = [this](int32 Slot, int32 Dir) { Settings.arms[Slot] = FAzrCombat::Arm(Settings.arms, Slot, Dir); Settings.Save(); Combat.Carry(Settings.arms); };
 	H.AutoFly = [this]() { bAutoFly = !Combat.Auto(); Combat.SetAuto(bAutoFly); SetPaused(false); };
 	H.StickWizard = [this]() { bWizardFromMenu = true; ShowMenu(EAzrPage::None); Wizard.Begin(Sticks, Mapper.binds); };
@@ -764,7 +767,8 @@ bool AAzrJetPawn::Waiting()
 	{
 		const double T0 = FPlatformTime::Seconds(); CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); UE_LOG(LogTemp, Display, TEXT("回收 %.2f 秒，ANZU 的貼圖%s"), FPlatformTime::Seconds() - T0, FindObject<UObject>(nullptr, TEXT("/Game/AzrWeather/Anzu/T_Anzu_Base0.T_Anzu_Base0")) ? TEXT("還在") : TEXT("放掉了"));
 	}
-	if (bLaunchNext) { bLaunchNext = false; Launch(true); return false; }
+	if (bLaunchNext) { bLaunchNext = bFlyNext = false; Launch(true); return false; }
+	if (bFlyNext) { bFlyNext = bPaused = false; if (Menu.IsValid()) ShowMenu(EAzrPage::None); Revive = .6; return false; }      // 重飛時換了天空：接著飛
 	if (Menu.IsValid() && Menu->Page() == EAzrPage::Loading) { ShowMenu(EAzrPage::Title); MenuSong = 0; }
 	else if (bFileStart) { Respawn(false); ShowTakeoffNotes(); }      // 自動測試沒有標題：島到這時才讀好，山的高度重看一次
 	return false;

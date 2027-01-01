@@ -19,7 +19,7 @@ class FAzrWeatherModule : public FDefaultModuleImpl
 			for (const TCHAR* K : {TEXT("A"), TEXT("B"), TEXT("C"), TEXT("D"), TEXT("E")}) Skip.Add(FString(TEXT("/Game/AzrWeather/Meshes/SM_AzrGroveVox_")) + K);      // 樹的另一種替身，azr.IsleTreeMesh 1 才用，預設 0
 			for (const TCHAR* K : {TEXT("A"), TEXT("B"), TEXT("C"), TEXT("D"), TEXT("E")}) Skip.Add(FString(TEXT("/Game/AzrWeather/Meshes/SM_AzrGrove_")) + K);      // 多邊形的樹：導演 12-27 不要，樹用貼圖
 			for (const TCHAR* N : {TEXT("M_AzrCloudReal"), TEXT("M_AzrCloudKitDeck"), TEXT("M_AzrCloudKitSea"), TEXT("M_AzrCloudVol"), TEXT("M_AzrFarPano"), TEXT("M_AzrSunVis"),
-				TEXT("M_AzrCloud"), TEXT("M_AzrOcean"), TEXT("M_AzrIslandTerrain"), TEXT("M_AzrIslandReal_One"), TEXT("M_AzrIslandReal_NoNear"), TEXT("M_AzrIslandReal_Tree")}) Skip.Add(FString(TEXT("/Game/AzrWeather/Materials/")) + N);
+				TEXT("M_AzrCloud"), TEXT("M_AzrOcean"), TEXT("M_AzrIslandTerrain"), TEXT("M_AzrIslandReal_One"), TEXT("M_AzrIslandReal_NoNear"), TEXT("M_AzrIslandReal_Tree"), TEXT("M_AzrGrove")}) Skip.Add(FString(TEXT("/Game/AzrWeather/Materials/")) + N);
 			for (const FString& N : Skip)
 			{
 				UE::Cook::FPackageCookRule& R = Rules.AddDefaulted_GetRef(); R.PackageName = FName(*N); R.InstigatorName = TEXT("AzrUnused"); R.CookRule = UE::Cook::EPackageCookRule::NeverCook;

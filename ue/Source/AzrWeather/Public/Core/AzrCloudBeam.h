@@ -17,7 +17,7 @@ inline bool BeamHole(const double from[3], const double to[3], const double dir[
 	const double s[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]}, along = s[0] * dir[0] + s[1] * dir[1] + s[2] * dir[2]; double l2 = 0.0;
 	for (int i = 0; i < 3; i++) { const double c = s[i] - along * dir[i]; l2 += c * c; o.a[i] = float(from[i]); o.b[i] = float(dir[i]); o.c[i] = float(s[i]); }
 	o.a[3] = float((1.0 + 0.14 * bang) * (1.0 - shut)); o.b[3] = float(len); o.c[3] = l2 > 1.0 ? float(1.0 / l2) : 0.0f;      // 炸開時衝過頭一成多再彈回來，才有衝擊的感覺
-	o.d[0] = float(std::exp(-t / kBeamTau)); o.d[1] = float(std::min(std::exp(-std::max(t - held, 0.0) / kBeamTau), std::exp(-t / kBeamTau) + 0.25 * std::min(std::sqrt(l2) / 900.0, 1.0)));      // 後面那一項：先打的那一邊撐開得早，它的震波也掃得到這裡
+	o.d[0] = float(std::exp(-t / kBeamTau)); o.d[1] = o.d[0];      // 整個洞在開火那一下就開到最大，之後不縮也不再撐。以前光束那一側先縮成四分之三，光束變細時（開火後 5.4 秒）半秒內又撐開，看起來像雲又炸了一次（導演 1/1 問）
 	o.d[2] = float(1.0 - BeamSmooth(back * 0.95)); o.d[3] = float(light);
 	const double pi = 3.14159265358979; o.e[0] = float((1.0 + 1.6 * std::sin(pi * std::clamp(back, 0.0, 1.0))) * std::min(3.0 * (1.0 - shut), 1.0));
 	const double y = t / 0.35; o.e[1] = float(t < 0.35 ? BeamSmooth(y) : std::exp(-(t - 0.35) / 3.2)); o.e[2] = o.e[3] = 0.0f; return true;

@@ -85,7 +85,7 @@ bool AAzrAnzu::Build(UTextureRenderTargetCube* Env)
 	for (int32 I = kLaser; I < kFlame; I++) Lit(kAnzuBeam, 7); for (int32 I = 0; I < 8; I++) { Lit(kAnzuFlame, 5); Lit(kAnzuFlame, 6); }
 	for (int32 I = 0; I < 3; I++)      // 光束、充能的光球、射出時的震波
 	{
-		UStaticMeshComponent* C = Piece(kAnzuBeam, RootComponent, true); C->SetStaticMesh(Box); C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true); UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(ShockBase, this); M->SetScalarParameterValue(TEXT("Kind"), float(I)); C->SetMaterial(0, M); C->SetBoundsScale(1); Shock.Add(C); ShockMat.Add(M);
+		UStaticMeshComponent* C = Piece(kAnzuBeam, RootComponent, true); C->SetStaticMesh(Box); C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true); UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(ShockBase, this); M->SetScalarParameterValue(TEXT("Kind"), float(I)); C->SetMaterial(0, M); C->SetBoundsScale(1); C->TranslucencySortPriority = I; Shock.Add(C); ShockMat.Add(M);
 	}
 	check(Shiny.Num() == kShiny && Engines.Num() == 8);
 	for (int32 I = 0; I < 8; I++)
@@ -120,7 +120,7 @@ void AAzrAnzu::DrawBeam(const FAnzuLook& L)
 	};
 	if (B.Charge > 0) Box(1, -B.Radius * 4.2, B.Radius * 4.2, B.Radius * 4.2, FVector4(B.Radius, 0, B.Charge, FMath::Fmod(L.Time, 600.0)));
 	if (B.K <= 0) return; Box(0, -B.Radius * 2, B.Sea > 0 ? FMath::Min(B.Length, B.Sea + B.Radius * 24) : B.Length, B.Radius * 20, FVector4(B.Radius, B.Length, B.K, B.Age));      // 20＝5 倍半徑的光暈 × 剛射出時的 3.95
-	if (B.Age < 5.8) Box(2, -B.Radius * 22, B.Radius * 22 + 4700, B.Radius * 22, FVector4(B.Radius, 0, 0, B.Age));      // 4700＝震波環最遠衝到哪、22＝強光和震波圈最大多寬
+	if (B.Age < 5.8) Box(2, -B.Radius * 22, B.Radius * 22 + 4700, B.Radius * 22, FVector4(B.Radius, 0, B.K, B.Age));      // 4700＝震波環最遠衝到哪、22＝強光和震波圈最大多寬
 }
 
 /** 雲頂的 V 字尾流：沿航跡一條帶子，兩側各一點（CloudWake.update） */

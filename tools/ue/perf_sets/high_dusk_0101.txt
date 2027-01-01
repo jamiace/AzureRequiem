@@ -1,0 +1,13 @@
+# 17:12、28,000 呎往日落平飛：兩個新省法，各比「甲」多開一項，再兩項都開。報整格毫秒、瓦數、煞車，不看分項（同時跑的會重疊）。反光少拍、影子近處、遠雲先歇已單獨量過，不放
+# 一定要帶 F-14（機身反光才會拍）。這份鎖 60 看瓦數；看整格毫秒時把 t.MaxFPS 60 都改 0 再跑一次。有煞車的那幾秒先剔掉再比
+# 圈同時算、雲同時算：要的是張數，不會少用電。開了以後瓦數如果變高、熱起來煞車變多，就不要
+# 一項省不到 .3 毫秒又沒有少瓦數就拿掉【我們訂的】
+# 圈停著＝圈的上限，只供診斷：飛過 6 公里會整份重畫一次（約 15 秒一次），那一格剔掉
+skip 4
+rounds 3
+csv 1
+set 甲: azr.CloudPass.MidPts 5; azr.CloudPass.CiJump 1; azr.CloudPass.CiLite 1; r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice .5; azr.CloudPass.HiSkip 0; azr.CloudRing.Async 0; azr.CloudPass.Async 0; azr.F14EnvPace 0; azr.SunShadowNear 0; azr.CloudPass.Rest 0; azr.CloudRing.Sec 2.2; t.MaxFPS 60; r.ScreenPercentage 67.5; r.TSR.History.ScreenPercentage 135
+set 卷雲跳空: azr.CloudPass.MidPts 5; azr.CloudPass.CiJump 1; azr.CloudPass.CiLite 1; r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice .5; azr.CloudPass.HiSkip 1; azr.CloudRing.Async 0; azr.CloudPass.Async 0; azr.F14EnvPace 0; azr.SunShadowNear 0; azr.CloudPass.Rest 0; azr.CloudRing.Sec 2.2; t.MaxFPS 60; r.ScreenPercentage 67.5; r.TSR.History.ScreenPercentage 135
+set 圈同時算: azr.CloudPass.MidPts 5; azr.CloudPass.CiJump 1; azr.CloudPass.CiLite 1; r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice .5; azr.CloudPass.HiSkip 0; azr.CloudRing.Async 1; azr.CloudPass.Async 0; azr.F14EnvPace 0; azr.SunShadowNear 0; azr.CloudPass.Rest 0; azr.CloudRing.Sec 2.2; t.MaxFPS 60; r.ScreenPercentage 67.5; r.TSR.History.ScreenPercentage 135
+set 兩項都開: azr.CloudPass.MidPts 5; azr.CloudPass.CiJump 1; azr.CloudPass.CiLite 1; r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice .5; azr.CloudPass.HiSkip 1; azr.CloudRing.Async 1; azr.CloudPass.Async 0; azr.F14EnvPace 0; azr.SunShadowNear 0; azr.CloudPass.Rest 0; azr.CloudRing.Sec 2.2; t.MaxFPS 60; r.ScreenPercentage 67.5; r.TSR.History.ScreenPercentage 135
+set 圈停著: azr.CloudPass.MidPts 5; azr.CloudPass.CiJump 1; azr.CloudPass.CiLite 1; r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice .5; azr.CloudPass.HiSkip 0; azr.CloudRing.Async 0; azr.CloudRing.Sec 1000; azr.CloudPass.Async 0; azr.F14EnvPace 0; azr.SunShadowNear 0; azr.CloudPass.Rest 0; t.MaxFPS 60; r.ScreenPercentage 67.5; r.TSR.History.ScreenPercentage 135
