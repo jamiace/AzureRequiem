@@ -109,7 +109,7 @@ float3 AzrBm_Light(float3 m)
 		const float w = AzrBmD[k].w; if (w <= 0.0) continue; const AzrBmPt p = AzrBm_Where(k, m, 1.0);
 		e += w * (AZRB_CORE / max(p.r, AZRB_CORE)) * exp(-max(p.r - p.R, 0.0) / 150.0) * (1.0 - smoothstep(1500.0, 3000.0, p.r));
 	}
-	return F3(0.36, 0.61, 1.0) * e;      // 色調同出口的燈（#5c9cff），換成線性以後再混一點白
+	return F3(0.55, 0.59, 0.634) * e;      // 近乎白、帶一點點淡藍，和出口的燈同一個顏色；亮度（0.585）跟原本的藍一樣（導演 1/1 14:16、14:17）
 }
 // 洞開著幾成（合到三成以下才跟著收）：洞邊的碎邊、凹凸乘這個
 float AzrBm_Open() { float w = 0.0; AZRB_EACH(k) w = max(w, AzrBmA[k].w); } return min(3.0 * w, 1.0); }

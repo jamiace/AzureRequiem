@@ -47,7 +47,7 @@ float3 AzrAnzu_Nano(float3 P, float D, float Heal, float K, float T, float3 Hex)
 	return (float3(0.20, 0.62, 1.0) * seam * (0.10 + 2.6 * pulse * (0.25 + near_)) + float3(0.30, 0.75, 1.0) * vein * (0.10 + 0.7 * near_) + float3(0.75, 0.95, 1.0) * tw * (0.25 + 1.6 * near_) * (1.0 - seam)) * K;
 }
 
-// 機身（charMat）：被擊毀的部件四周燒焦、耐久越低零星燒痕越多、擊落後整架焦黑和餘燼。K＝(戰損, 焦黑 0～2, 修復藍光, 充能藍光)
+// 機身（charMat）：被擊毀的部件四周燒焦、耐久越低零星燒痕越多、擊落後整架焦黑和餘燼。K＝(戰損, 焦黑 0～2, 修復藍光, 充能的光，近乎白)
 // Spots：第 0 列 位置和半徑、第 1 列 紋路細碎程度、覆蓋率、亂數、燒開幾成；只有前 Count 個有東西
 void AzrAnzu_Hull(float3 P, float3 Tex, float3 Surf, float3 Tint, float RoughK, float Metal, float HasTex, float4 K, float3 ChgP, float T, Texture2D Spots, Texture2D Hexes, float Count, float4 Cl, float4 Span, out float3 Base, out float Rough, out float Met, out float3 Glow)
 {
@@ -79,7 +79,7 @@ void AzrAnzu_Hull(float3 P, float3 Tex, float3 Surf, float3 Tint, float RoughK, 
 	// 白色機身曬著太陽，藍光疊上去看不出來：修到的地方先蓋上一層深色的奈米機，光才亮得出來，補好再退掉
 	[branch] if (K.z > 0.0) { const float cover = saturate(max(knit, smoothstep(2.6, 0.6, dNear + 0.7 * fine.y) * (1.0 - smoothstep(0.75, 1.0, Cl.w))) * K.z) * (0.55 + 0.45 * step(0.25, fine.z)); Base = lerp(Base, float3(0.02, 0.028, 0.036), 0.88 * cover); Rough = lerp(Rough, 0.35, cover); Met = lerp(Met, 0.8, cover); }
 	[branch] if (Cl.x < 0.999 || Cl.z > 0.001) { const float at = AzrCloak_Edge(hex, AzrAnzu_Open(P, Cl, Span, hex)) * saturate(0.40 + Cl.z); Base *= 1.0 - 0.85 * saturate(at * 2.5); Glow += float3(0.36, 0.78, 1.0) * at * 5.5; }      // 剛現形的那幾片
-	if (K.w > 0.0) Glow += float3(0.45, 0.75, 1.0) * K.w * 4.0 * exp(-distance(P, ChgP) / 55.0);
+	if (K.w > 0.0) Glow += float3(0.66, 0.70, 0.755) * K.w * 4.0 * exp(-distance(P, ChgP) / 55.0);
 }
 
 float AzrAnzu_H1(float x) { return frac(sin(x * 127.1) * 43758.5453); }

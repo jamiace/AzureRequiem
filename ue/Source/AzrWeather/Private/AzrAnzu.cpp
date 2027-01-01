@@ -92,7 +92,7 @@ bool AAzrAnzu::Build(UTextureRenderTargetCube* Env)
 	for (int32 I = 0; I < 4; I++)
 	{
 		UPointLightComponent* L = NewObject<UPointLightComponent>(this); L->SetupAttachment(RootComponent); L->SetUsingAbsoluteLocation(true); L->SetMobility(EComponentMobility::Movable); L->IntensityUnits = ELightUnits::Candelas; L->bUseInverseSquaredFalloff = true;
-		L->SetCastShadows(false); L->LightColor = FColor(0x5c, 0x9c, 0xff); L->SetVisibility(false); L->RegisterComponent(); Lamps.Add(L);
+		L->SetCastShadows(false); L->LightColor = FColor(0xf0, 0xf7, 0xff); L->SetVisibility(false); L->RegisterComponent(); Lamps.Add(L);
 	}
 	Wake = NewObject<UProceduralMeshComponent>(this); Wake->SetupAttachment(RootComponent); Wake->SetUsingAbsoluteLocation(true); Wake->SetUsingAbsoluteRotation(true); Wake->SetMobility(EComponentMobility::Movable); Wake->SetCollisionEnabled(ECollisionEnabled::NoCollision); Wake->SetCastShadow(false);
 	Wake->bVisibleInReflectionCaptures = false; Wake->bVisibleInRealTimeSkyCaptures = false; Wake->bAffectDistanceFieldLighting = false; Wake->TranslucencySortPriority = -10; Wake->RegisterComponent(); WakeMat = UMaterialInstanceDynamic::Create(Trail, this); if (Env) WakeMat->SetTextureParameterValue(TEXT("Env"), Env); Wake->SetMaterial(0, WakeMat);
@@ -181,7 +181,7 @@ void AAzrAnzu::Draw(const FAnzuLook& L, double White)
 	}
 	for (int32 I = 0; I < Lamps.Num(); I++)
 	{
-		const bool bOn = I < L.Lights.Num() && L.Lights[I].Candela > 1; Lamps[I]->SetVisibility(bOn); if (!bOn) continue; Lamps[I]->SetWorldLocation(L.Lights[I].At * 100); Lamps[I]->SetAttenuationRadius(float(L.Lights[I].Range * 100)); Lamps[I]->SetIntensity(float(L.Lights[I].Candela * White));
+		const bool bOn = I < L.Lights.Num() && L.Lights[I].Candela > 1; Lamps[I]->SetVisibility(bOn); if (!bOn) continue; Lamps[I]->SetWorldLocation(L.Lights[I].At * 100); Lamps[I]->SetAttenuationRadius(float(L.Lights[I].Range * 100)); Lamps[I]->SetIntensity(float(L.Lights[I].Candela * .36 * White));      // 近乎白、帶一點點淡藍（導演 1/1 14:16「照到飛機跟雲的藍光換成白光」、14:17「光線也這樣調整」）。.36：白光比原本的藍 #5c9cff 亮 2.8 倍，乘回去，照出來一樣亮
 	}
 	DrawWake(L);
 	TArray<FTransform> X[8]; TArray<FVector3f> Col[8]; for (const auto& B : L.Bits) if (B.Kind >= 0 && B.Kind < 8) { FTransform M = B.At; M.ScaleTranslation(100.0); X[B.Kind].Add(M); Col[B.Kind].Add(B.Colour); }
