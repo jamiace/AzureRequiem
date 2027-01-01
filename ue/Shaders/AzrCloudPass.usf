@@ -416,11 +416,17 @@ float2 AzrP_FromUv(float2 u) { float2 q = u * AZRV_L; return float2(q.x * -0.907
 #if !AZRP_AUX
 static float AzrPDetail = 1.0;      // 0＝不加小鼓包（只給量速度用）
 #if AZR_DISTURB
+#if AZR_DISTURB == 3
+#define AZRP_BMKEEP(Q) if (AzrDisN > 0) { AZRD_KEEPPUT(AzrDis_FindAt(Q, false)) }      // 大網格跨步時只問離雲面多遠，真的在雲裡才問從哪裡搬來
+#else
+#define AZRP_BMKEEP(Q)
+#endif
 #define AZRP_FORGET AZRD_KEEPPUT(AzrDis_None())      // 上一點的答案不留到下一圈：編譯器不必一路帶著那二十幾個數字
 #define AZRP_HERE(B) AzrDisHere = B;      // B＝true：接下來問的都是剛剛 AzrVol_Dist 問的那條直線上（見 AzrDis_Sum）
 #else
 #define AZRP_HERE(B)
 #define AZRP_FORGET
+#define AZRP_BMKEEP(Q)
 #endif
 #if AZR_DISTURB
 float3 AzrP_LowUvw(float3 m) { if (AzrDisN > 0) AzrDis_Low(m); AZRP_HERE(true) const float3 u = AzrVol_Uvw(m); AZRP_HERE(false) return u; }      // 低雲裡的一點，同 AzrVol_Uvw
@@ -459,7 +465,7 @@ float2 AzrP_FineP(float3 m, float s, float pix)
 float AzrP_LightExt(float3 m, float3 L, float run, float pix)
 {
 	int n = run > 150.0 ? 4 : 1; float e = 0.0;
-	[loop] for (int k = 0; k < n; k++) { AZRP_FORGET float3 q = m + L * (run * ((float(k) + 0.5) / float(n) - 0.5)); float s = AzrVol_Dist(q, pix, P_VOL); if (s < (AzrVolRedoneOn < 0.0 ? -60.0 - AZRP_OLDUP : -60.0)) continue; AZRP_HERE(true) float2 f = AzrP_FineP(q, s, pix); e += AzrVol_Ext(f.x, pix, q.z, AZRV_DEN(q, pix), f.y); AZRP_HERE(false) }
+	[loop] for (int k = 0; k < n; k++) { AZRP_FORGET float3 q = m + L * (run * ((float(k) + 0.5) / float(n) - 0.5)); float s = AzrVol_Dist(q, pix, P_VOL); if (s < (AzrVolRedoneOn < 0.0 ? -60.0 - AZRP_OLDUP : -60.0)) continue; AZRP_BMKEEP(q) AZRP_HERE(true) float2 f = AzrP_FineP(q, s, pix); e += AzrVol_Ext(f.x, pix, q.z, AZRV_DEN(q, pix), f.y); AZRP_HERE(false) }
 	return e / float(n);
 }
 #endif
