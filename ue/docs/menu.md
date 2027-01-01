@@ -104,7 +104,7 @@
 | 雲縫 | 蓋 78%，海是 #2b3c47 | 看得到藍的海 |
 
 現有的天空資料沒有陰天那一份，要真的像得做一份新的。用 `-AzrNoTitle` 直接開打不會換任務天氣，要從出擊準備頁出擊或按「重新開始」。
-素材在 `UE_介面/Ui/`：`plane_*.png`、`sortie_*.png`。重做：`python3 -I tools/ue/ui/bake_aircraft.py <模型資料夾> <輸出>`（要有 bpy）、`tools/ue/ui/make_sortie.py`。
+素材在 `UE_介面/Ui/`：`plane_*.png`、`sortie_*.png`。重做：先 `node tools/ue/planes/ktx_to_png.mjs <模型資料夾> f14 f22 f35` 解貼圖（不解會停；F-14 的 f14_42.png 換成 4096 的 UE_F14/T_F14_25.png 更清楚），再 `python3 tools/ue/ui/bake_aircraft.py <模型資料夾> <輸出>`（要有 bpy）、`tools/ue/ui/make_sortie.py`。
 版面數字怎麼量的：在雲端把這一頁的 DOM 和 CSS 單獨排版，讀每一塊的座標。沒有跑網頁遊戲。現有的網頁版截圖只有兩張：機體區塊（舊版、直排窄視窗）、手機的任務頁；其他頁的「網頁版」是照這些數值重畫的位置圖，不是截圖。
 沒有人在電腦前要測手把：`-AzrPadFile=檔案`，檔案寫 DualSense USB 報告第 1～9 個位元組，外面改檔案就等於按鍵。
 

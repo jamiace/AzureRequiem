@@ -9,8 +9,18 @@ W, H = 1122, 789      # 網頁 1920×1080 時預覽框的大小；另出一份�
 lin = lambda h: np.array([((c / 255 + .055) / 1.055) ** 2.4 if c > 10 else c / 255 / 12.92 for c in ((h >> 16) & 255, (h >> 8) & 255, h & 255)])
 
 def strip(path):      # 模型裡的動作只是展示，拿掉後就是收輪、舵面回正的樣子
-    b = open(path, 'rb').read(); n = struct.unpack('<I', b[12:16])[0]; j = json.loads(b[20:20 + n]); j.pop('animations', None); t = json.dumps(j).encode(); t += b' ' * (-len(t) % 4); r = b[20 + n:]
-    out = tempfile.mktemp('.glb'); open(out, 'wb').write(b[:8] + struct.pack('<I', 20 + len(t) + len(r)) + struct.pack('<I', len(t)) + b'JSON' + t + r); return out
+    b = open(path, 'rb').read(); n = struct.unpack('<I', b[12:16])[0]; j = json.loads(b[20:20 + n]); d = bytearray(b[28 + n:]); j.pop('animations', None)
+    # Blender 讀不了 KTX2，會拿旁邊 512 的備用小圖，蒙皮就糊掉（F-14，1/2）：先跑 tools/ue/planes/ktx_to_png.mjs，這裡換成解出來的 PNG；沒解就停
+    for t in j['textures']:
+        k = (t.get('extensions') or {}).pop('KHR_texture_basisu', None)
+        if not k: continue
+        q = f"{path[:-4]}_{k['source']}.png"
+        if not os.path.exists(q): raise SystemExit(f'少了 {q}：先跑 node tools/ue/planes/ktx_to_png.mjs <模型資料夾> <機種>')
+        g = open(q, 'rb').read(); d += bytes(-len(d) % 4); j['bufferViews'].append({'buffer': 0, 'byteOffset': len(d), 'byteLength': len(g)}); d += g; j['images'].append({'mimeType': 'image/png', 'bufferView': len(j['bufferViews']) - 1}); t['source'] = len(j['images']) - 1
+    for w in ('extensionsUsed', 'extensionsRequired'):
+        if 'KHR_texture_basisu' in j.get(w, []): j[w].remove('KHR_texture_basisu')
+    d += bytes(-len(d) % 4); j['buffers'][0]['byteLength'] = len(d); t = json.dumps(j).encode(); t += b' ' * (-len(t) % 4)
+    out = tempfile.mktemp('.glb'); open(out, 'wb').write(b[:8] + struct.pack('<I', 28 + len(t) + len(d)) + struct.pack('<I', len(t)) + b'JSON' + t + struct.pack('<I', len(d)) + b'BIN\0' + d); return out
 
 def sky():      # src/render/WorldView.ts buildSkyEnvironment
     w, h = 512, 256; top, hor, sun, bot = lin(0x2a66c8), lin(0xb9d6ee), lin(0xfff4e0), lin(0x1d5682) * .7; sd = np.array([.4, .75, .5]); sd = sd / np.linalg.norm(sd)
