@@ -209,7 +209,7 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 		}
 		else
 		{
-		const float2 g = BeamWide.SampleLevel(BeamWrap, F3(m.x / AZRB_WIDE, m.y / AZRB_WIDE, (m.z - AZRV_Z0) / AZRV_H), 0.0); hole = g.y * 1280.0 - 900.0; raw = g.x * 640.0 - AZRV_OUT; const float k = saturate((hole + 880.0) / 60.0);
+		const float2 g = BeamWide.SampleLevel(BeamWrap, F3(m.x / AZRB_WIDE, m.y / AZRB_WIDE, (m.z - AZRV_Z0) / AZRV_H), 0.0); hole = AZRB_ON(1u) ? g.y * 1280.0 - 900.0 : -900.0; raw = g.x * 640.0 - AZRV_OUT; const float k = saturate((hole + 880.0) / 60.0);
 		[branch] if (k < 1.0) raw = lerp(AzrVol_Raw(m, l, AZRV_PASS), raw, k);      // 沒被推到的雲照原本的讀，一點都不變
 		}
 		AzrDisRaw = raw; AzrDisFar = max(0.8 * hole, 0.0);
