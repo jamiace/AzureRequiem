@@ -133,7 +133,8 @@ bool Director::engagedWith(const std::vector<Aircraft*>& list, double range) {
 void Director::spawn(int index, bool skipLines) {
   const int w = index + 1; const bool isCerb = w == cerbWave; const Value& cfg = waveCfg(w); const Value& en = cfg["entry"];
   auto capAlt = [&](double ft) { return std::min(26000 * FT, baseAltitude() + ft * FT); };
-  const double alt = capAlt(en.truthy() ? num(en, "altOffsetFt", 0) : isCerb ? 8000 : 0);
+  const auto& fixedAlt = sim->roster.settings.waveAlt; const bool fixed = !isCerb && index >= 0 && size_t(index) < fixedAlt.size();
+  const double alt = fixed ? fixedAlt[size_t(index)] : capAlt(en.truthy() ? num(en, "altOffsetFt", 0) : isCerb ? 8000 : 0);
   Vector3 c; double heading;
   if (en.truthy()) { c.set(ARENA_HALF * num(en, "x", 0.5), alt, ARENA_HALF * num(en, "z", 0)); heading = num(en, "heading", 270); }
   else { const auto e = sim->waveEntry(index, alt); c = e.c; heading = e.heading; }
@@ -141,7 +142,7 @@ void Director::spawn(int index, bool skipLines) {
   const std::vector<Aircraft*> list = sim->spawnWave(index, c, heading);
   // 個別機種另外指定高度（例如第二波的 Su-35 從雲帶進場）
   const Value& per = en["typeAltOffsetFt"];
-  if (per.isObject()) for (auto* a : list) if (const Value* v = per.asObject().find(a->def->id); v && std::isfinite(v->toNumber())) a->state.pos.y = capAlt(v->toNumber()) + (a->id % 2) * 150;
+  if (!fixed && per.isObject()) for (auto* a : list) if (const Value* v = per.asObject().find(a->def->id); v && std::isfinite(v->toNumber())) a->state.pos.y = capAlt(v->toNumber()) + (a->id % 2) * 150;
   waveSpawnT = sim->time; waveClearT = -1; cruiseAt = -1;
   { SimEvent e = SimEvent::of("wave"); e.wave = w; e.count = int(list.size()); e.reason = "劇情"; e.dirName = *dir == 'N' ? "north" : *dir == 'E' ? "east" : *dir == 'S' ? "south" : "west";
     for (auto* x : list) if (x->ace) { e.lead = x; break; }
@@ -195,7 +196,7 @@ std::optional<PilotGoal> Director::pilotGoal() {
   Vector3 d = en.truthy() ? Vector3(ARENA_HALF * num(en, "x", 0.5), baseAltitude(), ARENA_HALF * num(en, "z", 0)) : sim->waveEntry(sim->wave, baseAltitude()).c;
   d.sub(p); d.y = 0; const double L = d.length();
   PilotGoal g; g.mode = "go"; g.pos = p; if (L > 9000) g.pos.addScaledVector(d.normalize(), L - 9000);
-  g.pos.y = baseAltitude(); g.radius = 3500; g.note = "TO NEXT WAVE ENTRY"; return g;
+  const auto& fixedAlt = sim->roster.settings.waveAlt; g.pos.y = size_t(sim->wave) < fixedAlt.size() ? fixedAlt[size_t(sim->wave)] : baseAltitude(); g.radius = 3500; g.note = "TO NEXT WAVE ENTRY"; return g;
 }
 void Director::afterFlight(double) {
   if (!form) return;

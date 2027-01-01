@@ -28,7 +28,7 @@ Sim::Sim(const MissionRoster& r) : roster(r) {
   freeFlight = roster.settings.freeFlight; wideArea = d03 ? !roster.settings.d03Mission : freeFlight;
   if (roster.allies.empty()) return;
   // ---- 我方：玩家＋僚機，從西側邊緣的中央朝東進場；自由飛行只有玩家自己一架
-  const double alt = d03 ? 1200 : story.startAltitude();
+  const double alt = d03 ? 1200 : roster.settings.takeoffAlt > 0 ? roster.settings.takeoffAlt : story.startAltitude();
   for (size_t i = 0; i < roster.allies.size() && i < 4 && !(freeFlight && i > 0); i++) {
     const UnitLoadout& lo = roster.allies[i]; const double* f = FORMATION_SLOTS[i];
     Aircraft* ac = make<Aircraft>(&AircraftRegistry::get(lo.aircraft), "ally", lo);
@@ -352,7 +352,7 @@ Sim::WaveEntry Sim::waveEntry(int index, double alt) { return { Vector3(ARENA_HA
 void Sim::nextWave(const std::string& reason) {
   if (wave >= int(roster.waves.size())) return;
   const size_t had = aircraft.size(); const bool first = wave == 0;
-  const WaveEntry w = waveEntry(wave, roster.settings.altitude + (first ? 0 : 600));
+  const WaveEntry w = waveEntry(wave, size_t(wave) < roster.settings.waveAlt.size() ? roster.settings.waveAlt[size_t(wave)] : roster.settings.altitude + (first ? 0 : 600));
   spawnWave(wave, w.c, w.heading);
   SimEvent e = SimEvent::of("wave"); e.wave = wave; e.count = int(aircraft.size() - had); e.reason = reason; e.first = first; e.dirName = w.dir; e.last = wave >= int(roster.waves.size());
   for (size_t i = had; i < aircraft.size() && !e.lead; i++) if (aircraft[i]->ace) e.lead = aircraft[i];
