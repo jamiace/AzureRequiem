@@ -897,7 +897,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	}
 	Rumble(!bHold && !Combat.InCine()); FadeIn(DeltaSeconds); FadeDead(bHold ? 0.0 : Dt); WatchFrames(DeltaSeconds);
 	const double T = FMath::Min(Path.End(), Path.End() - SimStep + Acc); const azrw::plane::PlaneState S = Path.At(T); azr::AircraftState Now = Air; Now.pos = azrjet::W(S.pos); Now.fwd = azrjet::W(S.camFwd); Now.up = azrjet::W(S.camUp);
-	static TAutoConsoleVariable<float> CVarView(TEXT("azr.ViewFov"), 30.f, TEXT("平飛的直向視角（度）。30＝導演 12-29 定的；62＝網頁版，並排比較用")); Chase.viewFov = FMath::Clamp(double(CVarView.GetValueOnGameThread()), 15.0, 90.0);
+	static TAutoConsoleVariable<float> CVarView(TEXT("azr.ViewFov"), 62.f, TEXT("平飛的直向視角（度）。62＝網頁版，導演 2027-01-02「改成一樣62度」，取代 12-29 的 30")); Chase.viewFov = FMath::Clamp(double(CVarView.GetValueOnGameThread()), 15.0, 90.0);
 	Chase.confine = Combat.InStage3() ? &FAzrStage3World::KeepCamera : nullptr;      // 第三關隧道：鏡頭不推到山頂
 	azr::CameraOut C = Chase.Update(bHold ? 0.0 : Dt / Slow, Now, Def, Common, CamDef, LookX, LookY, [this](double X, double Z) { return GroundAt(-Z, X); }, Combat.TrackPoint(), Combat.Tracking());
 	const double Frac = FMath::Min(1.0, (DeadFor >= 0 ? DeadAcc : Acc) / SimStep); const bool bCine = Combat.CineCamera(Frac, LastView.Y > 0 ? double(LastView.X) / LastView.Y : 16 / 9., C);      // 演出：換成演出的鏡頭
@@ -907,7 +907,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		return azrjet::N(azr::V3(X + Q.w * Tx + Q.y * Tz - Q.z * Ty, Y + Q.w * Ty + Q.z * Tx - Q.x * Tz, Z + Q.w * Tz + Q.x * Ty - Q.y * Tx)); };
 	azrw::plane::V3 F = Rot(0, 0, -1), U = Rot(0, 1, 0), P = azrjet::N(C.pos); if (DeadFor >= 0 && !bCine) CrashView(P, F, U);
 	FRotator R = FRotationMatrix::MakeFromXZ(FVector(F.x, F.y, F.z), FVector(U.x, U.y, U.z)).Rotator();
-	static const float TestFov = [] { float V = 30.f; FParse::Value(FCommandLine::Get(), TEXT("AzrTestFov="), V); return V; }();
+	static const float TestFov = [] { float V = 62.f; FParse::Value(FCommandLine::Get(), TEXT("AzrTestFov="), V); return V; }();
 	const FVector AnzuEye = [] { TArray<FString> W; CVarAnzuEye.GetValueOnGameThread().ParseIntoArray(W, TEXT(",")); return W.Num() > 2 ? FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2])) : FVector(0); }();
 	const TArray<double> AnzuSee = [] { TArray<FString> W; CVarAnzuEye.GetValueOnGameThread().ParseIntoArray(W, TEXT(",")); TArray<double> V; for (int32 I = 3; I < W.Num(); I++) V.Add(FCString::Atod(*W[I])); return V; }();
 	const FVector HasturEye = [] { static const FString Arg = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrHasturEye="), V, false); return V; }(); const FString Now = CVarHasturEye.GetValueOnGameThread(); TArray<FString> W; (Now.IsEmpty() ? Arg : Now).ParseIntoArray(W, TEXT(",")); return W.Num() > 2 ? FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2])) : FVector(0); }();
@@ -937,7 +937,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	bool bLook = false; if (FVector Te; bReady) if (FRotator Tr; Combat.TestLook(Te, Tr)) { bLook = true; P = {Te.X, Te.Y, Te.Z}; R = Tr; const FVector Fe = Tr.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; const FVector Ue = FRotationMatrix(Tr).GetScaledAxis(EAxis::Z); U = {Ue.X, Ue.Y, Ue.Z}; }      // 測試用（azr.TestGround）
 	static bool bLooked = false; if (bLook != bLooked) { bLooked = bLook; bHud = !bLook; if (Overlay.IsValid()) Overlay->SetVisibility(bLook ? EVisibility::Collapsed : EVisibility::HitTestInvisible); if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame(); }
 	bool bJetEye = false; { TArray<FString> W; CVarJetEye.GetValueOnGameThread().ParseIntoArray(W, TEXT(",")); if (bReady && W.Num() > 2) { bJetEye = true; const FQuat Mine = FRotationMatrix::MakeFromXZ(FVector(S.fwd.x, S.fwd.y, S.fwd.z), FVector(S.up.x, S.up.y, S.up.z)).ToQuat(); const FVector At(S.pos.x, S.pos.y, S.pos.z), Eye = At + Mine.RotateVector(FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2]))), Ue = Mine.GetUpVector(); P = {Eye.X, Eye.Y, Eye.Z}; R = FRotationMatrix::MakeFromXZ(At - Eye, Ue).Rotator(); const FVector Fe = R.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; U = {Ue.X, Ue.Y, Ue.Z}; } }
-	VerticalFovDeg = bTestEye || bAnzuEye || bJetEye || bHasturEye || bTyrantEye || bLook ? TestFov : float(C.fovDeg);      // 導演 12-29：「直向30度，橫向照著換算」。加速、後燃器、High-G 時變寬，幅度照 30/62 縮小
+	VerticalFovDeg = bTestEye || bAnzuEye || bJetEye || bHasturEye || bTyrantEye || bLook ? TestFov : float(C.fovDeg);      // 加速、後燃器、High-G 時變寬，同網頁版
 	Now.vel = Air.vel; Now.right = azr::V3(Now.fwd.y * Now.up.z - Now.fwd.z * Now.up.y, Now.fwd.z * Now.up.x - Now.fwd.x * Now.up.z, Now.fwd.x * Now.up.y - Now.fwd.y * Now.up.x); DrawFlightHud(Now, C, bHold ? 0.0 : Dt, Frac);
 	Combat.Hear(!bHold && DeadFor < 0); if (Sound) Sound->Fly(Air, Def, !bHold, bPullUp);
 	RollDeg = R.Roll; Teleport(P.x, P.y, P.z, R.Yaw, R.Pitch); FeelLog(DeltaSeconds, Dt, S, C);
