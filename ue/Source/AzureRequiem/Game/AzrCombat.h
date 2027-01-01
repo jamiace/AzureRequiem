@@ -120,7 +120,6 @@ public:
 	std::vector<azr::HudWarn> Warnings() const { return Sim ? azr::CombatHud::Warnings(*Sim) : std::vector<azr::HudWarn>(); }
 	/** 雷達下面那一行的天氣和時刻 */
 	void Env(const FString& Weather, double Hour) { Hud.Env(TCHAR_TO_UTF8(*Weather), Hour); }
-	static inline FString StoryChars;      // 三關台詞、任務文字用到的每個中文字，抬頭顯示讀取時先做好光暈
 	void DrawHud(azr::HudList& Out, const azr::AircraftState& Now, const azr::HudView& View, double Dt);
 	void ViewDir(const azr::V3& D);
 	/** 聲音：放在哪個元件上播、鏡頭的右邊（引擎座標）；Hear 每格把機砲、鎖定、警報、別架飛機的狀態交給它，要在 Sound->Fly 之前叫 */
@@ -183,7 +182,8 @@ public:
 	void Gauge(double& SpeedOff, double& AltOff) const { if (Sim) azr::Stage3Gauge(*Sim, SpeedOff, AltOff); }
 private:
 	double BeamHitAt = -1e9; TMap<int32, double> SparkHits; void BeamHit(const azr::sim::SimEvent& E); void BeamSparks(double Dt);      // 打中後 10 秒機身冒火花
-	double White() const; void AnzuTest(); bool bAnzuJump = false; int32 AnzuPut = 0; void HasturTest(); void HasturFollow(); struct FTrail { azr::sim::Vector3 Pos, Fwd, Up, Right, Vel; azr::sim::Quaternion Quat; double Speed = 0; }; TArray<FTrail> Trail; bool bHasturJump = false; double Interference() const;      // 核爆和 Hastur 的干擾取大的
+	double White() const; void AnzuTest(); void AnzuGraze(azr::sim::StingrayDirector& S); FVector GrazeHold = FVector(0, 0, -1);      // azr.AnzuGraze：機頭朝幾度、抬幾度、撐到第幾秒
+	 bool bAnzuJump = false; int32 AnzuPut = 0; void HasturTest(); void HasturFollow(); struct FTrail { azr::sim::Vector3 Pos, Fwd, Up, Right, Vel; azr::sim::Quaternion Quat; double Speed = 0; }; TArray<FTrail> Trail; bool bHasturJump = false; double Interference() const;      // 核爆和 Hastur 的干擾取大的
 	UWorld* World = nullptr; TWeakObjectPtr<AAzrBoom> Boom; TWeakObjectPtr<AAzrArms> Arms; azr::ChaseCamera* Cam = nullptr; azr::RumbleMix* Shake = nullptr;
 	TSharedPtr<azr::sim::TestPilot> Tester; TUniquePtr<azr::sim::Sim> Sim, Saved; EAzrFight SavedMode = EAzrFight::Free; TUniquePtr<azr::sim::RangeMode> Range; azr::CombatHud Hud; azr::HudGlitch Glitch; FKeys Keys; azr::V3 Track; FVector Eye = FVector::ZeroVector; const azr::AircraftState* Fly = nullptr;
 	FAzrRadioVoice Talker; azr::sim::RadioSettings RadioSet; TUniquePtr<azr::sim::Radio> Radio, SavedRadio;      // 排隊的台詞記著 Sim 的東西：一定要排在 Sim 後面宣告（先刪），Sim 換掉之前先清
