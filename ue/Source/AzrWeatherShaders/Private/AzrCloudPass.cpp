@@ -59,6 +59,7 @@ static TAutoConsoleVariable<int32> CVarLampOnly(TEXT("azr.CloudPass.LampOnly"), 
 static TAutoConsoleVariable<float> CVarLampSee(TEXT("azr.CloudPass.LampSee"), 0.f, TEXT("預設 0，等 ROG 量過再開（建議 .2）。爆炸、飛彈尾焰的燈附近，厚雲後面還要不要繼續算：燈在那裡照出來的光超過天光的幾成才算（那裡只剩 2% 看得到，.2 成＝最多差天光的千分之四）。以前一律算到燈的範圍外（飛彈 1.35 公里），鏡頭在範圍裡時整個畫面都省不到；0＝以前的做法【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarRegroup(TEXT("azr.CloudPass.Regroup"), 1, TEXT("預設 1（同 Core）。1＝同一批像素先各自走到該打光的地方，再一起打光（取樣一樣、畫面應該一樣，只換先後）；0＝原本的迴圈【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarCiJump(TEXT("azr.CloudPass.CiJump"), 0, TEXT("預設 0，等 ROG 量過再開 1。最高那兩層薄雲：高度碰不到的幾段一次走完，不再每段讀一次圖（停的位置和逐段走一樣，畫面逐點相同）；0＝逐段走【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarHiSkip(TEXT("azr.CloudPass.HiSkip"), 0, TEXT("1＝卷雲先記好離最近的雲還有多遠（512×512，1 MB，換天空才重算），空的地方一次跨過去，取樣位置不變；0＝照舊一段一段問。核彈、光束推開雲時照舊【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarHighTab(TEXT("azr.CloudPass.HighTab"), 1, TEXT("預設 1（同 Core）。1＝上層雲擋掉幾成陽光先畫成圖（1024×1024×4，8 MB，16 格更新一輪），低雲每打一次光少讀 3 次大圖；0＝照舊【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarMidTight(TEXT("azr.CloudPass.MidTight"), 1, TEXT("1＝中層雲每個取樣點先看高度，碰不到雲就不讀雜訊（離線：往前走的讀圖少兩到四成，畫面一模一樣，差 0）；0＝照舊。ROG 毫秒還沒量"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarMidPts(TEXT("azr.CloudPass.MidPts"), 8, TEXT("中層雲每一段（96～192 m）取幾點，4～8，預設 8＝以前；5 省，等 ROG 量過再開。雲端爬升、3 萬呎、黃昏連續片和 8 比，差跟同一設定重拍一樣大（12-30），毫秒等 ROG【提案】"), ECVF_RenderThreadSafe);
@@ -108,6 +109,7 @@ static TAutoConsoleVariable<float> CVarRingFarKm(TEXT("azr.CloudRing.FarKm"), 15
 static TAutoConsoleVariable<float> CVarRingSeaHaze(TEXT("azr.CloudRing.SeaHaze"), 0.f, TEXT("低空時海平線下 .25 度的貼海霧幾成。假雲已經直接壓在海平線上，預設不用（導演 12-27 23:37）；留著對照"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingOnly(TEXT("azr.CloudRing.Only"), 0.f, TEXT("雲端拍單張用：整份重畫時只畫鏡頭左右各幾度；0＝整圈（遊戲裡一律 0）"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingSec(TEXT("azr.CloudRing.Sec"), 2.2f, TEXT("幾秒重畫完一整圈。太陽最快每分鐘 2.5 度，2.2 秒走不到 .1 度【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarRingAsync(TEXT("azr.CloudRing.Async"), 0, TEXT("1＝圈圖放到顯示卡的另一條隊伍畫，和近的雲、合成、後製同時跑；0＝排在近的雲前面畫。算的東西一樣，顯示卡不支援就照舊。一條圈大半時間在等最長的那幾條視線（ROG 01-01：有畫圈的格整格多 4.3 毫秒，一條改兩條只多兩成）。整份重畫那一格照舊排隊，當格就要用。省多少還沒量【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarRingBatch(TEXT("azr.CloudRing.Batch"), 1, TEXT("圈圖湊滿幾條才一次送去畫；1＝有一條就畫一條。ROG 12-30：一條改兩條，圈的毫秒只多兩成。可是圈和近的雲同時在跑，整格只差 .6～1.4 毫秒，而且會一張快一張慢，所以預設不湊，留著量圈的上限【提案】"), ECVF_RenderThreadSafe);
 // 認可的那片日落雲（AzrCloudKit.usf）
 static TAutoConsoleVariable<float> CVarKitIn(TEXT("azr.CloudKit.In"), .003f, TEXT("雲裡一步＝離鏡頭距離的幾倍【提案】"), ECVF_RenderThreadSafe);
@@ -293,6 +295,20 @@ class FAzrCloudMapCS : public FGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrCloudMapCS, "/Project/AzrWeather/AzrCloudPass.usf", "MapCS", SF_Compute);
 
+/** 卷雲離最近的雲還有多遠（azr.CloudPass.HiSkip，AzrCloudHiSkip.usf） */
+class FAzrCloudHiSkipCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FAzrCloudHiSkipCS);
+	SHADER_USE_PARAMETER_STRUCT(FAzrCloudHiSkipCS, FGlobalShader);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InTex)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutTex)
+		SHADER_PARAMETER(uint32, Step)
+	END_SHADER_PARAMETER_STRUCT()
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
+};
+IMPLEMENT_GLOBAL_SHADER(FAzrCloudHiSkipCS, "/Project/AzrWeather/AzrCloudHiSkip.usf", "HiSkipCS", SF_Compute);
+
 class FAzrCloudCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FAzrCloudCS);
@@ -395,6 +411,8 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(float, AirOpaque)
 		SHADER_PARAMETER(float, Regroup)
 		SHADER_PARAMETER(float, CiJump)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HiSkipTex)
+		SHADER_PARAMETER(float, HiSkipOn)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStats)
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { const FPermutationDomain D(P.PermutationId); return Supported(P) && int32(D.Get<FRing>()) + int32(D.Get<FCube>()) + int32(D.Get<FStats>()) + int32(D.Get<FLamps>()) <= (D.Get<FAzrCloudDisturbDim>() == 3 ? 0 : 1) && !(D.Get<FLamps>() && D.Get<FAzrCloudDisturbDim>() > 0); }
@@ -772,6 +790,7 @@ struct FState
 	TRefCountPtr<IPooledRenderTarget> Tau[2], Aux, Flow;
 	int32 FlowZ = 0;      // 下一格從第幾層更新
 	TRefCountPtr<IPooledRenderTarget> Thr; int32 ThrRow = 0; float ThrKind = 0.f; FVector3f ThrSun = FVector3f::ZeroVector; FVector2D ThrAt = FVector2D::ZeroVector; FRHITexture* ThrFrom[2] = {};      // 上層雲擋掉幾成陽光（azr.CloudPass.HighTab）、是照什麼算的
+	TRefCountPtr<IPooledRenderTarget> HiSkip; FRHITexture* HiSkipFrom = nullptr;      // 卷雲離最近的雲多遠（azr.CloudPass.HiSkip）、是照哪一張分布圖算的
 	TRefCountPtr<IPooledRenderTarget> Face; FRHITexture* FaceFrom = nullptr;      // 雲面朝哪邊（azr.CloudPass.FaceTab）、是照哪一張雲形算的
 	FRHITexture* AuxFrom[2] = {};      // Aux 是照哪一張雲形、哪一張濃度算的：開機時貼圖可能先給一張空的代替，真的到了要重算
 	FIntVector Dim = FIntVector::ZeroValue;
@@ -886,6 +905,7 @@ void SetGrey(FAzrCloudComposePS::FParameters* X, const FAzrCloudCommon& C, bool 
 void FillLight(FRDGBuilder& GB, FAzrCloudCS::FParameters* X, const FAzrCloudCommon& C, FRDGTextureRef const (&Tau)[2], FRDGTextureRef Mid, bool bSky)
 {
 	FRDGTextureRef Face = G.Face ? GB.RegisterExternalTexture(G.Face) : nullptr;
+	X->HiSkipOn = G.HiSkip ? 1.f : 0.f; X->HiSkipTex = G.HiSkip ? GB.RegisterExternalTexture(G.HiSkip) : GSystemTextures.GetBlackDummy(GB);
 	X->ThrOn = G.Thr ? 1.f : 0.f;
 	X->ThrTex = G.Thr ? GB.RegisterExternalTexture(G.Thr) : GSystemTextures.GetVolumetricBlackDummy(GB);
 	X->ThinLen = FMath::Max(CVarThinLen.GetValueOnRenderThread(), 1.f); X->ThinLight = FMath::Clamp(CVarThinLight.GetValueOnRenderThread(), 1.f, 4.f); X->Thin = bSky ? 0.f : FMath::Clamp(CVarThin.GetValueOnRenderThread(), 0.f, 16.f); X->Core = bSky ? 0.f : FMath::Clamp(CVarCore.GetValueOnRenderThread(), 0.f, .2f); X->AirOpaque = float(CVarAir.GetValueOnRenderThread()); X->Regroup = float(CVarRegroup.GetValueOnRenderThread()); X->CiJump = float(CVarCiJump.GetValueOnRenderThread()); X->C = C; X->Tau0 = Tau[0]; X->Tau1 = Tau[1]; const bool bPrev = G.TauPrev[0] && G.TauPrev[1]; X->TauP0 = bPrev ? GB.RegisterExternalTexture(G.TauPrev[0]) : Tau[0]; X->TauP1 = bPrev ? GB.RegisterExternalTexture(G.TauPrev[1]) : Tau[1]; X->TauK = FVector3f(float(G.Row[0]) / FMath::Max(G.Dim.Y, 1), float(G.Row[1]) / FMath::Max(G.Dim.Y, 1), bPrev ? 1.f : 0.f); X->TauSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI(); X->FaceOn = Face ? 1.f : 0.f; X->FaceTex = Face ? Face : GSystemTextures.GetVolumetricBlackDummy(GB);
@@ -1256,6 +1276,7 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 		RDG_EVENT_SCOPE_STAT(GB, AzrCloudRing, "AzrCloudRing");
 		FAzrCloudCS::FPermutationDomain Perm; Perm.Set<FAzrCloudCS::FRing>(true); Perm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f); const TShaderMapRef<FAzrCloudCS> Calm(Map, Perm); Perm.Set<FAzrCloudDisturbDim>(DisturbKind()); const TShaderMapRef<FAzrCloudCS> Pushed(Map, Perm);
 		C.CamM = FVector3f(R.At); C.DisFire = FVector3f::ZeroVector; C.LampN = 0;      // 火光、爆炸燈一閃就過去，不存進圈
+		const ERDGPassFlags Fl = !bFull && CVarRingAsync.GetValueOnRenderThread() > 0 && GSupportsEfficientAsyncCompute ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
 		FRDGTextureUAVRef A = GB.CreateUAV(Tex[Into], ERDGUnorderedAccessViewFlags::SkipBarrier), B = GB.CreateUAV(Dist[Into], ERDGUnorderedAccessViewFlags::SkipBarrier); int32 Each = 1; const bool bOne = bFull || CVarRingOnly.GetValueOnRenderThread() > 0.f;      // 整份重畫也一條一條送，一次送太長顯示卡會逾時
 		const float Only = CVarRingOnly.GetValueOnRenderThread(); const FVector See = View.GetViewDirection(); const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(See.Y, See.X));
 		// 只有朝著洞、看得到圈的起點以外那一截的幾條要算推開；其餘照平常畫
@@ -1280,7 +1301,7 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 				FAzrCloudCS::FParameters* X = GB.AllocParameters<FAzrCloudCS::FParameters>(); C.CamM.Z = bBack ? kBackZ + G.In.LookUp : float(R.At.Z); FillLight(GB, X, C, Tau, Mid, false);
 				X->OutCloud = A; X->OutDist = B; X->TileMin = FUintVector2(T * kRingStrip, bBack ? kRingReal : 0); X->TileMax = FUintVector2((T + Each) * kRingStrip, bBack ? kRingH : kRingReal); X->ViewMin = FIntPoint::ZeroValue; X->Sparse = X->Parity = 0; X->SparseList = nullptr; X->SparseArgs = nullptr; X->Stride = 1; X->Offset = FUintVector2(0, 0); X->StepK = 1.f;
 				X->PlanePos.W = 0.f; X->RingM = RingShape(Km.X); if (bBack) X->RingM.Y = FMath::Min(kBackFrom, .8f * X->RingM.X); X->RingTop = bBack ? kRingH * kRingStep : R.Top; X->RingCam = FVector3f(FVector(R.At.Y + G.In.WindM.X, R.At.X + G.In.WindM.Y, C.CamM.Z) * 100.0 + View.ViewMatrices.GetPreViewTranslation());
-				FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("Ring %d +%d %d", T, Each, bBack ? 1 : 0), CS, X, FComputeShaderUtils::GetGroupCount(FIntPoint(Each * kRingStrip, bBack ? kRingBack : kRingReal), 8));
+				FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("Ring %d +%d %d", T, Each, bBack ? 1 : 0), Fl, CS, X, FComputeShaderUtils::GetGroupCount(FIntPoint(Each * kRingStrip, bBack ? kRingBack : kRingReal), 8));
 			}
 		}
 	}
@@ -1448,6 +1469,19 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		C.Aux = Aux;
 	}
 	else C.Aux = GB.RegisterExternalTexture(G.Aux);
+	FRHITexture* const Hi = G.Tex[5]->GetReferencedTexture();
+	if (!bCap && CVarHiSkip.GetValueOnRenderThread() == 0) { G.HiSkip.SafeRelease(); G.HiSkipFrom = nullptr; }
+	else if (!bCap && G.HiSkipFrom != Hi)
+	{
+		FRDGTextureRef From = GB.RegisterExternalTexture(CreateRenderTarget(Hi, TEXT("Azr.VolHi")));
+		for (uint32 I = 0; I < 3; I++)
+		{
+			FRDGTextureRef To = GB.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(512, 512), PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudHiSkip"));
+			FAzrCloudHiSkipCS::FParameters* X = GB.AllocParameters<FAzrCloudHiSkipCS::FParameters>(); X->InTex = From; X->OutTex = GB.CreateUAV(To); X->Step = I;
+			FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("HiSkipCS %d", I), TShaderMapRef<FAzrCloudHiSkipCS>(Map), X, FIntVector(64, 64, 1)); From = To;
+		}
+		G.HiSkip = GB.ConvertToExternalTexture(From); G.HiSkipFrom = Hi;
+	}
 	if (!bCap && CVarFace.GetValueOnRenderThread() == 0) { G.Face.SafeRelease(); G.FaceFrom = nullptr; }
 	else if (!bCap && G.FaceFrom != Shape)
 	{
@@ -2047,12 +2081,12 @@ void AzrSetCloudPass(const FAzrCloudPassInput& In)
 			if (Move >= .6f) G.bRingCatch = false;
 			G.SunWas = Copy.SunDir; G.SunFrame = GFrameNumberRenderThread;
 		}
-		if (Copy.SkySerial != G.In.SkySerial) { for (int32 I = 0; I < 2; I++) G.AuxFrom[I] = G.MapFrom[I] = G.ThrFrom[I] = nullptr; G.FaceFrom = nullptr; for (FRHITexture*& R : G.RingFrom) R = nullptr; G.bRingFull = true; }
+		if (Copy.SkySerial != G.In.SkySerial) { for (int32 I = 0; I < 2; I++) G.AuxFrom[I] = G.MapFrom[I] = G.ThrFrom[I] = nullptr; G.FaceFrom = nullptr; G.HiSkipFrom = nullptr; for (FRHITexture*& R : G.RingFrom) R = nullptr; G.bRingFull = true; }
 		G.In = Copy; G.NewSun = Copy.SunDir; G.NewAway = Copy.AwayB; if (G.bHold) { G.In.SunDir = G.HoldSun; G.In.AwayB = G.HoldAway; }
 		for (int32 I = 0; I < 4; I++) G.Fx[I] = FxRes[I] ? FxRes[I]->GetRenderTargetTexture() : nullptr;
 		for (int32 I = 0; I < 8; I++) G.Tex[I] = Ref[I];
 		G.GreyTex = Grey;
-		if (!Copy.bOn) { G.bHold = false; G.Thr.SafeRelease(); G.Face.SafeRelease(); G.FaceFrom = nullptr; G.Tau[0].SafeRelease(); G.Tau[1].SafeRelease(); G.Map.SafeRelease(); G.Mid.SafeRelease(); G.MidDrop(); G.MidNew.SafeRelease(); G.Aux.SafeRelease(); G.Flow.SafeRelease(); G.Low.SafeRelease(); G.AuxFrom[0] = G.AuxFrom[1] = nullptr; for (auto& S : G.Sky) S.SafeRelease(); for (auto& R : G.Ring) R = FState::FRing(); }
+		if (!Copy.bOn) { G.bHold = false; G.Thr.SafeRelease(); G.HiSkip.SafeRelease(); G.HiSkipFrom = nullptr; G.Face.SafeRelease(); G.FaceFrom = nullptr; G.Tau[0].SafeRelease(); G.Tau[1].SafeRelease(); G.Map.SafeRelease(); G.Mid.SafeRelease(); G.MidDrop(); G.MidNew.SafeRelease(); G.Aux.SafeRelease(); G.Flow.SafeRelease(); G.Low.SafeRelease(); G.AuxFrom[0] = G.AuxFrom[1] = nullptr; for (auto& S : G.Sky) S.SafeRelease(); for (auto& R : G.Ring) R = FState::FRing(); }
 	});
 }
 

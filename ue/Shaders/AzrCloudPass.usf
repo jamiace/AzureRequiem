@@ -645,6 +645,15 @@ Texture3D ThrTex;        // 上層雲擋掉幾成陽光（azr.CloudPass.HighTab�
 float ThrOn;
 float CiJump;            // 1＝卷雲：高度碰不到的幾段一次走完（azr.CloudPass.CiJump）；0＝逐段走
 static const float AZRP_CI_SLOPE = 0.11;      // 卷雲層的高度每走 1 m 最多變幾 m：兩份高空分布圖各自最大 .069、.059（第 5 級相鄰格東西、南北差的平方和開根），放寬六成
+Texture2D HiSkipTex;      // 卷雲離最近的雲還有多遠（azr.CloudPass.HiSkip，AzrCloudHiSkip.usf）
+float HiSkipOn;
+// 從這裡往水平任何方向，至少幾公尺內分布圖上完全沒有卷雲。k＝哪一層：0 高的、1 低的。走向、大小、位移同 AzrHi_Ci2、AzrHi_Ci1。中層雲不查：空的地方本來就一格只讀一次糊圖，多查這張反而多讀（01-01 數過，每條視線 82 → 87 次）
+float AzrP_HiGap(float2 p, int k)
+{
+	const float2 a = k == 0 ? float2(0.9659, 0.2588) : float2(0.5, 0.8660); const float L = k == 0 ? 136000.0 : 88000.0;
+	const float2 uv = float2(p.x * a.x + p.y * a.y, p.y * a.x - p.x * a.y) / L + (k == 0 ? float2(0.32, 0.71) : float2(0.61, 0.22));
+	const float2 v = HiSkipTex.Load(int3(int2(floor(frac(uv) * 512.0)), 0)).rg; return (round((k == 0 ? v.r : v.g) * 255.0) - 1.0) * (L / 512.0);
+}
 float Regroup;           // 1＝走和打光分開、同一批像素一起打光；0＝原本的迴圈（說明在 CloudCS）
 float MidOn;            // 1＝中層雲往太陽的遮光讀 MidTau（AzrCloudMidTau.ush）
 Texture3D<float> MidTau;
@@ -1043,6 +1052,11 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #endif
 	const float fake = FakeM * (0.92 + 0.16 * xi);      // 每個像素換手的地方錯開，交界不會是一條線
 #define AZRP_GAP(X, TQ) (bThin && (X) > 1e-6 && gTau > 1e-6 && (TQ) - tGap > max(200.0, 0.05 * (TQ)) && A.T * (1.0 - exp(-gTau)) > 0.01)
+#if AZR_DISTURB
+	const bool AzrPDisAll0 = AzrPDisAll == 0;      // 有核彈、光束推開雲時，位置和高度都會被搬，查分布圖的距離不準：照舊
+#else
+	const bool AzrPDisAll0 = true;
+#endif
 	const int MAXIT = 6000;
 	// Regroup＝1：先各自走，走到該打光才停，等同一批（顯示卡 32 個像素綁在一起跑）都停了再一起打光。0＝原本那樣每走一步就看要不要打光，批裡只要一個要打，其他人就陪等。
 	//   每個像素取樣的位置、次數、順序和結果都不變，只換做事的先後（Aila & Laine 2009 的 while-while）
@@ -1120,7 +1134,29 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			else
 			{
 				float r = AZRH_T(float2(m.x / 118000.0 + 0.4, m.y / 118000.0 + 0.1), 5.0).w - 0.5, z1 = 10650.0 + 700.0 * r, z2 = 12250.0 + 800.0 * r, lo = zLo - 20.0, hi = zHi + 20.0;      // z1、z2 和厚度同 AzrHi_CiExt
-				if ((hi < z1 - 170.0 || lo > z1 + 170.0) && (hi < z2 - 210.0 || lo > z2 + 210.0)) 
+				const bool bHit = !((hi < z1 - 170.0 || lo > z1 + 170.0) && (hi < z2 - 210.0 || lo > z2 + 210.0));
+				[branch] if (HiSkipOn > 0.5 && AzrPDisAll0)
+				{
+					// 兩層卷雲各自：多遠以內高度一定碰不到、或分布圖上一定沒有雲，取遠的；兩層再取近的。這段裡每一段算出來都是 0，所以照原本一段一段的位置走過去就好，不用算。
+					//   差多少公尺的餘地：看斜線投到薄面上最多挪 380 m、細節推歪 140 m、高度換算 160 m，加上半段和幾個像素
+					const float wob = AZRP_CI_SLOPE * length(d.xy), room = 700.0 + 0.5 * seg + 4.0 * pe;
+					const float g1 = m.z - 21.0 > z1 + 170.0 ? (m.z - 21.0 - z1 - 170.0) / max(wob - slope, 1e-6) : (z1 - 171.0 - m.z - 20.0) / max(wob + slope, 1e-6), g2 = m.z - 21.0 > z2 + 210.0 ? (m.z - 21.0 - z2 - 210.0) / max(wob - slope, 1e-6) : (z2 - 211.0 - m.z - 20.0) / max(wob + slope, 1e-6);
+					const float go = min(max(g1, AzrP_HiGap(m.xy, 1) - room), max(g2, AzrP_HiGap(m.xy, 0) - room)), tGo = t + go - 0.02;
+					if (go > seg + 0.1)
+					{
+						const float seg1 = AzrHi_SegM(CloudStepM), far1 = AZRH_M1 * seg1, peK = min(1.0 / sqrt(max(abs(slope), 0.0001)), 6.0);
+						if (bHit && hiPhase >= 0.0) { t += max(hiPhase, 0.05) * seg; hiPhase = -1.0; }      // 第一段用雜訊錯開，同下面
+						[loop] for (int j = 0; j < 512; j++)
+						{
+							const float one = max(seg1 * (t > far1 ? 2.0 : 1.0), t * AzrVolK * peK);
+							if (t >= tEnd || !(tNext > t + 0.01 + t * 1e-6) || t > 107000.0 || t + one > tGo) break;
+							t = min(t + one, tEnd) + (bHit ? 0.0 : 0.02);
+						}
+						if (t >= tEnd) t = tEnd + 0.02;
+						continue;
+					}
+				}
+				if (!bHit)
 				{
 					t = min(t + seg, tEnd) + 0.02;
 					// 這一段碰不到，後面多遠也一定碰不到：卷雲那兩層的高度沿路每走 1 m 最多變 AZRP_CI_SLOPE m，算得出來就一次走完，不再每段讀一次圖。
