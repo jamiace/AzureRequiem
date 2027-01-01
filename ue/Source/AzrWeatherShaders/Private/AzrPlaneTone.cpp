@@ -87,8 +87,8 @@ IMPLEMENT_GLOBAL_SHADER(FAzrPlaneLightPS, "/Project/AzrWeather/AzrPlaneLight.usf
 IMPLEMENT_GLOBAL_SHADER(FAzrPlaneJoinPS, "/Project/AzrWeather/AzrPlaneLight.usf", "JoinPS", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FAzrPlaneEasePS, "/Project/AzrWeather/AzrPlaneLight.usf", "EasePS", SF_Pixel);
 
-struct FAzrPlaneToneIn : FAzrPlaneToneInput { FTextureReferenceRHIRef EnvRef; };
-FAzrPlaneToneIn& In = *new FAzrPlaneToneIn;      // 不解構：主函式跑完才輪到全域變數收尾，那時顯示卡那邊早就關了，去減引用計數會當掉（ROG 12-31，結束碼 777003）
+// 貼圖的引用自己放，不接在 FAzrPlaneToneInput 後面繼承：MSVC 會把它塞進那個結構尾端沒填的補位，抄結構時連補位一起抄，引用就變成堆疊裡的殘值，放掉時當機（0.61.2，導演的 Blade15，2027-01-02 01:05）
+FAzrPlaneToneInput& In = *new FAzrPlaneToneInput; FTextureReferenceRHIRef& InEnv = *new FTextureReferenceRHIRef;      // 不解構：主函式跑完才輪到全域變數收尾，那時顯示卡那邊早就關了，去減引用計數會當掉（ROG 12-31，結束碼 777003）
 uint32 Last = MAX_uint32;
 std::atomic<float> Sun[3];
 
@@ -113,7 +113,7 @@ FVector EaseAt = FVector::ZeroVector;
 
 // 收走的東西只在同一格用
 struct FStash { FRDGTextureRef Color = nullptr, Base = nullptr; FIntRect R; const FSceneView* View = nullptr; uint32 Frame = MAX_uint32; } Stash;
-FRHITexture* EnvTex() { FRHITexture* const T = In.EnvRef.IsValid() ? In.EnvRef->GetReferencedTexture() : nullptr; return T ? T : GBlackTextureCube->TextureRHI.GetReference(); }
+FRHITexture* EnvTex() { FRHITexture* const T = InEnv.IsValid() ? InEnv->GetReferencedTexture() : nullptr; return T ? T : GBlackTextureCube->TextureRHI.GetReference(); }
 void PlaneLightParams(FAzrPlaneLightParams* X, const FSceneView& V, TRDGUniformBufferRef<FSceneTextureUniformParameters> S)
 {
 	X->View = V.ViewUniformBuffer; X->SceneTexturesStruct = S; X->PlColor = Stash.Color; X->PlBase = Stash.Base; X->PlEnv = EnvTex(); X->PlEnvSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -212,7 +212,7 @@ void AzrSetPlaneTone(const FAzrPlaneToneInput& I)
 {
 	static bool bHooked = false;
 	if (!bHooked && (I.W > 0.f || I.bQuarter)) { bHooked = true; GetRendererModule().RegisterPostOpaqueRenderDelegate(FPostOpaqueRenderDelegate::CreateStatic(&AzrRenderPlaneTone)); }
-	if (bHooked) { FAzrPlaneToneIn J; static_cast<FAzrPlaneToneInput&>(J) = I; if (I.Env) J.EnvRef = I.Env->TextureReference.TextureReferenceRHI; ENQUEUE_RENDER_COMMAND(AzrPlaneToneIn)([I = MoveTemp(J)](FRHICommandListImmediate&) { In = I; }); }
+	if (bHooked) { FTextureReferenceRHIRef Ref(I.Env ? I.Env->TextureReference.TextureReferenceRHI.GetReference() : nullptr); ENQUEUE_RENDER_COMMAND(AzrPlaneToneIn)([I, Ref = MoveTemp(Ref)](FRHICommandListImmediate&) { In = I; InEnv = Ref; }); }
 }
 
 void AzrSetPlaneBeam(const FVector& AtCm, const FVector3f& Dir, float LenCm, float K)
