@@ -50,6 +50,7 @@ TRUST = ("我不相信你有好好照著做", "6C1sZWSq1vTmJiC7tyWujf", "省法�
 SAVE_ON = {"azr.CloudPass.LampOnly": 1, "azr.CloudPass.MidPts": 5, "azr.CloudPass.Sparse": 1, "azr.CloudPass.Stride": 2, "azr.CloudPass.Core": .02, "azr.CloudPass.StepK": 1.5,
            "azr.CloudPass.Regroup": 1, "azr.CloudPass.TauFirst": 1, "azr.CloudPass.HighTab": 1, "azr.CloudPass.MidTight": 1, "azr.CloudPass.MidShare": 1, "azr.CloudPass.MidCache": 1, "azr.CloudPass.MidMap": 1, "azr.CloudRing.Keep": 1500}
 SAVE_OFF = {
+    "azr.CloudPass.PushRedo": "核爆 32 秒以後用，推估每格省約 8 毫秒；雲端看過洞邊沒有方塊，等 ROG 量毫秒和 1080p 畫面才開",
     "azr.CloudPass.LampSee": "ROG 01-02 空戰 7 次，LampOnly 開著再加它看不出多省；鏡頭飛進燈的範圍裡時才可能有用，那種格還沒量",
     "azr.CloudPass.CiJump": "ROG 01-02 量過沒省：平飛 −.13±.18、空戰 −.08±.16 毫秒（負＝變慢）",
     "azr.CloudPass.MidThin": "ROG 01-02 量過沒省：平飛 .07±.25、空戰 −.50±.35 毫秒",
@@ -79,7 +80,7 @@ REST_OFF = [(A + "Private/AzrF14.cpp", "azr.F14EnvPace", 0, "01-01 各飛一趟�
             (A + "Private/AzrWeatherDirector.cpp", "azr.LightRate", 1, "2＝環境光也隔點算，毫秒還沒量"),
             ("ue/Config/DefaultEngine.ini", "r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice", 2, ".5 雲端比過白天、黃昏看不出差，等 ROG 量毫秒")]
 # 預設 0 但不是省法：核對用、測速用、拍圖用，或是總開關
-SAVE_NOT = {"azr.CloudBeam.Off", "azr.CloudPass", "azr.CloudPass.SunFirst", "azr.CloudPass.NukeTest", "azr.CloudPass.ShowSky", "azr.CloudPass.LightOnly", "azr.CloudPass.ExactLight", "azr.CloudPass.Stats", "azr.CloudRing.SeaHaze", "azr.CloudRing.Only"}
+SAVE_NOT = {"azr.CloudPass.ListLog", "azr.CloudBeam.Off", "azr.CloudPass", "azr.CloudPass.SunFirst", "azr.CloudPass.NukeTest", "azr.CloudPass.ShowSky", "azr.CloudPass.LightOnly", "azr.CloudPass.ExactLight", "azr.CloudPass.Stats", "azr.CloudRing.SeaHaze", "azr.CloudRing.Only"}
 RULE = lambda name: "R03" if "視角" in name else "R01" if "幾秒" in name else "R04"
 CVARS = {m.group(0): v[3] for v in VALUES for m in [re.search(r"azr\.[A-Za-z.]+$", v[0])] if m}
 CVARS.update(SAVE_ON)
