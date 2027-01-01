@@ -70,6 +70,10 @@ void FAzrCombat::LoadStory()
 {
 	if (MissionStore::loaded()) return; Talker.Load(); FString Script, Lines; const FString Dir = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("AzrWeather/Story"));
 	if (!FFileHelper::LoadFileToString(Script, *(Dir / TEXT("mission-script.json"))) || !FFileHelper::LoadFileToString(Lines, *(Dir / TEXT("radio-lines.json")))) { UE_LOG(LogTemp, Error, TEXT("找不到任務腳本 %s，這次沒有劇情"), *Dir); return; }
+	{
+		TSet<TCHAR> Seen; const FString Extra = TEXT("》』【】串仰俯元削卡噴因均存官尺扳抬掃插搖撞擬攝敏昏晴暗朗材柱橘殘沿浪滾濃煞牙盯祖素緒縮繪脈船花蔽薄藍製譯迫遮鍵陰雨霧靈靶驗骸鳥＝");      // 程式裡自己寫的中文
+		for (const FString& S : {Lines, Script, Extra}) for (const TCHAR C : S) if (C >= 0x2E80 && !Seen.Contains(C)) { Seen.Add(C); StoryChars.AppendChar(C); }
+	}
 	try { MissionStore::loadFrom(azr::json::parse(TCHAR_TO_UTF8(*Script)), azr::json::parse(TCHAR_TO_UTF8(*Lines))); } catch (const std::exception& E) { UE_LOG(LogTemp, Error, TEXT("任務腳本讀不懂：%s"), UTF8_TO_TCHAR(E.what())); }
 }
 
