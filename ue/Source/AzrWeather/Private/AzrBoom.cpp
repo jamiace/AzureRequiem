@@ -8,6 +8,7 @@
 #include "Components/PointLightComponent.h"
 #include "Engine/TextureRenderTargetCube.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Async/ParallelFor.h"
 #include "ProceduralMeshComponent.h"
 
 using namespace azrw::fx;
@@ -140,17 +141,22 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 	// 一顆球（廣域爆炸彈）：U0＝方向的北、東，A＝濃度，R＝方向的高，T、G、B 每種自己用；F1 裡的 R 是這個方向往外鼓到幾成
 	const auto Ball = [&](const FVector& O, double Rad, int32 K, int32 NU, int32 NV, bool bFront, TFunctionRef<void(const FVector& Dir, const FVector& ToCam, double& R, double& T, double& A, double& G, double& B)> F1)
 	{
-		const FVector Mid = O + CamM; const bool bWet = Mid.Z < Rad * 1.4 && Sim.ground(Mid.X, Mid.Y) < .5; const int32 V0 = P.Num(); TArray<bool> Seen; Seen.SetNumUninitialized((NU + 1) * (NV + 1));      // bWet：下半截泡在海裡。整顆直接被海面切斷會留一條硬邊、水面一條橘帶，往海面淡掉【提案】
-		for (int32 J = 0; J <= NV; J++) for (int32 U = 0; U <= NU; U++)
+		// 遠的球少算幾格：畫面上一格不到 3 點寬就看不出來。以前 20 點寬的火球也算滿四千多個點，無人機一起自爆時遊戲緒 20～29 毫秒（1/2 遊戲電腦）。點分給多個核心算，算法不變
+		if ((O | F) < -Rad * 1.2) return;
+		if (NU > 24) { const double Wide = Px * Rad * 1.1 / FMath::Max(O.Size() - Rad, 1.0); NU = FMath::Clamp(FMath::CeilToInt(FMath::Min(Wide * 2 * UE_DOUBLE_PI / 3, 1e4) / 8) * 8, 24, NU); NV = NU / 2; }
+		const FVector Mid = O + CamM; const bool bWet = Mid.Z < Rad * 1.4 && Sim.ground(Mid.X, Mid.Y) < .5; const int32 V0 = P.Num(), Num = (NU + 1) * (NV + 1); TArray<bool> Seen; Seen.SetNumUninitialized(Num);      // bWet：下半截泡在海裡。整顆直接被海面切斷會留一條硬邊、水面一條橘帶，往海面淡掉【提案】
+		P.AddUninitialized(Num); N.AddUninitialized(Num); U0.AddUninitialized(Num); U1.AddUninitialized(Num); U2.AddUninitialized(Num); U3.AddUninitialized(Num);
+		const EParallelForFlags Par = Num > 1000 ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread;
+		ParallelFor(NV + 1, [&](int32 J) { for (int32 U = 0; U <= NU; U++)
 		{
 			const double Th = J * UE_DOUBLE_PI / NV, Ph = U * 2 * UE_DOUBLE_PI / NU; const FVector Dn(FMath::Sin(Th) * FMath::Cos(Ph), FMath::Sin(Th) * FMath::Sin(Ph), FMath::Cos(Th)); double R = 1, Tm = 0, A = 0, G = 0, B = 0; F1(Dn, -(O + Dn * Rad).GetSafeNormal(), R, Tm, A, G, B);
-			const FVector At = O + Dn * (Rad * R); if (bWet) A *= FMath::SmoothStep(0.0, Rad * .16, At.Z + CamM.Z); Seen[P.Num() - V0] = (Dn | At) < 0; Vert(At, Dn.X, Dn.Y, K, Tm, A, Dn.Z, G, B);
-		}
-		if (bFront) for (int32 J = 0; J <= NV; J++) for (int32 U = 0; U <= NU; U++)      // 鼓起來以後的表面轉到側面就淡掉：只看球的方向的話，凸出來的那一塊會露出一格一格的稜角【提案】
+			const FVector At = O + Dn * (Rad * R); if (bWet) A *= FMath::SmoothStep(0.0, Rad * .16, At.Z + CamM.Z); const int32 X = J * (NU + 1) + U, V = V0 + X; Seen[X] = (Dn | At) < 0; P[V] = At * 100; N[V] = -F; U0[V] = {Dn.X, Dn.Y}; U1[V] = {double(K), Tm}; U2[V] = {A, Dn.Z}; U3[V] = {G, B};
+		} }, Par);
+		if (bFront) ParallelFor(NV + 1, [&](int32 J) { for (int32 U = 0; U <= NU; U++)      // 鼓起來以後的表面轉到側面就淡掉：只看球的方向的話，凸出來的那一塊會露出一格一格的稜角【提案】
 		{
 			const auto Pt = [&](int32 j, int32 u) { return P[V0 + FMath::Clamp(j, 0, NV) * (NU + 1) + (u + NU) % NU]; }; const int32 V = J * (NU + 1) + U; FVector Nm = ((Pt(J, U + 1) - Pt(J, U - 1)) ^ (Pt(J + 1, U) - Pt(J - 1, U))).GetSafeNormal(); if ((Nm | (P[V0 + V] - O * 100)) < 0) Nm = -Nm;
 			U2[V0 + V].X *= FMath::Square(FMath::SmoothStep(-.05, .42, -(Nm | P[V0 + V].GetSafeNormal())));
-		}
+		} }, Par);
 		for (int32 J = 0; J < NV; J++) for (int32 U = 0; U < NU; U++) { const int32 a = J * (NU + 1) + U, b = a + 1, c = a + NU + 1, d = c + 1; if (!bFront || Seen[a] || Seen[b] || Seen[c] || Seen[d]) I.Append({V0 + a, V0 + b, V0 + c, V0 + b, V0 + d, V0 + c}); }
 	};
 	const auto Burst = [&](const FxSim::Burst& B)
