@@ -815,6 +815,7 @@ struct FState
 	TRefCountPtr<FRDGPooledBuffer> WasNear;      // 每 16×16 點最近的雲從幾公尺開始
 	TRefCountPtr<IPooledRenderTarget> Hist, HistDist, WasDepth;      // WasDepth＝同一格的場景深度，只有 azr.CloudPass.Rest 開著才留；WasNear 也是。 上一格的雲（每格只算四分之一像素時沿用）
 	FVector LastCam = FVector::ZeroVector;      // cm
+	float BeamWas = 1.0e9f;      // 上一格最新那發光束開砲後幾秒
 	FVector4f LastDis = FVector4f(0, 0, 0, 0); FVector2f LastDisAt = FVector2f::ZeroVector;      // 上一格最新那顆核彈：低雲、上層雲洞半徑、還剩幾成推開；爆心
 	FTextureRHIRef Hide; bool bHideClear = false;      // 雲完全擋住海的地方（海的材質讀）；bHideClear＝已經清成 0
 	TRefCountPtr<IPooledRenderTarget> Low; uint32 LowFrame = 0;      // 上一格的雲縮小八倍：最透的透過率、最近的距離（m）；是第幾格畫的
@@ -1756,7 +1757,8 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	// 核彈推雲：上一格的洞多大，沿用上一格時把雲搬回去（AzrCloudPass.usf 的 AzrP_Pushed）。只看最新那一顆【提案】
 	const FVector4f DisNow = G.In.bDisturb && C.DisA0.Z > 1.f ? FVector4f(C.DisA0.Z, C.DisB0.Z, C.DisB0.X, (C.DisB0.Y >= 2.f ? 2.f : 0.f) + FMath::Clamp((FMath::Fmod(C.DisB0.Y, 2.f) - .3f) / .7f, 0.f, 1.f)) : FVector4f(0, 0, 0, 0), DisWas = G.LastDis; const FVector2f DisAt(C.DisA0.X, C.DisA0.Y);
 	const bool bPush = DisNow.X > 1.f && DisWas.X > 1.f && FVector2f::Distance(DisAt, G.LastDisAt) < 1000.f && !(DisNow == DisWas); if (!bCap) { G.LastDis = DisNow; G.LastDisAt = DisAt; }
-	const bool bHist = Stride == 2 && G.Hist && G.HistDist && G.Hist->GetDesc().Extent == Size && Move.Size() < 100000.0 && !View.bCameraCut && G.In.BeamAge > .1f;      // 開砲那一瞬間雲全變了（A.w 的 .02 秒）：沿用上一格的話，砲口前會留著半秒多的舊雲，把光束和三圈擋住（39e56ce2）
+	const bool bShot = G.In.BeamAge < .5f && G.BeamWas > G.In.BeamAge; if (!bCap) G.BeamWas = G.In.BeamAge;      // 這一格剛開砲
+	const bool bHist = Stride == 2 && G.Hist && G.HistDist && G.Hist->GetDesc().Extent == Size && Move.Size() < 100000.0 && !View.bCameraCut && !bShot;      // 開砲那一格雲全變了，只有那一格不能沿用；下一格起上一格就是推開後的雲（以前停 .1 秒，那幾格要多算一倍的點）。沿用開砲前的話，砲口前會留著半秒多的舊雲，把光束和三圈擋住（39e56ce2）
 	const bool bSparse = bHist && CVarSparse.GetValueOnRenderThread() > 0.f; const uint32 Parity = Who >> 2;
 	const FUintVector2 Off = Stride == 2 ? Order[bSparse ? Who & 3 : Turn[(Tick >> 2) & 7][Tick & 3]] : FUintVector2(0, 0);
 	FRDGBufferSRVRef const NoList = GB.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GB));
