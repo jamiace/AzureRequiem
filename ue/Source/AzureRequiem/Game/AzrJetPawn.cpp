@@ -430,7 +430,7 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 				TArray<FString> W; L.ParseIntoArrayWS(W); if (W.Num() == 0) continue; UE_LOG(LogTemp, Display, TEXT("測試指令：%s"), *L);
 				if (W[0] == TEXT("plane") && W.Num() > 1) { Settings.aircraft = W[1]; TakePlane(); continue; }      // plane F-22：換一架，下一次 run 就開它
 				if (W[0] == TEXT("quit")) FPlatformMisc::RequestExit(false);
-				else if (W[0] == TEXT("skip") && W.Num() >= 2) { SkipSec = FCString::Atod(*W[1]); SkipTo = W.Num() > 2 ? W[2] : FString(); }      // skip 秒 [beam／aim／fire／sink／cine:演出名稱／line:台詞裡的英文字]：下一次 run 先不畫，走這麼久（或走到 ANZU 開始充能、墜落為止）
+				else if (W[0] == TEXT("skip") && W.Num() >= 2) { SkipSec = FCString::Atod(*W[1]); SkipTo = W.Num() > 2 ? W[2] : FString(); }      // skip 秒 [beam／aim／fire／sink／msl 自己射第一枚飛彈／gun 自己開第一砲／cine:演出名稱／line:台詞裡的英文字]：下一次 run 先不畫，走這麼久（或走到 ANZU 開始充能、墜落為止）
 				else if (W[0] == TEXT("stay")) bStay = true;      // 下一次 run 接著上一段拍，不重新開始：同一刻換開關比對用
 				else if (W[0] == TEXT("run") && W.Num() >= 5)
 				{
