@@ -12,7 +12,8 @@
 #include "Ui/AzrReplayView.h"
 #include "Widgets/SLeafWidget.h"
 
-enum class EAzrPage : uint8 { None, Loading, Title, Pause, Settings, PadTest, Credits, Debrief, Sortie, Supply };
+namespace azr { namespace sim { struct Cheats; } }
+enum class EAzrPage : uint8 { None, Loading, Title, Pause, Settings, PadTest, Credits, Debrief, Sortie, Supply, Cheats };
 
 /** 選單要遊戲做的事 */
 struct FAzrMenuHost
@@ -23,6 +24,7 @@ struct FAzrMenuHost
 	TFunction<void()> Carry;      // 換了兵裝：檢查名字
 	TFunction<void()> SupplyDone;      // 補給頁按「返回戰場」；選了什麼在 FAzrSupply
 	TFunction<TArray<FString>(int32 Slot)> Choices;      // 這一格可以帶哪些；空字串＝不掛載
+	azr::sim::Cheats* Cheats = nullptr; TFunction<void()> ApplyCheats;      // 作弊功能：現在的值，改了叫 ApplyCheats
 	TFunction<void()> Changed;      // 設定改了：套用並存檔
 	TFunction<void(double Hour, int32 Weather, double SecPerHour, bool bAuto, bool bAutoWeather, bool bRandom)> Atmosphere;
 };
@@ -87,6 +89,7 @@ private:
 	void Title(FPainter& P, TArray<FItem>& Items) const;
 	void Pause(FPainter& P, TArray<FItem>& Items) const;
 	void Settings(FPainter& P, TArray<FItem>& Items) const;
+	void Cheats(FPainter& P, TArray<FItem>& Items) const;
 	void PadTest(FPainter& P, TArray<FItem>& Items) const;
 	void Credits(FPainter& P, TArray<FItem>& Items) const;
 	void Debrief(FPainter& P, TArray<FItem>& Items) const; void Rank(FPainter& P, const FString& Id, float X, float Y, float W, float H, float Alpha) const; FBox2f MapRect() const;

@@ -5,6 +5,7 @@
 //   每場印一段 JSON（一行）。只驗規則和台詞，畫面、撞地（Unreal 那邊判）不在這裡
 #include "../../../ue/Source/AzureRequiem/Sim/AzrAIController.h"
 #include "../../../ue/Source/AzureRequiem/Sim/AzrDestruct.h"
+#include "../../../ue/Source/AzureRequiem/Sim/AzrPortals.h"
 #include "../../../ue/Source/AzureRequiem/Sim/AzrRadio.h"
 #include "../../../ue/Source/AzureRequiem/Sim/AzrSim.h"
 #include "../../../ue/Source/AzureRequiem/Sim/AzrTerrain.h"
@@ -31,12 +32,31 @@ static double s3Cut(double x, double z) {
   for (int e = 0; e < 2; e++) { const Vector3 &a = e ? T[n - 1] : T[0], &b = e ? T[n - 2] : T[1]; const double dx = a.x - b.x, dz = a.z - b.z, L = std::hypot(dx, dz), rx = x - a.x, rz = z - a.z, u = (rx * dx + rz * dz) / L, w = std::fabs(rx * dz - rz * dx) / L; if (u > 0 && u < 2500 && w < 120) return 200; }
   return h;
 }
+/** 遊戲裡第三關真的山形（Stage3Data/stage3_height.bin、stage3_height_far.bin，格式見 AzrStage3Actor 的 FGrid）。環境變數 AZR_S3DATA 指到那個資料夾；沒給才用上面合成的假山 */
+struct S3Grid {
+  int nn = 0, ne = 0; double n0 = 0, e0 = 0, step = 1; std::vector<int16_t> h;
+  void load(const std::string& f) {
+    std::ifstream i(f, std::ios::binary); char id[4] = {}; i.read(id, 4); i.read((char*)&nn, 4); i.read((char*)&ne, 4); i.read((char*)&n0, 8); i.read((char*)&e0, 8); i.read((char*)&step, 8);
+    if (!i || std::string(id, 4) != "S3H1" || nn < 2 || ne < 2) { std::fprintf(stderr, "讀不到第三關高度格：%s\n", f.c_str()); std::exit(1); }
+    h.resize(size_t(nn) * ne); i.read((char*)h.data(), std::streamsize(h.size() * 2));
+  }
+  bool at(double n, double e, double& o) const {
+    const double x = (n - n0) / step, y = (e - e0) / step; if (!(x >= 0 && y >= 0 && x < nn - 1 && y < ne - 1)) return false;
+    const int i = int(x), j = int(y); const double a = x - i, b = y - j; const auto H = [&](int p, int q) { return double(h[size_t(q) * nn + p]); };
+    o = (H(i, j) * (1 - a) + H(i + 1, j) * a) * (1 - b) + (H(i, j + 1) * (1 - a) + H(i + 1, j + 1) * a) * b; return true;
+  }
+};
+static double s3Land(double x, double z) {
+  static const std::vector<S3Grid> G = [] { std::vector<S3Grid> g; if (const char* d = std::getenv("AZR_S3DATA")) { g.resize(2); g[0].load(std::string(d) + "/stage3_height.bin"); g[1].load(std::string(d) + "/stage3_height_far.bin"); } return g; }();
+  if (G.empty()) return s3Cut(x, z);
+  double o = 0; if (!G[0].at(-z, x, o)) G[1].at(-z, x, o); return std::max(0.0, .1 * o);
+}
 static std::string CityFile;
 static void ResetCity() {
   std::ifstream cf(CityFile); std::string t((std::istreambuf_iterator<char>(cf)), {}); const Value v = json::parse(t); std::vector<CityBuilding> list;
   for (size_t k = 0; k < v.size(); k++) { CityBuilding b; for (size_t i = 0; i < v[k]["p"].size(); i++) b.pts.push_back(float(v[k]["p"][i].asNumber())); b.base = float(v[k]["b"].asNumber()); b.h = float(v[k]["h"].asNumber()); b.id = int(k); b.fixed = v[k]["f"].asBool(); list.push_back(std::move(b)); }
   DESTRUCT().setCity(std::move(list));
-  TERRAIN().height = s3Cut; TERRAIN_EXTRA().fn = [](double x, double z) { return DESTRUCT().cityTop(x, z); }; TERRAIN_EXTRA().fn3 = [](double x, double, double z) { return DESTRUCT().cityTop(x, z); }; TERRAIN_EXTRA().fnStatic = [](double x, double z) { return DESTRUCT().cityTop(x, z, true); };
+  TERRAIN().height = [](double x, double z) { return portalGrade(x, z, s3Land(x, z)); }; TERRAIN_EXTRA().fn = [](double x, double z) { return DESTRUCT().cityTop(x, z); }; TERRAIN_EXTRA().fn3 = [](double x, double, double z) { return DESTRUCT().cityTop(x, z); }; TERRAIN_EXTRA().fnStatic = [](double x, double z) { return DESTRUCT().cityTop(x, z, true); };
 }
 
 struct Play {
@@ -159,7 +179,8 @@ struct Play {
   }
 };
 
-int main(int n, char** v) {
+int main(int n, char** v) { if (std::getenv("AZR_WEB_TURN")) azr::RealTurn() = false;      // 改轉彎之前的樣子，拿來比勝率
+ 
   if (n < 9) { std::printf("用法見檔頭\n"); return 2; }
   const std::string isl = v[1], root = v[2], map = v[4], mode = v[5], diff = v[6]; const uint32_t s0 = uint32_t(std::atoi(v[7])); const int cnt = std::atoi(v[8]); const double maxMin = n > 9 ? std::atof(v[9]) : 30;
   { std::ifstream f(v[3], std::ios::binary); std::string d((std::istreambuf_iterator<char>(f)), {}); if (d.size() < 12 || d.compare(0, 8, "ARVOGG01")) { std::printf("語音包不對\n"); return 2; } uint32_t len; std::memcpy(&len, d.data() + 8, 4); const Value j = json::parse(d.substr(12, len)); const Value& a = j["files"]; for (size_t i = 0; i < a.size(); i++) Clips[a[i][0].asString()] = a[i][3].asNumber(); }

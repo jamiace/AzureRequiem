@@ -45,8 +45,45 @@ VALUES = [
     ("顯示記憶體最多吃多少（MB）", "tools/ue/pc/first_run.py", r'(?m)^    "vram_mb":\s*([\d.]+)', 6144, ("顯存不能超過6GB", "1VuykyAUBBukBgW3CdTn2A", "怎麼算是我們訂的，見 first_run.py")),
     ("R2 整個帳號最多放多少（GB）", "tools/ue/pc/r2_room.py", r"(?m)^LIMIT_GB = ([\d.]+)", 10, ("私人 R2 只有 10GB你以為無限空間嗎?", "TnR3Fc6xpektZDSw1RakKG", "照整個帳號算是我們訂的")),
 ]
+# 雲的省法。ON＝做好、量過有省、畫面看不出差：一定要開著。OFF＝做好但關著：每一項都要寫理由，打包時會列出來
+TRUST = ("我不相信你有好好照著做", "6C1sZWSq1vTmJiC7tyWujf", "省法做好、量過，預設卻一直是 0，是協調者 2027-01-02 查程式才發現的")
+SAVE_ON = {"azr.CloudPass.LampOnly": 1, "azr.CloudPass.MidPts": 5, "azr.CloudPass.Sparse": 1, "azr.CloudPass.Stride": 2, "azr.CloudPass.Core": .02, "azr.CloudPass.StepK": 1.5,
+           "azr.CloudPass.Regroup": 1, "azr.CloudPass.TauFirst": 1, "azr.CloudPass.HighTab": 1, "azr.CloudPass.MidTight": 1, "azr.CloudPass.MidShare": 1, "azr.CloudPass.MidCache": 1, "azr.CloudPass.MidMap": 1, "azr.CloudRing.Keep": 1500}
+SAVE_OFF = {
+    "azr.CloudPass.LampSee": "ROG 01-02 空戰 7 次，LampOnly 開著再加它看不出多省；鏡頭飛進燈的範圍裡時才可能有用，那種格還沒量",
+    "azr.CloudPass.CiJump": "ROG 01-02 量過沒省：平飛 −.13±.18、空戰 −.08±.16 毫秒（負＝變慢）",
+    "azr.CloudPass.MidThin": "ROG 01-02 量過沒省：平飛 .07±.25、空戰 −.50±.35 毫秒",
+    "azr.CloudPass.CiLite": "ROG 01-02 量過反而變慢：平飛 −.32±.16、空戰 −.35±.44 毫秒",
+    "azr.CloudPass.Async": "黃昏省 2.29 毫秒，但開火、核爆的畫面還沒看過；要看過才可以開",
+    "azr.CloudPass.Rest": "遠的雲變 1/16，導演定的是 1/8，要他看過並排片才可以開；ROG 單獨量少約 3.4% 遠雲細節",
+    "azr.CloudPass.FaceTab": "並排差 1.50，是重拍誤差的三倍，當沒過（cloud_pass/README.md）",
+    "azr.CloudPass.AirTable": "日落太陽兩旁出現直條紋，只省 .4 毫秒（cloud_pass/README.md）",
+    "azr.CloudPass.ThinLight": "並排沒過：小塊最大差 2.2（cloud_pass/README.md）",
+    "azr.CloudPass.Thin": "並排沒過：薄雲一層拉太長，修過的還沒判（cloud_pass/README.md）",
+    "azr.CloudPass.SkyCoarse": "海面倒影、天空光的雲變粗，還沒比過",
+    "azr.CloudPass.LightSwap": "只影響太陽、月亮換手那一格，還沒在遊戲裡看過換手",
+    "azr.CloudPass.HideSea": "海材質那一半在合併時不見了，只開開關沒有用；最多省 .2 毫秒",
+    "azr.CloudFxDirect": "專家還沒看過同格並排和 10 秒飛行",
+    "azr.CloudRing.Async": "短飛省約 .75 毫秒、多約 7 瓦；5 分鐘長飛和遠雲比圖還沒過",
+}
+# 雲以外的省法（2027-01-02 逐條查過）：檔案、開關、應該是多少。新加的開關分不出是不是省法，所以只管列在這裡的；加了新省法要自己補進來
+A = "ue/Source/AzrWeather/"
+REST_ON = [(A + "Ground/AzrOceanActor.cpp", {"azr.OceanMesh": 3, "azr.OceanSkip": 2, "azr.OceanIsleTab": 1, "azr.OceanIsleCol": 1, "azr.OceanNight": 1, "azr.OceanFilter": 1, "azr.OceanWave": 1, "azr.OceanSkyTab": 1}),
+           (PASS, {"azr.OceanRate": 2}), ("ue/Source/AzrWeatherShaders/Private/AzrShadowHalf.cpp", {"azr.ShadowHalf": 1}),
+           (A + "Ground/AzrIslandActor.cpp", {"azr.IsleGround": 4, "azr.IsleTreePaint": 1, "azr.IsleTreeMesh": 0}), (A + "Private/AzrIslandShadowMap.cpp", {"azr.IsleShadowMap": 1}), (A + "Private/AzrIsleCloudMap.cpp", {"azr.IsleCloudMap": 1}),
+           (A + "Private/AzrF14.cpp", {"azr.F14EnvFaces": 1, "azr.F14EnvSave": 7, "azr.F14Rate": 1}), (A + "Private/AzrCloudShadowMap.cpp", {"azr.CloudShadowSec": 3.2})]
+REST_OFF = [(A + "Private/AzrF14.cpp", "azr.F14EnvPace", 0, "01-01 各飛一趟，差 .5 毫秒和誤差差不多大，分不出來；等 ROG 用每 3 秒交替重量"),
+            (A + "Private/AzrIslandShadowMap.cpp", "azr.SunShadowNear", 0, "同上，等 ROG 用每 3 秒交替重量"),
+            (A + "Private/AzrIslandShadowMap.cpp", "azr.NightShadowSkip", 0, "夜晚還沒並排過"),
+            (A + "Ground/AzrOceanActor.cpp", "azr.OceanNoise", 0, "只在日落、夜晚省約 .26 毫秒，還沒並排過"),
+            (A + "Private/AzrWeatherDirector.cpp", "azr.LightRate", 1, "2＝環境光也隔點算，毫秒還沒量"),
+            ("ue/Config/DefaultEngine.ini", "r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice", 2, ".5 雲端比過白天、黃昏看不出差，等 ROG 量毫秒")]
+# 預設 0 但不是省法：核對用、測速用、拍圖用，或是總開關
+SAVE_NOT = {"azr.CloudBeam.Off", "azr.CloudPass", "azr.CloudPass.SunFirst", "azr.CloudPass.NukeTest", "azr.CloudPass.ShowSky", "azr.CloudPass.LightOnly", "azr.CloudPass.ExactLight", "azr.CloudPass.Stats", "azr.CloudRing.SeaHaze", "azr.CloudRing.Only"}
 RULE = lambda name: "R03" if "視角" in name else "R01" if "幾秒" in name else "R04"
 CVARS = {m.group(0): v[3] for v in VALUES for m in [re.search(r"azr\.[A-Za-z.]+$", v[0])] if m}
+CVARS.update(SAVE_ON)
+for _, d in REST_ON: CVARS.update(d)
 
 # 每條規則：(名稱, 出處, 怎麼驗, 在哪裡擋, 故意弄錯的例子, 狀態)。狀態四種：
 #   擋得住＝在真的入口故意弄錯，看過它擋；能跑＝檢查會跑、抓得到，但還沒在真的那台電腦、真的入口看它擋一次；要人看＝機器判斷不了；只有寫＝沒有檢查
@@ -77,6 +114,7 @@ RULES = {
     "R35": ("天空的雲圖和程式要成對：雲圖寫了低雲移高幾公尺，程式就要會讀", ("為啥講過了，又改過了的問題，可以再度出現?", None), "讀 Skies 的 VT_AzrVolS.uasset 有沒有 AzrSkyInfo，再看程式有沒有讀它", "打包前", "新雲圖配舊程式、雲圖沒寫移高幾公尺", "能跑"),
     "R36": ("改到雲、天空、海、光：導演認可的機位新舊相減，沒有他沒叫改的差別才准推整合分支", ("你總是能把做好的東西再改爛，然後再重來，這樣循環兩百次，又騙走不少token", "AduD5vrwSJ58BJb2JiGbKQ", "幾階算有差是我們訂的"), "tools/ue/look_gate.py：看 ue/docs/look_gate.json 記的是不是這一版", "推整合分支", "改了雲沒重拍就推", "擋得住"),
     "R37": ("導演這一包點名的每一項，要有沒參與的人看過這一包程式拍的停格、說「過」，才上線", ("到底要怎樣才能把寫下來的東西好好的去進行", "2qQRpWnXaeXrsA8RGZcUhV", "看圖紀錄的做法是協調者 2027-01-01 訂的，0.61.3 起"), "tools/ue/pc/seen.py：點名的項目、停格、誰做的、誰看的、結論；包的程式版本從包裡的 版本.txt 讀", "上線（r2_ue.py check --go）", "少一項、缺圖、舊版的圖、自己看自己做的、有一項退回", "能跑"),
+    "R38": ("省法（雲、海、島、影子、飛機、薄霧）：量過有省、畫面看不出差的要開著；做好卻關著的每一項都要寫理由", TRUST, "讀各檔的開關預設值；雲的新開關預設 0 又沒寫理由就擋，雲以外只管列在 REST_ON、REST_OFF 的；關著的每次打包都列出來", C + "、" + P, "把 LampOnly 改回 0；加一個預設 0、沒寫理由的開關", "擋得住"),
     "R90": ("好不好看、像不像他的照片影片、有沒有震撼力", ("機器判斷不了", None), "另一個人看連續錄影", "沒有自動擋", "", "要人看"),
     "R91": ("有沒有聽懂他的意思、自作主張、漏掉他交代的", ("機器判斷不了", None), "協調者逐條對原話", "沒有自動擋", "", "要人看"),
     "R92": ("錄影不准臨時關掉東西；影片至少 10 秒、傳 Drive", ("還沒寫成檢查", None), "靠記得", "沒有自動擋", "", "只有寫"),
@@ -111,6 +149,24 @@ def values(read, bad):
         if len(m) != 1: bad.add(RULE(name), path, "%s：應該剛好一處，找到 %d 處" % (name, len(m)), said, "照原樣放回去；只是搬家或改名，就更新 tools/ue/gate.py 裡找它的寫法"); continue
         if abs(float(m[0].group(1)) - want) > 1e-6: bad.add(RULE(name), "%s:%d" % (path, t.count("\n", 0, m[0].start()) + 1), "%s 現在是 %s，定案是 %g" % (name, m[0].group(1), want), said, fix)
 
+def saves(read, bad):
+    got = {m.group(1): float(m.group(2)) for m in re.finditer(r'TAutoConsoleVariable<\w+>\s+\w+\(TEXT\("([^"]+)"\),\s*(-?[\d.]+)f?', strip(read(PASS)))}
+    for n, want in SAVE_ON.items():
+        if n not in got: bad.add("R38", PASS, "找不到省法開關 " + n, TRUST, "照原樣放回去；改名或刪掉就更新 gate.py 的 SAVE_ON")
+        elif abs(got[n] - want) > 1e-6: bad.add("R38", PASS, "省法 %s 現在是 %g，應該是 %g" % (n, got[n], want), TRUST, "改回 %g；真的要關，從 SAVE_ON 搬到 SAVE_OFF 並寫理由" % want)
+    for n, v in got.items():
+        if v == 0 and n not in SAVE_ON and n not in SAVE_NOT and not SAVE_OFF.get(n, "").strip(): bad.add("R38", PASS, "開關 %s 預設是關的，沒寫理由" % n, TRUST, "是省法就寫進 gate.py 的 SAVE_OFF 並寫為什麼關；不是省法就加進 SAVE_NOT")
+    def now(path, n):
+        m = re.search(r'TEXT\("%s"\),\s*(-?[\d.]+)' % re.escape(n), strip(read(path))) if path.endswith(".cpp") else re.search(r"(?m)^%s=(-?[\d.]+)" % re.escape(n), read(path)); return float(m.group(1)) if m else None
+    for path, want in REST_ON:
+        for n, w in want.items():
+            v = now(path, n)
+            if v is None: bad.add("R38", path, "找不到省法開關 " + n, TRUST, "照原樣放回去；改名、搬家或刪掉就更新 gate.py 的 REST_ON")
+            elif abs(v - w) > 1e-6: bad.add("R38", path, "省法 %s 現在是 %g，應該是 %g" % (n, v, w), TRUST, "改回 %g；真的要關，從 REST_ON 搬到 REST_OFF 並寫理由" % w)
+    for path, n, _, _ in REST_OFF:
+        if now(path, n) is None: bad.add("R38", path, "找不到省法開關 " + n, TRUST, "改名、搬家或刪掉就更新 gate.py 的 REST_OFF")
+    return ["%s：%s" % (n, w) for n, w in SAVE_OFF.items() if got.get(n) == 0] + ["%s：%s" % (n, w) for path, n, v, w in REST_OFF if now(path, n) == v]
+
 def knock(read, bad):
     fix = "放回去，不准加開關、不准為了錄影關掉。對照 git 裡上一版的同一段"
     s, c, j = strip(read(SIM)), strip(read(COMBAT)), re.sub(r"\s+", "", strip(read(JET)))
@@ -124,6 +180,10 @@ def knock(read, bad):
     ]:
         if not ok: bad.add("R02", where, "核爆震波不會把飛機掀飛：" + what, KNOCK, fix)
 
+# 只准這幾個雲端工具、這幾個開關、這個值：不進遊戲包。同一個檔蓋掉別的，或別的檔蓋掉這幾個，照樣擋
+CLOUD_OK = {("tools/ue/cloud_linux/draw.sh", "azr.IsleGround", 0), ("tools/ue/cloud_linux/draw.sh", "azr.IsleShadowMap", 0),      # 雲端軟體算圖太慢，拍圖時不畫島的細節
+            ("tools/ue/cloud_linux/fast.sh", "azr.IsleShadowMap", 0),      # 不畫畫面的整關快轉，不關會漏記憶體
+            ("tools/ue/island_perf/make_tree_shots.py", "azr.IsleTreePaint", 0)}      # 三種樹的對照拍照單，說明文字裡寫的
 def overrides(files, read, bad):
     """設定檔、錄影和拍圖的腳本，不可以偷偷蓋掉定案的數值"""
     names = "|".join(re.escape(n) for n in sorted(CVARS, key=len, reverse=True) if n not in ("azr.Nuke.Rate", "azr.Nuke.HoldSec")); pat = re.compile(r"\b(%s)\s*[= ]\s*(-?[\d.]+)|-AzrTestFov=([\d.]+)" % names)
@@ -134,7 +194,7 @@ def overrides(files, read, bad):
             if l.lstrip().startswith((";", "#")): continue
             for m in pat.finditer(l):
                 n, v, want = m.group(1) or "-AzrTestFov", float((m.group(2) or m.group(3)).rstrip(".")), CVARS.get(m.group(1), 30)
-                if v != want: said = next((x[4] for x in VALUES if x[0].endswith(n)), FOV); bad.add("R03" if said is FOV else "R04", "%s:%d" % (p, i), "%s 被蓋成 %g，定案是 %g" % (n, v, want), said, "拿掉這一段，用遊戲預設的數值")
+                if v != want and (p, n, v) not in CLOUD_OK: said = next((x[4] for x in VALUES if x[0].endswith(n)), TRUST if n in SAVE_ON or any(n in d for _, d in REST_ON) else FOV); bad.add("R38" if said is TRUST else "R03" if said is FOV else "R04", "%s:%d" % (p, i), "%s 被蓋成 %g，定案是 %g" % (n, v, want), said, "拿掉這一段，用遊戲預設的數值")
 
 # 只准這幾個地方出現在腳本裡。D:\Azure_Requiem（網頁版素材）、Dropbox、Program Files、Epic Games、Windows 只讀不寫；C:\AceHighlander 是玩家安裝的預設位置（導演 12-16 訂的）
 HERE_OK = re.compile(r"(?i)^(d:/(azure_unreal|github/azurerequiem|azure_requiem|dropbox|x)\b|c:/(program files|windows|users/[^/]+/epic games|users/jami/appdata/roaming/python|acehighlander)\b)")
@@ -287,7 +347,7 @@ def older(bad, here=None, secs=60):
         elif code: bad.add(r, "tools/ue/" + n, "\n    ".join([n + " 沒過"] + [l for l in out.splitlines() if "通過：" not in l or "不通過" in l][-12:]), said, fix)
 
 def source(root):
-    bad = Bad(); read = disk(root); files = git("ls-files", "ue/Config", "tools/ue").decode().split("\n"); values(read, bad); knock(read, bad); overrides(files, read, bad); outside(git("ls-files", "tools", "ue/Source", "ue/Scripts").decode().split("\n"), read, bad); direct(git("ls-files", "tools", "worker", "desktop", "ue/Scripts", ".github", "*.mjs", "*.sh", "*.ps1").decode().split("\n"), read, bad)
+    bad = Bad(); read = disk(root); files = git("ls-files", "ue/Config", "tools/ue").decode().split("\n"); values(read, bad); off = saves(read, bad); knock(read, bad); overrides(files, read, bad); print("做好但關著的省法 %d 項（R38）：" % len(off) + "".join("\n  " + x for x in off)); outside(git("ls-files", "tools", "ue/Source", "ue/Scripts").decode().split("\n"), read, bad); direct(git("ls-files", "tools", "worker", "desktop", "ue/Scripts", ".github", "*.mjs", "*.sh", "*.ps1").decode().split("\n"), read, bad)
     if os.path.samefile(root, ROOT): older(bad)
     return bad
 CRIT = re.compile(r"^(tools/ue/(gate|look_gate|flat_world_check|shader_defuse_check)\.py|tools/ue/pc/(first_run\.py|seen\.py|White\.cs|r2_ue\.py|r2_room\.py|release\.py|package_jet\.ps1)|tools/hooks/.*|\.claude/settings\.json)$")
@@ -345,7 +405,7 @@ def push():
 def staged(merge=False):
     bad = Bad(); merge = merge or merging(); every = changed(); merge or mixed(every, bad); files = [f for f in git("diff", "--cached", "--name-only", "--diff-filter=ACMR").decode().split("\n") if f]; gone = [f for f in git("diff", "--cached", "--name-only", "--diff-filter=D").decode().split("\n") if f]; outside(files, index, bad); direct(files, index, bad); secrets(files, index, bad)
     if any(f.startswith(("ue/", "tools/ue/")) for f in files + gone) and git("ls-files", "ue/Source"):
-        if merge or any(GAME.match(f) for f in every): values(index, bad); knock(index, bad)
+        if merge or any(GAME.match(f) for f in every): values(index, bad); saves(index, bad); knock(index, bad)
         else: print("這次沒有改遊戲，定案數值不比；打包前還是會比")      # 導演改主意時，標準和遊戲分兩次改，先改標準的那次才過得去
         overrides(files, index, bad); older(bad)
     return bad
@@ -370,11 +430,18 @@ def test():
     expect("原樣的程式", lambda b: (values(real, b), knock(real, b)), False)
     for name, path, pat, want, _ in VALUES:
         m = re.search(pat, real(path)); a = m.group(0); i = m.start(1) - m.start(); expect(name + " 改掉", lambda b: values(swap(path, a, a[:i] + "7" + a[i + len(m.group(1)):]), b))
+    expect("省法都開著、關著的都有理由", lambda b: saves(real, b), False)
+    expect("省法被關掉", lambda b: saves(swap(PASS, 'azr.CloudPass.LampOnly"), 1', 'azr.CloudPass.LampOnly"), 0'), b))
+    expect("海的省法被關掉", lambda b: saves(swap(A + "Ground/AzrOceanActor.cpp", 'azr.OceanMesh"), 3', 'azr.OceanMesh"), 0'), b))
+    expect("薄霧步數那行不見", lambda b: saves(swap("ue/Config/DefaultEngine.ini", "SampleCountMaxPerSlice=", "SampleCountMaxGone="), b))
+    expect("新省法關著沒寫理由", lambda b: saves(lambda p: real(p) + '\nstatic TAutoConsoleVariable<int32> CVarX(TEXT("azr.CloudPass.NewSave"), 0, TEXT("x"));\n' if p == PASS else real(p), b))
     expect("定案的那一行只剩註解", lambda b: values(swap(DIST, "constexpr double kNukeBack", "// constexpr double kNukeBack"), b))
     for name, path, a, c in (("掀飛只掀別人", SIM, "if (!nukeFreeze(*ac)) blastKnock", "if (!nukeFreeze(*ac) && !ac->isPlayer) blastKnock"), ("掀飛的函式一進去就對玩家跳出", SIM, "  Vector3 n; n.subVectors(ac.pos(), c);", "  if (ac.isPlayer) return; Vector3 n; n.subVectors(ac.pos(), c);"),
                              ("掀飛加了關閉開關", COMBAT, "if (!Sim) return; const Aircraft& Me", "if (!Sim || CVarOff) return; const Aircraft& Me"), ("掀飛那一句被註解掉", JET, "Combat.Knock(Air, SimStep, true);", "// Combat.Knock(Air, SimStep, true);"), ("翻滾力道改 0", SIM, "ac.tumble.addScaledVector(t, 3);", "ac.tumble.addScaledVector(t, 0);")):
         expect(name, lambda b: knock(swap(path, a, c), b))
     one = lambda p, t: (lambda b: overrides([p], lambda _: t, b))
+    expect("雲端快轉工具關島影子圖", one("tools/ue/cloud_linux/fast.sh", "x azr.IsleShadowMap=0"), False)
+    for w, q, l in (("雲端快轉工具關別的省法", "tools/ue/cloud_linux/fast.sh", "x azr.OceanMesh=0"), ("遊戲設定檔關島影子圖", "ue/Config/DefaultEngine.ini", "azr.IsleShadowMap=0"), ("打包工具關島影子圖", "tools/ue/pc/x.ps1", "azr.IsleShadowMap 0")): expect(w, one(q, l))
     expect("錄影腳本把視角改回 30", one("tools/ue/x.sh", "-ExecCmds=\"azr.ViewFov 30\"")); expect("設定檔關掉假雲", one("ue/Config/DefaultEngine.ini", "azr.CloudRing=0")); expect("錄影腳本用定案的 62", one("tools/ue/x.sh", "azr.ViewFov 62"), False)
     put = lambda t: (lambda b: outside(["tools/a.py"], lambda _: t, b))
     for t, want in ((r'out = r"C:\Users\sugas\azr_nuke_1"', True), ("D:/azr_store/pc_out", True), (r"D:\\ue_shots\\a", True), (r"D:\Azure_Unreal\_work\a", False), ("C:/Program Files/Google/Chrome", False), (r"C:\Users\sugas\Epic Games\UE_5.9", False)): expect("路徑 " + t, put(t), want)

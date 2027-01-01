@@ -1,5 +1,6 @@
 #include "Ui/SAzrMenu.h"
 #include "Ui/AzrMenuPaint.h"
+#include "Sim/AzrSim.h"
 
 #define M const_cast<SAzrMenu*>(this)
 void SAzrMenu::Construct(const FArguments&, FSettings* InSettings, FAzrMenuHost InHost) { Opt = InSettings; Host = MoveTemp(InHost); Face = MakeShared<FFace>(); SetCanTick(false); ForceVolatile(true); SetVisibility(EVisibility::Collapsed); }
@@ -107,7 +108,7 @@ void SAzrMenu::Pause(FPainter& P, TArray<FItem>& Items) const
 	// 右下：測試與除錯
 	struct FTool { FString T; TFunction<void()> F; TFunction<void(int32)> Side; }; TArray<FTool> Tools;
 	const TCHAR* const Slot[] = {TEXT("標準："), TEXT("特殊一："), TEXT("特殊二：")}; for (int32 I = 0; I < 3; I++) Tools.Add({Slot[I] + (Info.Arms[I].IsEmpty() ? FString(TEXT("不帶")) : Info.Arms[I]), [this, I]() { Host.Arm(I, 1); }, [this, I](int32 D) { Host.Click(); Host.Arm(I, D); }});      // 選帶哪些飛彈。網頁版只在出擊準備選；這裡留著，飛到一半也能換【提案】
-	Tools.Append({{Info.bAutoFly ? TEXT("自動飛行：開啟中") : TEXT("自動飛行（AI 代飛）"), Info.bBattle ? Host.AutoFly : TFunction<void()>()}, {TEXT("空拍機模式"), nullptr}, {Info.bRange ? TEXT("離開打靶場") : TEXT("打靶場"), Host.Range}, {Info.bBattle ? TEXT("離開空戰") : TEXT("空戰"), Host.Battle}, {Info.bFrozen ? TEXT("解除定住飛機") : TEXT("定住飛機"), Host.Freeze}, {TEXT("作弊功能"), nullptr}, {TEXT("除錯面板"), Host.DebugPanel},
+	Tools.Append({{Info.bAutoFly ? TEXT("自動飛行：開啟中") : TEXT("自動飛行（AI 代飛）"), Info.bBattle ? Host.AutoFly : TFunction<void()>()}, {TEXT("空拍機模式"), nullptr}, {Info.bRange ? TEXT("離開打靶場") : TEXT("打靶場"), Host.Range}, {Info.bBattle ? TEXT("離開空戰") : TEXT("空戰"), Host.Battle}, {Info.bFrozen ? TEXT("解除定住飛機") : TEXT("定住飛機"), Host.Freeze}, {TEXT("作弊功能"), [this]() { M->Show(EAzrPage::Cheats); }}, {TEXT("除錯面板"), Host.DebugPanel},
 		{TEXT("核爆演出測試"), nullptr}, {FString(), nullptr}, {TEXT("日夜與天氣測試"), [this]() { M->bAtmosphere = !bAtmosphere; if (bAtmosphere) { M->Focus = TEXT("at:hour"); Clock.End(); AtHour = Info.Hour; AtSpeed = Info.SecPerHour; AtWeather = Info.Weather; bAtAuto = Info.bAutoHour; bAtRandom = Info.bAutoWeather; } }}, {TEXT("體積雲診斷（開／關）"), nullptr}, {TEXT("雲的光線（F8）"), nullptr}, {TEXT("雲的效能（F9）"), nullptr},
 		{TEXT("開始效能錄製"), nullptr}, {TEXT("匯出效能錄製 JSON"), nullptr}, {Info.bFullscreen ? TEXT("離開全螢幕") : TEXT("全螢幕"), Host.Fullscreen}, {TEXT("換個地方重飛"), Host.Elsewhere}, {TEXT("設定飛行搖桿"), Host.StickWizard}, {TEXT("截圖"), Host.Shot}, {TEXT("起飛設定檔"), [this]() { Host.TakeoffFile(); Say(TEXT("已打開「文件」AzureRequiem 裡的 起飛設定.json。存檔後按「重新開始」")); }}});
 	const float Pw = 560, Px = FMath::Min(X0 + 1568.8f, W - 64) - Pw, Rows = 8, Ph = 44.6f + Rows * 39 - 5 + 28 + 18 + (bAtmosphere ? 372.6f : 0), Py = 1015.2f - Ph;
@@ -305,6 +306,30 @@ void SAzrMenu::Credits(FPainter& P, TArray<FItem>& Items) const
 	Button(P, Items, TEXT("返回"), X + 25, Y0 + H - 68, 66, 45, TEXT("返回"), 16, LookPrimary, [this]() { M->Show(CreditsBack); }, true);
 }
 
+// ================================================================= 作弊功能（網頁版 Screens.ts cheatsPage；字、次序、範圍、間距照抄）
+void SAzrMenu::Cheats(FPainter& P, TArray<FItem>& Items) const
+{
+	using C = azr::sim::Cheats; C& V = *Host.Cheats; const float X = (Wide - 640) / 2, Y0 = (1080 - 711.1f) / 2, In = X + 25, Re = X + 615; float Y = Y0 + 122.7f;
+	P.Box(0, 0, Wide, 1080, FColor(8, 14, 22), .72f); P.Round(X, Y0, 640, 711.1f, 3, Panel, 1, Line); P.Box(X, Y0, 640, 4, Signal);
+	P.Text(TEXT("作弊功能"), In, Y0 + 47.5f, 30, Bold, Ink, 1, .3f); P.Text(TEXT("只影響玩家（凍結選項除外）；換任務、再戰都會保留，直到關掉為止。"), In, Y0 + 97.1f, 16, Regular, Muted);
+	const auto Tog = [&](const TCHAR* T, bool C::* B, const TCHAR* Note = TEXT("")) {      // 整列都可以點
+		const float M1 = Y + 18.6f, Bx = In + 8; if (V.*B) { P.Round(Bx, M1 - 6.5f, 13, 13, 2.5f, FColor(0x99, 0xc8, 0xff), 1, FColor(0x99, 0xc8, 0xff)); P.Lines({FVector2f(Bx + 3, M1), FVector2f(Bx + 5.5f, M1 + 2.7f), FVector2f(Bx + 10, M1 - 3)}, FColor(0x3b, 0x3b, 0x3b), 1, 2); } else P.Round(Bx, M1 - 6.5f, 13, 13, 2.5f, Native, 1, NativeEdge);
+		P.Text(T, In + 34, M1, 16, Regular, Ink); P.Text(Note, Re - 4, M1, 13, Regular, Muted, 1, 0, 1); P.Box(In, Y + 37.2f, 590, 1, Line); Ring(P, FBox2f(FVector2f(Bx, M1 - 6.5f), FVector2f(Bx + 13, M1 + 6.5f)), T);
+		Items.Add({T, FBox2f(FVector2f(In, Y), FVector2f(Re, Y + 38.2f)), [this, &V, B]() { V.*B = !(V.*B); Host.ApplyCheats(); }}); Y += 38.2f; };
+	const auto Mul = [&](const TCHAR* T, double C::* B, double Lo, double Hi, double Step) {      // 左右一格一格調，滑鼠可以拖
+		const float M1 = Y + 19.6f, X1 = In + 4 + FMath::Max(220.f, P.Width(T, 16, Regular, 0)) + 14, Wd = Re - 72 - X1, Knob = X1 + 8 + (Wd - 16) * float((V.*B - Lo) / (Hi - Lo)); P.Text(T, In + 4, M1, 16, Regular, Ink);
+		P.Round(X1, M1 - 4, Wd, 8, 4, Native, 1, NativeEdge); P.Round(X1, M1 - 4, Knob - X1 + 4, 8, 4, Signal, 1, NativeEdge); P.Round(Knob - 8, M1 - 8, 16, 16, 8, Signal, 1, Signal); P.Text(FString::Printf(TEXT("×%.2f"), V.*B), Re - 4, M1, 16, Bold, Ink, 1, 0, 1); P.Box(In, Y + 39.2f, 590, 1, Line);
+		const FBox2f R(FVector2f(X1, M1 - 8), FVector2f(X1 + Wd, M1 + 8)); Ring(P, R, T); const auto Set = [this, &V, B, Lo, Hi, Step](double N) { V.*B = FMath::Clamp(Lo + FMath::RoundToDouble((N - Lo) / Step) * Step, Lo, Hi); Host.ApplyCheats(); };
+		Items.Add({T, R, []() {}, [Set, &V, B, Step](int32 D) { Set(V.*B + D * Step); }, [Set, Lo, Hi, X1, Wd](float Mx) { Set(Lo + (Hi - Lo) * FMath::Clamp((Mx - X1 - 8) / (Wd - 16), 0.f, 1.f)); }, false, false, true}); Y += 40.2f; };
+	Tog(TEXT("不損傷"), &C::noDamage, TEXT("飛彈、機砲、撞地都不扣耐久")); Tog(TEXT("飛彈沒有冷卻時間"), &C::noMslCooldown); Tog(TEXT("飛彈無限"), &C::infMissiles, TEXT("標準飛彈與特殊兵裝"));
+	Tog(TEXT("Flare 無限"), &C::infFlares); Tog(TEXT("Flare 沒有冷卻時間"), &C::noFlareCooldown); Tog(TEXT("接近時機砲自動開火"), &C::autoGun, TEXT("準星壓在目標上、進入射程"));
+	Mul(TEXT("飛彈鎖定距離倍率"), &C::lockMul, 1, 5, .25); Mul(TEXT("飛彈飛行速度倍率"), &C::mslSpeedMul, .5, 4, .25); Mul(TEXT("玩家機體機動倍率（俯仰、滾轉、偏航）"), &C::maneuverMul, .5, 3, .1); Mul(TEXT("玩家機體速度倍率（極速、推力）"), &C::speedMul, .5, 3, .1);
+	Tog(TEXT("停止所有敵機行動"), &C::freezeEnemies, TEXT("凍結在空中")); Tog(TEXT("停止所有物件"), &C::freezeAll, TEXT("飛機、飛彈、機砲彈、艦艇都停住，只有你能動")); Tog(TEXT("定住自己的飛機"), &C::freezePlayer, TEXT("位置與姿態都不動；出擊時自動解除")); Y += 16;
+	Button(P, Items, TEXT("返回暫停選單"), In, Y, 130, 45, TEXT("返回暫停選單"), 16, LookPrimary, [this]() { M->Show(EAzrPage::Pause); }, true);
+	Button(P, Items, TEXT("戰鬥輔助全開"), In + 140, Y, 130, 45, TEXT("戰鬥輔助全開"), 16, LookNormal, [this, &V]() { V.noDamage = V.noMslCooldown = V.infMissiles = V.infFlares = V.noFlareCooldown = V.autoGun = true; V.lockMul = FMath::Max(V.lockMul, 2.0); V.mslSpeedMul = FMath::Max(V.mslSpeedMul, 1.5); Host.ApplyCheats(); });
+	Button(P, Items, TEXT("全部關閉"), In + 280, Y, 98, 45, TEXT("全部關閉"), 16, LookGhost, [this, &V]() { V = C(); Host.ApplyCheats(); });
+}
+
 // ================================================================= 共用
 // ================================================================= 戰果報告（網頁版 src/ui/Debrief.ts；左邊的重播在 AzrReplayView）
 void SAzrMenu::ShowDebrief(FAzrDebrief R, TSharedPtr<const azr::sim::Recorder> Rec) { Report = MoveTemp(R); Replay.Begin(Rec); bReportOpen = false; Show(EAzrPage::Debrief); }
@@ -424,7 +449,7 @@ void SAzrMenu::Debrief(FPainter& P, TArray<FItem>& Items) const
 	else { Btn(TEXT("db:again"), X, By - 138, Cw, 42, TEXT("以相同編隊再戰"), true, Host.Again, true); Btn(TEXT("db:prep"), X, By - 90, Cw, 42, TEXT("返回編成"), false, Host.Sortie); Btn(TEXT("db:menu"), X, By - 42, Cw, 42, TEXT("主選單"), false, Host.Menu); }
 }
 
-void SAzrMenu::Layout(FPainter& P, TArray<FItem>& Items) const { switch (Now) { case EAzrPage::Loading: Loading(P); break; case EAzrPage::Title: Title(P, Items); break; case EAzrPage::Pause: Pause(P, Items); break; case EAzrPage::Settings: Settings(P, Items); break; case EAzrPage::PadTest: PadTest(P, Items); break; case EAzrPage::Credits: Credits(P, Items); break; case EAzrPage::Debrief: Debrief(P, Items); break; case EAzrPage::Sortie: Sortie(P, Items); break; case EAzrPage::Supply: Supply(P, Items); break; default: break; } }
+void SAzrMenu::Layout(FPainter& P, TArray<FItem>& Items) const { switch (Now) { case EAzrPage::Loading: Loading(P); break; case EAzrPage::Title: Title(P, Items); break; case EAzrPage::Pause: Pause(P, Items); break; case EAzrPage::Settings: Settings(P, Items); break; case EAzrPage::PadTest: PadTest(P, Items); break; case EAzrPage::Cheats: Cheats(P, Items); break; case EAzrPage::Credits: Credits(P, Items); break; case EAzrPage::Debrief: Debrief(P, Items); break; case EAzrPage::Sortie: Sortie(P, Items); break; case EAzrPage::Supply: Supply(P, Items); break; default: break; } }
 TArray<SAzrMenu::FItem> SAzrMenu::Current() const { FPainter P(*Face); TArray<FItem> R; Layout(P, R); return R; }
 int32 SAzrMenu::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const
 {
@@ -449,8 +474,12 @@ void SAzrMenu::Move(const TCHAR* Dir, bool bRepeat)
 	if (!bRepeat) bLanded = false;
 	if (Sx && Cur->Side && bLanded) return;      // 按著左右不放才剛移到這一格：放開再按才會改數值
 	if (Sx && Cur->Side) { const bool bSeg = !Cur->bValue; Cur->Side(Sx); if (!bSeg) Host.Click(); return; }      // 分段按鈕：真的換了才有聲音
+	if (Now == EAzrPage::Cheats && Sy)      // 作弊頁：上下一列一列走，最下面那排按鈕先到「返回」。照距離找的話，勾選列下來會跳過滑桿
+	{
+		const int32 I = int32(Cur - All.GetData()), Foot = All.Num() - 3, To = Sy > 0 ? FMath::Min(I + 1, Foot) : FMath::Min(I, Foot) - 1; if (To >= 0 && (I < Foot || Sy < 0)) { Focus = All[To].Id; Host.Click(); } return;
+	}
 	const FVector2f C = Cur->R.GetCenter(); const FItem* Best = nullptr; float Score = 1e9f;
-	for (const FItem& I : All) { if (&I == Cur) continue; const FVector2f V = I.R.GetCenter() - C; const float Along = V.X * Sx + V.Y * Sy; if (Along <= 4) continue; const float Q = Along + FMath::Abs(V.X * Sy - V.Y * Sx) * 2.2f; if (Q < Score) { Score = Q; Best = &I; } }
+	for (const FItem& I : All) { if (&I == Cur) continue; const FVector2f V = I.R.GetCenter() - C; if (Now == EAzrPage::Cheats && FMath::Abs(V.Y) > 4) continue; const float Along = V.X * Sx + V.Y * Sy; if (Along <= 4) continue; const float Q = Along + FMath::Abs(V.X * Sy - V.Y * Sx) * 2.2f; if (Q < Score) { Score = Q; Best = &I; } }
 	if (Best) { bLanded = Sx != 0; Focus = Best->Id; ToBody(*Best); Host.Click(); }
 }
 void SAzrMenu::Press(const FItem& I) { if (I.Act) { const TFunction<void()> F = I.Act; F(); } }
@@ -463,7 +492,7 @@ void SAzrMenu::Confirm()
 }
 void SAzrMenu::Back()
 {
-	switch (Now) { case EAzrPage::Pause: Host.Resume(); break; case EAzrPage::Debrief: Host.Click(); Host.Menu(); break; case EAzrPage::Settings: Host.Click(); Show(SettingsBack); break; case EAzrPage::PadTest: Host.Click(); Show(EAzrPage::Settings); break; case EAzrPage::Credits: Host.Click(); Show(CreditsBack); break; case EAzrPage::Sortie: SortieBack(); break; case EAzrPage::Supply: if (bPick) SortieBack(); else { Host.Click(); Host.SupplyDone(); } break; default: break; }
+	switch (Now) { case EAzrPage::Pause: Host.Resume(); break; case EAzrPage::Debrief: Host.Click(); Host.Menu(); break; case EAzrPage::Settings: Host.Click(); Show(SettingsBack); break; case EAzrPage::PadTest: Host.Click(); Show(EAzrPage::Settings); break; case EAzrPage::Cheats: Host.Click(); Show(EAzrPage::Pause); break; case EAzrPage::Credits: Host.Click(); Show(CreditsBack); break; case EAzrPage::Sortie: SortieBack(); break; case EAzrPage::Supply: if (bPick) SortieBack(); else { Host.Click(); Host.SupplyDone(); } break; default: break; }
 }
 
 /** 選單用的方向。每根軸、每個方向鍵都要先看過它回到中間才算數；軸往同一邊超過 12 秒當成卡住（同 Input.ts menuDir） */

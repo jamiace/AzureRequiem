@@ -1,5 +1,5 @@
 // 逐行移植自 src/flight/FlightPhysics.ts（47.20）。運算順序、向量／四元數公式都照 three.js r170，讓結果能和網頁版逐格比對。
-// 改這裡之前先改網頁版，再用 tools/ue/flight_parity_test.cpp 確認兩邊一致；不在這裡自己調手感。
+// 刻意和網頁版不同：轉動的快慢（RealTurn，導演 2027-01-02）。-DAZR_WEB_TURN 或遊戲加 -AzrWebTurn 就跑回網頁版。其他地方改之前先改網頁版，再用 tools/ue/flight_parity_test.cpp 確認兩邊一致；不在這裡自己調手感。
 #include "AzrFlightCore.h"
 #include "AzrMath.h"
 #include <algorithm>
@@ -23,7 +23,65 @@ double airT(double h) { return 288.15 - 0.0065 * clamp(h, 0, 11000); }
 double refAltK(double h) { return clamp(h / SPEED_REF_ALT, 0, 1); }
 double lapse(const AircraftDef& d, double h) { return d.realModel ? std::pow(AirDensityRatio(h), 0.6) : 1; }
 
+// ---------- 照真飛機的轉動（導演 2027-01-02 給的各機秒數表）----------
+//   轉多快不是一個固定的數字：升力隨速度平方增加，到機體的 G 上限為止；角速度 = G ×（過載 − 重力那一份）÷ 速度。拉得越兇掉速越多
+//   目標秒數（筋斗 400～450 節進入、盤旋用後燃器）寫在每列後面；改完跑 tools/ue/turn_times.cpp 看秒數，要重新湊就加參數 fit
+//   急轉（兩個扳機都按）比平常拉到底快 25%（導演 2027-01-02：「急轉要提升25%的機動性」）：同速度的轉速、筋斗、水平盤旋都是。
+//   要做到這樣，急轉多出來的掉速只能到「速度跟平常拉到底差不多」為止；再多就慢下來，盤旋快不了 25%
+constexpr double TurnHardMul = 1.23;
+TurnSpec TurnTable[] = {
+  // 機型  平常幾G 幾節起拉得滿 掉速 滾轉慢、快（秒，不含起步） 網頁版 pitchRate（只用來認出作弊的機動倍率，不要改）
+  { "F-14", 5.40, 330, 0.00865, 3.23, 1.58, 40.7 },      // 筋斗 22～26、滾轉 1.5～3.6（看後掠）、盤旋 24～27；持續盤旋和爬升掉速明顯
+  { "F/A-18", 5.20, 260, 0.01047, 1.97, 1.49, 44.4 },      // 18～22、1.6～2.2、19～22；低速機頭俐落，高速盤旋受阻力限制
+  { "F-35", 5.20, 280, 0.01152, 2.22, 1.73, 45.5 },      // 19～23、1.8～2.4、21～24；低速升力好、能量穩
+  { "F-22", 7.20, 280, 0.00650, 1.48, 1.24, 44.2 },      // 13～16、1.3～1.6、14～17；尖峰每秒 25 度以上
+  { "Su-30", 6.00, 260, 0.00650, 1.85, 1.52, 43.2 },      // 16～19、1.6～2.0、16～18；低速轉向快、持續盤旋掉速略多
+  { "Su-35", 7.50, 290, 0.00444, 1.47, 1.23, 43.2 },      // 13～16、1.3～1.6、14～16；能量保持極佳
+  { "Su-47", 5.70, 260, 0.00715, 1.77, 1.44, 43.5 },      // 16～20、1.5～1.9、16～19；機頭指向快、持續盤旋推力不足
+  { "Su-57", 8.70, 300, 0.00500, 1.37, 1.13, 47.1 },      // 11～14、1.2～1.5、12～15；全軸向最快
+};
+constexpr double TurnKnot = 0.514444;
+constexpr double TurnPushLoad = 0.45;              // 推桿的 G 是拉桿的幾成
+/** 表上沒有的（無人機）照網頁版的轉向率跟 F-14 比 */
+TurnSpec specOf(const AircraftDef& d) {
+  for (const TurnSpec& t : TurnTable) if (d.id == t.id) { TurnSpec o = t; o.mul = d.pitchRate / t.webPitch; return o; }
+  TurnSpec t = TurnTable[0]; const double k = d.pitchRate / 40.7;
+  t.load *= k; t.rollSlow = 360 / std::max(1.0, d.rollRate * 0.9); t.rollFast = 360 / std::max(1.0, d.rollRate * 1.3);
+  return t;
+}
+double loadAt(const TurnSpec& t, double v, double vc) { const double q = v / vc; return t.load * std::min(1.0, q * q); }
+/** 拉桿（pull）或推桿時航跡最多每秒轉幾弧度。upY：機背朝上多少（正飛 1、倒飛 −1）：重力幫忙或搶走一份 */
+double realTurn(const TurnSpec& t, double v, double vc, double hg, double upY, bool pull) {
+  const double n = loadAt(t, v, vc) * lerp(1, TurnHardMul, hg), a = pull ? n - upY : n * TurnPushLoad + upY;
+  return std::max(G * a / std::max(40.0, v), 0.09) * t.mul;      // 很慢時也留一點，不然機頭救不回來
+}
+/** 滾轉每秒幾弧度。k：0＝慢、機翼張開，1＝快、機翼後掠 */
+double realRoll(const TurnSpec& t, double k) { return lerp(2 * kPi / t.rollSlow, 2 * kPi / t.rollFast, k) * t.mul; }
+double speedSweep(double v) { return invLerp(kmh(520), kmh(1250), v); }
+
 } // namespace
+
+TurnSpec* TurnSpecs(int& n) { n = int(sizeof(TurnTable) / sizeof(TurnTable[0])); return TurnTable; }
+bool& RealTurn() {
+#ifdef AZR_WEB_TURN
+  static bool on = false;
+#else
+  static bool on = true;
+#endif
+  return on;
+}
+static double turnRefOf(const AircraftDef& d, double v) { const TurnSpec t = specOf(d); return realTurn(t, v, t.corner * TurnKnot, 0, 0, true); }
+double TurnRef(const AircraftDef& d, const FlightCommon& C, double v) {
+  return RealTurn() ? turnRefOf(d, v) : d.pitchRate * DEG * C.pitchMul;
+}
+double RollRef(const AircraftDef& d, const FlightCommon& C, double v) { return RealTurn() ? realRoll(specOf(d), speedSweep(v)) : d.rollRate * DEG * C.rollMul; }
+double FightSpeed(const AircraftDef& d) { const double web = std::max(d.minControllableSpeed * 1.9, d.cruiseSpeed * 0.6); return RealTurn() ? std::max(web, specOf(d).corner * TurnKnot * 1.4) : web; }
+double PullOutHeight(const AircraftDef& d, double v, double down) {
+  if (!RealTurn()) return 0;
+  const TurnSpec t = specOf(d); const double r = v * v / (G * std::max(0.5, loadAt(t, v, t.corner * TurnKnot) - 1)), s = clamp(down / std::max(1.0, v), 0, 1);
+  return r * (1 - std::sqrt(1 - s * s));
+}
+double LoadLimit(const AircraftDef& d, double v) { const TurnSpec t = specOf(d); return RealTurn() ? loadAt(t, v, t.corner * TurnKnot) : d.maxG; }
 
 double SoundSpeedAt(double h) { return 20.046 * std::sqrt(airT(h)); }
 double AirDensityRatio(double h) { return std::pow(airT(h) / 288.15, 4.256); }
@@ -113,6 +171,7 @@ void StepFlight(AircraftState& s, const AircraftDef& def, const FlightCommon& C,
   s.stallWarn = s.psm != PsmPhase::Active && (s.stalled || speed < vmin);
   s.buffet = s.psm == PsmPhase::Active ? 0 : clamp(1 - (speed - vmin * 0.9) / (vmin * 0.35), 0, 1);
 
+  const bool real = RealTurn(); const TurnSpec spec = real ? specOf(def) : TurnSpec();
   // ---------- High-G 狀態機 ----------
   const bool hgOk = !s.stalled && s.psm == PsmPhase::None && speed > vmin * 1.05;
   const bool hgHeld = input.highG && hgOk;
@@ -122,7 +181,7 @@ void StepFlight(AircraftState& s, const AircraftDef& def, const FlightCommon& C,
   else if (s.hgPhase == HgPhase::Active) { if (!hgHeld) { s.hgPhase = HgPhase::Recover; s.hgTimer = 0; } }
   else { if (hgHeld && s.hgTimer > 0.12) { s.hgPhase = HgPhase::Entry; s.hgTimer = 0; } else if (s.hgGain < 0.01 && !hgHeld) s.hgPhase = HgPhase::None; }
   double hgTarget = 0;
-  if (s.hgPhase == HgPhase::Active) hgTarget = s.hgTimer < C.hgFullTime ? 1 : lerp(1, C.hgSustain, clamp(s.hgTimer - C.hgFullTime, 0, 1));
+  if (s.hgPhase == HgPhase::Active) hgTarget = real || s.hgTimer < C.hgFullTime ? 1 : lerp(1, C.hgSustain, clamp(s.hgTimer - C.hgFullTime, 0, 1));
   s.hgGain = damp(s.hgGain, hgTarget, hgTarget > s.hgGain ? 16 : 3 / std::max(0.05, C.hgRelease), dt);
   if (!hgOk) s.hgGain = std::min(s.hgGain, s.psm == PsmPhase::None ? s.hgGain : 0);
   const double hg = s.hgGain * invLerp(vmin * 1.1, vmin * 1.5, speed);
@@ -132,9 +191,11 @@ void StepFlight(AircraftState& s, const AircraftDef& def, const FlightCommon& C,
   const double lsf = lerp(lerp(0.55, 0.95, def.lowSpeedHandling), 1, invLerp(vmin, vmin * 1.5, speed));
   const double hsf = lerp(1, 0.72, invLerp(def.cruiseSpeed * 1.4, def.maxSpeed, speed));
   const double hsfPitch = lerp(1, 0.62, invLerp(def.cruiseSpeed * 1.3, def.maxSpeed, speed));
-  const double pathCap = def.pitchRate * DEG * C.pitchMul * lsf * hsfPitch * (1 + (def.highGMultiplier - 1) * hg);
+  const double vCorner = spec.corner * TurnKnot * (1 + 0.55 * altK), pullCap = real ? realTurn(spec, speed, vCorner, hg, s.up.y, true) : 0, pushCap = real ? realTurn(spec, speed, vCorner, hg, s.up.y, false) : 0;
+  const double pathCap = real ? (alpha >= 0 ? pullCap : pushCap) : def.pitchRate * DEG * C.pitchMul * lsf * hsfPitch * (1 + (def.highGMultiplier - 1) * hg);
   double pitchMax = pathCap * lerp(C.noseLead, C.noseLeadHG, hg);
-  double rollMax = def.rollRate * DEG * C.rollMul * lsf * hsf;
+  if (real) pitchMax = (input.pitch >= 0 ? pullCap : pushCap / 0.55) * C.noseLead;      // 推桿下面還會乘 0.55
+  double rollMax = real ? realRoll(spec, def.variableSweep ? s.sweep : speedSweep(speed)) * lsf : def.rollRate * DEG * C.rollMul * lsf * hsf;
   double yawMax = def.yawRate * DEG * C.yawMul * lsf * hsf;
   if (s.psm == PsmPhase::Recover) { pitchMax *= 0.5; rollMax *= 0.6; yawMax *= 0.6; }
   if (s.stalled) { pitchMax *= C.stallPitch; rollMax *= C.stallRoll; yawMax *= C.stallYaw; }
@@ -156,7 +217,7 @@ void StepFlight(AircraftState& s, const AircraftDef& def, const FlightCommon& C,
     } else pitchTarget = pm;
     rollTarget *= 0.35; yawTarget *= 2.2;
   } else {
-    const double aS = lerp(C.alphaSoft, C.alphaSoftHG, hg) * DEG, aH = lerp(C.alphaHard, C.alphaHardHG, hg) * DEG;
+    const double aHG = real ? 0 : hg, aS = lerp(C.alphaSoft, C.alphaSoftHG, aHG) * DEG, aH = lerp(C.alphaHard, C.alphaHardHG, aHG) * DEG;      // 照真飛機：急轉的快慢由 G 決定，機頭不另外多甩出去
     pitchTarget = p >= 0 ? p * pitchMax * (alpha > aS ? alphaLim(alpha, 1, aS, aH) : 1)
                          : p * pitchMax * 0.55 * (-alpha > aS * 0.6 ? alphaLim(-alpha, 0.6, aS, aH) : 1);
     const double bS = 4 * DEG, bH = 9 * DEG;
@@ -220,7 +281,7 @@ void StepFlight(AircraftState& s, const AircraftDef& def, const FlightCommon& C,
     : fc * std::exp(-(s.pos.y - hFull) / 500)) * lerp(1, C.altBandThrust, bandK);
   double thrust = 0, brake = 0;
   bool ab = false;
-  if (input.highG) thrust = milT * lerp(1.0, 0.55, hg);
+  if (input.highG) thrust = real && input.throttle >= 0.9 ? AbThrustAt(def, C, speed, s.pos.y) : milT * lerp(1.0, 0.55, hg);      // 照真飛機：後燃器開著就有推力
   else if (input.brake > 0.05 && input.throttle < 0.05) brake = input.brake * def.drag * (6 + 22 * std::pow(speed / def.cruiseSpeed, 2));
   else if (input.throttle > 0.05) {
     ab = input.throttle >= 0.9;
@@ -228,10 +289,11 @@ void StepFlight(AircraftState& s, const AircraftDef& def, const FlightCommon& C,
   } else thrust = clamp(drag + (def.cruiseSpeed - speed) * 0.35, 0, milT);
   thrust *= altFactor;
   const double eb = def.energyBleed;
-  const double turnDrag = eb * C.turnDrag * speed * s.pathRate * s.pathRate;
+  const double turnDrag = real ? eb * spec.loss * speed * speed * s.pathRate * s.pathRate / (lerp(1, TurnHardMul * TurnHardMul, hg) * spec.mul * spec.mul)
+    : eb * C.turnDrag * speed * s.pathRate * s.pathRate;      // 網頁版那一行乘的順序不能換，逐格比對才會 0 不符
   const double sa = std::sin(std::min(s.aoa, kPi / 2));
   const double aoaDrag = s.psm == PsmPhase::Active ? 0 : eb * C.aoaDrag * speed * speed * sa * sa;
-  const double hgDrag = eb * C.hgDrag * hg * (0.35 + 0.65 * std::max(0.0, p));
+  const double hgDrag = (real ? 0 : eb * C.hgDrag) * hg * (0.35 + 0.65 * std::max(0.0, p));
   const double climbK = s.pos.y <= hA ? 0 : std::min(1.4, (s.pos.y - hA) / std::max(1.0, hFull - hA));
   const double climbCost = G * C.altClimbCost * climbK * climbK * std::max(0.0, vdir.y);
   if (vdir.y < -0.03) s.diveMul = std::min(C.diveMax, s.diveMul + def.speedDownerR * C.diveRamp * dt);
@@ -280,7 +342,7 @@ void StepFlight(AircraftState& s, const AircraftDef& def, const FlightCommon& C,
   s.ctlPitch = damp(s.ctlPitch, p, 12, dt); s.ctlRoll = damp(s.ctlRoll, r, 14, dt); s.ctlYaw = damp(s.ctlYaw, y, 12, dt);
   s.airbrake = damp(s.airbrake, brake > 0 ? input.brake : 0, 8, dt);
   s.throttle = damp(s.throttle, ab ? 1 : clamp(thrust / std::max(1e-3, milT * altFactor), 0, 1) * 0.8, 5, dt);
-  const double gk = (def.maxG - 1) / ((std::max(1e-4, def.pitchRate * DEG * C.pitchMul) * def.cruiseSpeed) / G);
+  const double gk = real ? 1 : (def.maxG - 1) / ((std::max(1e-4, def.pitchRate * DEG * C.pitchMul) * def.cruiseSpeed) / G);
   s.g = damp(s.g, ((s.pathRate * s.speed) / G) * gk + s.up.y, 10, dt);
   if (def.variableSweep) {
     const bool open = s.highG || brake > 0.3;

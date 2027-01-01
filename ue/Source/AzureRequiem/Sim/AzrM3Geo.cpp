@@ -175,7 +175,9 @@ static std::optional<double> portalTop(const TunnelHit& t, double y, double g) {
     if (y <= t.deck - 2.2 && g < t.deck - 4 && al < t.hw && std::fabs(jsMod(jsMod(t.s, 40) + 40, 40) - 20) < 2.5 && std::fabs(al - t.hw * 0.45) < 3) return t.deck - 2.2;
     return std::nullopt;
   }
-  if (abovePortal(t.bore, t.s, t.len, y - t.deck) > 0.5) return std::nullopt;      // 洞口坡面的外面：照整理過的山坡
+  const double up = abovePortal(t.bore, t.s, t.len, y - t.deck);
+  if (up > 0.5 && up < 4 && al < t.hw - 1 && y > t.deck - 2 && y < tunnelCeil(t) - 1.2) return t.deck;      // 剛好穿過洞口那個開口：撞地會多算 2 m，不這樣寫，從洞裡飛出來會撞到看不見的坡
+  if (up > 0.5) return std::nullopt;      // 洞口坡面的外面：照整理過的山坡
   if (y > t.deck - 2 && y < t.ceil + 3.5) return al < t.hw - 1 && y < tunnelCeil(t) - 1.2 ? t.deck : y + 3;
   return std::nullopt;
 }

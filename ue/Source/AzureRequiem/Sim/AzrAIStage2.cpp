@@ -309,7 +309,7 @@ const AIController::DodgeCache* AIController::s2PredictDodge() {
   Vector3 fwd, up, right;
   if (s.speed > 1) fwd.copy(s.vel).normalize(); else fwd.copy(s.fwd);
   up.copy(s.up).addScaledVector(fwd, -s.up.dot(fwd)).normalize(); right.crossVectors(fwd, up).normalize();
-  const double aMax = std::max(1.0, ac->def->maxG - 1) * G;
+  const double aMax = std::max(1.0, loadLimit(*ac->def, ac->state.speed) - 1) * G;
   std::vector<double> mags; for (double g : { 0.5, 1., 1.5, 2., 3., 4., 5., 6., 7., 8., 9. }) if (g * G < aMax) mags.push_back(g * G);
   mags.push_back(aMax);
   bool found = false; Vector3 bestDir, farDir(up); double bestA = 0, bestCost = 0, farA = aMax, farG = -1e9;
@@ -342,7 +342,7 @@ void AIController::stage2Override(double corner, Vector3& aim, double& wantSpeed
     Vector3 v; if (s.speed > 1) v.copy(s.vel).multiplyScalar(1 / s.speed); else v.copy(s.fwd);
     const double ang = jsm::atan2(d->a * 1.0, std::max(100.0, s.speed));      // 1 秒後速度方向要偏多少
     aim.copy(v).multiplyScalar(jsm::cos(ang)).addScaledVector(d->dir, jsm::sin(ang)).normalize();
-    highG = d->a > 0.8 * (ac->def->maxG - 1) * G;
+    highG = d->a > 0.8 * (loadLimit(*ac->def, ac->state.speed) - 1) * G;
     if (d->a > 3 * G) wantSpeed = std::max(wantSpeed, corner);
     hardBrake = psm = calm = false;
     if (d->sure) { char t[32]; std::snprintf(t, sizeof t, "DODGE %.1fG", d->a / G); note = t; } else note = "DODGE MAX";
@@ -362,7 +362,7 @@ void AIController::stage2Override(double corner, Vector3& aim, double& wantSpeed
 // ------------------------------------------------------------------ 照劇本飛、匿蹤中待命
 /** shadow：跟著移動的位置飛；analyze：和它並排、機頭偏向它；probe：到位後朝它的前置點射一枚飛彈 */
 void AIController::followStage2Goal(const PilotGoal& g, Vector3& aim) {
-  const FlightState& s = ac->state; const Vector3& p = ac->pos(); const AircraftDefinition& def = *ac->def; const double corner = cornerSpeed(def);
+  const FlightState& s = ac->state; const Vector3& p = ac->pos(); const AircraftDefinition& def = *ac->def; const double corner = fightSpeed(def);
   const Vector3 P(g.pos), V(g.vel.value_or(Vector3())); const double vs = V.length();
   Vector3 rel, vdir; rel.subVectors(P, p); const double dist = rel.length();
   if (vs > 1) vdir.copy(V).multiplyScalar(1 / vs); else vdir.copy(s.fwd);
