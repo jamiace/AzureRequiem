@@ -180,6 +180,10 @@ def knock(read, bad):
     ]:
         if not ok: bad.add("R02", where, "核爆震波不會把飛機掀飛：" + what, KNOCK, fix)
 
+# 只准這幾個雲端工具、這幾個開關、這個值：不進遊戲包。同一個檔蓋掉別的，或別的檔蓋掉這幾個，照樣擋
+CLOUD_OK = {("tools/ue/cloud_linux/draw.sh", "azr.IsleGround", 0), ("tools/ue/cloud_linux/draw.sh", "azr.IsleShadowMap", 0),      # 雲端軟體算圖太慢，拍圖時不畫島的細節
+            ("tools/ue/cloud_linux/fast.sh", "azr.IsleShadowMap", 0),      # 不畫畫面的整關快轉，不關會漏記憶體
+            ("tools/ue/island_perf/make_tree_shots.py", "azr.IsleTreePaint", 0)}      # 三種樹的對照拍照單，說明文字裡寫的
 def overrides(files, read, bad):
     """設定檔、錄影和拍圖的腳本，不可以偷偷蓋掉定案的數值"""
     names = "|".join(re.escape(n) for n in sorted(CVARS, key=len, reverse=True) if n not in ("azr.Nuke.Rate", "azr.Nuke.HoldSec")); pat = re.compile(r"\b(%s)\s*[= ]\s*(-?[\d.]+)|-AzrTestFov=([\d.]+)" % names)
@@ -190,7 +194,7 @@ def overrides(files, read, bad):
             if l.lstrip().startswith((";", "#")): continue
             for m in pat.finditer(l):
                 n, v, want = m.group(1) or "-AzrTestFov", float((m.group(2) or m.group(3)).rstrip(".")), CVARS.get(m.group(1), 30)
-                if v != want: said = next((x[4] for x in VALUES if x[0].endswith(n)), TRUST if n in SAVE_ON else FOV); bad.add("R38" if said is TRUST else "R03" if said is FOV else "R04", "%s:%d" % (p, i), "%s 被蓋成 %g，定案是 %g" % (n, v, want), said, "拿掉這一段，用遊戲預設的數值")
+                if v != want and (p, n, v) not in CLOUD_OK: said = next((x[4] for x in VALUES if x[0].endswith(n)), TRUST if n in SAVE_ON or any(n in d for _, d in REST_ON) else FOV); bad.add("R38" if said is TRUST else "R03" if said is FOV else "R04", "%s:%d" % (p, i), "%s 被蓋成 %g，定案是 %g" % (n, v, want), said, "拿掉這一段，用遊戲預設的數值")
 
 # 只准這幾個地方出現在腳本裡。D:\Azure_Requiem（網頁版素材）、Dropbox、Program Files、Epic Games、Windows 只讀不寫；C:\AceHighlander 是玩家安裝的預設位置（導演 12-16 訂的）
 HERE_OK = re.compile(r"(?i)^(d:/(azure_unreal|github/azurerequiem|azure_requiem|dropbox|x)\b|c:/(program files|windows|users/[^/]+/epic games|users/jami/appdata/roaming/python|acehighlander)\b)")
@@ -436,6 +440,8 @@ def test():
                              ("掀飛加了關閉開關", COMBAT, "if (!Sim) return; const Aircraft& Me", "if (!Sim || CVarOff) return; const Aircraft& Me"), ("掀飛那一句被註解掉", JET, "Combat.Knock(Air, SimStep, true);", "// Combat.Knock(Air, SimStep, true);"), ("翻滾力道改 0", SIM, "ac.tumble.addScaledVector(t, 3);", "ac.tumble.addScaledVector(t, 0);")):
         expect(name, lambda b: knock(swap(path, a, c), b))
     one = lambda p, t: (lambda b: overrides([p], lambda _: t, b))
+    expect("雲端快轉工具關島影子圖", one("tools/ue/cloud_linux/fast.sh", "x azr.IsleShadowMap=0"), False)
+    for w, q, l in (("雲端快轉工具關別的省法", "tools/ue/cloud_linux/fast.sh", "x azr.OceanMesh=0"), ("遊戲設定檔關島影子圖", "ue/Config/DefaultEngine.ini", "azr.IsleShadowMap=0"), ("打包工具關島影子圖", "tools/ue/pc/x.ps1", "azr.IsleShadowMap 0")): expect(w, one(q, l))
     expect("錄影腳本把視角改回 30", one("tools/ue/x.sh", "-ExecCmds=\"azr.ViewFov 30\"")); expect("設定檔關掉假雲", one("ue/Config/DefaultEngine.ini", "azr.CloudRing=0")); expect("錄影腳本用定案的 62", one("tools/ue/x.sh", "azr.ViewFov 62"), False)
     put = lambda t: (lambda b: outside(["tools/a.py"], lambda _: t, b))
     for t, want in ((r'out = r"C:\Users\sugas\azr_nuke_1"', True), ("D:/azr_store/pc_out", True), (r"D:\\ue_shots\\a", True), (r"D:\Azure_Unreal\_work\a", False), ("C:/Program Files/Google/Chrome", False), (r"C:\Users\sugas\Epic Games\UE_5.9", False)): expect("路徑 " + t, put(t), want)
