@@ -1862,6 +1862,13 @@ bool AzrCloudAnswer(TArray<float>& SeeM)
 	SeeM = GProbeSee; return true;
 }
 
+void AzrSetCloudBeams(const FAzrCloudPassInput& In)
+{
+	ENQUEUE_RENDER_COMMAND(AzrSetCloudBeams)([N = In.BeamN, bFast = In.bBeamFast, Age = In.BeamAge, A = TArray<FVector4f>(In.BeamA, In.BeamN), B = TArray<FVector4f>(In.BeamB, In.BeamN), V = TArray<FVector4f>(In.BeamC, In.BeamN), D = TArray<FVector4f>(In.BeamD, In.BeamN), E = TArray<FVector4f>(In.BeamE, In.BeamN)](FRHICommandListImmediate&)
+	{
+		G.In.BeamN = N; G.In.bBeamFast = bFast; G.In.BeamAge = Age; for (int32 I = 0; I < N; I++) { G.In.BeamA[I] = A[I]; G.In.BeamB[I] = B[I]; G.In.BeamC[I] = V[I]; G.In.BeamD[I] = D[I]; G.In.BeamE[I] = E[I]; }
+	});
+}
 void AzrSetCloudPass(const FAzrCloudPassInput& In)
 {
 	static bool bHooked = false;

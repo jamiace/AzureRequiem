@@ -157,9 +157,9 @@ static const float AZRB_BITE = 150.0;      // 最多挖進去幾公尺【提案�
 float AzrVol_BeamCut(float3 m, float hole, float amp, float pix, AZRV_ARGS)      // amp＝挖多深的倍率：洞慢慢補回來的時候挖得更深更碎，看起來是零零散散長回來，不是整圈縮小
 {
 	const float bite = AZRB_BITE * amp; AzrBmGnaw = 0.0; if (hole > 250.0 || hole < -max(bite, AZRB_GNAWR) || amp <= 0.0) return -hole;
-	// 撕開的樣子：一層大的起伏，加上被它扭過、直向拉長兩倍的稜線。以前用兩層一顆顆圓的花紋，溝邊像一排糊圓球（1/1 遊戲電腦）；扭的量不可以用圓的花紋，會變成一圈圈年輪（離線算過）【提案】
+	// 撕開的樣子：一層大的起伏，加上被它扭過的稜線（不拉長：直向拉長兩倍時側壁像掛布，cecacb80）。以前用兩層一顆顆圓的花紋，溝邊像一排糊圓球（1/1 遊戲電腦）；扭的量不可以用圓的花紋，會變成一圈圈年輪（離線算過）【提案】
 	const float4 n = AZRV_N(F3(m.x + 0.35 * m.z, m.y - 0.2 * m.z, 1.2 * m.z) / 2600.0, 0.0); float c = 0.40 * smoothstep(0.25, 0.75, n.x), rag = 0.30; const float near = 1.0 - smoothstep(10.0, 24.0, pix);
-	if (near > 0.0) { const float w = 300.0 * (n.x - 0.5); const float4 k = AZRV_N(F3(m.x + w, m.y - w, 0.5 * (m.z + w)) / 1400.0, 0.0); const float e = 2.0 * k.x - 1.0; rag = lerp(rag, 0.32 * (1.0 - max(e, -e)) + 0.18 * k.y, near); }
+	if (near > 0.0) { const float w = 300.0 * (n.x - 0.5); const float4 k = AZRV_N(F3(m.x + w, m.y - w, m.z + w) / 1400.0, 0.0); const float e = 2.0 * k.x - 1.0; rag = lerp(rag, 0.32 * (1.0 - max(e, -e)) + 0.18 * k.y, near); }
 	c += rag;
 	AzrBmGnaw = AZRB_GNAW * c * smoothstep(-AZRB_GNAWR, -0.4 * AZRB_GNAWR, hole); if (hole < -bite) return -hole;
 	if (!AzrBmFine) AzrBmPit = c - 0.42;
@@ -228,7 +228,7 @@ float AzrVol_Haze(float3 m, AZRV_ARGS)
 {
 	float3 u = AzrVol_Uvw(m); float s = AZRV_S(u, 1.0) * 640.0 - AZRV_OUT;
 #if AZRD_BEAM
-	if (AzrDisN > 0) { const AzrDisPt o = AzrDis_Sum(m); s = min(s - o.cut, -o.hole); }
+	if (AzrDisN > 0) { const AzrDisPt o = AzrDis_Sum(m); s = min(s - o.cut, -o.hole - 90.0); }      // 缺口裡一點霧都不留：原本缺口邊往內 90 m 還有淡淡一層，鏡頭剛好在那裡時，被光束照亮就整個畫面罩白（726de295 剛出雲又開砲那次）
 #else
 	if (AzrDisN > 0) s -= AzrDis_Sum(m).cut;
 #endif
@@ -271,7 +271,12 @@ float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 	AzrBmFine = true;
 #endif
 	float2 red = AzrVol_Redone(m); float pf = pix * (1.0 - 0.64 * max(red.x, red.y));      // 重做的地方是一整個雲身，圓球感不在了，小捲邊可以留到 2.8 倍遠；溝在重做的地方淺三成（雲身已經有大中起伏，挖滿又會切成一顆顆圓球）
+#if defined(AZR_DISTURB) && AZR_DISTURB == 3
+	// 光束只搬大形，細紋理照現在的位置讀：跟著搬的話，缺口邊的紋理繞著光束拉長三倍，溝底變成一圈圈年輪、側壁變成直的掛布（cecacb80）。缺口開砲那格就定了，紋理不會在雲面上滑
+	float3 c = m;
+#else
 	float3 c = AzrVol_Q(m);      // 小鼓包跟著雲走：遊戲事件推開雲時，不會在雲面上滑
+#endif
 	if (AzrVolT > 0.0) c = c - F3(1.3, 0.5, 1.0) * AzrVolT;      // 隨時間變形時，小紋理慢慢往旁邊流、往上翻（影片 10；影片 11 約 3 分鐘換形）
 	float3 q = F3(c.x * 0.8 + c.y * 0.6, c.y * 0.8 - c.x * 0.6, c.z * 1.1); float4 a = AZRV_N(q / 710.0, 0.0);
 	// 雲底＝往上走越來越深入雲裡的那一面。真的雲底有公里級的起伏，有的地方平、有的地方鼓，不是一格格同樣大的魚鱗

@@ -67,6 +67,8 @@ struct FAzrCloudPassInput
 /** 遊戲執行緒每格呼叫一次。bOn＝false 就完全不畫 */
 AZRWEATHERSHADERS_API FIntPoint AzrCloudPassSize();      // 雲上一次實際畫多大（畫面比例不是 100% 時比視窗小）；還沒畫過是 0
 AZRWEATHERSHADERS_API void AzrSetCloudPass(const FAzrCloudPassInput& In);
+/** 只換光束那幾組數字（其他照舊）：天氣先跑、ANZU 後跑，等下一格才送的話，雲會比光束晚一格才裂開（導演 14:30：沒有時間差） */
+AZRWEATHERSHADERS_API void AzrSetCloudBeams(const FAzrCloudPassInput& In);
 /** 遊戲執行緒：從 From 往 To（最多 16 點；東、北、高，m，已扣掉風）看，隔著低雲各看得到多遠。過幾格才有答案；自己的雲沒開就一直沒有 */
 AZRWEATHERSHADERS_API void AzrCloudAsk(const FVector3f& From, TConstArrayView<FVector3f> To);
 /** 最近一次問的有答案了就回傳 true：每個方向看得到幾公尺，沒被擋＝到那一點的距離 */

@@ -100,12 +100,12 @@ float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 		if (tp > 0.0 && tp < Far) { col[6] = float4((AZRSK_CORE * 2.2 * exp(-q * q / 1.1) + AZRSK_BLUE * 1.5 * exp(-q / 3.0)) * f, 0.0); dep[6] = tp; }
 	}
 	// 由近到遠疊。At＝出力最多的那一層離多遠，拿去算被雲擋幾成
-	float3 sum = 0.0; float keep = 1.0, last = -1.0, most = 0.0; bool done = false; At = AtB;
+	float3 sum = 0.0; float keep = 1.0, last = -1.0, most = 0.0; bool done = false; At = AtB; const float tq = max(-dot(O, D), 1.0);      // tq：砲口離多遠。圈往後彎到砲口後面的那一段，遮擋照砲口算：照它自己算會比後面的雲還遠，整塊連強光一起消失，砲口旁多一塊硬邊的灰扇形
 	[loop] for (int n = 0; n < AZRSK_LAYERS + 1; n++)
 	{
 		float next = 1.0e6; int pick = -1; [loop] for (int m = 0; m < AZRSK_LAYERS; m++) if (dep[int(m)] > last && dep[int(m)] < next) { next = dep[int(m)]; pick = int(m); }
-		float4 c = 0.0; if (!done && AtB <= next) { c = beam; next = AtB; done = true; } else { if (pick < 0) break; c = col[pick]; last = next; }
-		const float mine = keep * (c.a + (c.r + c.g + c.b) * 0.33); if (mine > most) { most = mine; At = min(next, 1.0e6); } sum += c.rgb * keep; keep *= 1.0 - saturate(c.a);
+		float4 c = 0.0; float seen; if (!done && AtB <= next) { c = beam; next = AtB; done = true; seen = next; } else { if (pick < 0) break; c = col[pick]; last = next; seen = min(next, tq); }
+		const float mine = keep * (c.a + (c.r + c.g + c.b) * 0.33); if (mine > most) { most = mine; At = min(seen, 1.0e6); } sum += c.rgb * keep; keep *= 1.0 - saturate(c.a);
 	}
 	return float4(sum, 1.0 - keep);
 }
@@ -243,8 +243,9 @@ float4 AzrShock_Beam(float3 O, float3 D, float3 X, float3 Y, float3 Z, float Rad
 float AzrSk_Open(float s, float R) { return R * max(4.5 * (1.0 + 0.6 * smoothstep(0.0, 9000.0, s)) * sqrt(saturate((s + 40.0) / 500.0)), 6.12 * (1.0 - smoothstep(900.0, 2400.0, s))); }
 float AzrSk_Clear(float3 O, float3 D, float3 X, float R, float At)
 {
-	if (At > 9.0e5) return 0.0; const float3 P = O + D * At; const float a = dot(O, X), b = dot(P, X);
-	return step(0.0, a) * step(-2.0 * R, b) * (1.0 - smoothstep(0.95, 1.15, length(O - X * a) / AzrSk_Open(a, R))) * (1.0 - smoothstep(0.95, 1.15, length(P - X * b) / AzrSk_Open(b, R)));
+	// 砲口後面的缺口是一顆半球（同 AzrBm_Cell 的 over）：圈的外緣往後彎到砲口後面約 200 m，以前從 −2R 一刀切，那一塊照看雲的遮擋，砲口旁就多一塊硬邊的灰扇形（726de295）
+	if (At > 9.0e5) return 0.0; const float3 P = O + D * At; const float a = max(dot(O, X), 0.0), b = max(dot(P, X), 0.0);
+	return (1.0 - smoothstep(0.95, 1.15, length(O - X * a) / AzrSk_Open(a, R))) * (1.0 - smoothstep(0.95, 1.15, length(P - X * b) / AzrSk_Open(b, R)));
 }
 
 // 一發完整的光束：光束、三圈、出口強光一次算完。Len 是負的＝不畫三圈和強光（azr.ShockRings 0，比對用）

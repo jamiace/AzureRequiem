@@ -86,6 +86,10 @@ void AAzrWeatherDirector::CloudBeam(const FVector& FromCm, const FVector& Dir, d
 	}
 	FCloudBeam& B = CloudBeams[0]; B.K = K; B.P = P; B.Miss = 0; if (K > .7) { B.P1 = P; B.Held = B.Age; }      // 光束還粗的時候一路掃過去、一路打穿；開始變細以後洞就停在原地【提案】
 	FVector At; FVector3f Go; float Len = 0.f; const double Lit = BeamNow(At, Go, Len); AzrSetPlaneBeam(At, Go, Len, float(Lit * DisplayWhite()));
+	// 雲也同一格送，不等下一格
+	UpdateCloudBeams(0.0); FAzrCloudPassInput In; In.BeamN = BeamN; In.bBeamFast = bBeamFast; In.BeamAge = float(B.Age);
+	for (int32 I = 0; I < BeamN; I++) { In.BeamA[I] = BeamA[I]; In.BeamB[I] = BeamB[I]; In.BeamC[I] = BeamC[I]; In.BeamD[I] = BeamD[I]; In.BeamE[I] = BeamE[I]; }
+	AzrSetCloudBeams(In);
 }
 
 void AAzrWeatherDirector::ClearCloudBeams() { CloudBeams.Reset(); BeamN = 0; }
