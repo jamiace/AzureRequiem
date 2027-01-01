@@ -8,7 +8,8 @@
 #pragma once
 #define AZRB_MAX 12      // 同時最多幾發：約 25 秒一發、缺口留 5 分鐘
 // 以下數字是【提案】。光束多粗跟著看得到的樣子走（AzrShock.ush）：外層 91.44 × 1.5，往前慢慢張開到 1.6 倍
-static const float AZRB_WIDE = 512.0 * 42.53;      // 合成的大網格一圈多長（m），一格和 VolS 一樣細
+static const float AZRB_WIDE = 87100.0 / 4.0;      // 合成的大網格一圈多長（m）：VolS 一圈（AZRV_L）的四分之一，512 格
+static const float2 AZRB_WIDE0 = F2(-13550.0, -55680.0);      // 大網格的格線從哪裡起（m）：和 VolS 的格子對齊（AzrVol_Uvw0），沒被推到的雲讀大網格和讀 VolS 就是同一個答案，不用兩張都讀。AzrCloudPass.cpp 有同一組數字
 static const float AZRB_HALF = 1700.0;      // 網格往光束四周各蓋多遠（m）
 static const float AZRB_OPEN = 3.0;      // 雲被推開以後，缺口是光束的幾倍粗
 static const float AZRB_REACH = 2.3;      // 推到缺口的幾倍遠為止
@@ -39,6 +40,8 @@ AZRD_STATIC float AzrBmPit = 0.0;      // 切口這一點凹進去多少：小�
 AZRD_STATIC float AzrBmGnaw = 0.0;      // 缺口外面這一圈的雲面被啃掉幾公尺（AzrVol_BeamCut 順手算的）
 AZRD_STATIC float AzrBmSunUp = 0.0;      // 查預先算好的光（天光、陽光）要往上挪多少（貼圖座標），讀網格 BeamLit，AzrP_LitAt 設
 AZRD_STATIC float AzrBmStill = 0.0;      // AzrBm_Read 剛問的那一點離被推動的範圍還有幾公尺（網格一格約 71 公尺，多留 80）
+AZRD_STATIC bool AzrBmLoose = false;      // 正在問「能不能跨」：不讀撕邊的花紋。撕邊只會把雲往裡挖，所以不看它算出來的距離只會更近，跨步一樣安全
+AZRD_STATIC float AzrBmHole = -1e5;      // AzrVol_Dist 剛問的那一點在缺口裡多深
 AZRD_STATIC bool AzrBmFine = false;      // 正在算小起伏：那裡看濃度決定刻多深，要讀原來的濃度
 AZRD_STATIC uint AzrBmMask = 0xFFFu;      // 要算哪幾發（一發一個位元）：畫面的雲先用 AzrBm_Pick 挑出這條視線碰得到的
 // 五組數字，一發一格：A.xyz＝掃過的那一片的起點正中間、A.w＝推開幾成；B.xyz＝光束方向（單位長）、B.w＝多長；C.xyz＝網格的 z 方向、C.w＝第幾塊網格；

@@ -209,11 +209,11 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 		}
 		else
 		{
-		const float2 g = BeamWide.SampleLevel(BeamWrap, F3(m.x / AZRB_WIDE, m.y / AZRB_WIDE, (m.z - AZRV_Z0) / AZRV_H), 0.0); hole = AZRB_ON(1u) ? g.y * 1280.0 - 900.0 : -900.0; raw = g.x * 640.0 - AZRV_OUT; const float k = saturate((hole + 880.0) / 60.0);
-		[branch] if (k < 1.0) raw = lerp(AzrVol_Raw(m, l, AZRV_PASS), raw, k);      // 沒被推到的雲照原本的讀，一點都不變
+		const float2 g = BeamWide.SampleLevel(BeamWrap, F3((m.x - AZRB_WIDE0.x) / AZRB_WIDE, (m.y - AZRB_WIDE0.y) / AZRB_WIDE, (m.z - AZRV_Z0) / AZRV_H), 0.0); hole = AZRB_ON(1u) ? g.y * 1280.0 - 900.0 : -900.0; raw = g.x * 640.0 - AZRV_OUT;
+		[branch] if (l > 0.0 || AzrVolT > 0.0 || !AZRB_ON(1u)) raw = lerp(AzrVol_Raw(m, l, AZRV_PASS), raw, saturate((hole + 880.0) / 60.0));      // 大網格只存最細的那一級、沒變形的雲；平常沒被推到的地方存的就是 VolS 原本的數字，不用再讀
 		}
-		AzrDisRaw = raw; AzrDisFar = max(0.8 * hole, 0.0);
-		if (raw < -60.0 || hole > 80.0) { AzrBmGnaw = 0.0; return min(raw, -max(hole, 0.0)); }
+		AzrDisRaw = raw; AzrDisFar = max(0.8 * hole, 0.0); AzrBmHole = hole;
+		if (raw < -60.0 || hole > 80.0 || AzrBmLoose) { AzrBmGnaw = 0.0; return min(raw, -max(hole, 0.0)); }
 		const float torn = AzrVol_BeamCut(m, hole, 1.0, pix, AZRV_PASS); if (!AzrBmFine) { AzrBmRim = lerp(0.35, 1.0, smoothstep(0.0, 60.0, torn)); AzrBmPit *= 1.0 - smoothstep(60.0, 320.0, torn); }
 		const float left = raw - AzrBmGnaw; return min(left < 0.0 && AzrBmGnaw > 0.0 ? 0.6 * left : left, torn);
 	}

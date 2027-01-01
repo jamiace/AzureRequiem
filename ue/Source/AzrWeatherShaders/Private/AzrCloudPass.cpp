@@ -1519,13 +1519,13 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 			else C.TearTex = GB.RegisterExternalTexture(G.Tear);
 			C.BeamTex = Grid; C.BeamLit = Lit;
 			// 合成大網格：剛開砲、光束平移、缺口在補的那幾發附近才重算，鏡頭前進只補新進來的那幾排
-			constexpr float kCell = 42.53f; const bool bWide = !G.Wide;
+			constexpr float kCell = 87100.f / 2048.f, kX0 = -13550.f, kY0 = -55680.f; const bool bWide = !G.Wide;
 			FRDGTextureRef Wide = bWide ? GB.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(512, 512, 64), PF_R8G8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudBeamWide")) : GB.RegisterExternalTexture(G.Wide);
 			FRDGTextureRef Shift = bWide ? GB.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(256, 256, 32), PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudBeamMove")) : GB.RegisterExternalTexture(G.Shift);
 			if (bWide) { G.Wide = GB.ConvertToExternalTexture(Wide); G.Shift = GB.ConvertToExternalTexture(Shift); }
 			if (bWide || !bCap)
 			{
-				const FIntPoint To(FMath::RoundToInt(C.CamM.X / (8.f * kCell)) * 8, FMath::RoundToInt(C.CamM.Y / (8.f * kCell)) * 8); uint32 Mask = bWide || bSwap ? 1u << 31 : 0u; bool bLeft[12]; for (int32 I = 0; I < 12; I++) bLeft[I] = G.WideOpen[I] >= 0.f;
+				const FIntPoint To(FMath::RoundToInt((C.CamM.X - kX0) / (8.f * kCell)) * 8, FMath::RoundToInt((C.CamM.Y - kY0) / (8.f * kCell)) * 8); uint32 Mask = bWide || bSwap ? 1u << 31 : 0u; bool bLeft[12]; for (int32 I = 0; I < 12; I++) bLeft[I] = G.WideOpen[I] >= 0.f;
 				for (int32 I = 0; I < G.In.BeamN; I++) { const int32 Slot = FMath::Clamp(int32(G.In.BeamC[I].W), 0, 11); bLeft[Slot] = false; if (G.In.BeamE[I].W >= .5f || G.WideOpen[Slot] < 0.f || FMath::Abs(G.WideOpen[Slot] - G.In.BeamD[I].X) >= .005f) { Mask |= 1u << I; G.WideOpen[Slot] = G.In.BeamD[I].X; } }
 				for (int32 I = 0; I < 12; I++) if (bLeft[I]) { Mask |= 1u << 31; G.WideOpen[I] = -1.f; }      // 有一道補滿、拿掉了
 				if (Mask || To != G.WideAt)
@@ -1534,7 +1534,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 					X->MergeAt = FIntVector4(To.X, To.Y, G.WideAt.X, G.WideAt.Y); X->MergeMask = Mask; ClearUnusedGraphResources(CS, X); FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("BeamMergeCS"), CS, X, FIntVector(64, 64, 8)); G.WideAt = To;
 				}
 			}
-			C.BeamWide = Wide; C.BeamMove = Shift; C.BeamWin = FVector4f(G.WideAt.X * kCell, G.WideAt.Y * kCell, CVarBeamWide.GetValueOnRenderThread() * kCell, 0.f);
+			C.BeamWide = Wide; C.BeamMove = Shift; C.BeamWin = FVector4f(G.WideAt.X * kCell + kX0, G.WideAt.Y * kCell + kY0, CVarBeamWide.GetValueOnRenderThread() * kCell, 0.f);
 		}
 	};
 
