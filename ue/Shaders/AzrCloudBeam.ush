@@ -78,7 +78,11 @@ float4 AzrBm_Read(int k, float3 m)
 	float4 g = BeamTex.SampleLevel(BeamSmp, float3(a, b, (C.w + clamp(c, 0.5 / 48.0, 1.0 - 0.5 / 48.0)) / 12.0), 0.0);
 #endif
 	// 一個係數：剛開砲從光束本身那麼粗衝到全開，最後從兩側合回來
-	const float rho = AzrBm_Rho(s), R = AzrBm_Open(s), now = lerp(rho, R, A.w) * D.x; AzrBmStill = -g.z - (AZRB_REACH - 1.0) * R - 80.0; g.z -= R - now; g.x *= A.w * D.x; g.y *= A.w * D.x; return g;
+	const float rho = AzrBm_Rho(s), R = AzrBm_Open(s), now = lerp(rho, R, A.w) * D.x; AzrBmStill = -g.z - (AZRB_REACH - 1.0) * R - 80.0; g.z -= R - now; g.x *= A.w * D.x; g.y *= A.w * D.x; 
+#ifdef AZRB_ON
+	if (!AZRB_ON(1u)) { g.x = 0.0; g.y = 0.0; } if (!AZRB_ON(2u)) g.z = min(g.z, -8e4);
+#endif
+	return g;
 }
 // 每走 1 m，推開以前的位置多移動幾公尺：橫著穿過去最多 .75，順著光束走幾乎不變。順著看的視線最多（光束朝玩家射），照最壞的算會多走好幾倍
 float AzrBm_Side(int k) { const float4 B = AzrBmB[k]; const float c = B.x * AzrDisDir.x + B.y * AzrDisDir.y + B.z * AzrDisDir.z; return sqrt(saturate(1.0 - c * c)); }      // 視線有多橫（0＝順著光束、1＝垂直）
@@ -88,19 +92,24 @@ float AzrBm_Slip(int k) { const float n = dot(AzrDisDir, AzrDisDir); return n > 
 static float AzrBmRun = 0.0;
 float AzrBm_RunAt(int k, float3 m, float hole)
 {
-	if (hole <= 0.0 || dot(AzrDisDir, AzrDisDir) < 0.5) return 0.0; const float3 X = AzrBmB[k].xyz; const float s = dot(m - AzrBmA[k].xyz, X), c = dot(AzrDisDir, X), end = c > 0.0 ? AzrBmB[k].w - s : s;
+	if (!AZRB_ON(128u) || hole <= 0.0 || dot(AzrDisDir, AzrDisDir) < 0.5) return 0.0; const float3 X = AzrBmB[k].xyz; const float s = dot(m - AzrBmA[k].xyz, X), c = dot(AzrDisDir, X), end = c > 0.0 ? AzrBmB[k].w - s : s;
 	return end <= 0.0 ? 0.0 : min(hole / (AzrBm_Side(k) + 0.15), end / max(abs(c), 0.01));
 }
 #define AZRB_RUN AzrBmRun = max(AzrBmRun, AzrBm_RunAt(k, m, g.z));
 #else
 #define AZRB_RUN
 #endif
+#ifdef AZRB_ON
+#define AZRB_SLIPON (AZRB_ON(32u) ? 1.0 : 0.0) *
+#else
+#define AZRB_SLIPON
+#endif
 // 把光束加到核彈算好的結果上（沒有核彈＝AzrDis_None）。hi＝上層雲：薄薄一層，只往水平推
 AzrDisPt AzrBm_Add(AzrDisPt o, float3 m, bool hi)
 {
 	AZRB_EACH(k)
 		const float4 g = AzrBm_Read(k, m); if (g.z < -9e4) continue; const float4 C = AzrBmC[k], E = AzrBmE[k]; const float on = AzrBmA[k].w * AzrBmD[k].x;
-		o.rest = 1.0; o.still = min(o.still, AzrBmStill); if (g.z > o.hole) o.hb = 1.0; o.hole = max(o.hole, g.z); o.far = max(o.far, 0.7 * g.z); o.slip += AzrBm_Slip(k) * on; AZRB_RUN o.c += 0.3 * on * step(-800.0, g.z);      // slip、c：推開的地方，位置每走 1 m 在原來的雲裡走超過 1 m，跨步要縮
+		o.rest = 1.0; o.still = min(o.still, AzrBmStill); if (g.z > o.hole) o.hb = 1.0; o.hole = max(o.hole, g.z); o.far = max(o.far, 0.7 * g.z); o.slip += AZRB_SLIPON AzrBm_Slip(k) * on; AZRB_RUN o.c += 0.3 * on * step(AzrBmStill, 0.0);      // slip、c：推開的地方，位置每走 1 m 在原來的雲裡走超過 1 m，跨步要縮
 		o.d.x += E.x * g.x + C.x * g.y; o.d.y += E.y * g.x + C.y * g.y; if (!hi) o.d.z += E.z * g.x + C.z * g.y; o.gain = min(o.gain * (1.0 + AZRB_PACK * on * smoothstep(-500.0, 0.0, g.z)), 2.4);
 	}
 	return o;
@@ -113,6 +122,25 @@ float2 AzrBm_Span(float2 at, float3 o, float3 d, float pad)
 		AZRB_LOOP for (int i = 0; i < 3; i++)      // 網格的方塊
 		{
 			const float3 n = i == 0 ? F3(B.x, B.y, B.z) : i == 1 ? F3(E.x, E.y, E.z) : F3(C.x, C.y, C.z); const float lo = i == 0 ? -1000.0 - pad : -(AZRB_HALF + pad + (i == 1 ? 0.5 * AzrBmD[k].y : 0.0)), hi = i == 0 ? B.w + 1000.0 + pad : -lo, p = dot(v, n); float e = dot(d, n); e = max(e, -e) > 1e-5 ? e : 1e-5;
+			const float t0 = (lo - p) / e, t1 = (hi - p) / e; x = max(x, min(t0, t1)); y = min(y, max(t0, t1));
+		}
+		if (x >= y) continue; at.x = min(at.x, x); at.y = max(at.y, y);
+	}
+	return at;
+}
+// 同上，但只算真的推得到的範圍。網格方塊四周固定 1,700 m，缺口在很多地方只推得到 950～1,500 m，外面那些步一步都不用問。光束照雲的光不看這個（照得比推得遠）
+//   缺口的粗細沿光束先變細再變粗，所以一段裡最粗的一定在頭尾。切八個方向；往下推得比較深（AZRB_DEEP），那一邊放寬
+float2 AzrBm_Tight(float2 at, float3 o, float3 d, float pad)
+{
+	AZRB_EACH(k)
+		const float4 A = AzrBmA[k], B = AzrBmB[k], C = AzrBmC[k], E = AzrBmE[k]; const float3 v = F3(o.x - A.x, o.y - A.y, o.z - A.z), X = F3(B.x, B.y, B.z), Y = F3(E.x, E.y, E.z), Z = F3(C.x, C.y, C.z); float x = -1e9, y = 1e9, W = AZRB_HALF;
+		const float vs = dot(v, X), vy = dot(v, Y), vz = dot(v, Z), ds = dot(d, X), dy = dot(d, Y), dz = dot(d, Z), h = 0.5 * AzrBmD[k].y;
+		AZRB_LOOP for (int i = 0; i < 7; i++)      // 0～2＝網格的方塊；3～6＝照這一段最粗的地方再切一次
+		{
+			if (i == 3) { if (x >= y) break; const float a = min(max(vs + ds * max(x, 0.0), 0.0), B.w), b = min(max(vs + ds * y, 0.0), B.w); W = AZRB_REACH * max(AzrBm_Open(a), AzrBm_Open(b)) + 80.0; }
+			const float n0 = i == 1 || i == 3 ? 1.0 : i == 0 || i == 2 || i == 4 ? 0.0 : 0.7071, n1 = i == 2 || i == 4 ? 1.0 : i == 0 || i == 1 || i == 3 ? 0.0 : i == 5 ? 0.7071 : -0.7071;
+			const float u = n0 * Y.z + n1 * Z.z, far = sqrt(1.0 + (AZRB_DEEP * AZRB_DEEP - 1.0) * u * u), up = i < 3 ? AZRB_HALF : u < 0.0 ? W * far : W, dn = i < 3 ? AZRB_HALF : u > 0.0 ? W * far : W;
+			const float lo = i == 0 ? -1000.0 - pad : -(dn + pad + h * n0), hi = i == 0 ? B.w + 1000.0 + pad : up + pad + h * n0, p = i == 0 ? vs : n0 * vy + n1 * vz; float e = i == 0 ? ds : n0 * dy + n1 * dz; e = max(e, -e) > 1e-5 ? e : 1e-5;
 			const float t0 = (lo - p) / e, t1 = (hi - p) / e; x = max(x, min(t0, t1)); y = min(y, max(t0, t1));
 		}
 		if (x >= y) continue; at.x = min(at.x, x); at.y = max(at.y, y);

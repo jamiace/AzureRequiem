@@ -225,7 +225,7 @@ float2 AzrDis_Span(float3 o, float3 d, float pad)
 		const float q = sqrt(h); x = min(x, -b - q); y = max(y, q - b);
 	}
 #if AZRD_BEAM
-	return AzrBm_Span(F2(x, y), o, d, pad);
+	return AzrBm_Tight(F2(x, y), o, d, pad);
 #else
 	return F2(x, y);
 #endif
@@ -246,7 +246,19 @@ AzrDisPt AzrDis_Tilt(AzrDisPt o, float z) { const float h = min(max(z - AzrDisUp
 //   開關要寫死在程式裡（編譯時就知道），不可放進看資料決定的分支，不然那些複本又會回來。量法：tools/ue/shader_size/
 #ifndef AZR_CPP
 static bool AzrDisHere = false;
+#if defined(AZR_DISTURB) && AZR_DISTURB == 3
+// 只有光束：三十幾個數字裡只有這十個會變，其他都是常數。整份記著的話，顯示卡每走一步都要多帶二十幾個數字
+struct AzrBmLite { float3 d; float hole; float still; float slip; float c; float gain; float rest; float far; };
+AzrBmLite AzrBm_Small(AzrDisPt o) { AzrBmLite b; b.d = o.d; b.hole = o.hole; b.still = o.still; b.slip = o.slip; b.c = o.c; b.gain = o.gain; b.rest = o.rest; b.far = o.far; return b; }
+AzrDisPt AzrBm_Full(AzrBmLite b) { AzrDisPt o = AzrDis_None(); o.d = b.d; o.hole = b.hole; o.still = b.still; o.slip = b.slip; o.c = b.c; o.gain = b.gain; o.rest = b.rest; o.far = b.far; return o; }
+static AzrBmLite AzrDisKeep = (AzrBmLite)0;
+#define AZRD_KEEPPUT(O) AzrDisKeep = AzrBm_Small(O);
+#define AZRD_KEEPGET AzrBm_Full(AzrDisKeep)
+#else
 static AzrDisPt AzrDisKeep = (AzrDisPt)0;
+#define AZRD_KEEPPUT(O) AzrDisKeep = O;
+#define AZRD_KEEPGET AzrDisKeep
+#endif
 #endif
 // 每一顆都算、合起來，不查上次的答案
 AzrDisPt AzrDis_All(float3 m, bool hi)
@@ -280,16 +292,24 @@ AzrDisPt AZRD_FIND(float3 m, bool hi)
 #if AZRD_BEAM
 #ifndef AZR_CPP
 static float3 AzrBmWasAt = 1e30;
+#if AZR_DISTURB == 3
+static AzrBmLite AzrBmWas = (AzrBmLite)0;
+#define AZRB_WASGET AzrBm_Full(AzrBmWas)
+#define AZRB_WASPUT(O) AzrBm_Small(O)
+#else
 static AzrDisPt AzrBmWas = (AzrDisPt)0;
+#define AZRB_WASGET AzrBmWas
+#define AZRB_WASPUT(O) O
+#endif
 #endif
 AzrDisPt AzrDis_FindAt(float3 m, bool hi)      // 光束的洞跟高度有關，所以要整個位置都一樣才用上次的答案
 {
 #ifndef AZR_CPP
-	[branch] if (all(m == AzrBmWasAt)) return AzrBmWas;
+	[branch] if (all(m == AzrBmWasAt)) return AZRB_WASGET;
 #endif
 	const AzrDisPt o = AzrBm_Add(AzrDis_FindNuke(m, hi), m, hi);
 #ifndef AZR_CPP
-	AzrBmWasAt = m; AzrBmWas = o;
+	AzrBmWasAt = m; AzrBmWas = AZRB_WASPUT(o);
 #endif
 	return o;
 }
@@ -297,8 +317,8 @@ AzrDisPt AzrDis_FindAt(float3 m, bool hi)      // 光束的洞跟高度有關，
 AzrDisPt AzrDis_SumAt(float3 m, bool hi)
 {
 #ifndef AZR_CPP
-	if (AzrDisHere) return AzrDis_Tilt(AzrDisKeep, m.z);
-	const AzrDisPt o = AzrDis_FindAt(m, hi); AzrDisKeep = o; return AzrDis_Tilt(o, m.z);
+	if (AzrDisHere) return AzrDis_Tilt(AZRD_KEEPGET, m.z);
+	const AzrDisPt o = AzrDis_FindAt(m, hi); AZRD_KEEPPUT(o) return AzrDis_Tilt(o, m.z);
 #else
 	return AzrDis_Tilt(AzrDis_FindAt(m, hi), m.z);
 #endif

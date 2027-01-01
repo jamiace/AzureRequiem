@@ -162,7 +162,11 @@ static const float AZRB_GNAWR = 350.0;      // 啃到洞外多遠
 static const float AZRB_BITE = 150.0;      // 最多挖進去幾公尺【提案】
 float AzrVol_BeamCut(float3 m, float hole, float amp, float pix, AZRV_ARGS)      // amp＝挖多深的倍率：洞慢慢補回來的時候挖得更深更碎，看起來是零零散散長回來，不是整圈縮小
 {
-	const float bite = AZRB_BITE * amp; AzrBmGnaw = 0.0; if (hole > 250.0 || hole < -max(bite, AZRB_GNAWR) || amp <= 0.0) return -hole;
+	const float bite = AZRB_BITE * amp; AzrBmGnaw = 0.0;
+#ifdef AZRB_ON
+	if (!AZRB_ON(8u)) return -hole;
+#endif
+	if (hole > 250.0 || hole < -max(bite, AZRB_GNAWR) || amp <= 0.0) return -hole;
 	// 撕開的樣子先算好放在立體網格 TearTex（192 格、一格 13.5 公尺，固定在世界裡、每 2.6 公里接回自己），這裡只讀一次。導演 1/1 14:28：「用一個區塊網格去算，降低運算量，保留畫面品質」
 	const float3 u = F3(m.x + 0.35 * m.z, m.y - 0.2 * m.z, 1.2 * m.z) / 2600.0;
 #ifdef AZRB_BUF
