@@ -116,7 +116,7 @@ void AAzrAnzu::DrawBeam(const FAnzuLook& L)
 	};
 	if (B.Charge > 0) Box(1, -B.Radius * 4.2, B.Radius * 4.2, B.Radius * 4.2, FVector4(B.Radius, 0, B.Charge, FMath::Fmod(L.Time, 600.0)));
 	if (B.K <= 0) return; Box(0, -B.Radius * 2, B.Sea > 0 ? FMath::Min(B.Length, B.Sea + B.Radius * 24) : B.Length, B.Radius * 20, FVector4(B.Radius, B.Length, B.K, B.Age));      // 20＝5 倍半徑的光暈 × 剛射出時的 3.95
-	if (B.Age < 5.8) Box(2, -B.Radius * 22, B.Radius * 22 + 4700, B.Radius * 22, FVector4(B.Radius, 0, B.K, B.Age));      // 4700＝震波環最遠衝到哪、22＝強光和震波圈最大多寬
+	if (B.Age < 5.8) Box(2, -B.Radius * 22, B.Radius * 22 + 200, B.Radius * 22, FVector4(B.Radius, 0, B.K, B.Age));      // 200：震波環最遠走 630 公尺，含最大的圈也在 22 個半徑裡、22＝強光和震波圈最大多寬
 }
 
 /** 雲頂的 V 字尾流：沿航跡一條帶子，兩側各一點（CloudWake.update） */

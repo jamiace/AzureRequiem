@@ -197,9 +197,9 @@ void FAzrAnzuView::Engines(Sim& Sim, double Dt)
 void FAzrAnzuView::Beam(Sim& Sim, double Dt)
 {
 	L.Beam.K = L.Beam.Charge = 0; L.Lights.Reset(); StingrayDirector& S = *Sim.s2; const auto& B = STINGRAY().beam;
-	if (!Shot.bOn)      // 充能：出口的光球和它照在機身上的光。位置就是等一下射出來的地方
+	if (!Shot.bOn)      // 充能：出口的光球和它照在機身上的光。位置就是等一下射出來的地方。開火前 0.2 秒縮小熄掉再爆開：皇牌空戰 X 155.40、Zero 399.73（導演 1/1 12:09 要照別款遊戲做）
 	{
-		if (Charge <= 0 || !L.bShow || S.sinking) return; auto& Q = L.Beam; Q.Charge = Charge; Q.From = U(S.beam.origin); Q.Dir = U(S.beam.dir).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector); Q.Radius = B.radius; L.Lights.Add({Q.From, 2.5e6 * Charge * Charge, 4000}); return;
+		if (Charge <= 0 || !L.bShow || S.sinking) return; auto& Q = L.Beam; Q.Charge = Charge * FMath::SmoothStep(.04, .22, S.beam.dur - S.beam.t); Q.From = U(S.beam.origin); Q.Dir = U(S.beam.dir).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector); Q.Radius = B.radius; L.Lights.Add({Q.From, 2.5e6 * Q.Charge * Q.Charge, 4000}); return;
 	}
 	{ Vector3 O = W(Shot.From); const Vector3 Way = W(Shot.Dir); S.beamShift(O, Way); Shot.From = U(O); }      // 射出後方向固定，起點跟著機體平移
 	const double K = Shot.EndAt < 0 ? 1 : FMath::Max(0.0, 1 - (Sim.time - Shot.EndAt) / B.fadeSec), Age = Sim.time - Shot.FireAt; if (K <= 0) { Shot.bOn = false; return; }
