@@ -1292,7 +1292,7 @@ constexpr int32 kHiRows = 448;      // ＝AzrCloudPass.usf 的 AZRP_HIROWS
 FVector2f HiWant(const FAzrCloudCommon& C)
 {
 	const float K = CVarHiRing.GetValueOnRenderThread(); if (K <= 0.f || C.HighOn < .5f || C.HighOn > 1.5f || G.In.bKit || C.CamM.Z > 5900.f) return FVector2f::ZeroVector;
-	return FVector2f(FMath::Clamp(K, 15.f, 45.f), FMath::Clamp(CVarHiRingCi.GetValueOnRenderThread(), 15.f, 60.f));
+	return FVector2f(FMath::Clamp(K, 8.f, 45.f), FMath::Clamp(CVarHiRingCi.GetValueOnRenderThread(), 15.f, 60.f));
 }
 void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, FAzrCloudCommon C, FRDGTextureRef const (&Tau)[2], FRDGTextureRef Mid, float Pix)      // Pix＝畫面正中間一個像素幾弧度
 {
