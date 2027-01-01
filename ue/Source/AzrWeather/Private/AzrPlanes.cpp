@@ -18,7 +18,7 @@ namespace
 {
 const TCHAR* const WarmPlanes = TEXT("敵機和僚機的模型");
 constexpr double Rad = UE_DOUBLE_PI / 180;
-using azrw::FRig; using azrw::FRigNode; using azrw::Rigs; constexpr auto V = azrw::RigV; constexpr auto Web = azrw::RigWeb;
+using azrw::FRig; using azrw::FRigNode; using azrw::Rigs; constexpr auto RigPos = azrw::RigV; constexpr auto RigAt = azrw::RigWeb;
 FQuat Facing(const PlaneState& S) { return FRotationMatrix::MakeFromXZ(FVector(S.fwd.x, S.fwd.y, S.fwd.z), FVector(S.up.x, S.up.y, S.up.z)).ToQuat(); }
 }  // namespace
 
@@ -53,7 +53,7 @@ bool AAzrPlanes::Build(AAzrF14* InLead)
 		for (int32 I = 0; I < R.Mats.Num(); I++) T.Mats.Add(I == 0 ? Mat(Skin, Tex, R.Metal, R.Rough, 1) : Mat(Glass, Tex, 0, 0, R.Mats[I]));
 		for (int32 I = 0; I < R.Nodes.Num(); I++)
 		{
-			const FRigNode& N = R.Nodes[I]; FJoint J; J.Name = N.Name; J.Parent = N.Parent; J.Pos = V(N.Pos) * 100; J.Axis = V(N.Axis).GetSafeNormal(); J.Pitch = N.Pitch; J.Push = N.Push; J.Roll = N.Roll; J.Yaw = N.Yaw; J.bNozzle = N.bNozzle; J.bMesh = N.bMesh != 0; T.Joints.Add(J);
+			const FRigNode& N = R.Nodes[I]; FJoint J; J.Name = N.Name; J.Parent = N.Parent; J.Pos = RigPos(N.Pos) * 100; J.Axis = RigPos(N.Axis).GetSafeNormal(); J.Pitch = N.Pitch; J.Push = N.Push; J.Roll = N.Roll; J.Yaw = N.Yaw; J.bNozzle = N.bNozzle; J.bMesh = N.bMesh != 0; T.Joints.Add(J);
 			UStaticMesh* M = nullptr; TArray<int32> Slots;
 			if (J.bMesh)
 			{
@@ -62,8 +62,8 @@ bool AAzrPlanes::Build(AAzrF14* InLead)
 			}
 			T.Meshes.Add(M); T.Slots.Add(Slots);
 		}
-		for (const auto& P : R.Tips) T.Tips.Add({P.Node, Web(P.At)});
-		for (const auto& Z : R.Noz) { T.Noz.Add(Web(Z.At)); T.NozR = Z.R; }
+		for (const auto& P : R.Tips) T.Tips.Add({P.Node, RigAt(P.At)});
+		for (const auto& Z : R.Noz) { T.Noz.Add(RigAt(Z.At)); T.NozR = Z.R; }
 		Types.Add(R.Type, MoveTemp(T));
 	}
 	{
