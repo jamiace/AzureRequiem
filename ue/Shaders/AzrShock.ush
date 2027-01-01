@@ -21,7 +21,7 @@ static const float3 AZRSK_BLUE = float3(0.16, 0.47, 1.0);      // 外層：同�
 //   每一圈是一層往前鼓的碗形震波面（中間讓光束穿過去），直接算視線穿過碗的兩個點。前緣是一道細而亮的邊，外面乾淨地切斷，外面透一圈藍光，裡面拖著撕開的霧，很快就淡掉、透得出後面的雲。輪廓要圓：歪歪的、霧填滿整圈，看起來像水母、像泡泡（遊戲裡拍過）。
 //   以前是一圈一樣粗、兩邊一樣軟的白管子，看起來像甜甜圈（12-31 查證）；只畫放射狀的細絲會像傘、像水母（離線試過）
 #define AZRSK_RINGS 3
-// 三圈（和同時推開的那層薄殼）的半徑縮成原本的幾成，每一刻都一樣。導演 1/1 11:25：「圓圈擴散，用現在的版本，但是半徑25%」。最大約 4.5 個光束半徑；往前衝多遠、時間、顏色都沒動
+// 三圈的半徑縮成原本的幾成，每一刻都一樣。導演 1/1 11:25：「圓圈擴散，用現在的版本，但是半徑25%」。最大約 4.5 個光束半徑；往前衝多遠、時間、顏色都沒動
 #define AZRSK_RING 0.25
 // 三圈前後隔幾公尺。一開始約 1,500，導演 1/1 12:07：「那個三圈為啥要間隔那麼遠？放在發炮位置那附近不好嗎」；改成網頁版的 55，12:35：「那三圈也太接近了」。250：最前面那圈約 630 公尺【提案】
 #define AZRSK_GAP 250.0
@@ -51,9 +51,9 @@ float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 	const float clear = 1.0 - 0.88 * hide;
 	[loop] for (int i = 0; i < AZRSK_RINGS; i++)
 	{
-		const float a0 = Age - 0.24 * i; if (a0 < 0.0 || a0 >= 5.0) continue; const float go = 1.0 - exp(-a0 / (i == 0 ? 0.20 : 0.45)), burst = i == 0 ? 3.0 * exp(-a0 * 7.0) : 0.0, S = AZRSK_RING * Radius * ((i == 0 ? 5.0 : 2.4) + (i == 0 ? 14.8 : 17.4 - 4.7 * i) * go), z = Radius * 0.8 + (60.0 + AZRSK_GAP * (2.0 - i)) * (1.0 - exp(-a0 / (i == 0 ? 0.30 : 0.6))), g = a0 / 5.0, fade = (i == 0 ? 1.0 + burst : smoothstep(0.0, 0.05, a0)) * pow(1.0 - g, 1.4), hot = exp(-a0 * 1.1) + 0.6 * burst;
-		// z：往前走多遠。最後一圈停在砲口前約 130 公尺，每圈往前隔 AZRSK_GAP。越後面的圈越小（差 4.7），正對著看也分得開；最大那圈沒變
-		// 第一圈和光束同一格炸開：一出現最快、最亮，再慢下來（導演 1/1 12:35：「第一圈要在發炮的同時炸開」）；第二、三圈各晚 0.24 秒跟出去
+		const float a0 = Age - 0.42 * i; if (a0 < 0.0 || a0 >= 5.0) continue; const float go = 1.0 - exp(-a0 / (i == 0 ? 0.20 : 0.45)), burst = i == 0 ? 3.0 * exp(-a0 * 7.0) : 0.0, S = AZRSK_RING * Radius * ((i == 0 ? 5.0 : 2.4) + (i == 0 ? 14.8 : 17.4 - 6.4 * i) * go), z = Radius * 0.8 + (60.0 + AZRSK_GAP * (2.0 - i)) * (1.0 - exp(-a0 / (i == 0 ? 0.30 : 0.6))), g = a0 / 5.0, fade = (i == 0 ? 1.0 + burst : smoothstep(0.0, 0.05, a0)) * pow(1.0 - g, 1.4), hot = exp(-a0 * 1.1) + 0.6 * burst;
+		// z：往前走多遠。最後一圈停在砲口前約 130 公尺，每圈往前隔 AZRSK_GAP。越後面的圈越小（差 6.4），正對著看也分得開；最大那圈沒變
+		// 第一圈和光束同一格炸開：一出現最快、最亮，再慢下來（導演 1/1 12:35：「第一圈要在發炮的同時炸開」）；第二、三圈各晚 0.42 秒跟出去
 		// 碗：x = -0.62 r²（單位是這一圈的半徑 S），最前面在 z
 		const float ox = (dot(O, X) - z) / S, oy = dot(O, Y) / S, oz = dot(O, Z) / S, a = max(0.62 * (dy * dy + dz * dz), 1.0e-5), b = d0 + 1.24 * (dy * oy + dz * oz), h = b * b - 4.0 * a * (ox + 0.62 * (oy * oy + oz * oz)); if (h <= 0.0) continue;
 		float mist = 0.0, edge = 0.0, glow = 0.0;
@@ -70,12 +70,6 @@ float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 		}
 		const float od = 1.0 - exp(-mist * 0.62 * fade);
 		sum += keep * (lerp(float3(0.60, 0.72, 0.88), AZRSK_CORE * 2.0, hot) * od + (AZRSK_BLUE * 1.6 + AZRSK_CORE * 0.9) * (1.2 + 4.5 * hot) * (1.0 - exp(-(edge * 1.5 + mist * 0.10) * fade)) + AZRSK_BLUE * (0.75 + 2.4 * hot) * (1.0 - exp(-glow * 0.55 * fade))); keep *= 1.0 - 0.55 * od * (i == 0 ? 1.0 - exp(-a0 * 9.0) : 1.0);
-	}
-	const float b0 = Age / 1.7;      // 薄殼：視線擦著殼走的地方才亮，像空氣被推開
-	[branch] if (b0 < 1.0)
-	{
-		const float S = AZRSK_RING * Radius * (2.0 + 13.0 * (1.0 - exp(-Age / 0.45))); const float tp = -dot(O, D), q = length(O + D * tp) / S; const float3 v = normalize(O + D * tp); const float n = AzrSk_N(v * 5.0 + Age), e = max(q - 1.0, 0.0) * 60.0 + max(1.0 - q, 0.0) * 14.0;
-		sum += (AZRSK_CORE * 0.35 + AZRSK_BLUE * 0.7) * (exp(-e) * (1.0 - b0) * (1.0 - b0) * 2.4 * min(1.0, Age / 0.05) * (0.5 + 0.7 * n)) * (tp > 0.0 && tp < Far ? 1.0 : 0.0);
 	}
 	{      // 出口的強光：一下子炸亮，半秒內退掉
 		const float tp = max(-dot(O, D), 0.0), q = length(O + D * tp) / Radius, f = exp(-Age * 5.5) * (1.0 - smoothstep(14.0, 21.0, q)) * (1.0 - 0.7 * hide);
