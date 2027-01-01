@@ -27,7 +27,6 @@ public:
 	double Shade = 1;      // 字後面那層壓暗出來幾成。開場鏡頭滑回機後時慢慢出來，不然交還操控那一格畫面會突然暗兩成
 	double Bleach = 0;      // 核爆閃光還剩幾成（全白時字後面不壓暗）
 	double Danger = 0, Flash = 0, Hit = 0;      // 墊在字下面的一層：邊上發紅發暗、爆炸的白光（PostFX.ts uCgV）
-	void WarmText(const FString& Text) { if (GlyphGlow.IsValid()) GlyphGlow->Later(Text); }      // 字幕、任務文字會用到的字
 	bool bWarm = false;      // 等開場時先把會用到的字全部做好，飛行中第一次出現才不會卡一下
 
 private:

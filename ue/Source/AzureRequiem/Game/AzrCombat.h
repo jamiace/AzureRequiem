@@ -120,7 +120,6 @@ public:
 	std::vector<azr::HudWarn> Warnings() const { return Sim ? azr::CombatHud::Warnings(*Sim) : std::vector<azr::HudWarn>(); }
 	/** 雷達下面那一行的天氣和時刻 */
 	void Env(const FString& Weather, double Hour) { Hud.Env(TCHAR_TO_UTF8(*Weather), Hour); }
-	static inline FString StoryChars;      // 三關台詞、任務文字用到的每個中文字，抬頭顯示讀取時先做好光暈
 	void DrawHud(azr::HudList& Out, const azr::AircraftState& Now, const azr::HudView& View, double Dt);
 	void ViewDir(const azr::V3& D);
 	/** 聲音：放在哪個元件上播、鏡頭的右邊（引擎座標）；Hear 每格把機砲、鎖定、警報、別架飛機的狀態交給它，要在 Sound->Fly 之前叫 */

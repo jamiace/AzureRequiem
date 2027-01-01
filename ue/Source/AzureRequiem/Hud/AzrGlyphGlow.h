@@ -18,14 +18,11 @@ public:
 	/** 照順序加字型檔：前面的沒有這個字才用後面的（和畫字的順序一樣） */
 	void AddFont(const FString& File);
 	const FCell& Find(TCHAR C);
-	/** 之後會用到的字先排隊；Step 每次做到花掉 Ms 毫秒為止（至少一個）。讀取時做完，飛行中字幕第一次出現才不會停一下（01-01 遊戲電腦：一句 58 毫秒） */
-	void Later(const FString& Text) { Todo += Text; }
-	void Step(double Ms);
 	/** 這一格新算的字送上顯示卡 */
 	void Flush();
 	const FSlateBrush& GetBrush() const { return Brush; }
 
 private:
 	void Bake(TCHAR C, FCell& Out);
-	struct FFaces; TUniquePtr<FFaces> Faces; TMap<TCHAR, FCell> Cells; TStrongObjectPtr<UTexture2D> Tex; FSlateBrush Brush; TArray<uint8> Pixels; FString Todo; int32 Next = 0, Used = 0; double Spent = 0; TArray<int32> Dirty; void Uv(int32 At, FVector2f& A, FVector2f& B) const;
+	struct FFaces; TUniquePtr<FFaces> Faces; TMap<TCHAR, FCell> Cells; TStrongObjectPtr<UTexture2D> Tex; FSlateBrush Brush; TArray<uint8> Pixels; int32 Used = 0; TArray<int32> Dirty; void Uv(int32 At, FVector2f& A, FVector2f& B) const;
 };
