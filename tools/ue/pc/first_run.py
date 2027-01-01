@@ -30,7 +30,7 @@ LIMITS = {
     "heat_fly_sec": 600,
     "heat_last_sec": 300,
     "heat_p99_ms": 33.4,        # 最慢 1% 一張幾毫秒
-    "heat_sec_fps": 30,         # 沒有任何一秒低於幾張
+    "heat_sec_fps": 59,         # 沒有任何一秒低於幾張。導演 2027-01-02 07:37「那你就要穩穩地完全在FPS 60」（…Kf6NB9Xk3vBjr4A7Hm7z7R）；鎖 60 時每秒讀到的會在 59 點多到 60 跳，所以線畫在 59【換算是我們訂的】
     "heat_under45": .01,        # 低於 45 張的秒數，最多佔幾成
     "heat_brakes": 2,           # 供電煞車，兩趟合計最多幾次
     "heat_temp": 83,            # 最後 5 分鐘平均溫度
@@ -188,7 +188,7 @@ def cooled(leg, lim=None):
     if (num(g, "fly_sec") or 0) < lim["heat_fly_sec"] or len(secs) < lim["heat_fly_sec"] - 10 or end is None or num(g, "frame_p99_ms") is None or abs((num(g, "warm_sec") or 0) - (lim["heat_fly_sec"] - last)) > 10: return None
     tail = [r for r in rows if end - last <= r[0] <= end]; cut = secs[-last:]
     if len(tail) < last * .8 or any(num({"x": v}, "x") is None for r in tail for v in r[:3]): return None
-    return {"low": min(cut), "under": sum(v < 45 for v in cut) / len(cut), "fps": sum(cut) / len(cut), "p99": g["frame_p99_ms"], "brakes": brakes(tail), "temp": sum(r[1] for r in tail) / len(tail), "hot": max(r[1] for r in rows)}
+    return {"low": min(cut), "under": sum(v < 45 for v in cut) / len(cut), "below": sum(v < lim["heat_sec_fps"] for v in cut), "secs": len(cut), "worst": num(g, "frame_max_ms"), "fps": sum(cut) / len(cut), "p99": g["frame_p99_ms"], "brakes": brakes(tail), "temp": sum(r[1] for r in tail) / len(tail), "hot": max(r[1] for r in rows)}
 def judge_heat(rec, pack, lim=None):
     lim = LIMITS if lim is None else lim; no = []; bad = lambda s: no.append("R24 " + s)
     if not isinstance(rec, dict) or rec.get("format") != "AzrGate1" or rec.get("kind") != "heat": return ["R24 沒有量過（ROG 跑 release.py heat）"]
@@ -214,7 +214,7 @@ def judge_heat(rec, pack, lim=None):
     return no
 def heat_line(rec, pack):
     no = judge_heat(rec, pack); c = [cooled(((rec or {}).get("legs") or {}).get(k)) for k in LEGS]
-    say = "；".join("%s平均 %.0f 張、最低一秒 %.0f 張、煞車 %d 次、%.0f 度（最熱 %.0f）" % (zh, x["fps"], x["low"], x["brakes"], x["temp"], x["hot"]) for zh, x in zip(LEGS.values(), c) if x)
+    say = "；".join("%s掉到 60 張以下 %d 秒（共 %d 秒）、最低一秒 %.0f 張、最慢一格 %s、平均 %.0f 張、煞車 %d 次、%.0f 度（最熱 %.0f）" % (zh, x["below"], x["secs"], x["low"], "沒量到" if x["worst"] is None else "%.0f 毫秒" % x["worst"], x["fps"], x["brakes"], x["temp"], x["hot"]) for zh, x in zip(LEGS.values(), c) if x)
     return ("掉幀數字過了，還要沒寫程式的人看過連續片才可以說好" if not no else "掉幀沒修好" if say else "掉幀沒量到，不知道好了沒") + ("。最後 5 分鐘：" + say if say else "")
 def warm_line(rec):
     """first 那一分鐘的溫度和煞車，只列不擋"""
@@ -449,7 +449,7 @@ def test():
     leg = {"exit_code": 0, "vram_mb": 5000, "smi_end": 1000.0, "smi": [[float(i), 80, 7000, 120] for i in range(390, 1001)], "game": dict(ENGINE, view=VIEW, fly_sec=605, warm_sec=300.2, secs=[60.0] * 605, frame_p99_ms=18.0, late_shaders=0, peak_commit_mb=9000, vram_mb=5000, clean_exit=True)}; ht = {"format": "AzrGate1", "kind": "heat", "manifest_sha256": "a" * 64, "same_files": True, "others": [], "legs": {"level": leg, "battle": leg}}; H = lambda r: judge_heat(r, "a" * 64)
     slow = lambda n, v: [60.0] * (605 - n) + [v] * n; step = lambda at: [[float(i), 80, 7000 + 60 * sum(i >= x for x in at), 120] for i in range(390, 1001)]
     expect("掉幀：兩趟都好", H(ht), None); expect("掉幀：沒量", H(None), "沒有量過"); expect("掉幀：別包", H(but(ht, manifest_sha256="b")), "別包"); expect("掉幀：只飛空戰", H(but(ht, legs__level=None)), "平飛"); expect("掉幀：只飛 5 分鐘", H(but(ht, legs__battle__game__fly_sec=300)), "空戰沒有量滿")
-    expect("掉幀：有一秒 29 張", H(but(ht, legs__battle__game__secs=slow(1, 29.0))), "有一秒"); expect("掉幀：20 秒掉到 40 張，最慢 1% 照樣好看", H(but(ht, legs__battle__game__secs=slow(20, 40.0))), "低於 45"); expect("掉幀：暖機那 5 分鐘掉，不算", H(but(ht, legs__level__game__secs=[16.0] * 100 + [60.0] * 505)), None)
+    expect("掉幀：有一秒 57 張", H(but(ht, legs__battle__game__secs=slow(1, 57.0))), "有一秒"); expect("掉幀：有一秒 29 張", H(but(ht, legs__battle__game__secs=slow(1, 29.0))), "有一秒"); expect("掉幀：20 秒掉到 40 張，最慢 1% 照樣好看", H(but(ht, legs__battle__game__secs=slow(20, 40.0))), "低於 45"); expect("掉幀：暖機那 5 分鐘掉，不算", H(but(ht, legs__level__game__secs=[16.0] * 100 + [60.0] * 505)), None)
     expect("掉幀：最慢 1% 63.5 毫秒", H(but(ht, legs__level__game__frame_p99_ms=63.5)), "最慢 1%"); expect("掉幀：煞車兩趟 3 次", H(but(ht, legs__level__smi=step([800, 900]), legs__battle__smi=step([850]))), "3 次"); expect("掉幀：連著三秒煞車算一次", H(but(ht, legs__level__smi=step([800, 801, 802]))), None); expect("掉幀：平均 84 度", H(but(ht, legs__battle__smi=[[float(i), 84, 7000, 120] for i in range(390, 1001)])), "84.0 度"); expect("掉幀：煞車讀不到", H(but(ht, legs__level__smi=[[float(i), 80, None, 120] for i in range(390, 1001)])), "少一樣")
     expect("掉幀：沒鎖 60", H(but(ht, legs__level__game__max_fps=0)), "作廢"); expect("掉幀：放大歷史不對", H(but(ht, legs__battle__game__history_pct=200)), "作廢"); expect("掉幀：1920×1080", H(but(ht, legs__battle__game__view="1920x1080")), "作廢"); expect("掉幀：漏編", H(but(ht, legs__battle__game__late_shaders=1)), "漏編"); expect("掉幀：顯存超過", H(but(ht, legs__battle__vram_mb=6200)), "顯示記憶體"); expect("掉幀：開著 Chrome", H(but(ht, others=["chrome.exe"])), "chrome"); expect("掉幀：當掉", H(but(ht, legs__battle__exit_code=3)), "正常離開")
     worst = but(ht, legs__battle__smi=step([750, 800, 850])); "沒修好" in heat_line(worst, "a" * 64) and "煞車 3 次" in heat_line(worst, "a" * 64) and "沒量到" in heat_line(None, "x") and "沒修好" not in heat_line(ht, "a" * 64) or lost.append("掉幀那一行寫錯")
