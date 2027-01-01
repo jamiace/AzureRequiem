@@ -9,16 +9,20 @@
 #define AZRB_MAX 12      // 同時最多幾發：約 25 秒一發、缺口留 5 分鐘
 // 以下數字是【提案】。光束多粗跟著看得到的樣子走（AzrShock.ush）：外層 91.44 × 1.5，往前慢慢張開到 1.6 倍
 static const float AZRB_HALF = 1700.0;      // 網格往光束四周各蓋多遠（m）
-static const float AZRB_OPEN = 2.0;      // 雲被推開以後，缺口是光束的幾倍粗
-static const float AZRB_REACH = 3.0;      // 推到缺口的幾倍遠為止
-static const float AZRB_LIFT = 0.9;      // 缺口兩側堆高幾個光束半徑
+static const float AZRB_OPEN = 3.0;      // 雲被推開以後，缺口是光束的幾倍粗
+static const float AZRB_REACH = 2.3;      // 推到缺口的幾倍遠為止
+static const float AZRB_LIFT = 1.1;      // 缺口兩側堆高幾個光束半徑
 float AzrBm_Rho(float s) { return 91.44 * 1.5 * (1.0 + 0.6 * smoothstep(0.0, 9000.0, s)) * sqrt(saturate((s + 40.0) / 500.0)); }
+static const float AZRB_DEEP = 1.5;      // 光束底下推得比旁邊深幾倍：整層雲裂開，看得到底下。光束只掠過雲頂，不加深的話只是一條淺溝（1/1 遊戲裡看過）
+// 缺口半徑。砲口前後至少 560 m：三圈最大約 450 m，炸開時把那裡的雲一起推開，才看得到整圈
+float AzrBm_Open(float s) { return max(max(AzrBm_Rho(s), 1.0) * AZRB_OPEN, 560.0 * (1.0 - smoothstep(900.0, 2400.0, s))); }
 // 一格：s＝沿光束多遠、y、z＝橫向（y 是光束跟著 ANZU 平移的方向，已經掃過 −S/2～S/2）、up＝「上」在 y、z 上的份量。傳回 xy＝往哪裡找推開以前的雲（m）、z＝在缺口裡面多深（m，負＝外面）
 float3 AzrBm_Cell(float s, float y, float z, float S, float Len, float2 up)
 {
-	const float rho = max(AzrBm_Rho(s), 1.0), R = rho * AZRB_OPEN, W = R * AZRB_REACH, ny = y - clamp(y, -0.5 * S, 0.5 * S), over = max(max(-s, s - Len), 0.0), r2 = sqrt(ny * ny + z * z), r = sqrt(r2 * r2 + over * over), x = saturate((W - r) / (W - R));
-	const float r0 = r < R ? r * rho / R : r < W ? rho + (r - R) * (W - rho) / (W - R) : r, k = r2 > 1.0 ? (r0 - r) / r2 : 0.0, lift = AZRB_LIFT * rho * x * x * (3.0 - 2.0 * x);
-	return float3(ny * k - up.x * lift, z * k - up.y * lift, R - r);
+	const float rho = max(AzrBm_Rho(s), 1.0), R = AzrBm_Open(s), W = R * AZRB_REACH, over = max(max(-s, s - Len), 0.0), flat = sqrt(up.x * up.x + up.y * up.y), ux = up.x / max(flat, 1.0e-3), uy = up.y / max(flat, 1.0e-3);
+	float ny = y - clamp(y, -0.5 * S, 0.5 * S); const float h = ny * ux + z * uy, deep = h < 0.0 ? lerp(1.0, AZRB_DEEP, saturate(flat)) : 1.0, sq = h / deep - h; ny += ux * sq; const float nz = z + uy * sq, r2 = sqrt(ny * ny + nz * nz), r = sqrt(r2 * r2 + over * over), x = saturate((W - r) / (W - R));
+	const float r0 = r < R ? r * rho / R : r < W ? rho + (r - R) * (W - rho) / (W - R) : r, k = r2 > 1.0 ? (r0 - r) / r2 : 0.0, lift = AZRB_LIFT * rho * smoothstep(600.0, 2400.0, s) * x * x * (3.0 - 2.0 * x), back = h / deep * k * (deep - 1.0);      // 砲口附近不堆高，不然又把三圈擋住
+	return float3(ny * k + ux * back - up.x * lift, nz * k + uy * back - up.y * lift, R - r);
 }
 #if AZRP_BEAMGEN
 #define AZRB_ONLYCELL
@@ -54,7 +58,7 @@ void AzrBm_Put(int k, float4 A, float4 B, float4 C, float4 D, float4 E) { AzrBmA
 #define AZRB_LOW(B) firstbitlow(B)
 #endif
 #define AZRB_EACH(K) AZRB_LOOP for (uint Bits = AzrBmMask & ((1u << uint(AzrBmN)) - 1u); Bits != 0u; Bits &= Bits - 1u) { const int K = int(AZRB_LOW(Bits));
-#define AZRB_PACK 0.6      // 被擠到旁邊的雲最多濃幾成
+#define AZRB_PACK 0.3      // 被擠到旁邊的雲最多濃幾成
 // 讀第 k 塊網格。x、y＝要移動多少才是推開以前的位置（網格的 y、z 方向）、z＝在缺口裡面多深、w＝圓柱照過來多少光（0～1）。碰不到時 z 是 −1e5
 float4 AzrBm_Read(int k, float3 m)
 {
@@ -67,7 +71,7 @@ float4 AzrBm_Read(int k, float3 m)
 	float4 g = BeamTex.SampleLevel(BeamSmp, float3(a, b, (C.w + clamp(c, 0.5 / 48.0, 1.0 - 0.5 / 48.0)) / 12.0), 0.0);
 #endif
 	// 一個係數：剛開砲從光束本身那麼粗衝到全開，最後從兩側合回來
-	const float rho = AzrBm_Rho(s), R = rho * AZRB_OPEN, now = lerp(rho, R, A.w) * D.x; g.z -= R - now; g.x *= A.w * D.x; g.y *= A.w * D.x; return g;
+	const float rho = AzrBm_Rho(s), R = AzrBm_Open(s), now = lerp(rho, R, A.w) * D.x; g.z -= R - now; g.x *= A.w * D.x; g.y *= A.w * D.x; return g;
 }
 // 把光束加到核彈算好的結果上（沒有核彈＝AzrDis_None）。hi＝上層雲：薄薄一層，只往水平推
 AzrDisPt AzrBm_Add(AzrDisPt o, float3 m, bool hi)

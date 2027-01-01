@@ -47,19 +47,8 @@ bool Hot(const BossPart& B) { return B.part == "engine" || B.part == "mainEngine
 bool Engine(const BossPart& B) { return B.part == "engine" || B.part == "mainEngine"; }
 double Radius(const BossPart& B) { return B.def->collisionShape.radius; }
 double Land(const FVector& V) { return terrainHeight(V.Y, -V.X); }
-// 震盪束照在飛機上的光。kBeamPart：一盞膠囊光最長幾公尺（引擎上限 655，見 AzrAnzu.cpp）。kBeamGlow：光束每公尺幾燭光（還沒乘 AzrAnzu.cpp 的 .36）
-//   很長的線光源，離中心 d 的照度＝2 × kBeamGlow ÷ d。以前是一盞 5e6 的點光源貼在光束表面（離中心 91.44），離中心 200 公尺時照度 5e6 ÷ 108.56²；兩邊相等得到這個數【提案】
+// 震盪束照在 ANZU 自己身上的光。kBeamPart：膠囊光多長（引擎上限 655，見 AzrAnzu.cpp）。kBeamGlow：光束每公尺幾燭光（還沒乘 AzrAnzu.cpp 的 .36）【提案】。玩家的機身不吃引擎的燈（陰雨天會被壓到看不見），在 AzrPlaneLight.usf 照整根光束直接算
 constexpr double kBeamPart = 650, kBeamGlow = 5e6 / ((200 - 91.44) * (200 - 91.44)) * 200 / 2;
-struct FBeamPart { double Mid, Len, Gain; };
-/** 光束 A～B 這一段（沿光束幾公尺）用一盞燈代表。T＝玩家在沿光束幾公尺的地方、D＝離中心多遠。
- *  線光源的照度是一個向量：方向在兩端夾角的正中間，大小是 2 sin(夾角的一半) ÷ D。短的那盞擺在方向一樣的地方、亮度補到大小一樣，玩家那裡就和整段積分相同 */
-FBeamPart BeamPart(double A, double B, double T, double D)
-{
-	if (B - A <= kBeamPart) return {(A + B) / 2, B - A, 1};
-	const double H = kBeamPart / 2, Ta = FMath::Atan((A - T) / D), Tb = FMath::Atan((B - T) / D), S = FMath::Sin(Ta + Tb), C = FMath::Cos(Ta + Tb), Q = FMath::Sqrt(D * D * C * C + S * S * (D * D + H * H));
-	const double X = FMath::Clamp(C >= 0 ? S * (D * D + H * H) / (Q + D * C) : (Q - D * C) / S, A - T + H, B - T - H);      // S·X² ＋ 2·D·C·X ＝ S·(D² ＋ H²) 的解；分兩種寫法，S 接近 0 也不會除以 0
-	return {T + X, kBeamPart, FMath::Sin((Tb - Ta) / 2) / FMath::Sin((FMath::Atan((X + H) / D) - FMath::Atan((X - H) / D)) / 2)};
-}
 }
 
 void FAzrAnzuView::Init(UWorld* World, AAzrBoom* InBoom, UTextureRenderTargetCube* Env)
@@ -242,16 +231,13 @@ void FAzrAnzuView::Beam(Sim& Sim, double Dt)
 			}
 		}
 	}
-	// 光：照整根發光圓柱算，一開砲整根就亮。一盞照 ANZU 的是砲口那段；一盞照玩家，放在玩家旁邊，方向和強弱等於整根積分（BeamPart）
+	// 光：照整根發光圓柱算，一開砲整根就亮。這盞是砲口那段，照 ANZU
 	//   亮度跟著看得到的粗細走：三條式子同 AzrShock.ush 的 AzrSk_Thin、AzrSk_Grow、AzrSk_Gone，那邊改這邊要跟著改
 	const double Past = B.fadeSec * (1 - K), Thin = .05 + .95 * FMath::Pow(1 - FMath::Clamp(Past / 1.15, 0.0, 1.0), 2.2), U1 = FMath::Max(Age, 0.0) / .25, Grow = FMath::Lerp(.3, 1.0, FMath::SmoothStep(0.0, .12, Age)) + FMath::Pow(FMath::Max(U1, 1e-4) * FMath::Exp(1 - U1), 3.0), Gone = 1 - FMath::SmoothStep(.9, 1.9, Past);
-	const double Lum = kBeamGlow * Thin * FMath::Max(Grow, 1.0) * Gone, End = Q.Sea > 0 ? FMath::Min(B.range, Q.Sea) : B.range; if (Lum <= 0) return;
+	const double Lum = kBeamGlow * Thin * FMath::Max(Grow, 1.0) * Gone; if (Lum <= 0) return;
 	const double Fat = FMath::CeilToDouble(B.radius * .5 * Thin * Grow / 5) * 5;      // 半徑給一半：引擎對貼近的粗光源會算太亮（離中心 100 公尺多三成），一半時和真的圓柱差 5% 以內。5 公尺一階，不用每格重建燈【提案】
 	const auto Add = [&](double Mid, double Len, double Candela, double Range) { L.Lights.Add({Q.From + Q.Dir * Mid, Candela, Range, Q.Dir, Len, Fat}); };
 	Add(kBeamPart * .5756, kBeamPart, Lum * kBeamPart * (UE_DOUBLE_PI / 4), 1500);      // 砲口是圓弧，平均 π/4 粗、重心在 .5756。只照 1.5 公里：再遠的是玩家那盞在算
-	if (!Sim.player) return;
-	const FVector Me = U(Sim.player->pos()) - Q.From; const double T = Me | Q.Dir, Off = (Me - Q.Dir * T).Size(), D = FMath::Clamp(Off, B.radius, 2500.0), In = FMath::Min(1.0, Off / B.radius);      // In：飛進光束裡面，照度停在表面那麼亮，不會衝到無限大
-	if (const FBeamPart Z = BeamPart(0, End, T, D); (Me - Q.Dir * FMath::Clamp(T, 0.0, End)).Size() < 6000) Add(Z.Mid, Z.Len, Lum * In * Z.Len * Z.Gain, 8000);
 }
 
 /** 現形、隱形：照 Sim 的隱形狀態，一片片打開或關上。登場演出從第 azr.AnzuRevealAt 秒開始、掃 azr.AnzuRevealSec 秒；打鬥中快一點。能不能鎖定、打不打得到照舊由 Sim 決定，這裡只管畫面 */

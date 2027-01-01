@@ -226,6 +226,7 @@ FVector AAzrF14::PointAt(const azrw::plane::PlaneState& S, int32 Node, const FVe
 	return FVector(S.pos.x, S.pos.y, S.pos.z) * 100.0 + FRotationMatrix::MakeFromXZ(FVector(S.fwd.x, S.fwd.y, S.fwd.z), FVector(S.up.x, S.up.y, S.up.z)).ToQuat().RotateVector(P);
 }
 
+static TAutoConsoleVariable<float> CVarF14Beam(TEXT("azr.F14Beam"), 1.f, TEXT("ANZU 的震盪束照在 F-14 上多亮【提案】；0＝不照"));
 int32 AAzrF14::EnvBurst = 0;
 // 上一格拍好的那一面抄進四周實景、重做模糊層，再拍下一面
 void AAzrF14::StepEnv(const FVector& At)
@@ -317,6 +318,7 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 		}
 		const azrw::ToneTable Tone = AzrToneAt(Dir->GetSun().elevationDeg); Fx.SetTone(AzrFlameToneAt(Dir->GetSun().elevationDeg, Dir->NukeLook()));
 		FAzrPlaneToneInput Pt; Pt.Center = GetActorLocation(); ON_SCOPE_EXIT { AzrSetPlaneTone(Pt); };
+		Pt.BmK = float(Dir->BeamNow(Pt.BmAt, Pt.BmDir, Pt.BmLen) * Dir->DisplayWhite() * CVarF14Beam.GetValueOnGameThread());
 		{
 			const double El = Dir->GetSun().elevationDeg; Pt.W = CVarF14DayTone.GetValueOnGameThread() * float(1 - AzrToneNight(El)); Pt.Kp = PlaneContrast(El, Storm); Pt.Dusk = DuskReal(El);
 			if (FAzrPrewarm::Get().Drawing() && CVarF14DayTone.GetValueOnGameThread() > 0) Pt.W = FMath::Max(Pt.W, 1e-4f);      // 夜裡起飛、飛到天亮才第一次用到，讀取時先畫

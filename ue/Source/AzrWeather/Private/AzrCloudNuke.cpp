@@ -88,6 +88,12 @@ void AAzrWeatherDirector::CloudBeam(const FVector& FromCm, const FVector& Dir, d
 
 void AAzrWeatherDirector::ClearCloudBeams() { CloudBeams.Reset(); BeamN = 0; }
 
+double AAzrWeatherDirector::BeamNow(FVector& AtCm, FVector3f& Dir, float& LenCm) const
+{
+	if (CloudBeams.IsEmpty() || !CloudBeams[0].bLive) return 0; const FCloudBeam& B = CloudBeams[0];
+	AtCm = FVector(B.P.Y + WindOffsetXM, B.P.X + WindOffsetYM, B.P.Z) * 100; Dir = FVector3f(B.Dir.Y, B.Dir.X, B.Dir.Z); LenCm = float(B.Len * 100); return BeamThin(B.K) * (1 + .8 * FMath::Exp(-4.0 * B.Age));
+}
+
 void AAzrWeatherDirector::UpdateCloudBeams(double Dt)
 {
 	BeamN = 0; bBeamFast = false; if (CloudBeams.IsEmpty()) return;
@@ -96,8 +102,7 @@ void AAzrWeatherDirector::UpdateCloudBeams(double Dt)
 	{
 		if (Dt > 0.0) { B.Age += Dt; if (B.bLive && ++B.Miss > 2) { B.bLive = false; B.K = 0.0; } }
 		const double Age = Hold >= 0.f ? Hold : B.Age, P0[3] = {B.P0.X, B.P0.Y, B.P0.Z}, P1[3] = {B.P1.X, B.P1.Y, B.P1.Z}, P2[3] = {B.P.X, B.P.Y, B.P.Z}, D[3] = {B.Dir.X, B.Dir.Y, B.Dir.Z}; azrw::CloudBeam O;
-		const double Past = 8.0 * (1.0 - B.K), Thin = (.05 + .95 * FMath::Pow(1 - FMath::Clamp(Past / 1.15, 0.0, 1.0), 2.2)) * (1 - FMath::SmoothStep(.9, 1.9, Past));
-		const double Light = Glow * Thin * (1.0 + 1.2 * FMath::Exp(-4.0 * B.Age));      // 跟著看得到的光束變粗變細、一起熄掉（AzrShock.ush 的 AzrSk_Thin、AzrSk_Gone）。以前 6 倍、射出瞬間再 8 倍，光束斷了還亮著：雲一片死白（1/1 遊戲電腦）
+		const double Light = Glow * BeamThin(B.K) * (1.0 + 1.2 * FMath::Exp(-4.0 * B.Age));      // 以前 6 倍、射出瞬間再 8 倍，光束斷了還亮著：雲一片死白（1/1 遊戲電腦）
 		if (BeamN >= kBeams || CVarBeam.GetValueOnGameThread() == 0 || !azrw::BeamCut(P0, P1, P2, D, B.Len, Age, Light, B.Slot, B.bLive || Hold >= 0.f || CVarBeamRedo.GetValueOnGameThread() != 0, O)) continue;
 		const auto V = [](const float* F) { return FVector4f(F[0], F[1], F[2], F[3]); }; BeamA[BeamN] = V(O.a); BeamB[BeamN] = V(O.b); BeamC[BeamN] = V(O.c); BeamD[BeamN] = V(O.d); BeamE[BeamN] = V(O.e); BeamN++; bBeamFast |= Age - B.Held < 6.0;
 	}

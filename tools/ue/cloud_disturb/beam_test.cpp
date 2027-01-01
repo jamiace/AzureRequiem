@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <algorithm>
 struct float2 { float x, y; }; struct float3 { float x, y, z; };
-static float saturate(float x) { return std::min(std::max(x, 0.f), 1.f); } static float clamp(float x, float a, float b) { return std::min(std::max(x, a), b); } static float smoothstep(float a, float b, float x) { const float t = saturate((x - a) / (b - a)); return t * t * (3 - 2 * t); }
+static float saturate(float x) { return std::min(std::max(x, 0.f), 1.f); } static float lerp(float a, float b, float t) { return a + (b - a) * t; } static float clamp(float x, float a, float b) { return std::min(std::max(x, a), b); } static float smoothstep(float a, float b, float x) { const float t = saturate((x - a) / (b - a)); return t * t * (3 - 2 * t); }
 using std::sqrt; template <class A, class B> static float max(A a, B b) { return float(a) > float(b) ? float(a) : float(b); }
 #define AZRP_BEAMGEN 1
 template <class A, class B, class C> static float3 F(A a, B b, C c) { return {float(a), float(b), float(c)}; }

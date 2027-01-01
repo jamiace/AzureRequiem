@@ -355,6 +355,11 @@ private:
 	int32 LampN = 0;
 	void UpdateCloudLamps();
 	void UpdateCloudDisturb(double Dt);
+public:
+	/** 正在射的震盪束：起點（世界座標，公分）、方向、多長（公分）、多亮（射出後穩下來＝1）。沒有在射＝傳回 0。機身的光照用（AzrPlaneLight.usf） */
+	double BeamNow(FVector& AtCm, FVector3f& Dir, float& LenCm) const;
+private:
+	static double BeamThin(double K) { const double Past = 8.0 * (1.0 - K); return (.05 + .95 * FMath::Pow(1 - FMath::Clamp(Past / 1.15, 0.0, 1.0), 2.2)) * (1 - FMath::SmoothStep(.9, 1.9, Past)); }      // 跟著看得到的光束變粗變細、一起熄掉（AzrShock.ush 的 AzrSk_Thin、AzrSk_Gone）
 	struct FCloudBeam { FVector P0, P1, P, Dir; int32 Slot = 0; double Len = 0, Age = 0, Held = 0, K = 0; int32 Miss = 0; bool bLive = true; };      // 雲的座標（東、北、高，m）
 	TArray<FCloudBeam, TInlineAllocator<2>> CloudBeams;      // [0]＝最新的
 	int32 BeamN = 0; bool bBeamFast = false; static constexpr int32 kBeams = 12;      // 同 AZRB_MAX
