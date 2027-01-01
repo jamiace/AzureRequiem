@@ -75,8 +75,8 @@ struct AircraftState {
 
 /** 照真飛機的轉動（導演 2027-01-02 的表）。false＝網頁版的固定轉向率，逐格比對用 */
 bool& RealTurn();
-/** 一架飛機轉多快：平常拉幾 G、從幾節起拉得滿、轉彎掉速、滾一圈幾秒（慢、快） */
-struct TurnSpec { const char* id = ""; double load = 5.4, corner = 330, loss = 0.0087, rollSlow = 3.2, rollFast = 1.6; };
+/** 一架飛機轉多快：平常拉幾 G、從幾節起拉得滿、轉彎掉速、滾一圈幾秒（慢、快）；mul＝作弊的機動倍率 */
+struct TurnSpec { const char* id = ""; double load = 5.4, corner = 330, loss = 0.0087, rollSlow = 3.2, rollFast = 1.6, webPitch = 40.7, mul = 1; };
 TurnSpec* TurnSpecs(int& n);
 /** 這個速度平常拉滿桿每秒轉幾弧度、滾幾弧度、拉得到幾 G：電腦駕駛算拉多少桿用 */
 double TurnRef(const AircraftDef& d, const FlightCommon& C, double v);

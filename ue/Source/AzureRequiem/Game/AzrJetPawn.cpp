@@ -82,6 +82,7 @@ void AAzrJetPawn::BeginPlay()
 	TakePlane();
 	Combat.Init(GetWorld(), Boom, [this](double X, double Y) { return GroundAt(X, Y); }, &Chase, &Shake, Jet);
 	if (Dir && Jet) Dir->bVolJet = true;
+	if (FParse::Param(FCommandLine::Get(), TEXT("AzrWebTurn"))) azr::RealTurn() = false;      // 比對用：轉動速度改回網頁版
 	bUnfocusedOk = FParse::Param(FCommandLine::Get(), TEXT("AzrUnfocused"));      // 自動測試：視窗不在最前面也照飛
 	if (FParse::Param(FCommandLine::Get(), TEXT("AzrStickTest"))) TestAt = 0;
 	Fight = FParse::Param(FCommandLine::Get(), TEXT("AzrRange")) ? EAzrFight::Range : FParse::Param(FCommandLine::Get(), TEXT("AzrBattle")) ? EAzrFight::Battle : EAzrFight::Free; bAutoFly = FParse::Param(FCommandLine::Get(), TEXT("AzrBattleAI")); if (FString M; FParse::Value(FCommandLine::Get(), TEXT("AzrMission="), M)) { Combat.Plan.Mission = M; MissionIsland(); } if (FString M; FParse::Value(FCommandLine::Get(), TEXT("AzrDifficulty="), M)) Combat.Plan.Difficulty = M;      // 測試用：直接從打靶場、空戰開始；空戰由電腦代飛
@@ -421,7 +422,8 @@ void AAzrJetPawn::ReadSticks(float Dt, bool bActive)
 	if (TestAt >= 0 && bReady)      // -AzrStickTest：餵一份 DualSense 的 USB 原始報告（R2 到底，第 4 秒右滾、第 7 秒拉桿、第 10 秒方向舵），沒接手把也能驗證從解讀到飛機動的整條路；真的打開裝置那一步驗不到
 	{
 		TestAt += Dt; uint8 B[64] = {0x01, 128, 128, 128, 128, 0, 255, 0, 0x08}; if (Combat.Auto() && !FParse::Param(FCommandLine::Get(), TEXT("AzrTestHand"))) B[6] = 0;      // 代飛：手放開（-AzrTestHand：同一套動作蓋在代飛上）
-		else if (GunMode) { B[6] = 0; GunTestTick(Dt, B); } else if (static const bool bStraight = FParse::Param(FCommandLine::Get(), TEXT("AzrTestStraight")); !bStraight) { if (TestAt > 4 && TestAt < 6) B[1] = 255; if (TestAt > 7 && TestAt < 9) { B[2] = 255; if (static const bool bHg = FParse::Param(FCommandLine::Get(), TEXT("AzrTestHighG")); bHg) B[5] = 255; } if (TestAt > 10 && TestAt < 13) B[9] = 2; }
+		else if (GunMode) { B[6] = 0; GunTestTick(Dt, B); } else if (static const bool bStraight = FParse::Param(FCommandLine::Get(), TEXT("AzrTestStraight")); !bStraight) { static const double PullSec = [] { double Sec = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrTestPull="), Sec); return Sec; }();      // -AzrTestPull=秒：第 2 秒起一直拉桿，量翻一圈幾秒用
+			if (PullSec > 0) { if (TestAt > 2 && TestAt < 2 + PullSec) { B[2] = 255; if (FParse::Param(FCommandLine::Get(), TEXT("AzrTestHighG"))) B[5] = 255; } } else { if (TestAt > 4 && TestAt < 6) B[1] = 255; if (TestAt > 7 && TestAt < 9) { B[2] = 255; if (static const bool bHg = FParse::Param(FCommandLine::Get(), TEXT("AzrTestHighG")); bHg) B[5] = 255; } if (TestAt > 10 && TestAt < 13) B[9] = 2; } }
 		azr::StickState T; bool bSimple = false; T.id = "TEST"; T.name = "模擬的 DualSense"; azr::ParseDualSense(B, 64, false, T, bSimple); if (GunMode != 2) Sticks = {T};
 		static double ShotFps = [] { double V = 2; FParse::Value(FCommandLine::Get(), TEXT("AzrTestShotFps="), V); return V; }(); static FString Dir = [] { FString V; FParse::Value(FCommandLine::Get(), TEXT("AzrTestShots="), V); return V; }();
 		// -AzrTestCmd=檔案：雲端載入一次要十幾分鐘，所以開著不關。一輪拍到 -AzrTestSecs= 秒就停著等這個檔出現；裡面每行一個主控台指令，「run 時刻 每秒幾張 秒數 資料夾 [eye]」＝從頭再拍一輪，「quit」＝關掉

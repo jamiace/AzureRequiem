@@ -53,7 +53,7 @@ static double LoopErr(const AircraftDef& d, const Want& w)
 	for (double k : {400., 450.}) for (int r : {255, 128}) { const double s = Run(d, 0, k, r, 0, 8200).sec, x = (s - mid) / q; e += x * x + (s < w.loop[0] || s > w.loop[1] || s < 0 ? 20 : 0); }
 	return e;
 }
-/** 湊平常幾 G、掉速、滾轉；印出來的數字填回 AzrFlightCore.cpp 的 Specs */
+/** 湊平常幾 G、掉速、滾轉；印出來的數字填回 AzrFlightCore.cpp 的 TurnTable */
 static void Fit(int i)
 {
 	int n = 0; TurnSpec* t = TurnSpecs(n); const AircraftDef d = MakeAircraft(i); while (d.id != t->id) t++; const Want* w = W; while (d.id != w->id) w++; TurnSpec B = *t; double best = 1e9;
