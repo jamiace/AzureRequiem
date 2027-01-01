@@ -130,9 +130,13 @@ float4 AzrShock_Pillar(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 		// 由裡到外：不透明的白芯 → 亮青藍的火舌 → 濃藍 → 深藍光暈。火流只推動外皮的界線，芯永遠是實心的
 		const float face = smoothstep(-0.15, 0.35, fwd), pq = p - 0.50 * w * smoothstep(0.10, 0.50, p), white = 1.0 - smoothstep(0.08, 0.54, pq), ice = 1.0 - smoothstep(0.36, 0.80, pq), fire = 1.0 - smoothstep(0.60, 1.02, pq), skin = 1.0 - smoothstep(0.80, 1.22, pq);
 		const float aura = exp(-max(p - 0.85, 0.0) * 1.8) * (1.0 - smoothstep(1.0, 2.1, p)) * face, body = white * face * lit, ca = max(0.97 * skin * face, 0.62 * aura) * lit;
-		// 立體（導演 1/1 11:28）：只加明暗，形狀、絲、顏色都照第三種原樣。往兩側收暗；絲和絲之間的縫落在前面那條的影子裡。白芯不變
-		const float shade = lerp((1.0 - 0.45 * smoothstep(0.40, 1.05, p)) * (1.0 - 0.35 * smoothstep(0.0, 0.30, -w)), 1.0, white);
-		float3 cc = (lerp(lerp(lerp(float3(0.003, 0.080, 0.45), float3(0.03, 0.30, 1.25) * (0.9 + 0.9 * w), fire), float3(0.10, 0.46, 1.5) * (1.0 + 0.8 * w), ice), AZRSK_CORE * 3.2, white) * (skin * face * shade) + float3(0.004, 0.110, 0.50) * ((1.0 + 1.6 * bang) * aura * (1.0 - skin))) * lit;
+		// 藍裡面的細絲（協調者 1/1 12:48：遊戲裡的藍「像深藍布條」，導演選的那張是會發光的亮天藍、細絲）：只調顏色和亮暗，不推界線，所以輪廓、粗細、白芯都跟原來一樣。thin1 正的＝一條亮絲，負的＝絲和絲之間
+		const float n4 = AzrSk_N(float3(u * 41.0 + 11.0 + n2 * 2.0, s * 0.40 - Age * 16.0)) - 0.5, thin1 = 0.35 * n1 + (1.0 - smoothstep(0.025, 0.11, f)) * 0.7 * n2 + (1.0 - smoothstep(0.018, 0.075, f)) * 1.0 * n3 + (1.0 - smoothstep(0.010, 0.040, f)) * 0.9 * n4, glint = smoothstep(0.10, 0.42, thin1);
+		// 立體（導演 1/1 11:28）：兩側只收暗一點點、縫也只暗一點點，不准把藍壓黑（1316834c 各壓 45%、35%，遊戲裡變成深藍布條）
+		const float shade = lerp(1.0 - 0.15 * smoothstep(0.55, 1.05, p), 1.0, white);
+		// 藍的數值是用遊戲的底片曲線反算的：導演選的那張圖裡的藍絲約 (106, 162, 199)，抬頭顯示會再壓暗兩成，所以要給到這麼亮
+		const float3 blue = lerp(lerp(float3(0.015, 0.28, 1.5), float3(0.05, 0.68, 3.6), fire), float3(0.09, 1.10, 5.2), ice) * clamp(1.0 + 1.7 * thin1, 0.45, 1.8);
+		float3 cc = (lerp(lerp(blue, float3(0.42, 1.75, 6.0), 0.75 * glint * fire), AZRSK_CORE * (3.2 + 3.0 * pow(white, 10.0)), white) * (skin * face * shade) + float3(0.004, 0.110, 0.50) * ((1.0 + 1.6 * bang) * aura * (1.0 - skin))) * lit;
 		// 砲口的亮點：光束從這裡出來。少了它，遠的那一頭融在天空裡，看不出是從遠處打過來
 		const float tp = max(-dot(O, D), 0.0), mq = length(O + D * tp) / R, mz = gone * (1.0 - smoothstep(2.5, 4.6, mq)) * smoothstep(-2.6, -0.8, (oa + da * tp) / R) * (tp > 0.0 && tp < Far + R ? 1.0 : 0.0), ball = exp(-mq * mq * 1.5);
 		cc += (AZRSK_CORE * (5.0 * ball) + AZRSK_BLUE * ((0.9 + 1.2 * bang) * exp(-mq * 1.1))) * (mz * (1.0 - body * smoothstep(0.0, 4.0, s)));

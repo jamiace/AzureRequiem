@@ -190,7 +190,8 @@ void FAzrAnzuView::Engines(Sim& Sim, double Dt)
 	for (ChgAcc += Dt * (14 + 46 * K); ChgAcc >= 1; ChgAcc--)
 	{
 		const FVector O = At(U(Core->local)) + Rnd(16 * SZ, 0, .7 * 16 * SZ); const double Lf = R(.3, .6); X.Emit(azrw::fx::Fire, P(O), P(Vel + Rnd(3, 4, 14)), Lf, 10 + 22 * K, 18 + 34 * K, .55, .8, 1, .85, 0);
-		if (R01() < .6) { const double Ls = R(2.5, 4); X.Emit(azrw::fx::Smoke, P(O), P(Vel + Rnd(4, 6, 16)), Ls, 14 + 16 * K, 50 + 60 * K, .8, .9, 1, .5, 0, 1.5); }
+		// 煙活不過開砲前 0.1 秒，最後 0.6 秒不再冒：以前活 2.5～4 秒，開砲後還留在砲口，疊在光束前面變成一團灰影（1/1 遊戲裡第 7 秒拍到）
+		if (const double Left = S.beam.dur - S.beam.t - .1; R01() < .6 && Left > .5) { const double Ls = FMath::Min(R(2.5, 4), Left * R(.7, 1)); X.Emit(azrw::fx::Smoke, P(O), P(Vel + Rnd(4, 6, 16)), Ls, 14 + 16 * K, 50 + 60 * K, .8, .9, 1, .5, 0, 1.5); }
 	}
 }
 
