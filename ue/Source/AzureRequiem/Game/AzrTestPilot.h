@@ -53,7 +53,7 @@ private:
   /** 把機頭轉到 aim（單位向量）。跟內建自動飛行的 demoSteer 同一套：小角度直接推桿和側傾，大角度先滾到升力面再拉 */
   void Steer(const Vector3& aim, bool hard) {
     const FlightState& s = ac->state; const AircraftDefinition& def = *ac->def; Quaternion qi; qi.copy(s.quat).invert(); Vector3 l; l.copy(aim).applyQuaternion(qi);
-    const double off = jsm::acos(clamp(-l.z, -1, 1)), pMax = std::max(1e-3, def.pitchRate * DEG * COMMON().pitchMul), rMax = std::max(1e-3, def.rollRate * DEG * COMMON().rollMul), yMax = std::max(1e-3, def.yawRate * DEG);
+    const double off = jsm::acos(clamp(-l.z, -1, 1)), pMax = std::max(1e-3, turnRef(def, s.speed)), rMax = std::max(1e-3, rollRef(def, s.speed)), yMax = std::max(1e-3, def.yawRate * DEG);
     const double aY = jsm::atan2(l.y, -l.z), aX = jsm::atan2(l.x, -l.z), fine = 1 - Smooth((off - .2) / .25), lvl = (1 - Smooth((off - .03) / .05)) * (1 - Smooth((std::fabs(s.pitchRate) - .04) / .06));
     const double pF = clamp((3 * aY - .55 * s.pitchRate) / pMax, -1, 1), yF = clamp((1.1 * aX - .6 * s.yawRate) / yMax, -1, 1), rF = clamp((3.2 * aX - 1.3 * lvl * s.bank() - .35 * s.rollRate) / rMax, -1, 1);
     const double re = jsm::atan2(l.x, l.y), rB = clamp((4 * re - .6 * s.rollRate) / rMax, -1, 1), in = jsm::cos(clamp(re, -kPi / 2, kPi / 2)), pB = std::max(0., in) * std::max(0., in) * clamp(off * (hard ? 4 : 2.6) / (pMax * .6), 0, 1);
@@ -65,7 +65,7 @@ private:
   void Rate(const Vector3& w0, const Vector3& dir) {
     const FlightState& s = ac->state; const AircraftDefinition& def = *ac->def; Vector3 m(w0), l; m.addScaledVector(dir, 4).addScaledVector(s.fwd, -4); Quaternion qi; qi.copy(s.quat).invert(); l.copy(m).applyQuaternion(qi);
     const double up = l.y, rt = l.x, mag = std::hypot(up, rt), sg = up < 0 ? -1 : 1, w = Smooth((mag - .01) / .04), re = jsm::atan2(rt * sg, std::fabs(up));
-    const double pMax = std::max(1e-3, def.pitchRate * DEG * COMMON().pitchMul), rMax = std::max(1e-3, def.rollRate * DEG * COMMON().rollMul), yMax = std::max(1e-3, def.yawRate * DEG);
+    const double pMax = std::max(1e-3, turnRef(def, s.speed)), rMax = std::max(1e-3, rollRef(def, s.speed)), yMax = std::max(1e-3, def.yawRate * DEG);
     sP = clamp((up + .6 * (up - s.pitchRate)) / pMax, -1, 1); sR = clamp((4 * re * w - .45 * s.rollRate) / rMax, -1, 1); sY = clamp((rt + .6 * (rt - s.yawRate)) / yMax, -1, 1); Set();
   }
   void Put(double p, double r, double y) { const double k = std::min(1., dt / .03); sP += (p - sP) * k; sR += (r - sR) * k; sY += (y - sY) * k; Set(); }
@@ -132,7 +132,7 @@ private:
     const double v = ac->state.speed; Vector3 aim = ahead(v * (leg < 3 ? 1.6 : .8));
     const double R = h.pos().distanceTo(p); Vector3 dir; dir.subVectors(aim, p).normalize();
     // 外面有山：前面 3 秒的地面比自己高就先拉高
-    if (leg < 3) { for (double t = .5; t < 5; t += .5) { Vector3 q(p); q.addScaledVector(ac->state.vel, t); const double need = terrainHeight(q.x, q.z) + 60 - q.y; if (need > 0) dir.y = std::max(dir.y, clamp(need / (ac->state.speed * t) + .05, 0, .7)); } dir.normalize(); }
+    if (leg < 3) { for (double t = .5; t < (azr::RealTurn() ? 9 : 5); t += .5) { Vector3 q(p); q.addScaledVector(ac->state.vel, t); const double need = terrainHeight(q.x, q.z) + 60 - q.y; if (need > 0) dir.y = std::max(dir.y, clamp(need / (ac->state.speed * t) + .05, 0, .7)); } dir.normalize(); }
     // 用速度方向修，不用機頭：攻角會讓路線偏
     Vector3 slip(ac->state.vel); slip.normalize().sub(ac->state.fwd); dir.addScaledVector(slip, leg < 4 ? -.8 : -1).normalize();
     if (leg >= 4) { Vector3 a = ahead(v * .1), b = ahead(v * .6), c = ahead(v * 1.1), w, x; w.subVectors(c, b).normalize(); x.subVectors(b, a).normalize(); w.sub(x).multiplyScalar(2); Rate(w, dir); }      // 隧道裡：連彎道的轉彎率一起帶
@@ -160,10 +160,10 @@ private:
     Pick(&h, beam ? L : Q >= 0 ? Q : S >= 0 ? S : A4);
     bool low = false; Vector3 dir(r); const bool shoot = R < (beam ? 4600 : 5500) && !h.plasmaOn() && out < 6000;
     if (!shoot && !on) { Vector3 v(h.pos()); v.addScaledVector(h.state.vel, 2).sub(c); v.y = 0; v.normalize().multiplyScalar(-800); dir.copy(c).add(v).sub(p).normalize(); if (out < 1800) dir.lerp(r, .7).normalize(); }
-    for (double t = .5; t < 4; t += .5) { Vector3 q(p); q.addScaledVector(ac->state.vel, t); const double need = std::max(0., groundHeight(q.x, q.z)) + 150 - q.y; if (need > 0) { dir.y = std::max(dir.y, clamp(need / (ac->state.speed * t) + .1, .1, .8)); low = true; } } dir.normalize();
+    for (double t = .5; t < (azr::RealTurn() ? 8 : 4); t += .5) { Vector3 q(p); q.addScaledVector(ac->state.vel, t); const double need = std::max(0., groundHeight(q.x, q.z)) + 150 - q.y; if (need > 0) { dir.y = std::max(dir.y, clamp(need / (ac->state.speed * t) + .1, .1, .8)); low = true; } } dir.normalize();
     Vector3 los; { Vector3 rel(h.state.vel); rel.multiplyScalar(real / std::max(100., h.state.vel.length())).sub(ac->state.vel); los.copy(rel).addScaledVector(r, -rel.dot(r)).divideScalar(std::max(200., R)); }
     if (!low && (shoot || on) && Off(r) < .35) Rate(los, dir); else Steer(dir, true);
-    Speed(out > 4000 ? 400 : cornerSpeed(*ac->def)); if (shoot && Off(r) > .5) { ac->input.highG = true; ac->input.throttle = ac->input.brake = 1; }
+    Speed(out > 4000 ? 400 : fightSpeed(*ac->def)); if (shoot && Off(r) > .5) { ac->input.highG = true; ac->input.throttle = ac->input.brake = 1; }
     if (beam) { if (shoot && !on && Off(r) < .05) ac->cmdFire = true; }
     else if (shoot && w.hasLock(&h) && w.readyRails() > 0 && Flying(h) < 4 && sim->time - shotAt > .4) {      // 飛彈：他往自己這邊來、或從前面橫過才射；飛開的追不上
       const double away = h.state.fwd.dot(r); if (R < (away < -.3 ? 3200 : away < .35 ? 2200 : 900)) { ac->cmdFire = true; shotAt = sim->time; }
@@ -177,10 +177,10 @@ private:
     Vector3 lead; gunSolution(*ac, h, lead); lead.sub(p).normalize(); const double off = Off(lead), hisSpeed = h.state.speed;
     Vector3 dir;
     if (R > 1300) { const double t = clamp(R / 400, 0, 6) * .6; dir.copy(h.pos()).addScaledVector(h.state.vel, t).sub(p).normalize(); } else dir.copy(lead);
-    bool low = false; for (double t = .5; t < 4; t += .5) { Vector3 q(p); q.addScaledVector(ac->state.vel, t); const double need = std::max(0., groundHeight(q.x, q.z)) + 120 - q.y; if (need > 0) { dir.y = std::max(dir.y, clamp(need / (ac->state.speed * t) + .1, .1, .8)); low = true; } } dir.normalize();
+    bool low = false; for (double t = .5; t < (azr::RealTurn() ? 8 : 4); t += .5) { Vector3 q(p); q.addScaledVector(ac->state.vel, t); const double need = std::max(0., groundHeight(q.x, q.z)) + 120 - q.y; if (need > 0) { dir.y = std::max(dir.y, clamp(need / (ac->state.speed * t) + .1, .1, .8)); low = true; } } dir.normalize();
     const double turn = Off(dir); ac->cmdFlare = false;
     if (!low && R < 1300 && off < .12) Track(h, lead, R); else Steer(dir, true);
-    if (turn > .6) Speed(cornerSpeed(*ac->def) * 1.05); else Speed(R > 1500 ? 420 : hisSpeed + (R - 500) * .12);
+    if (turn > .6) Speed(fightSpeed(*ac->def) * 1.05); else Speed(R > 1500 ? 420 : hisSpeed + (R - 500) * .12);
     if (turn > .5 && ac->state.speed > 170) { ac->input.highG = true; ac->input.throttle = 1; ac->input.brake = 1; }
     note = "獵 " + std::to_string(int(R)); (void)m; Shoot(h, R, true);
   }

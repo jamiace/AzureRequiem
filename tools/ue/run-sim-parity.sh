@@ -7,7 +7,7 @@ OUT="$1"
 [ -n "$OUT" ] || { echo "用法：sh tools/ue/run-sim-parity.sh <暫存資料夾>"; exit 2; }
 mkdir -p "$OUT"
 S=ue/Source/AzureRequiem/Sim
-CXX="${CXX:-g++} -std=c++17 -Wall -Wextra -O2"
+CXX="${CXX:-g++} -std=c++17 -Wall -Wextra -O2 -DAZR_WEB_TURN"      # 轉動改照真飛機（導演 2027-01-02），跟網頁版比對時換回網頁版的轉法
 echo "== 匯出參考值（資料表會重新產生 $S/*.generated.h）"
 run() { node tools/ue/run-ts.mjs "tools/ue/$1.ts" "$OUT" > "$OUT/$1.log" 2>&1 || { cat "$OUT/$1.log"; return 1; }; }
 node tools/ue/export-stingray-lines.mjs      # ANZU 的台詞流程表
