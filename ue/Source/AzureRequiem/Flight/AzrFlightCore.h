@@ -79,6 +79,8 @@ bool& RealTurn();
 struct TurnSpec { const char* id = ""; double load = 5.4, corner = 330, loss = 0.0087, rollSlow = 3.2, rollFast = 1.6, webPitch = 40.7, mul = 1; };
 TurnSpec* TurnSpecs(int& n);
 /** 這個速度平常拉滿桿每秒轉幾弧度、滾幾弧度、拉得到幾 G：電腦駕駛算拉多少桿用 */
+/** 換回俯仰提升 50% 以前的 G：白霧、鏡頭甩開、螢幕變暗、風聲、敵機判斷的門檻都照這個，不會因為 G 變大就提早冒出來 */
+double FeelG(double g);
 double TurnRef(const AircraftDef& d, const FlightCommon& C, double v);
 double RollRef(const AircraftDef& d, const FlightCommon& C, double v);
 double LoadLimit(const AircraftDef& d, double v);

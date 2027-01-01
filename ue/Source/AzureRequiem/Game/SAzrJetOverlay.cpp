@@ -15,7 +15,7 @@ void SAzrJetOverlay::Fly(const azr::AircraftState& Air, const azr::AircraftDef& 
 {
 	const double SpK = FMath::Clamp((Air.speed / FMath::Max(1.0, azr::VmaxAt(Def, Air.pos.y)) - .35) / .6, 0.0, 1.0), Want = FMath::Clamp((Air.throttle - .75) / .25, 0.0, 1.0) * (.55 + .45 * Air.abVis) * SpK;
 	Strength = Damp(Strength, Want, Want > Strength ? 2.2 : 3, Dt); Time += Dt;
-	const double GOver = FMath::Clamp((FMath::Abs(Air.g) - Def.maxG * .9) / (Def.maxG * .75), 0.0, 1.0); Dark += (GOver - Dark) * FMath::Min(1.0, Dt * (GOver > Dark ? 5 : 2.5));
+	const double GOver = FMath::Clamp((FMath::Abs(azr::FeelG(Air.g)) - Def.maxG * .9) / (Def.maxG * .75), 0.0, 1.0); Dark += (GOver - Dark) * FMath::Min(1.0, Dt * (GOver > Dark ? 5 : 2.5));
 	const FVector D = Travel.GetSafeNormal(); if (D.IsZero()) { Center = FVector2D::ZeroVector; Flow = 1; return; }
 	TravelK += (FMath::SmoothStep(.34, .71, FMath::Abs(D.Z)) - TravelK) * FMath::Min(1.0, Dt / .15);      // 看側面時消失點在畫面外很遠，線會忽然一大片：45 度起變淡、70 度以上沒有
 	const double Z = FMath::Abs(D.Z) < 1e-4 ? 1e-4 : D.Z; Center = FVector2D(D.X / Z, D.Y / Z) * (.5 / TanHalf); if (Center.Size() > 4) Center *= 4 / Center.Size(); Flow = D.Z >= 0 ? 1 : -1;
