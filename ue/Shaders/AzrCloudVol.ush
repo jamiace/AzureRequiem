@@ -146,6 +146,12 @@ float AzrVol_PileS(float3 m, AzrDisPt o, float two, float pix, AZRV_ARGS)
 	// 挖的深淺每走 1 m 最多差約 .7 m，所以挖掉的地方離雲多遠要打折，跨步才不會跨過旁邊的雲。直接卡在 −35 m 試過：糊邊會在外面留一圈薄殼
 	const float d = s - AZRD_LUMP * c * smoothstep(0.5, 0.95, o.pile.z); return d < 0.0 ? 0.6 * d : d;
 }
+// 撕開的樣子：一層大的起伏（y），加上被它扭過的稜線（x＝兩層合起來）。不拉長：直向拉長兩倍時側壁像掛布（cecacb80）；扭的量不可以用一顆顆圓的花紋，會變成一圈圈年輪【提案】
+float2 AzrVol_Tear(float3 u, AZRV_ARGS)
+{
+	const float4 n = AZRV_N(u, 0.0); const float w = 0.23 * (n.x - 0.5), big = smoothstep(0.25, 0.75, n.x); const float4 k = AZRV_N(F3(2.0 * u.x + w, 2.0 * u.y - w, 2.0 * u.z + w), 0.0); const float e = 2.0 * k.x - 1.0;
+	return F2(0.40 * big + 0.32 * (1.0 - max(e, -e)) + 0.18 * k.y, big);
+}
 #if AZRD_BEAM
 // 光束的切口：洞邊再挖成一團一團。不挖的話整圈是一片光滑的面，像擠出來的牙膏（12-30 晴天實拍）。只往外挖、不往洞裡長，所以洞中間離雲多遠照舊是低估；挖的地方斜，離雲多遠再打對折，跨步才不會跨過頭。只有洞邊那一圈多讀兩次
 static const float AZRB_CRISP = 0.9;      // 洞壁的小起伏加深幾成【提案】
@@ -157,14 +163,18 @@ static const float AZRB_BITE = 150.0;      // 最多挖進去幾公尺【提案�
 float AzrVol_BeamCut(float3 m, float hole, float amp, float pix, AZRV_ARGS)      // amp＝挖多深的倍率：洞慢慢補回來的時候挖得更深更碎，看起來是零零散散長回來，不是整圈縮小
 {
 	const float bite = AZRB_BITE * amp; AzrBmGnaw = 0.0; if (hole > 250.0 || hole < -max(bite, AZRB_GNAWR) || amp <= 0.0) return -hole;
-	// 撕開的樣子：一層大的起伏，加上被它扭過的稜線（不拉長：直向拉長兩倍時側壁像掛布，cecacb80）。以前用兩層一顆顆圓的花紋，溝邊像一排糊圓球（1/1 遊戲電腦）；扭的量不可以用圓的花紋，會變成一圈圈年輪（離線算過）【提案】
-	const float4 n = AZRV_N(F3(m.x + 0.35 * m.z, m.y - 0.2 * m.z, 1.2 * m.z) / 2600.0, 0.0); float c = 0.40 * smoothstep(0.25, 0.75, n.x), rag = 0.30; const float near = (1.0 - smoothstep(10.0, 24.0, pix)) * smoothstep(-bite - 60.0, -bite, hole);      // 只被啃薄的那一圈（切口往外 150～350 m）看不出稜線，少讀一次
-	if (near > 0.0) { const float w = 300.0 * (n.x - 0.5); const float4 k = AZRV_N(F3(m.x + w, m.y - w, m.z + w) / 1400.0, 0.0); const float e = 2.0 * k.x - 1.0; rag = lerp(rag, 0.32 * (1.0 - max(e, -e)) + 0.18 * k.y, near); }
-	c += rag;
+	// 撕開的樣子先算好放在立體網格 TearTex（192 格、一格 13.5 公尺，固定在世界裡、每 2.6 公里接回自己），這裡只讀一次。導演 1/1 14:28：「用一個區塊網格去算，降低運算量，保留畫面品質」
+	const float3 u = F3(m.x + 0.35 * m.z, m.y - 0.2 * m.z, 1.2 * m.z) / 2600.0;
+#ifdef AZRB_BUF
+	const float2 n = TearTex.SampleLevel(Smp, u, 0.0);
+#else
+	const float2 n = AzrVol_Tear(u, AZRV_PASS);
+#endif
+	const float near = (1.0 - smoothstep(10.0, 24.0, pix)) * smoothstep(-bite - 60.0, -bite, hole); float c = lerp(0.40 * n.y + 0.30, n.x, near);
 	AzrBmGnaw = AZRB_GNAW * c * smoothstep(-AZRB_GNAWR, -0.4 * AZRB_GNAWR, hole); if (hole < -bite) return -hole;
 	if (!AzrBmFine) AzrBmPit = c - 0.42;
 	// 補回來的時候多挖的那一份只用大塊、不成顆的花紋：小團塊的花紋跟著放大的話，挖剩的尖端會脫離雲身，變成一顆顆浮著的圓球（12-31 查證退過 240 秒那格）【提案】
-	if (amp > 1.0) c = (c + (amp - 1.0) * smoothstep(0.25, 0.75, n.x)) / amp;
+	if (amp > 1.0) c = (c + (amp - 1.0) * n.y) / amp;
 	const float d = -hole - bite * c * smoothstep(-bite, 0.4 * -bite, hole) * (1.0 - smoothstep(100.0, 250.0, hole)); return d < 0.0 ? 0.5 * d : d;
 }
 #endif
@@ -172,7 +182,7 @@ float AzrVol_BeamCut(float3 m, float hole, float amp, float pix, AZRV_ARGS)     
 float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 {
 	float over = max(max(AZRV_Z0 - m.z, m.z - AZRV_Z0 - AZRV_H), 0.0);
-	if (AzrDisN > 0) { AzrDisV = 1.0; AzrDisV0 = 1.0; AzrDisFar = 0.0; AzrDisRaw = 0.0; }
+	if (AzrDisN > 0) { AzrDisV = 1.0; AzrDisV0 = 1.0; AzrDisFar = 0.0; AzrDisRaw = 0.0; AzrDisStill = 0.0; }
 #if AZRD_BEAM
 	if (!AzrBmFine) { AzrBmRim = 1.0; AzrBmPit = 0.0; }
 #endif
@@ -180,12 +190,20 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 	const float l = max(log2(max(pix, 1.0) / AZRV_VOX), 0.0);
 	if (AzrDisN > 0)      // 有遊戲事件時。洞的中間不用讀貼圖
 	{
-		const AzrDisPt o = AzrDis_Low(m); if (o.far > 400.0) { AzrDisV = 1.0; AzrDisFar = o.far; return -o.far; }
-		AzrDisV0 = AzrDis_Speed(o); AzrDisV = AzrDisV0 + o.steep; AzrDisFar = o.far; if (o.cut >= AZRD_GONE && o.pile.z <= 0.0) return -300.0;
+#if defined(AZR_DISTURB) && AZR_DISTURB == 3 && !defined(AZR_CPP)
+		AzrBmRun = 0.0; const AzrDisPt o = AzrDis_Low(m); const float gone = max(o.far, AzrBmRun);
+#else
+		const AzrDisPt o = AzrDis_Low(m); const float gone = o.far;
+#endif
+		if (o.far > 400.0) { AzrDisV = 1.0; AzrDisFar = gone; return -o.far; }
+		AzrDisV0 = AzrDis_Speed(o); AzrDisV = AzrDisV0 + o.steep; AzrDisFar = gone; if (o.cut >= AZRD_GONE && o.pile.z <= 0.0) return -300.0;
 		const float raw = AzrVol_Raw(AzrVol_Keep(m + o.d), l, AZRV_PASS); AzrDisRaw = raw + o.hump;
 #if AZRD_BEAM
-		// 離推過的雲面還很遠的空氣：不讀切口的花紋，照少報的距離跨（一定不比讀了花紋遠）
-		if (raw - o.cut < -170.0 && o.pile.z <= 0.0) { AzrBmGnaw = 0.0; return min(0.6 * (raw - o.cut), -(o.hole > 250.0 ? 1.0 : 0.5) * max(o.hole, 0.0)); }
+		AzrDisStill = o.still;
+#endif
+#if AZRD_BEAM
+		// 看不到切口花紋的地方不讀：雲面外 60 m 以上的空氣、缺口裡離邊 80 m 以上（那裡沒有小鼓包也沒有薄水氣）
+		if (o.pile.z <= 0.0 && (raw - o.cut < -60.0 || o.hole > 80.0)) { AzrBmGnaw = 0.0; return min(raw - o.cut, -max(o.hole, 0.0)); }
 		const float torn = AzrVol_BeamCut(m, o.hole, o.hb, pix, AZRV_PASS); if (!AzrBmFine) { AzrBmRim = lerp(0.35, 1.0, smoothstep(0.0, 60.0, torn)); AzrBmPit *= 1.0 - smoothstep(60.0, 320.0, torn); }
 		if (o.pile.z <= 0.0) { const float left = raw - o.cut - AzrBmGnaw * saturate(o.cut < 0.0 ? 1.0 : 1.0 - o.cut / 60.0); return min(left < 0.0 && AzrBmGnaw > 0.0 ? 0.6 * left : left, torn); }
 #else
