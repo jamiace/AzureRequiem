@@ -176,6 +176,10 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAzrCloudCommon, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float4>, BeamLit)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float2>, TearTex)
 	SHADER_PARAMETER(FVector4f, BeamOpt)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float2>, BeamWide)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float4>, BeamMove)
+	SHADER_PARAMETER_SAMPLER(SamplerState, BeamWrap)
+	SHADER_PARAMETER(FVector4f, BeamWin)
 	SHADER_PARAMETER_ARRAY(FVector4f, LampAt, [4])
 	SHADER_PARAMETER_ARRAY(FVector4f, Lamp, [4])
 	SHADER_PARAMETER(int32, LampN)
@@ -252,6 +256,23 @@ class FAzrCloudBeamCS : public FGlobalShader
 	}
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrCloudBeamCS, "/Project/AzrWeather/AzrCloudPass.usf", "BeamCS", SF_Compute);
+
+/** 所有缺口合成一張跟著鏡頭走的大網格：雲每步只讀一次，幾道溝都一樣快（導演 1/1 14:28） */
+class FAzrCloudBeamMergeCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FAzrCloudBeamMergeCS);
+	SHADER_USE_PARAMETER_STRUCT(FAzrCloudBeamMergeCS, FGlobalShader);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FAzrCloudCommon, C)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float2>, OutWide)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float4>, OutMove)
+		SHADER_PARAMETER(FIntVector4, MergeAt)
+		SHADER_PARAMETER(uint32, MergeMask)
+	END_SHADER_PARAMETER_STRUCT()
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FAzrCloudBeamCS::ModifyCompilationEnvironment(P, E); }
+};
+IMPLEMENT_GLOBAL_SHADER(FAzrCloudBeamMergeCS, "/Project/AzrWeather/AzrCloudPass.usf", "BeamMergeCS", SF_Compute);
 
 class FAzrCloudLightCS : public FGlobalShader
 {
@@ -805,6 +826,8 @@ struct FState
 	TRefCountPtr<IPooledRenderTarget> Tear;      // 切口撕開的樣子（192³、14 MB）：和下面那張同進退，只算一次
 	uint32 BeamTurn = 0; int32 BeamLeft[12] = {}; float BeamOpen[12] = {};      // 每一發的網格是照缺口開幾成算的
 	TRefCountPtr<IPooledRenderTarget> Lit;      // 裂開以後每格收到多少光、周圍多遠以內沒有雲（同 Beam 的格子，21 MB）：和 Beam 同進退
+	TRefCountPtr<IPooledRenderTarget> Wide, Shift;      // 所有缺口合成的大網格：512×512×64 兩個 8 位元（34 MB）、256×256×32 半精度（17 MB）
+	FIntPoint WideAt = FIntPoint::ZeroValue; float WideOpen[12] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};      // 上次的中心在第幾格；每一塊上次開著幾成，-1＝沒有
 	TRefCountPtr<IPooledRenderTarget> Beam;      // 震盪束的網格，12 塊（192×48×576，42 MB）：有光束時才有，全部補滿就還回去
 	int32 FlowZ = 0;      // 下一格從第幾層更新
 	TRefCountPtr<IPooledRenderTarget> Thr; int32 ThrRow = 0; float ThrKind = 0.f; FVector3f ThrSun = FVector3f::ZeroVector; FVector2D ThrAt = FVector2D::ZeroVector; FRHITexture* ThrFrom[2] = {};      // 上層雲擋掉幾成陽光（azr.CloudPass.HighTab）、是照什麼算的
@@ -1456,10 +1479,10 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	const FVector Cam = P.ViewMatrix.Inverse().GetOrigin() * 0.01;      // m
 	FAzrCloudCommon C; const FVector2D At = FillCommon(C, Cam, TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer));
 	// ---- 震盪束的網格。每一種雲都要（立體雲海、認可的那片日落雲），所以空白圖一開始就給：沒開過砲、換關、讀取時用得到 BeamTex 的著色器才不會因為沒給值當掉（1/1 遊戲電腦，azr.CloudVol 0）
-	C.BeamSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); C.BeamTex = GSystemTextures.GetVolumetricBlackDummy(GB); C.TearTex = C.BeamTex; C.BeamLit = C.BeamTex; C.BeamOpt = FVector4f(CVarBeamStill.GetValueOnRenderThread(), CVarBeamWall.GetValueOnRenderThread(), CVarBeamOff.GetValueOnRenderThread(), CVarBeamClear.GetValueOnRenderThread());
+	C.BeamSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); C.BeamTex = GSystemTextures.GetVolumetricBlackDummy(GB); C.TearTex = C.BeamTex; C.BeamLit = C.BeamTex; C.BeamWide = C.BeamTex; C.BeamMove = C.BeamTex; C.BeamWin = FVector4f(0, 0, 0, 0); C.BeamWrap = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI(); C.BeamOpt = FVector4f(CVarBeamStill.GetValueOnRenderThread(), CVarBeamWall.GetValueOnRenderThread(), CVarBeamOff.GetValueOnRenderThread(), CVarBeamClear.GetValueOnRenderThread());
 	const auto Beams = [&](bool bNoOcc)      // bNoOcc：不算中間的雲擋掉多少光（那片日落雲不是用立體雲海的貼圖）
 	{
-		if (G.In.BeamN <= 0) { if (!bCap) { G.Beam.SafeRelease(); G.Lit.SafeRelease(); G.Tear.SafeRelease(); } }
+		if (G.In.BeamN <= 0) { if (!bCap) { G.Beam.SafeRelease(); G.Lit.SafeRelease(); G.Tear.SafeRelease(); G.Wide.SafeRelease(); G.Shift.SafeRelease(); } }
 		else
 		{
 			const bool bNew = !G.Beam; FRDGTextureRef Grid = bNew ? GB.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(192, 48, 48 * 12), PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudBeam")) : GB.RegisterExternalTexture(G.Beam);
@@ -1486,6 +1509,23 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 			}
 			else C.TearTex = GB.RegisterExternalTexture(G.Tear);
 			C.BeamTex = Grid; C.BeamLit = Lit;
+			// 合成大網格：剛開砲、光束平移、缺口在補的那幾發附近才重算，鏡頭前進只補新進來的那幾排
+			constexpr float kCell = 42.53f; const bool bWide = !G.Wide;
+			FRDGTextureRef Wide = bWide ? GB.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(512, 512, 64), PF_R8G8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudBeamWide")) : GB.RegisterExternalTexture(G.Wide);
+			FRDGTextureRef Shift = bWide ? GB.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(256, 256, 32), PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudBeamMove")) : GB.RegisterExternalTexture(G.Shift);
+			if (bWide) { G.Wide = GB.ConvertToExternalTexture(Wide); G.Shift = GB.ConvertToExternalTexture(Shift); }
+			if (bWide || !bCap)
+			{
+				const FIntPoint To(FMath::RoundToInt(C.CamM.X / (8.f * kCell)) * 8, FMath::RoundToInt(C.CamM.Y / (8.f * kCell)) * 8); uint32 Mask = bWide ? 1u << 31 : 0u; bool bLeft[12]; for (int32 I = 0; I < 12; I++) bLeft[I] = G.WideOpen[I] >= 0.f;
+				for (int32 I = 0; I < G.In.BeamN; I++) { const int32 Slot = FMath::Clamp(int32(G.In.BeamC[I].W), 0, 11); bLeft[Slot] = false; if (G.In.BeamE[I].W >= .5f || G.WideOpen[Slot] < 0.f || FMath::Abs(G.WideOpen[Slot] - G.In.BeamD[I].X) >= .005f) { Mask |= 1u << I; G.WideOpen[Slot] = G.In.BeamD[I].X; } }
+				for (int32 I = 0; I < 12; I++) if (bLeft[I]) { Mask |= 1u << 31; G.WideOpen[I] = -1.f; }      // 有一道補滿、拿掉了
+				if (Mask || To != G.WideAt)
+				{
+					RDG_EVENT_SCOPE_STAT(GB, AzrCloudLight, "AzrCloudBeam"); const TShaderMapRef<FAzrCloudBeamMergeCS> CS(Map); FAzrCloudBeamMergeCS::FParameters* X = GB.AllocParameters<FAzrCloudBeamMergeCS::FParameters>(); X->C = C; X->OutWide = GB.CreateUAV(Wide); X->OutMove = GB.CreateUAV(Shift);
+					X->MergeAt = FIntVector4(To.X, To.Y, G.WideAt.X, G.WideAt.Y); X->MergeMask = Mask; ClearUnusedGraphResources(CS, X); FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("BeamMergeCS"), CS, X, FIntVector(64, 64, 8)); G.WideAt = To;
+				}
+			}
+			C.BeamWide = Wide; C.BeamMove = Shift; C.BeamWin = FVector4f(G.WideAt.X * kCell, G.WideAt.Y * kCell, 254.f * kCell, 0.f);
 		}
 	};
 

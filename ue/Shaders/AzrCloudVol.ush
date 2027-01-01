@@ -201,10 +201,17 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 	if (AzrDisN > 0)      // 有遊戲事件時。洞的中間不用讀貼圖
 	{
 #if defined(AZR_DISTURB) && AZR_DISTURB == 3 && !defined(AZR_CPP)
-		AzrBmRun = 0.0; const AzrDisPt o = AzrDis_Low(m); const float gone = max(o.far, AzrBmRun);
+		// 只有光束：推開後的雲已經整個算好存在大網格裡，讀一次就知道離雲面多遠、離缺口多深
+		[branch] if (any(abs(m.xy - BeamWin.xy) > BeamWin.z)) return AzrVol_Raw(m, l, AZRV_PASS);
+		const float2 g = BeamWide.SampleLevel(BeamWrap, F3(m.x / AZRB_WIDE, m.y / AZRB_WIDE, (m.z - AZRV_Z0) / AZRV_H), 0.0); const float hole = g.y * 1280.0 - 900.0, k = saturate((hole + 880.0) / 60.0); float raw = g.x * 640.0 - AZRV_OUT;
+		[branch] if (k < 1.0) raw = lerp(AzrVol_Raw(m, l, AZRV_PASS), raw, k);      // 沒被推到的雲照原本的讀，一點都不變
+		AzrDisRaw = raw; AzrDisFar = max(0.8 * hole, 0.0);
+		if (raw < -60.0 || hole > 80.0) { AzrBmGnaw = 0.0; return min(raw, -max(hole, 0.0)); }
+		const float torn = AzrVol_BeamCut(m, hole, 1.0, pix, AZRV_PASS); if (!AzrBmFine) { AzrBmRim = lerp(0.35, 1.0, smoothstep(0.0, 60.0, torn)); AzrBmPit *= 1.0 - smoothstep(60.0, 320.0, torn); }
+		const float left = raw - AzrBmGnaw; return min(left < 0.0 && AzrBmGnaw > 0.0 ? 0.6 * left : left, torn);
+	}
 #else
 		const AzrDisPt o = AzrDis_Low(m); const float gone = o.far;
-#endif
 		if (o.far > 400.0) { AzrDisV = 1.0; AzrDisFar = gone; return -o.far; }
 		AzrDisV0 = AzrDis_Speed(o); AzrDisV = AzrDisV0 + o.steep; AzrDisFar = gone; if (o.cut >= AZRD_GONE && o.pile.z <= 0.0) return -300.0;
 		const float raw = AzrVol_Raw(AzrVol_Keep(m + o.d), l, AZRV_PASS); AzrDisRaw = raw + o.hump;
@@ -227,6 +234,7 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 		return max(raw - o.cut, AzrVol_PileS(m, o, two, pix, AZRV_PASS));
 #endif
 	}
+#endif
 	return AzrVol_Raw(m, l, AZRV_PASS);
 }
 // 這一點多濃（.05～1）：雲塔濃、雲塔之間的薄層淡，由 bake 決定，固定在世界座標
