@@ -36,6 +36,7 @@ DECLARE_GPU_STAT_NAMED(AzrCloudHide, TEXT("AzrCloudHide"));
 
 static TAutoConsoleVariable<int32> CVarBeamStill(TEXT("azr.CloudBeam.Still"), 1, TEXT("1＝光束沒推動的雲不縮步（畫面一樣，只省時間）；0＝照舊，測速對照用"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarBeamSplit(TEXT("azr.CloudBeam.Split"), 1, TEXT("1＝碰不到光束的洞的點用平常那一份著色器（畫面一樣，只省時間）；0＝整個畫面都用光束那一份，測速對照用"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarBeamClear(TEXT("azr.CloudBeam.Clear"), 1, TEXT("1＝推開後哪裡是空的先算進網格，畫雲時一步跨過（畫面一樣，只省時間）；0＝一步一步問，測速對照用"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarBeamWall(TEXT("azr.CloudBeam.Wall"), 1, TEXT("1＝缺口的壁朝哪直接從光束軸心算；0＝現場讀六點，測速和畫面對照用"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarBeamOff(TEXT("azr.CloudBeam.Off"), 0, TEXT("測速用，畫面會錯，平常 0。要關的加起來：1 推開、2 刪雲、4 光束照雲、8 撕碎花紋、16 往太陽取樣時的推開、32 縮步、64 光的表往上挪、128 缺口裡大步跨"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarPass(TEXT("azr.CloudPass"), 0, TEXT("（真的太陽光才生效）1＝固定立體雲用自己寫的繪製步驟；0＝引擎內建的體積雲。雲影圖一律還是引擎算【提案】"));
@@ -172,7 +173,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAzrCloudCommon, )
 	SHADER_PARAMETER_ARRAY(FVector4f, BeamE, [12])
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float4>, BeamTex)
 	SHADER_PARAMETER_SAMPLER(SamplerState, BeamSmp)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float2>, BeamLit)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float4>, BeamLit)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float2>, TearTex)
 	SHADER_PARAMETER(FVector4f, BeamOpt)
 	SHADER_PARAMETER_ARRAY(FVector4f, LampAt, [4])
@@ -240,8 +241,9 @@ class FAzrCloudBeamCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FAzrCloudCommon, C)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float4>, OutBeam)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float2>, OutLit)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float4>, OutLit)
 		SHADER_PARAMETER(int32, BeamK)
+		SHADER_PARAMETER(int32, BeamTurn)
 	END_SHADER_PARAMETER_STRUCT()
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E)
@@ -800,7 +802,8 @@ struct FState
 	FTextureRHIRef Fx[4];      // 給半透明特效讀的雲：顏色和透過率、距離，各兩張輪流（azr.CloudFxDirect）
 	TRefCountPtr<IPooledRenderTarget> Tau[2], Aux, Flow;
 	TRefCountPtr<IPooledRenderTarget> Tear;      // 切口撕開的樣子（192³、14 MB）：和下面那張同進退，只算一次
-	TRefCountPtr<IPooledRenderTarget> Lit;      // 裂開以後每格收到多少光（同 Beam 的格子，11 MB）：和 Beam 同進退
+	uint32 BeamTurn = 0; int32 BeamLeft[12] = {}; float BeamOpen[12] = {};      // 每一發的網格是照缺口開幾成算的
+	TRefCountPtr<IPooledRenderTarget> Lit;      // 裂開以後每格收到多少光、周圍多遠以內沒有雲（同 Beam 的格子，21 MB）：和 Beam 同進退
 	TRefCountPtr<IPooledRenderTarget> Beam;      // 震盪束的網格，12 塊（192×48×576，42 MB）：有光束時才有，全部補滿就還回去
 	int32 FlowZ = 0;      // 下一格從第幾層更新
 	TRefCountPtr<IPooledRenderTarget> Thr; int32 ThrRow = 0; float ThrKind = 0.f; FVector3f ThrSun = FVector3f::ZeroVector; FVector2D ThrAt = FVector2D::ZeroVector; FRHITexture* ThrFrom[2] = {};      // 上層雲擋掉幾成陽光（azr.CloudPass.HighTab）、是照什麼算的
@@ -1451,29 +1454,32 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	const FVector Cam = P.ViewMatrix.Inverse().GetOrigin() * 0.01;      // m
 	FAzrCloudCommon C; const FVector2D At = FillCommon(C, Cam, TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer));
 	// ---- 震盪束的網格。每一種雲都要（立體雲海、認可的那片日落雲），所以空白圖一開始就給：沒開過砲、換關、讀取時用得到 BeamTex 的著色器才不會因為沒給值當掉（1/1 遊戲電腦，azr.CloudVol 0）
-	C.BeamSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); C.BeamTex = GSystemTextures.GetVolumetricBlackDummy(GB); C.TearTex = C.BeamTex; C.BeamLit = C.BeamTex; C.BeamOpt = FVector4f(CVarBeamStill.GetValueOnRenderThread(), CVarBeamWall.GetValueOnRenderThread(), CVarBeamOff.GetValueOnRenderThread(), 0.f);
+	C.BeamSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); C.BeamTex = GSystemTextures.GetVolumetricBlackDummy(GB); C.TearTex = C.BeamTex; C.BeamLit = C.BeamTex; C.BeamOpt = FVector4f(CVarBeamStill.GetValueOnRenderThread(), CVarBeamWall.GetValueOnRenderThread(), CVarBeamOff.GetValueOnRenderThread(), CVarBeamClear.GetValueOnRenderThread());
 	const auto Beams = [&](bool bNoOcc)      // bNoOcc：不算中間的雲擋掉多少光（那片日落雲不是用立體雲海的貼圖）
 	{
 		if (G.In.BeamN <= 0) { if (!bCap) { G.Beam.SafeRelease(); G.Lit.SafeRelease(); G.Tear.SafeRelease(); } }
 		else
 		{
 			const bool bNew = !G.Beam; FRDGTextureRef Grid = bNew ? GB.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(192, 48, 48 * 12), PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudBeam")) : GB.RegisterExternalTexture(G.Beam);
-			FRDGTextureRef Lit = bNew || !G.Lit ? GB.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(192, 48, 48 * 12), PF_R8G8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudBeamLit")) : GB.RegisterExternalTexture(G.Lit);
+			FRDGTextureRef Lit = bNew || !G.Lit ? GB.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(192, 48, 48 * 12), PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudBeamLit")) : GB.RegisterExternalTexture(G.Lit);
 			if (bNew) { G.Beam = GB.ConvertToExternalTexture(Grid); G.Lit = GB.ConvertToExternalTexture(Lit); }
 			if (bNew || !bCap)
 			{
 				RDG_EVENT_SCOPE_STAT(GB, AzrCloudLight, "AzrCloudBeam"); const TShaderMapRef<FAzrCloudBeamCS> CS(Map); FRDGTextureUAVRef Uav = GB.CreateUAV(Grid, ERDGUnorderedAccessViewFlags::SkipBarrier), UavL = GB.CreateUAV(Lit, ERDGUnorderedAccessViewFlags::SkipBarrier);
 				for (int32 I = 0; I < G.In.BeamN; I++)
 				{
-					if (!bNew && G.In.BeamE[I].W < .5f) continue;
-					FAzrCloudBeamCS::FParameters* X = GB.AllocParameters<FAzrCloudBeamCS::FParameters>(); X->C = C; X->OutBeam = Uav; X->OutLit = UavL; X->BeamK = I + (bNoOcc ? 100 : 0); ClearUnusedGraphResources(CS, X);
+					// 缺口慢慢補回來時，空的地方也跟著變：每變千分之五重算一次
+					const int32 Slot = FMath::Clamp(int32(G.In.BeamC[I].W), 0, 11); float& Open = G.BeamOpen[Slot]; const bool bMove = G.In.BeamE[I].W >= .5f, bStop = !bMove && G.BeamLeft[Slot] > 0 && --G.BeamLeft[Slot] == 0, bFill = bNew || bStop || FMath::Abs(Open - G.In.BeamD[I].X) >= .005f; if (!bMove && !bFill) continue;
+					// 光束跟著平移時，光和空的地方輪流算，一次四分之一；剛開砲、缺口在補、停下來那一次全部算
+					const bool bAll = bFill || G.In.BeamAge < .2f; Open = G.In.BeamD[I].X; G.BeamLeft[Slot] = bAll ? 0 : 8;      // 停了 8 格才算真的停（變細以後本來就四格才算一次）
+					FAzrCloudBeamCS::FParameters* X = GB.AllocParameters<FAzrCloudBeamCS::FParameters>(); X->C = C; X->OutBeam = Uav; X->OutLit = UavL; X->BeamK = I + (bNoOcc ? 100 : 0); X->BeamTurn = bAll ? -1 : int32(G.BeamTurn++ & 3); ClearUnusedGraphResources(CS, X);
 					FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("BeamCS %d", I), CS, X, FIntVector(48, 12, 12));
 				}
 			}
 			if (!G.Tear)
 			{
 				FRDGTextureRef T = GB.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(192), PF_R8G8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudTear")); G.Tear = GB.ConvertToExternalTexture(T);
-				const TShaderMapRef<FAzrCloudBeamCS> CS(Map); FAzrCloudBeamCS::FParameters* X = GB.AllocParameters<FAzrCloudBeamCS::FParameters>(); X->C = C; X->OutBeam = GB.CreateUAV(T); X->OutLit = GB.CreateUAV(Lit); X->BeamK = 1000; ClearUnusedGraphResources(CS, X);
+				const TShaderMapRef<FAzrCloudBeamCS> CS(Map); FAzrCloudBeamCS::FParameters* X = GB.AllocParameters<FAzrCloudBeamCS::FParameters>(); X->C = C; X->OutBeam = GB.CreateUAV(T); X->OutLit = GB.CreateUAV(Lit); X->BeamK = 1000; X->BeamTurn = -1; ClearUnusedGraphResources(CS, X);
 				FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("BeamTear"), CS, X, FIntVector(48)); C.TearTex = T;
 			}
 			else C.TearTex = GB.RegisterExternalTexture(G.Tear);
