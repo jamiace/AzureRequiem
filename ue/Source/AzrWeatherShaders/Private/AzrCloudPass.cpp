@@ -1735,7 +1735,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	}
 	// 只有光束的洞時分兩趟：碰不到洞的點用平常那一份（有燈時用照燈的那一份），碰得到的才用光束那一份（azr.CloudBeam.Split）
 	const TShaderMapRef<FAzrCloudCS> BeamCS(Map, Perm); const bool bSplit = Perm.Get<FAzrCloudDisturbDim>() == 3 && !bStats && !bCap && !bKit && !Smoke && CVarBeamSplit.GetValueOnRenderThread() > 0;
-	if (bSplit) { Perm.Set<FAzrCloudDisturbDim>(0); Perm.Set<FAzrCloudCS::FLamps>(C.LampN > 0); }
+	if (bSplit) { Perm.Set<FAzrCloudDisturbDim>(0); bool bGlow = false; for (int32 I = 0; I < G.In.BeamN; I++) bGlow |= G.In.BeamD[I].W > 0.f; Perm.Set<FAzrCloudCS::FLamps>(C.LampN > 0 || bGlow); }      // 光束還亮著：推不到的雲也要有它照的光，照燈的那一份才有
 	const TShaderMapRef<FAzrCloudCS> CS(Map, Perm);
 	FRDGBufferRef Stats = nullptr; FRDGBufferUAVRef StatsUav = nullptr;
 	if (bStats)

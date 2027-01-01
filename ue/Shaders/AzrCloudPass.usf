@@ -1061,7 +1061,23 @@ float4 BeamC[12];
 float4 BeamD[12];
 float4 BeamE[12];
 Texture3D<float4> BeamLit;
+Texture3D<float4> BeamTex;
 SamplerState BeamSmp;
+#define AZRB_ONLYCELL
+#include "/Project/AzrWeather/AzrCloudBeam.ush"
+#if AZRP_LAMPS
+// 光束照亮旁邊的雲，同 AzrBm_Light：推不到的雲走平常這一份，光一樣要有
+float3 AzrP_BeamGlow(float3 m)
+{
+	float e = 0.0;
+	[loop] for (int k = 0; k < BeamN; k++)
+	{
+		if (BeamD[k].w <= 0.0) continue; const float3 v = m - BeamA[k].xyz, u = float3((dot(v, BeamB[k].xyz) + 1000.0) / (BeamB[k].w + 2000.0), 0.5 + 0.5 * dot(v, BeamE[k].xyz) / (0.5 * BeamD[k].y + AZRB_HALF), 0.5 + 0.5 * dot(v, BeamC[k].xyz) / AZRB_HALF); if (any(abs(u - 0.5) >= 0.5)) continue;
+		e += BeamD[k].w * BeamTex.SampleLevel(BeamSmp, float3(u.xy, (BeamC[k].w + clamp(u.z, 0.5 / 48.0, 1.0 - 0.5 / 48.0)) / 12.0), 0.0).w;
+	}
+	return float3(0.55, 0.59, 0.634) * e;
+}
+#endif
 #endif
 // 這條視線碰不碰得到任何一發的網格方塊（同 AzrBm_Span，四周各蓋 1,700 m、頭尾 1,000 m，再多留往太陽取樣的 300 m）
 // 進了方塊再順著走：網格記著「原本的雲和推開後的雲都離多遠」，一路都是空的就等於沒碰到（人在缺口旁邊往上看、往遠處看都是這樣）。疊到兩發、走 24 步還沒出去的當作碰到
@@ -1070,9 +1086,21 @@ bool AzrP_BeamHit(float3 o, float3 d, float tMax)
 	float in0 = 0.0, in1 = -1.0; int at = 0;
 	[loop] for (int k = 0; k < BeamN; k++)
 	{
-		const float3 v = o - BeamA[k].xyz, p = float3(dot(v, BeamB[k].xyz), dot(v, BeamE[k].xyz), dot(v, BeamC[k].xyz)); float3 e = float3(dot(d, BeamB[k].xyz), dot(d, BeamE[k].xyz), dot(d, BeamC[k].xyz)); e = select(abs(e) > 1e-5, e, 1e-5);
-		const float3 lo = float3(-1300.0, -2000.0 - 0.5 * BeamD[k].y, -2000.0), hi = float3(BeamB[k].w + 1300.0, -lo.yz), a = (lo - p) / e, b = (hi - p) / e, n = min(a, b), f = max(a, b);
-		const float t0 = max(max(n.x, n.y), max(n.z, 0.0)), t1 = min(min(f.x, tMax), min(f.y, f.z)); if (t0 >= t1) continue; if (in1 > 0.0 || BeamA[k].w < 0.995) return true; in0 = t0; in1 = t1; at = k;
+		const float3 v = o - BeamA[k].xyz, p = float3(dot(v, BeamB[k].xyz), dot(v, BeamE[k].xyz), dot(v, BeamC[k].xyz)), e0 = float3(dot(d, BeamB[k].xyz), dot(d, BeamE[k].xyz), dot(d, BeamC[k].xyz)), e = select(abs(e0) > 1e-5, e0, 1e-5); const float h = 0.5 * BeamD[k].y;
+		const float3 lo = float3(-1300.0, -2000.0 - h, -2000.0), hi = float3(BeamB[k].w + 1300.0, -lo.yz), a = (lo - p) / e, b = (hi - p) / e, n = min(a, b), f = max(a, b);
+		float t0 = max(max(n.x, n.y), max(n.z, 0.0)), t1 = min(min(f.x, tMax), min(f.y, f.z)); if (t0 >= t1) continue;
+		// 只看真的推得到的範圍（同 AzrBm_Tight）：方塊裡、但沒被推動的雲跟平常一樣，只多了光束照的光，平常那一份自己會加
+		[branch] if (BeamSkip > 0.5)
+		{
+			const float W = AZRB_REACH * max(AzrBm_Open(clamp(p.x + e0.x * t0, 0.0, BeamB[k].w)), AzrBm_Open(clamp(p.x + e0.x * t1, 0.0, BeamB[k].w))) + 380.0;
+			[loop] for (int i = 0; i < 4; i++)
+			{
+				const float2 m = i == 0 ? float2(1.0, 0.0) : i == 1 ? float2(0.0, 1.0) : i == 2 ? float2(0.7071, 0.7071) : float2(0.7071, -0.7071); const float u = m.x * BeamE[k].z + m.y * BeamC[k].z, far = W * sqrt(1.0 + (AZRB_DEEP * AZRB_DEEP - 1.0) * u * u), q = dot(m, p.yz); float w = dot(m, e0.yz); w = abs(w) > 1e-5 ? w : 1e-5;
+				const float x0 = (-(u > 0.0 ? far : W) - h * m.x - q) / w, x1 = ((u < 0.0 ? far : W) + h * m.x - q) / w; t0 = max(t0, min(x0, x1)); t1 = min(t1, max(x0, x1));
+			}
+			if (t0 >= t1) continue;
+		}
+		if (in1 > 0.0 || BeamA[k].w < 0.995) return true; in0 = t0; in1 = t1; at = k;
 	}
 	if (in1 <= 0.0) return false; if (BeamSkip < 0.5) return true;
 	[loop] for (int i = 0; i < 24; i++)
@@ -1455,6 +1483,9 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #endif
 #if AZRP_LAMPON
 			if (LampN > 0) o.Sky += AzrVol_Lamps(q);      // 爆炸、飛彈尾焰
+#if AZRP_SPLIT && !AZR_DISTURB
+			[branch] if (BeamSplit == 1) o.Sky += AzrP_BeamGlow(q);
+#endif
 #endif
 #if AZR_DISTURB
 			AZRP_HERE(false)
