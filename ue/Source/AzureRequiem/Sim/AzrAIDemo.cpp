@@ -189,7 +189,7 @@ AIController::SpeedCmd AIController::demoEngage(double dt, Aircraft& t, double c
     const double w = t.state.speed + clamp((R - 600) * 0.15, -40, 160);
     speed = clamp(ATA > 0.6 ? std::min(w, corner * 1.05) : w, corner * 0.85, def.maxSpeed);
     dHG = dHG ? ATA > 0.45 : ATA > 0.7;
-    highG = dHG && s.speed > corner * 0.92;
+    highG = dHG && s.speed > corner * (azr::RealTurn() ? 0.6 : 0.92);
   } else if (mode == "lag") {
     lead.copy(t.state.fwd).multiplyScalar(-clamp(R * 0.45, 120, 320)).add(t.pos());
     aim.subVectors(lead, ac->pos()).normalize();
@@ -344,7 +344,7 @@ void AIController::demoWeapon(Aircraft& t) {
 
 /** 飛去關卡給的位置，到了就在旁邊繞圈待命。第二關的 shadow、analyze、probe 在 AzrAIStage2.cpp */
 void AIController::followGoal(const PilotGoal& g, Vector3& aim) {
-  const Vector3& p = ac->pos(); const double dh = hypot2(g.pos.x - p.x, g.pos.z - p.z), R = g.radius.value_or(3000), corner = cornerSpeed(*ac->def);
+  const Vector3& p = ac->pos(); const double dh = hypot2(g.pos.x - p.x, g.pos.z - p.z), R = g.radius.value_or(3000), corner = fightSpeed(*ac->def);
   note = g.note;
   if (g.mode != "go") { followStage2Goal(g, aim); return; }
   if (dh > R) { aim.set(g.pos.x - p.x, 0, g.pos.z - p.z).normalize(); goalSpeed = dh > 6000 ? ac->def->maxSpeed : std::max(corner, ac->def->cruiseSpeed * 1.15); }
@@ -386,7 +386,7 @@ void AIController::calmSteer(const Vector3& aim) {
   double be = clamp(hErr * 1.6, -0.75, 0.75) - s.bank(); if (be > kPi) be -= kPi * 2; else if (be < -kPi) be += kPi * 2;
   inp.roll = clamp(be * 2.2 - s.rollRate * 0.35, -0.6, 0.6);
   const double V = std::max(60.0, s.speed), gWant = jsm::asin(clamp(aim.y, -0.25, 0.25)), gNow = jsm::asin(clamp(s.vel.y / V, -1, 1));
-  const double pMax = std::max(1e-3, ac->def->pitchRate * DEG * COMMON().pitchMul), b = std::fabs(s.bank());
+  const double pMax = std::max(1e-3, turnRef(*ac->def, s.speed)), b = std::fabs(s.bank());
   const double turn = (G * std::fabs(jsm::sin(s.bank())) * jsm::tan(std::min(1.2, b))) / V;      // 協調轉彎要的俯仰角速度
   inp.pitch = clamp((gWant - gNow) * 3.5 + turn / pMax, -0.45, 0.6);
   inp.yaw = clamp(hErr * 0.8, -0.25, 0.25) * (std::fabs(hErr) < 0.15 ? 1 : 0.3);
@@ -400,7 +400,7 @@ void AIController::trackSteer(const Aircraft& t, const Vector3& dir, double rang
   m.addScaledVector(dir, 4).addScaledVector(s.fwd, -4);
   Quaternion qi; qi.copy(s.quat).invert(); l.copy(m).applyQuaternion(qi);
   const double mUp = l.y, mRight = l.x, mag = hypot2(mUp, mRight), sg = jsSign(mUp != 0 ? mUp : 1);
-  const double pMax = std::max(1e-3, def.pitchRate * DEG * COMMON().pitchMul), rMax = std::max(1e-3, def.rollRate * DEG * COMMON().rollMul), yMax = std::max(1e-3, def.yawRate * DEG);
+  const double pMax = std::max(1e-3, turnRef(def, s.speed)), rMax = std::max(1e-3, rollRef(def, s.speed)), yMax = std::max(1e-3, def.yawRate * DEG);
   const double w = smooth01((mag - 0.01) / 0.04), rollErr = jsm::atan2(mRight * sg, std::fabs(mUp));
   inp.roll = clamp((4 * rollErr * w - 0.45 * s.rollRate) / rMax, -1, 1);
   inp.pitch = clamp((mUp + 0.6 * (mUp - s.pitchRate)) / pMax, -1, 1);
@@ -436,7 +436,7 @@ AIController::SpeedCmd AIController::demoEvade(double dt, const Missile& m, Airc
   } else {
     aim.copy(beam).addScaledVector(s.fwd, 0.35);
     aim.y = clamp(aim.y + (agl > 1500 ? -0.06 : 0.12), -0.15, 0.2);
-    highG = tti < 0.7 && s.speed > corner * 0.85; note = "BREAK";
+    highG = azr::RealTurn() ? tti < 1.1 && s.speed > corner * 0.5 : tti < 0.7 && s.speed > corner * 0.85;      // 照真飛機轉得慢：早一點按急轉 note = "BREAK";
   }
   aim.normalize();
   const double speed = std::max(corner * 1.05, std::min(ac->def->maxSpeed, s.speed + 40));

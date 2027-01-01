@@ -80,6 +80,12 @@ double vmaxAt(const AircraftDefinition& d, double h);
 double vmilAt(const AircraftDefinition& d, double h);
 double milThrustAt(const AircraftDefinition& d, double h);
 double abThrustAt(const AircraftDefinition& d, double v, double h);
+/** 這個速度平常拉滿桿每秒轉幾弧度、滾幾弧度、幾 G；纏鬥速度；拉平要多少高度。網頁版的轉法（azr::RealTurn() 關掉）時和網頁版原本的式子相同 */
+double turnRef(const AircraftDefinition& d, double v);
+double rollRef(const AircraftDefinition& d, double v);
+double loadLimit(const AircraftDefinition& d, double v);
+double fightSpeed(const AircraftDefinition& d);
+double pullOutHeight(const AircraftDefinition& d, double v, double down);
 double dragAt(const AircraftDefinition& d, double v, double h);
 
 } // namespace sim

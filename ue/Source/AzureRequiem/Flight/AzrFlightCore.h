@@ -73,6 +73,20 @@ struct AircraftState {
   double PitchAngle() const;
 };
 
+/** 照真飛機的轉動（導演 2027-01-02 的表）。false＝網頁版的固定轉向率，逐格比對用 */
+bool& RealTurn();
+/** 一架飛機轉多快：平常拉幾 G、從幾節起拉得滿、轉彎掉速、滾一圈幾秒（慢、快） */
+struct TurnSpec { const char* id = ""; double load = 5.4, corner = 330, loss = 0.0087, rollSlow = 3.2, rollFast = 1.6; };
+TurnSpec* TurnSpecs(int& n);
+/** 這個速度平常拉滿桿每秒轉幾弧度、滾幾弧度、拉得到幾 G：電腦駕駛算拉多少桿用 */
+double TurnRef(const AircraftDef& d, const FlightCommon& C, double v);
+double RollRef(const AircraftDef& d, const FlightCommon& C, double v);
+double LoadLimit(const AircraftDef& d, double v);
+/** 電腦駕駛纏鬥時想保持的速度：拉得滿的最低速度再多四成，轉彎掉速後還拉得動（代飛快轉試 1、1.25、1.4、1.5 倍選的） */
+double FightSpeed(const AircraftDef& d);
+/** 以每秒 down 公尺往下掉時，拉平要多少高度（公尺）。網頁版的轉法傳回 0 */
+double PullOutHeight(const AircraftDef& d, double v, double down);
+
 void StepFlight(AircraftState& s, const AircraftDef& def, const FlightCommon& C, double hardCeilingFt, const ControlInput& input, double dt);
 
 // 速度模型（網頁版同名函式）

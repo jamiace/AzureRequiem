@@ -159,7 +159,8 @@ struct Play {
   }
 };
 
-int main(int n, char** v) {
+int main(int n, char** v) { if (std::getenv("AZR_WEB_TURN")) azr::RealTurn() = false;      // 改轉彎之前的樣子，拿來比勝率
+ 
   if (n < 9) { std::printf("用法見檔頭\n"); return 2; }
   const std::string isl = v[1], root = v[2], map = v[4], mode = v[5], diff = v[6]; const uint32_t s0 = uint32_t(std::atoi(v[7])); const int cnt = std::atoi(v[8]); const double maxMin = n > 9 ? std::atof(v[9]) : 30;
   { std::ifstream f(v[3], std::ios::binary); std::string d((std::istreambuf_iterator<char>(f)), {}); if (d.size() < 12 || d.compare(0, 8, "ARVOGG01")) { std::printf("語音包不對\n"); return 2; } uint32_t len; std::memcpy(&len, d.data() + 8, 4); const Value j = json::parse(d.substr(12, len)); const Value& a = j["files"]; for (size_t i = 0; i < a.size(); i++) Clips[a[i][0].asString()] = a[i][3].asNumber(); }

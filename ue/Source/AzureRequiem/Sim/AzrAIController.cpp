@@ -136,7 +136,7 @@ void AIController::think() {
   if (!ac->target) { setState(isWingman ? "formation" : "ingress"); return; }
   if (state == "formation" || state == "ingress") setState("engage");
   if (state != "engage") return;
-  const double corner = cornerSpeed(*ac->def);
+  const double corner = fightSpeed(*ac->def);
   wantHighG = mathRandom() < style.highGUse * skill.highG && ac->state.speed > corner * 0.8;
   if (!demo) chooseWeapon();      // 自動飛行只用 demoWeapon，兩邊都選會來回切，鎖定一直歸零
   // 被咬尾時，會 PSM 的機型／風格嘗試讓對手衝過頭
@@ -300,7 +300,7 @@ void AIController::updateCore(double dt) {
   noise.lerp(noiseTarget, 1 - jsm::exp(-2 * dt));
 
   double wantSpeed = def.cruiseSpeed; bool highG = false, psm = false, hardBrake = false, calm = false;
-  const double corner = cornerSpeed(def);
+  const double corner = fightSpeed(def);
   Aircraft* t = ac->target && ac->target->active() ? ac->target : nullptr;
   aim.copy(s.fwd);
   note.clear();
@@ -379,6 +379,7 @@ void AIController::updateCore(double dt) {
       // 速度上限是主角機種的極速；自己的引擎不夠時直接補速度，每秒最多 60 m/s
       const double myTop = vmaxAt(def, ac->pos().y), cap = std::max(myTop, vmaxAt(*ld.def, ld.pos().y));
       auto boost = [&](double want) {
+        if (azr::RealTurn() && s.vel.y < -40) return;      // 俯衝時不幫忙加速：照真飛機的轉法會拉不起來
         if (want <= myTop * 0.95 || s.speed >= want) return;
         const double drag = std::max(0.0, s.speed - myTop) * 0.8 + 20;
         const double ns = std::min(want, s.speed + (60 + drag) * dt), k = ns / std::max(1.0, s.speed);
@@ -411,7 +412,7 @@ void AIController::updateCore(double dt) {
           // 俯仰：要的航跡轉率 → 攻角 → 機鼻轉速 → 拉桿量（推桿的權限只有 55%）
           const double gdot = clamp(acc.y / V, -0.7, 1.4);
           const double wP = gdot + 6 * (gdot / kA - s.alpha);
-          const double pMax = std::max(1e-3, def.pitchRate * DEG * C.pitchMul * C.noseLead);
+          const double pMax = std::max(1e-3, turnRef(def, s.speed) * C.noseLead);
           double pitch = wP / pMax; if (pitch < 0) pitch /= 0.55;
           // 方向舵：側向的小修正
           loc.copy(s.vel).applyQuaternion(q2);
@@ -420,7 +421,7 @@ void AIController::updateCore(double dt) {
           const double wY = pdot + 5 * (pdot / kA - betaN);
           const double yMax = std::max(1e-3, def.yawRate * DEG * C.yawMul);
           // 滾轉：平常跟隊長；修正量很大時把升力方向轉到要去的方向再拉
-          const double rMax = std::max(1e-3, def.rollRate * DEG * C.rollMul);
+          const double rMax = std::max(1e-3, rollRef(def, s.speed));
           const double axy = hypot2(acc.x, acc.y);
           formW += (clamp((dist - 20) / 30, 0, 1) * clamp((axy - 12) / 30, 0, 1) * clamp((std::fabs(acc.x) - 8) / 15, 0, 1) - formW) * std::min(1.0, dt * 5);
           const double w = formW;
@@ -605,9 +606,14 @@ void AIController::updateCore(double dt) {
   const double c2 = p.y + v.y * 5 - terrainHeight(p.x + v.x * 5, p.z + v.z * 5);
   const double clearance = std::min({ p.y - ground, c1, c2 });
   const double bandM = (def.ceilingFt - COMMON().altBandFt) * 0.3048;
-  if (clearance < 420 + std::max(0.0, -v.y) * 1.5) {
+  // 照真飛機的轉法，拉平要的高度多很多：俯衝時照速度和下降率提早拉，前面 9 秒內有山也提早爬（網頁版的轉法時 need＝0）
+  double need = pullOutHeight(def, s.speed, std::max(0.0, -v.y)); const bool real = need > 0 || azr::RealTurn();
+  if (real) { need += std::max(0.0, -v.y) * (1.5 + std::fabs(s.bank()) / rollRef(def, s.speed)) + 200; for (double T : { 7.0, 9.0 }) { const double c = p.y + std::max(0.0, v.y) * T - terrainHeight(p.x + v.x * T, p.z + v.z * T); if (c < 120) need = std::max(need, p.y - ground + 1); } }
+  const bool tooLow = real && std::min(p.y - ground, c1 + std::max(0.0, -v.y) * 2.2) < need;
+  if (clearance < 420 + std::max(0.0, -v.y) * 1.5 || tooLow) {
     aim.copy(s.fwd).setY(0).normalize().multiplyScalar(0.7).addScaledVector(UP(), clearance < 150 ? 1.6 : 1.0).normalize();
-    wantSpeed = def.maxSpeed; highG = clearance < 160 && s.speed > corner; psm = false; hardBrake = false;
+    wantSpeed = def.maxSpeed; highG = (clearance < 160 || tooLow) && s.speed > corner * (real ? 0.7 : 1); psm = false; hardBrake = false;
+    if (real && v.y < -40 && s.speed > corner * 0.8) { wantSpeed = corner * 0.75; hardBrake = true; highG = false; }      // 太快會拉不起來：先收油門、開減速板，慢到最會轉的速度（這時不能按急轉，急轉會開後燃器）
     note = "PULL UP";
   } else if (!s.stalled && p.y > bandM - 300 - std::max(0.0, v.y) * 3) {      // 快到強制失速高度：不再往上追，壓低機頭
     aim.setY(std::min(aim.y, p.y > bandM ? -0.25 : -0.05)).normalize();
@@ -683,7 +689,7 @@ void AIController::updateCore(double dt) {
   if (demo && state == "evade" && note == "BEAM" && !ws.laser.on) {      // 閃飛彈時不翻過去、不倒飛
     inp.pitch = clamp(inp.pitch, -0.3, 0.55);
     const double b = s.bank(), over = std::fabs(b) - 80 * DEG;
-    if (over > 0) inp.roll = clamp(-jsSign(b) * std::min(1.0, over / (25 * DEG)) - 0.3 * s.rollRate / std::max(1e-3, def.rollRate * DEG * COMMON().rollMul), -1, 1);
+    if (over > 0) inp.roll = clamp(-jsSign(b) * std::min(1.0, over / (25 * DEG)) - 0.3 * s.rollRate / std::max(1e-3, rollRef(def, s.speed)), -1, 1);
     else if (std::fabs(b) > 65 * DEG && jsSign(inp.roll) == jsSign(b)) inp.roll *= 1 - (std::fabs(b) - 65 * DEG) / (15 * DEG);
     sP = inp.pitch; sR = inp.roll;
   }
@@ -738,7 +744,7 @@ void AIController::demoSteer(const Vector3& aim, bool hard, double dt) {
   Quaternion qi; qi.copy(s.quat).invert();
   Vector3 l; l.copy(aim).applyQuaternion(qi);         // x 右、y 上、-z 前
   const double off = jsm::acos(clamp(-l.z, -1, 1));
-  const double pMax = std::max(1e-3, def.pitchRate * DEG * COMMON().pitchMul), rMax = std::max(1e-3, def.rollRate * DEG * COMMON().rollMul), yMax = std::max(1e-3, def.yawRate * DEG);
+  const double pMax = std::max(1e-3, turnRef(def, s.speed)), rMax = std::max(1e-3, rollRef(def, s.speed)), yMax = std::max(1e-3, def.yawRate * DEG);
   const double angY = jsm::atan2(l.y, -l.z), angX = jsm::atan2(l.x, -l.z);
   const double fineNow = 1 - smooth01((off - 0.2) / 0.25);
   sFine += (fineNow - sFine) * std::min(1.0, dt / 0.35);

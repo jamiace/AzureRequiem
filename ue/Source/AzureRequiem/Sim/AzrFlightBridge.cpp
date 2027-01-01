@@ -74,6 +74,11 @@ double vmaxAt(const AircraftDefinition& d, double h) { return azr::VmaxAt(toFlig
 double vmilAt(const AircraftDefinition& d, double h) { return azr::VmilAt(toFlightDef(d), h); }
 double milThrustAt(const AircraftDefinition& d, double h) { return azr::MilThrustAt(toFlightDef(d), flightCommon(), h); }
 double abThrustAt(const AircraftDefinition& d, double v, double h) { return azr::AbThrustAt(toFlightDef(d), flightCommon(), v, h); }
+double turnRef(const AircraftDefinition& d, double v) { return azr::TurnRef(toFlightDef(d), flightCommon(), v); }
+double rollRef(const AircraftDefinition& d, double v) { return azr::RollRef(toFlightDef(d), flightCommon(), v); }
+double loadLimit(const AircraftDefinition& d, double v) { return azr::LoadLimit(toFlightDef(d), v); }
+double fightSpeed(const AircraftDefinition& d) { return azr::FightSpeed(toFlightDef(d)); }
+double pullOutHeight(const AircraftDefinition& d, double v, double down) { return azr::PullOutHeight(toFlightDef(d), v, down); }
 double dragAt(const AircraftDefinition& d, double v, double h) { return azr::DragAt(toFlightDef(d), flightCommon(), v, h); }
 
 } // namespace sim
