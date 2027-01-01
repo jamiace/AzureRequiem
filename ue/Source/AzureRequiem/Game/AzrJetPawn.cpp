@@ -542,7 +542,7 @@ void AAzrJetPawn::ApplySettings()
 	for (int32 A = 0; A < azr::PA_Count; A++) Mapper.pad[A] = Settings.Pad(A);
 	Chase.shakeEnabled = Settings.cameraShake && !FAzrCombat::CleanShot(); LastView = FIntPoint(0, 0);      // 下一格 FitResolution 重設解析度
 	if (Sound) { Sound->Volume = Settings.volume; Sound->FlightVolume = Settings.flightVolume; Sound->SfxVolume = Settings.sfxVolume; Sound->GunVolume = Settings.gunVolume; Sound->MusicVolume = Settings.musicVolume; }
-	if (FAzrCombat::CleanShot()) { if (Sound) Sound->MusicVolume = 0; Combat.RadioVolume(false, 0, 0); } else Combat.RadioVolume(Settings.voice, Settings.volume, Settings.voiceVolume);
+	if (FAzrCombat::CleanShot()) { if (Sound) Sound->MusicVolume = 0; Combat.RadioVolume(Settings.voice, 0, 0); } else Combat.RadioVolume(Settings.voice, Settings.volume, Settings.voiceVolume);
 }
 
 // 天氣 6＝超級好天氣：晴，天空換成鮮藍那組（azr.VividDay）。只有選單選得到，隨機換天氣只抽 0～5
