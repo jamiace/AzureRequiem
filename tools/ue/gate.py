@@ -22,7 +22,7 @@ DIRECTOR, PASS = "ue/Source/AzrWeather/Private/AzrWeatherDirector.cpp", "ue/Sour
 NUKE = "ue/Source/AzrWeather/Private/AzrCloudNuke.cpp"
 # 導演的話：(原話, 訊息編號, 我們的補充)。編號 None＝我們訂的。原話那格只准放他打的字
 KEEP = ("發亮時間3倍，跟核爆持續時間無關，持續時間不變", "ApiVvZDqRT4Vs5vRxAWLVp", "150、300 秒是我們照這句訂的")
-FOV = ("直向30度，橫向照著換算", "U8BxS1GPY79JKvbsZJmvKM")
+FOV = ("改成一樣62度", "C4qRmQL7ruuHU89LamTGca")      # 導演 2027-01-02，取代 12-29「直向30度，橫向照著換算」（…U8BxS1GPY79JKvbsZJmvKM）
 KNOCK = ("衝擊波沒有把飛機掀飛，我只要你重做視覺效果，你不要連掀飛也拿掉好嗎", "PsaxPo1MuWhEreKpnvdiSU")
 SOUND = ("武器聲音、配樂、網頁版已經提供，照用就好／敵機也要做好", "NEAuEje8Ha22B7GbdxUBji", "0.60.0～0.60.2 三包都沒有聲音，是素材沒進包")
 OURS = lambda s: (s, None)
@@ -33,8 +33,8 @@ VALUES = [
     ("核爆的煙幾秒散完", DIST, r"\bkNukeSmoke\s*=\s*([\d.]+)", 150, KEEP),
     ("被推開的雲幾秒合回來", DIST, r"\bkNukeBack\s*=\s*([\d.]+)", 300, KEEP),
     ("核爆橘光放慢幾成（.3＝約 3 倍久）", DIST, r"NukeGlowT\(double t\)[^\n]*\*\s*([\d.]+);", .3, ("爆炸時的橘黃、橘紅的光線要維持300%時間長度", "R1ZsCxo4Mzh1o3YgSwfYpw")),
-    ("平飛的直向視角 azr.ViewFov", JET, cvar("azr.ViewFov"), 30, FOV),
-    ("測試固定鏡頭的視角 AzrTestFov", JET, r"TestFov\s*=\s*\[\]\s*\{\s*float V\s*=\s*([\d.]+)", 30, FOV),
+    ("平飛的直向視角 azr.ViewFov", JET, cvar("azr.ViewFov"), 62, FOV),
+    ("測試固定鏡頭的視角 AzrTestFov", JET, r"TestFov\s*=\s*\[\]\s*\{\s*float V\s*=\s*([\d.]+)", 62, FOV),
     ("海平線那圈假雲 azr.CloudRing", PASS, cvar("azr.CloudRing"), 1, ("無論啥高度，海平線都貼假雲", "KykEBL18vSrkUTQMWaGzzv")),
     ("假雲不透明幾成", "ue/Shaders/AzrCloudPass.usf", r"#define\s+AZRP_RINGSEE\s+([\d.]+)", .5, ("改成50%", "ESQsgDXevsSCZ5J2XBNuSy")),
     ("平常白天不用鮮藍那組 azr.VividDay", DIRECTOR, cvar("azr.VividDay"), 0, ("我比較喜歡右邊的色彩感／左邊也行，但那是在超級好天氣", "QEVvnAqmnG4yZr4YiTFaQ3")),
@@ -54,7 +54,7 @@ C, P = "commit、合併", "打包前"
 RULES = {
     "R01": ("核爆煙 150 秒、推開的雲 300 秒", KEEP, "讀程式裡的數字", C + "、" + P, "煙改成 290 秒", "擋得住"),
     "R02": ("震波會把飛機掀飛，玩家也一樣", KNOCK, "看函式有沒有接好、有沒有加開關", C + "、" + P, "掀飛前面加「玩家就跳出」", "擋得住"),
-    "R03": ("直向視角 30 度", FOV, "讀程式、設定檔、錄影腳本", C + "、" + P, "錄影腳本寫 azr.ViewFov 62", "擋得住"),
+    "R03": ("直向視角 62 度，和網頁版一樣", FOV, "讀程式、設定檔、錄影腳本", C + "、" + P, "錄影腳本寫 azr.ViewFov 30", "擋得住"),
     "R04": ("其他定案數值：橘光 3 倍、假雲、白天的顏色和海、拍照開關", ("各有原話，見 gate.py 的 VALUES", None), "讀程式裡的數字", C + "、" + P, "假雲關掉", "擋得住"),
     "R05": ("世界是平的，沒有地球曲率", ("地球曲率也她媽給我拿掉　不要只改一項而沒改到相關，你做錯一萬次了", "UpBaVtKosgwbGczsfoSY9k"), "flat_world_check.py", C + "、" + P, "海面加往下彎的公式", "擋得住"),
     "R06": ("近處雲不變淡；著色器不用不存在的函式", ("不用變淡!!!!!!!!", "USKyWfjbvV6Ar6bk1uezk5"), "shader_defuse_check.py", C + "、" + P, "呼叫沒有定義的函式", "擋得住"),
@@ -375,7 +375,7 @@ def test():
                              ("掀飛加了關閉開關", COMBAT, "if (!Sim) return; const Aircraft& Me", "if (!Sim || CVarOff) return; const Aircraft& Me"), ("掀飛那一句被註解掉", JET, "Combat.Knock(Air, SimStep, true);", "// Combat.Knock(Air, SimStep, true);"), ("翻滾力道改 0", SIM, "ac.tumble.addScaledVector(t, 3);", "ac.tumble.addScaledVector(t, 0);")):
         expect(name, lambda b: knock(swap(path, a, c), b))
     one = lambda p, t: (lambda b: overrides([p], lambda _: t, b))
-    expect("錄影腳本把視角改回 62", one("tools/ue/x.sh", "-ExecCmds=\"azr.ViewFov 62\"")); expect("設定檔關掉假雲", one("ue/Config/DefaultEngine.ini", "azr.CloudRing=0")); expect("錄影腳本用定案的 30", one("tools/ue/x.sh", "azr.ViewFov 30"), False)
+    expect("錄影腳本把視角改回 30", one("tools/ue/x.sh", "-ExecCmds=\"azr.ViewFov 30\"")); expect("設定檔關掉假雲", one("ue/Config/DefaultEngine.ini", "azr.CloudRing=0")); expect("錄影腳本用定案的 62", one("tools/ue/x.sh", "azr.ViewFov 62"), False)
     put = lambda t: (lambda b: outside(["tools/a.py"], lambda _: t, b))
     for t, want in ((r'out = r"C:\Users\sugas\azr_nuke_1"', True), ("D:/azr_store/pc_out", True), (r"D:\\ue_shots\\a", True), (r"D:\Azure_Unreal\_work\a", False), ("C:/Program Files/Google/Chrome", False), (r"C:\Users\sugas\Epic Games\UE_5.9", False)): expect("路徑 " + t, put(t), want)
     up = lambda t, p="tools/a.py": (lambda b: direct([p], lambda _: t, b))
