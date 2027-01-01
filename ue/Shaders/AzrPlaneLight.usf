@@ -153,15 +153,15 @@ float3 AzrPl_Sun(int2 p, float3 C)
 }
 float4 PlQ[2];      // ANZU 的震盪束：0 起點（減掉鏡頭位移的世界座標，公分；w＝多亮，0＝沒有）、1 方向（w＝多長，公分）
 /** 震盪束照在機身上（導演 1/1 14:21「玩家飛機被照亮」、14:27「依照光束這個圓柱體去計算周圍的光照」）。整根當線光源積分：前面那段照正面、後面那段照機尾，越近越亮。
- *  引擎的燈到這裡會乘上「太陽還看得到幾成」，陰雨天幾乎是 0，所以不走那條。500 公尺外正對著光束的面約是太陽曬的三倍【提案】 */
+ *  引擎的燈到這裡會乘上「太陽還看得到幾成」，陰雨天幾乎是 0，所以不走那條。500 公尺外正對著光束的面約是太陽曬的兩倍【提案】。w 是 nits，畫面存的是乘過曝光的，所以要乘 PreExposure（少乘的話亮上百倍，39e56ce2 整架全白） */
 float3 AzrPl_Beam(int2 p, float3 C)
 {
 	const float3 P = AzrPl_Pos(p), X = PlQ[1].xyz, v = P - PlQ[0].xyz, V = normalize(View.TranslatedWorldCameraOrigin - P); const float s = dot(v, X); const float3 q = v - X * s; const float r = max(length(q), 1.0), d = max(r, 9144.0), a = atan(-s / d), b = atan((PlQ[1].w - s) / d);
-	const FGBufferData G = GetGBufferData((float2(p) + 0.5) * View.BufferSizeAndInvSize.zw); const float3 N = G.WorldNormal, F = (q * (-(sin(b) - sin(a)) / r) + X * (cos(a) - cos(b))) * (4.5 * 50000.0 / d); const float metal = SceneTexturesStruct.GBufferDTexture.Load(int3(p, 0)).b;
-	const float ao = PlBase.Load(int3(p - PlMin, 0)).a, E = max(dot(N, F), 0.0) + 0.12 * length(F) * ao;      // .12：旁邊的雲霧散過來的，背光那面也有一點【提案】
+	const FGBufferData G = GetGBufferData((float2(p) + 0.5) * View.BufferSizeAndInvSize.zw); const float3 N = G.WorldNormal, F = (q * (-(sin(b) - sin(a)) / r) + X * (cos(a) - cos(b))) * (3.0 * 50000.0 / d); const float metal = SceneTexturesStruct.GBufferDTexture.Load(int3(p, 0)).b;
+	const float ao = PlBase.Load(int3(p - PlMin, 0)).a, E = max(dot(N, F), 0.0) + 0.08 * length(F) * ao;      // .08：旁邊的雲霧散過來的，背光那面只有一點點【提案】
 	// 倒影：反射方向離光束多近
 	const float3 R = reflect(-V, N); const float rb = dot(R, X); const float3 rp = R - X * rb; const float t = -dot(q, rp) / max(dot(rp, rp), 1.0e-4), at = s + rb * t, m = length(q + rp * t) / max(t, 1.0), sh = t > 0.0 && at > 0.0 && at < PlQ[1].w ? exp(-m * m / 0.05) * (0.05 + 0.5 * pow(1.0 - saturate(dot(N, V)), 5.0)) * ao : 0.0;
-	return float3(0.94, 0.985, 1.05) * (PlQ[0].w * (1.0 - AzrPl_Noz(p, P, V).In)) * (C * (1.0 - 0.6 * metal) * E / PI + 2.0 * sh);
+	return float3(0.94, 0.985, 1.05) * (PlQ[0].w * View.PreExposure * (1.0 - AzrPl_Noz(p, P, V).In)) * (C * (1.0 - 0.6 * metal) * E / PI + 2.0 * sh);
 }
 void JoinPS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
 {
