@@ -47,6 +47,7 @@ float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 		const float oa = dot(O, X), R0 = max(Radius, 1.0); const float3 op = O - X * oa, dp = D - X * d0; const float away = max(length(op), 1.0), a = max(dot(dp, dp), 1.0e-6), b = dot(op, dp) / a, th = AzrSk_Thin(K), Rw = AzrSk_Wide(R0, away, K, Age), Rb = lerp(Rw, AzrSk_Slim(Rw / th, away, -b) * th, AzrSk_Near(R0, away)), p = length(cross(op, dp)) / (sqrt(a) * Rb);
 		if (b < 0.0 && p < 1.9) { tb = max(-b - sqrt(max(1.0 - p * p, 0.0)) * Rb / sqrt(a), 0.0); hide = 0.95 * (1.0 - smoothstep(1.05, 1.80, p)) * AzrSk_Gone(K) * step(0.0, oa + d0 * tb) * (1.0 - smoothstep(0.35, 1.0, (oa + d0 * tb) / (150.0 + Age * 120000.0))); }
 	}
+	hide *= smoothstep(0.04, 0.22, Age);      // 剛開砲那幾格砲口整團都是白的，先不擋，不然白光裡會挖出一塊有硬邊的灰影（遊戲電腦 1/1 拍到）
 	const float clear = 1.0 - 0.88 * hide;
 	[loop] for (int i = 0; i < AZRSK_RINGS; i++)
 	{
@@ -68,7 +69,7 @@ float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 			 glow += some * clear * exp(-abs(d) / (d < 0.0 ? 0.035 : 0.05)) * smoothstep(1.1, 1.04, r);      // glow：前緣外面的藍光
 		}
 		const float od = 1.0 - exp(-mist * 0.62 * fade);
-		sum += keep * (lerp(float3(0.60, 0.72, 0.88), AZRSK_CORE * 2.0, hot) * od + (AZRSK_BLUE * 1.6 + AZRSK_CORE * 0.9) * (1.2 + 4.5 * hot) * (1.0 - exp(-(edge * 1.5 + mist * 0.10) * fade)) + AZRSK_BLUE * (0.75 + 2.4 * hot) * (1.0 - exp(-glow * 0.55 * fade))); keep *= 1.0 - 0.55 * od;
+		sum += keep * (lerp(float3(0.60, 0.72, 0.88), AZRSK_CORE * 2.0, hot) * od + (AZRSK_BLUE * 1.6 + AZRSK_CORE * 0.9) * (1.2 + 4.5 * hot) * (1.0 - exp(-(edge * 1.5 + mist * 0.10) * fade)) + AZRSK_BLUE * (0.75 + 2.4 * hot) * (1.0 - exp(-glow * 0.55 * fade))); keep *= 1.0 - 0.55 * od * (i == 0 ? 1.0 - exp(-a0 * 9.0) : 1.0);
 	}
 	const float b0 = Age / 1.7;      // 薄殼：視線擦著殼走的地方才亮，像空氣被推開
 	[branch] if (b0 < 1.0)
