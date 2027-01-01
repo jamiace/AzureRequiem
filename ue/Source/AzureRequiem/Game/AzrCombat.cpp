@@ -95,11 +95,8 @@ void FAzrCombat::Reset(EAzrFight InMode)
 	Sim = MakeUnique<azr::sim::Sim>(R); Tester = MakeShared<TestPilot>(); Sim->empLate = true; if (Sim->m3) Sim->m3->keepAbove = Sim->m3->stepOnce = true; Hastur.Reset(*Sim); bHasturJump = false; if (Sim->s2 && Sky.IsValid()) for (const auto& K : {std::pair<const TCHAR*, int32>{TEXT("UAV"), 22}, {TEXT("SF37"), 1}, {TEXT("Su-30"), 6}, {TEXT("Su-35"), 6}}) if (!Sky->Reserve(K.first, K.second)) UE_LOG(LogTemp, Warning, TEXT("沒有這種飛機的模型：%s"), K.first);      // 第二關的無人機、RAVEN 1 和自己那兩波護航機：開場先做好（多兩架給還在往下掉的）
 	bAnzuJump = false; AnzuPut = 0; NukeQuake = 0; Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
 	Sim->flyPlayer = [this](Aircraft& A, double) { if (Fly) A.state.fromCore(*Fly); }; if (bBattle && MissionStore::loaded()) { Radio = MakeUnique<azr::sim::Radio>(RadioSet); Radio->audio = Talker.HasPack() ? &Talker : nullptr; }
-	if (FParse::Param(FCommandLine::Get(), TEXT("AzrGod"))) Sim->cheats.noDamage = true;      // 測試用：打不死，才測得到打贏的結尾
-	if (Units.IsValid()) Units->Begin(*Sim); if (!bRange) { Tune.Reset(); return; }
-	// 打靶場：彈數無限、沒有冷卻（src/game/Range.ts 開頭的說明）
-	Cheats& C = Sim->cheats; C.infMissiles = C.noMslCooldown = C.infFlares = C.noFlareCooldown = true; Sim->player->weapons->infiniteGun = true;
-	Range = MakeUnique<RangeMode>(*Sim); for (RangeTarget* T : Range->targets) Sim->ground.push_back(T);
+	if (Units.IsValid()) Units->Begin(*Sim); if (!bRange) { ApplyCheats(); Tune.Reset(); return; }
+	Sim->player->weapons->infiniteGun = true; Range = MakeUnique<RangeMode>(*Sim); ApplyCheats(); for (RangeTarget* T : Range->targets) Sim->ground.push_back(T);
 	Range->onExplosion = [this](const Vector3& At, double Size) { if (Boom.IsValid()) Boom->Sim.Explosion(P(At), Size); };
 	Range->onSmoke = [this](const Vector3& At, double Size, double Dt, double K) { if (Boom.IsValid()) Boom->Sim.SmokeColumn(P(At), Size, Dt, K); };
 	Hud.Toast("TARGET RANGE  打靶場");
@@ -129,10 +126,17 @@ void FAzrCombat::Carry(const FString (&Names)[3])
 	Aircraft& Me = *Sim->player; const bool bEndless = Me.weapons->infiniteGun; Rearm(Me.loadout); Me.weapons = std::make_unique<WeaponSystem>(&Me, Me.loadout); Me.weapons->infiniteGun = bEndless; Sim->retargetForWeapon(Me);
 }
 
+void FAzrCombat::ApplyCheats()
+{
+	if (!Sim) return; Cheats& C = Sim->cheats; C = Cheat; static const bool bGod = FParse::Param(FCommandLine::Get(), TEXT("AzrGod")); C.noDamage |= bGod;      // -AzrGod 測試用：打不死，才測得到打贏的結尾
+	if (Range) C.infMissiles = C.noMslCooldown = C.infFlares = C.noFlareCooldown = true;      // 打靶場：彈數無限、沒有冷卻（src/game/Range.ts 開頭的說明）
+	Sim->applyPlayerPerf();
+}
+
 void FAzrCombat::Leave()
 {
 	if (!Saved) { Reset(EAzrFight::Free); return; }
-	Range.Reset(); Radio.Reset(); Sim = MoveTemp(Saved); Radio = MoveTemp(SavedRadio); EndSeq = SavedEnd; if (Radio) Radio->setPaused(false); Tune = SavedTune; Mode = SavedMode; if (Units.IsValid()) Units->Resume(); Wrecks.Reset(); Paths.Reset(); Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
+	Range.Reset(); Radio.Reset(); Sim = MoveTemp(Saved); Radio = MoveTemp(SavedRadio); EndSeq = SavedEnd; if (Radio) Radio->setPaused(false); Tune = SavedTune; Mode = SavedMode; ApplyCheats(); if (Units.IsValid()) Units->Resume(); Wrecks.Reset(); Paths.Reset(); Hud.Reset(); Keys = FKeys(); if (Boom.IsValid()) Boom->Sim.Clear();
 }
 
 azr::sim::RangeMode::Spawn FAzrCombat::Spawn() const
@@ -165,26 +169,29 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 {
 	if (!Sim) return; Aircraft& Me = *Sim->player; Fly = &Air; if (Sim->time == 0) { Me.state.fromCore(Air); Me.prevVel.copy(Me.vel()); if (InBattle()) Sim->formUpWingmen(); }
 	const bool bCine = InCine(); if (bCine) Keys = FKeys();      // 演出中不開火（main.ts:1872）；飛彈、熱焰彈暫停，不重複噴同一段尾煙
+	const bool bStopAll = Sim->cheats.freezeAll, bStill = bCine || bStopAll;      // 作弊「停止所有物件」：飛彈、砲彈停在空中，煙也不再冒
+	// 接近時機砲自動開火（main.ts:1899）：準星壓在選定的目標上、進了射程
+	const bool bAutoGun = Cheat.autoGun && !bCine && Me.target && Me.target->active() && !Me.target->plasmaOn() && Me.gunAim.target == Me.target && Me.gunAim.on && Sim->time - Me.gunAim.t < .25 && Me.target->pos().distanceTo(Me.pos()) < GUN().range;
 	// 尾煙：畫的是上一步飛過的那一段，才不會跑到彈體前面
 	if (Boom.IsValid() && !CleanShot())
 	{
-		if (!bCine) for (Missile* M : Sim->missiles) if (M->prev.distanceToSquared(M->pos) > .01) Boom->Sim.MissileTrail(P(M->prev), P(M->pos), M->age < M->def->burnTime);
-		if (!bCine) for (Flare* F : Sim->flares) Boom->Sim.FlareGlow(P(F->pos));
-		for (const Slug& S : Sim->slugs) Boom->Sim.SlugTrail(P(S.pos), P(S.vel), Dt);
+		if (!bStill) for (Missile* M : Sim->missiles) if (M->prev.distanceToSquared(M->pos) > .01) Boom->Sim.MissileTrail(P(M->prev), P(M->pos), M->age < M->def->burnTime);
+		if (!bStill) for (Flare* F : Sim->flares) Boom->Sim.FlareGlow(P(F->pos));
+		if (!bStopAll) for (const Slug& S : Sim->slugs) Boom->Sim.SlugTrail(P(S.pos), P(S.vel), Dt);
 		int32 I = 0; for (const Aircraft* A : Sim->aircraft) if (const auto& L = A->weapons->laser; L.on && A->active()) Boom->Sim.BeamStep(I++, Beam(*A), L.surf == "air" ? azrw::fx::Sim::Air : L.surf == "ground" ? azrw::fx::Sim::Ground : L.surf == "sea" ? azrw::fx::Sim::Sea : azrw::fx::Sim::None, Dt);
 	}
 	if (bDead && Me.alive && InBattle()) { Sim->godMode = false; Sim->destroy(Me, nullptr, "墜毀"); }      // 撞地是外面判的，這裡讓敵我雙方都知道
 	Me.alive = !bDead; Me.hp = Me.maxHp * FMath::Max(Hull, 0.0); if (!Auto()) Me.input = In;
-	if (!Auto()) { Me.cmdGun = Keys.bGun && !bDead; Me.cmdFire = Keys.bFire; Me.cmdFireHeld = Keys.bFireHeld; Me.cmdFlare = Keys.bFlare; }
+	if (!Auto()) { Me.cmdGun = (Keys.bGun || bAutoGun) && !bDead; Me.cmdFire = Keys.bFire; Me.cmdFireHeld = Keys.bFireHeld; Me.cmdFlare = Keys.bFlare; }
 	else
 	{
 		const azr::ControlInput& F = Mine; constexpr double Dead = .05; const auto Pushed = [](double V) { return FMath::Abs(V) > Dead; };
 		if (Pushed(F.pitch) || Pushed(F.roll) || Pushed(F.yaw) || F.throttle > Dead || F.brake > Dead || F.highG || F.psm || F.autoLevel || Keys.bGun || Keys.bFireHeld) Me.ai->manualAt = Sim->time;
-		Sim->playerManual = [this, F, K = Keys, Pushed](Aircraft& A)
+		Sim->playerManual = [this, F, K = Keys, Pushed, bAutoGun](Aircraft& A)
 		{
 			azr::ControlInput& Q = A.input; if (Pushed(F.pitch)) Q.pitch = F.pitch; if (Pushed(F.roll)) Q.roll = F.roll; if (Pushed(F.yaw)) Q.yaw = F.yaw;
 			if (F.throttle > Dead || F.brake > Dead) { Q.throttle = F.throttle; Q.brake = F.brake; }
-			Q.highG |= F.highG; Q.psm |= F.psm; Q.autoLevel |= F.autoLevel; A.cmdGun |= K.bGun; A.cmdFire |= K.bFire; A.cmdFireHeld = K.bFireHeld; A.cmdFlare |= K.bFlare;
+			Q.highG |= F.highG; Q.psm |= F.psm; Q.autoLevel |= F.autoLevel; A.cmdGun |= K.bGun || bAutoGun; A.cmdFire |= K.bFire; A.cmdFireHeld = K.bFireHeld; A.cmdFlare |= K.bFlare;
 #if !UE_BUILD_SHIPPING
 			if (Sim->time < GrazeHold.Z && Sim->time > GrazeHold.Z - 41)      // 直直飛：只固定方向和速度，位置照樣自己往前，不搬
 			{ auto& P = A.state; Q = azr::ControlInput(); Q.throttle = .5; A.cmdFire = A.cmdFireHeld = A.cmdGun = A.cmdFlare = false; P.setHeading(FMath::Fmod(GrazeHold.X + 360, 360), GrazeHold.Y); P.speed = 235; P.vel.copy(P.fwd).multiplyScalar(235); P.pitchRate = P.rollRate = P.yawRate = 0; } else
@@ -200,7 +207,7 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 	for (auto& W : Sim->nukeWaves)      // 衝擊波掃過鏡頭：大震一下（main.ts:1374）。光先到、震後到
 	{
 		const double Far = FVector::Dist(D(W.p), Eye); if (W.heard || nukeShockR(W.t + Dt) < Far) continue; W.heard = true;      // 不能只看「這一小步剛好掃過」：鏡頭每格才動一次，迎面飛會直接跨過波前
-		const double K = FMath::Clamp(30000 / FMath::Max(1., Far), .25, 1.); Cam->AddShake(1.6 * K); NukeQuake = 1.6 * K; Shake->Pulse(1, 1, 1.6, false, FPlatformTime::Seconds()); if (Sound.IsValid()) { Sound->Play(azrsnd::Play::Nuke, 0, 0, K); Sound->Play(azrsnd::Play::NukeRumble, 0, 0, K); }
+		const double K = FMath::Clamp(30000 / FMath::Max(1., Far), .25, 1.); if (!bStopAll && !Cheat.freezePlayer) { Cam->AddShake(1.6 * K); NukeQuake = 1.6 * K; Shake->Pulse(1, 1, 1.6, false, FPlatformTime::Seconds()); } if (Sound.IsValid()) { Sound->Play(azrsnd::Play::Nuke, 0, 0, K); Sound->Play(azrsnd::Play::NukeRumble, 0, 0, K); }
 	}
 	if (NukeQuake > .02) { Cam->HoldShake(NukeQuake); NukeQuake *= FMath::Exp(-Dt / 1.8); }      // 震動拖 4、5 秒慢慢退（網頁版半秒就停）
 	static const bool bNoPlanes = FParse::Param(FCommandLine::Get(), TEXT("AzrTestNoPlanes"));      // 測試用：空戰照跑，僚機、敵機和尾煙不畫，拍核爆時畫面中央才不會有小黑點、小亮點
@@ -211,7 +218,7 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 	if (Me.frozenVel && Sim->frozen(Me)) { Me.state.toCore(Air); const Vector3& V = *Me.frozenVel; Air.vel = azr::V3(V.x, V.y, V.z); }      // 演出中自機停在空中：Sim 把速度當 0（給前置量用），外面那架要留著原本的速度，不然演出一結束就失速（Sim.ts 981 存起來、解凍還原）
 	if (Sim->playerMoved) { Sim->playerMoved = false; bTook = true; Paths.Reset(); }
 	AnzuTest(); HasturTest(); TyrantTest(); if (Stage3.IsOpen()) { static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("AzrStage3Test")); if (bTest) Stage3.Test(*Sim, Dt); Stage3.Sync(*Sim); }
-	Events(); if (Units.IsValid()) Units->Step(*Sim, Dt, Boom.Get()); if (InBattle()) { StepEnd(); if (!bNoPlanes) Planes(Dt); }
+	Events(); if (Units.IsValid() && !bStopAll) Units->Step(*Sim, Dt, Boom.Get()); if (InBattle()) { StepEnd(); if (!bNoPlanes) Planes(bStopAll ? 0 : Dt); }
 }
 
 double FAzrCombat::White() const { AAzrWeatherDirector* W = AAzrWeatherDirector::Find(World); return W ? W->DisplayWhite() : 1.0; }
@@ -375,7 +382,7 @@ void FAzrCombat::Planes(double Dt)
 		TUniquePtr<azrw::plane::PlanePath>& W = Paths.FindOrAdd(A->id); azrw::plane::PlaneState S = Pose(*A);
 		if (Sim->cine() && Sim->cine()->name == "intro" && A->faction == "ally") { const azrcine::Bob B = azrcine::Float(Sim->time - Sim->cine()->t0, A->id); const FVector F(S.fwd.x, S.fwd.y, S.fwd.z), U(S.up.x, S.up.y, S.up.z), Q = FVector(S.pos.x, S.pos.y, S.pos.z) + (U ^ F) * B.right + U * B.up; S.pos = {Q.X, Q.Y, Q.Z}; }
 		if (Wing > 0 && A->faction == "ally") { S = Pose(*Sim->player); const FVector F(S.fwd.x, S.fwd.y, S.fwd.z), R = FVector(S.up.x, S.up.y, S.up.z) ^ F, Q = FVector(S.pos.x, S.pos.y, S.pos.z) + F * Wing + R * ((WingN++ - 1) * 22.0); S.pos = {Q.X, Q.Y, Q.Z}; } if (!W) { W = MakeUnique<azrw::plane::PlanePath>(); W->Push(S); } W->Push(S);
-		const double Hurt = A->damagePct(); if (Hurt < 45 || !Boom.IsValid() || A->def->visualEffectsAnchors.engines.empty() || FMath::FRand() >= (Hurt >= 75 ? .9 : .45)) continue;      // GameView.ts:612：從第一具發動機後面 2 m 冒
+		const double Hurt = A->damagePct(); if (Hurt < 45 || Dt <= 0 || !Boom.IsValid() || A->def->visualEffectsAnchors.engines.empty() || FMath::FRand() >= (Hurt >= 75 ? .9 : .45)) continue;      // GameView.ts:612：從第一具發動機後面 2 m 冒
 		const auto& E = A->def->visualEffectsAnchors.engines[0]; const double K = A->def->scale; const FVector At = FVector(S.pos.x, S.pos.y, S.pos.z) + Facing(S).RotateVector(FVector(-(E[2] - 2) * K, E[0] * K, E[1] * K)); Boom->Sim.DamageSmoke({At.X, At.Y, At.Z}, Hurt >= 75);
 	}
 	for (int32 I = Wrecks.Num() - 1; I >= 0; I--)      // 殘骸：帶著火和濃煙往下掉，碰到地面再炸一次（GameView.ts:795）
@@ -384,7 +391,7 @@ void FAzrCombat::Planes(double Dt)
 		// 網頁的自轉是 (俯仰 x, 偏航 y, 滾轉 z)；換成引擎的軸，軸 (−z, x, y)、左手系所以反轉
 		const FVector Turn(-W.Spin.Z, W.Spin.X, W.Spin.Y); if (const double A = Turn.Size(); A > 1e-6) W.Q = (W.Q * FQuat(Turn / A, -A * Dt)).GetNormalized();
 		const bool bHit = W.Pos.Z <= terrainHeight(W.Pos.Y, -W.Pos.X) + 2;
-		if (Boom.IsValid())
+		if (Boom.IsValid() && Dt > 0)
 		{
 			const azrw::fx::P3 Q{W.Pos.X, W.Pos.Y, W.Pos.Z}; Boom->Sim.DamageSmoke(Q, true); if (FMath::FRand() < .6) Boom->Sim.WreckFire(Q);
 			if (bHit) Boom->Sim.Explosion(Q, 2 * COMMON().boomAircraft);
@@ -571,6 +578,7 @@ void FAzrCombat::Events()
 void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 {
 	Eye = EyeM; if (!Sim || !Boom.IsValid()) return; azrw::fx::Sim& X = Boom->Sim; X.tracers.clear(); X.jets.clear(); X.lamps.clear(); X.slugs.clear(); X.beams.clear();
+	const double MyBack = (Frac - 1) / 60; if (Sim->cheats.freezeAll) Frac = 1;      // 全部停住時就畫在停的地方，不在前後兩步之間來回跳
 	const double Back = (Frac - 1) / 60;      // 畫的是前一步和這一步之間
 	Anzu.Draw(*Sim, Back, Dt, EyeM, White()); if (CleanShot()) { if (Sim->s2) { const auto& S = *Sim->s2; const FVector B = D(S.pos) + D(S.vel) * Back; UE_LOG(LogTemp, Display, TEXT("錄影每格,%.4f,%.3f,%.3f,%.3f,%.4f,%.3f,%.3f,%.3f,%d,%.2f"), Sim->time + Back, B.X, B.Y, B.Z, FMath::RadiansToDegrees(FMath::Atan2(S.vel.x, -S.vel.z)), EyeM.X, EyeM.Y, EyeM.Z, int32(S.beam.firing), S.beam.charge); } if (Sky.IsValid()) { Sky->Begin(); Sky->End(); } if (Arms.IsValid()) Arms->Missiles({}); return; } BeamSparks(Dt);
 	// 曳光彈（Effects.ts setTracers）：光條長 .06 秒的距離；剛出砲口的，尾端留在砲口
@@ -582,7 +590,7 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 	}
 	if (Near >= 0) { FVector Sum(0); int32 C = 0; for (const FVector& H : At) if (FVector::DistSquared(H, At[Near]) < 90000) { Sum += H; C++; } Sum /= C; azrw::fx::Sim::Lamp L; L.p = {Sum.X, Sum.Y, Sum.Z}; L.g = .761f; L.b = .478f; L.cd = 2e5 * FMath::Min(1.0, C / 12.0); X.lamps.push_back(L); }
 	for (const Slug& S : Sim->slugs) { if (X.slugs.size() >= 64) break; const FVector H = D(Mix(S.prev, S.pos, Frac)), V = D(S.vel).GetSafeNormal(), E = H - V * FMath::Min(140.0, FVector::Dist(H, D(S.start))); X.slugs.push_back({{H.X, H.Y, H.Z}, {E.X, E.Y, E.Z}}); }      // 光條長 140 公尺，剛射出時短一點
-	for (const Aircraft* A : Sim->aircraft) if (A->weapons->laser.on && A->active()) { azrw::fx::Sim::Beam B = Beam(*A); const FVector S = D(A->vel()) * Back; B.s = {B.s.x + S.X, B.s.y + S.Y, B.s.z + S.Z}; X.beams.push_back(B); }
+	for (const Aircraft* A : Sim->aircraft) if (A->weapons->laser.on && A->active()) { azrw::fx::Sim::Beam B = Beam(*A); const FVector S = D(A->vel()) * (A == Sim->player ? MyBack : Back); B.s = {B.s.x + S.X, B.s.y + S.Y, B.s.z + S.Z}; X.beams.push_back(B); }
 	// 飛彈：彈體、火箭尾焰、最近兩枚照亮四周
 	TArray<FTransform> Shots; struct FBurn { double D; FVector P; }; TArray<FBurn> Burn;
 	for (const Missile* M : Sim->missiles)
@@ -627,7 +635,7 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 void FAzrCombat::DrawHud(azr::HudList& Out, const azr::AircraftState& Now, const azr::HudView& View, double Dt, double Frac) {
 	if (!Sim) return; const double E = Radio ? Radio->emp : 0; if (InCrash()) { Out.Clear(); return; }      // 墜毀鏡頭整個抬頭顯示都清掉（main.ts 2578）
 	 if (InCine()) { Hud.Cine(Out, *Sim, Radio.Get(), View, E, Dt); return; }
-	Hud.where = [this, Back = (Frac - 1) / 60](const Aircraft& A)      // 和 Draw 畫機身的算法同一套
+	Hud.where = [this, Back = Sim->cheats.freezeAll ? 0 : (Frac - 1) / 60](const Aircraft& A)      // 和 Draw 畫機身的算法同一套
 	{
 		if (const auto* W = Paths.Find(A.id)) { const azrw::plane::PlaneState S = (*W)->At((*W)->End() + Back); return azr::V3(S.pos.y, S.pos.z, -S.pos.x); }
 		const Vector3& P = A.pos(); const Vector3& V = A.bossPart && Sim->s2 ? Sim->s2->vel : A.vel(); return azr::V3(P.x + V.x * Back, P.y + V.y * Back, P.z + V.z * Back);
