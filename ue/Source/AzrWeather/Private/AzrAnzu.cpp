@@ -121,7 +121,7 @@ void AAzrAnzu::DrawBeam(const FAnzuLook& L)
 		UMaterialInstanceDynamic* M = ShockMat[I]; Shine(Shock[I], M, B.From + B.Dir * ((From + To) / 2), Q, FVector(To - From, Half * 2, Half * 2), A); M->SetVectorParameterValue(TEXT("From"), Dir4(B.From * 100, I == 0 ? B.Sea : 0));
 	};
 	if (B.Charge > 0) Box(1, -B.Radius * 4.2, B.Radius * 4.2, B.Radius * 4.2, FVector4(B.Radius, 0, B.Charge, FMath::Fmod(L.Time, 600.0)));
-	if (B.K <= 0) return; const bool Rings = B.Age < 5.8 && CVarShockRings.GetValueOnGameThread() != 0;      // 三圈、出口強光和光束在同一個方塊裡一起排遠近（AzrShock_Shot），不再另外疊一個
+	if (B.K <= 0) return; const bool Rings = B.Age < 3.8 && CVarShockRings.GetValueOnGameThread() != 0;      // 三圈、出口強光和光束在同一個方塊裡一起排遠近（AzrShock_Shot），不再另外疊一個
 	Box(0, -B.Radius * (Rings ? 22 : 2), B.Sea > 0 ? FMath::Min(B.Length, B.Sea + B.Radius * 24) : B.Length, B.Radius * 20, FVector4(B.Radius, Rings ? B.Length : -B.Length, B.K, B.Age));      // 20＝5 倍半徑的光暈 × 剛射出時的 3.95；強光最寬 19
 }
 
