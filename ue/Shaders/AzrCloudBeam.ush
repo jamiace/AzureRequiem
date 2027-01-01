@@ -8,6 +8,7 @@
 #pragma once
 #define AZRB_MAX 12      // 同時最多幾發：約 25 秒一發、缺口留 5 分鐘
 // 以下數字是【提案】。光束多粗跟著看得到的樣子走（AzrShock.ush）：外層 91.44 × 1.5，往前慢慢張開到 1.6 倍
+static const float AZRB_WIDE = 512.0 * 42.53;      // 合成的大網格一圈多長（m），一格和 VolS 一樣細
 static const float AZRB_HALF = 1700.0;      // 網格往光束四周各蓋多遠（m）
 static const float AZRB_OPEN = 3.0;      // 雲被推開以後，缺口是光束的幾倍粗
 static const float AZRB_REACH = 2.3;      // 推到缺口的幾倍遠為止

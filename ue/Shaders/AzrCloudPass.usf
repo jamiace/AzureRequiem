@@ -68,6 +68,11 @@ Texture3D<float4> BeamLit;      // xy＝裂開以後每格收到多少光（AzrB
 Texture3D<float2> TearTex;      // 切口撕開的樣子，先算好的
 Texture3D<float4> BeamTex;      // 一發一塊網格（BeamCS）：推開多遠、在缺口裡多深、圓柱的光
 SamplerState BeamSmp;
+// 所有缺口合成的一張大網格，跟著鏡頭走（BeamMergeCS）。雲每走一步只讀 BeamWide 一次，幾道溝都一樣快
+Texture3D<float2> BeamWide;      // x＝推開後離雲面多遠（同 VolS 的寫法）、y＝在缺口裡多深（× 1280 − 900；0＝沒被推到，照原本的雲讀）
+Texture3D<float4> BeamMove;      // xyz＝要移動多少才是推開以前的位置、w＝濃度乘幾倍
+SamplerState BeamWrap;
+float4 BeamWin;      // xy＝網格中心（雲的座標，m）、z＝往四周多遠以內有效（0＝沒有）
 #endif
 #include "/Project/AzrWeather/AzrCloudVolSun.ush"
 #include "/Project/AzrWeather/AzrFlatSky.ush"
@@ -228,6 +233,44 @@ float AzrP_BeamGap(float3 a, float4 A, float4 B, float4 C, float4 D, float4 E, f
 	const float3 p = A.xyz + B.xyz * a.x + E.xyz * (a.y + h.x * K) + C.xyz * (a.z + h.y * K); const float s = -AzrVol_Raw(AzrVol_Keep(p), 0.0, VolS, VolV, Shape, Smp); if (s <= 0.0) return 0.0;
 	// 被推動的雲，位置每走 1 m 在原來的雲裡最多走 1.75 m；沒被推到的照原樣
 	const float x = max(still, 0.0); return s <= x ? s : x + (s - x) / 1.75;
+}
+// ---- 合成：同 AzrBm_Read、AzrBm_Add，只是先算好存起來。繞圈使用（AZRB_WIDE 一圈），鏡頭往前只補新進來的那幾排
+RWTexture3D<float2> OutWide;
+RWTexture3D<float4> OutMove;
+int4 MergeAt;      // xy＝這次的中心在第幾格（8 的倍數）、zw＝上次的
+uint MergeMask;      // 哪幾發變了；最高位＝全部重算
+bool AzrP_MergeNear(float3 m, int k, float pad)
+{
+	const float3 v = m - BeamA[k].xyz; const float s = dot(v, BeamB[k].xyz), z = dot(v, BeamC[k].xyz); float y = dot(v, BeamE[k].xyz); y -= clamp(y, -0.5 * BeamD[k].y, 0.5 * BeamD[k].y);
+	return s > -1000.0 - pad && s < BeamB[k].w + 1000.0 + pad && length(float2(y, z)) < AZRB_DEEP * (AZRB_REACH * max(AzrBm_Open(s - pad), AzrBm_Open(s + pad)) + 80.0) + pad;
+}
+float4 AzrP_Merge(float3 m, uint mask, out float gain)      // xyz＝移動多少、w＝離缺口多深
+{
+	float3 d = 0.0; float hole = -1e5; gain = 1.0;
+	[loop] for (uint bits = mask; bits != 0u; bits &= bits - 1u)
+	{
+		const int k = firstbitlow(bits); const float4 A = BeamA[k], B = BeamB[k], C = BeamC[k], D = BeamD[k], E = BeamE[k]; const float3 v = m - A.xyz; const float s = dot(v, B.xyz), y = dot(v, E.xyz), z = dot(v, C.xyz);
+		if (s <= -1000.0 || s >= B.w + 1000.0 || abs(y) >= 0.5 * D.y + AZRB_HALF || abs(z) >= AZRB_HALF) continue;
+		const float3 o = AzrBm_Cell(s, y, z, D.y, B.w, float2(E.z, C.z)); const float R = AzrBm_Open(s), on = A.w * D.x; if (-o.z > (AZRB_REACH - 1.0) * R + 80.0) continue;
+		const float h = o.z - (R - lerp(AzrBm_Rho(s), R, A.w) * D.x); hole = max(hole, h); d += (E.xyz * o.x + C.xyz * o.y) * on;
+		gain = min(gain * (1.0 + 0.3 * on * smoothstep(-500.0, 0.0, h) * smoothstep(300.0, 1800.0, s)), 2.4);
+	}
+	return float4(d, hole);
+}
+[numthreads(8, 8, 8)]
+void BeamMergeCS(uint3 Id : SV_DispatchThreadID, uint3 Gid : SV_GroupID)
+{
+	const float3 cell = float3(AZRB_WIDE / 512.0, AZRB_WIDE / 512.0, AZRV_H / 64.0); const int2 g = int2(Gid.xy) * 8;
+	const int2 lap = int2(floor(float2(MergeAt.xy - g + 256) / 512.0)) * 512, was = int2(floor(float2(MergeAt.zw - g + 256) / 512.0)) * 512;
+	const float3 mid = float3(float2(g + lap) + 4.0, float(Gid.z) * 8.0 + 4.0) * cell + float3(0.0, 0.0, AZRV_Z0);
+	uint near = 0u; [loop] for (int k = 0; k < BeamN; k++) if (AzrP_MergeNear(mid, k, 520.0)) near |= 1u << uint(k);      // 520＝一組格子的半徑 375 m 再多留一格
+	if ((MergeMask >> 31) == 0u && all(lap == was) && (near & MergeMask) == 0u) return;
+	if (near == 0u) { OutWide[Id] = 0.0; if (all((Id & 1u) == 0u)) OutMove[Id >> 1] = float4(0.0, 0.0, 0.0, 1.0); return; }
+	AzrVolUp = LookUp; const float3 at = float3(float2(int2(Id.xy) + lap), float(Id.z)) * cell + float3(0.0, 0.0, AZRV_Z0), m = at + 0.5 * cell; float gain;
+	const float4 o = AzrP_Merge(m, near, gain); float s = AzrVol_Raw(AzrVol_Keep(m + o.xyz), 0.0, VolS, VolV, Shape, Smp);
+	if (o.w > -9e4 && s < -60.0) s = -60.0 + (s + 60.0) / 1.75;      // 位置每走 1 m，在原來的雲裡最多走 1.75 m：先折好，走步時就不用再除
+	OutWide[Id] = float2(saturate((s + AZRV_OUT) / 640.0), o.w > -9e4 ? clamp((o.w + 900.0) / 1280.0, 0.01, 1.0) : 0.0);
+	[branch] if (all((Id & 1u) == 0u)) { const float4 h = AzrP_Merge(at + cell, near, gain); OutMove[Id >> 1] = float4(h.xyz, gain); }
 }
 int BeamTurn;      // 0～3＝這一格畫面輪到哪四分之一；-1＝全部算（剛開砲、缺口在補）
 int BeamK;      // 第幾發；加 100＝不算中間的雲；1000＝算切口撕開的樣子
@@ -1397,24 +1440,12 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #else
 		float s = sNear - 2.0 * abs(t - tNear);
 #endif
-#if AZR_DISTURB == 3
-		// 光束推開的範圍裡：先看網格記的「周圍多遠以內沒有雲」，夠空就直接跨過去，只讀一次
-		float air = 0.0; [branch] if (BeamOpt.w > 0.5 && AzrDisN > 0 && t <= fake && (Regroup < 0.5 || s <= -lim)) air = AzrBm_Clear(m);
-		const bool bAir = air > lim + 50.0;
-		[branch] if (!bAir && (Regroup < 0.5 || s <= -lim)) s = AzrVol_Dist(m, pix, P_VOL);
-		float skip = bAir ? air - lim : s > -lim ? -s - lim : AzrVol_Skip(s, lim);
-#else
 		[branch] if (Regroup < 0.5 || s <= -lim) s = AzrVol_Dist(m, pix, P_VOL);
 		float skip = s > -lim ? -s - lim : AzrVol_Skip(s, lim);
-#endif
 		 // 前面的雲擋掉六成以後步子漸漸放大，最多 4 倍：再往裡只剩一點點光看得到（離線八個角度：透光平均差千分之二以內，計算量少一到三成）【提案】。近處不放大，穿雲照原樣
 		const float farK = Core > 0.0 ? smoothstep(600.0, 1800.0, t) : 1.0;      // 省法只用在遠處：600 m 內照原本的步子，到 1.8 km 才全開。近處步子一大，雲邊就有粗顆粒（ROG 12-27 爬升第 153 格）【提案】
 		const float ds = max(3.0, 0.22 * (5.0 + soft)) * lerp(1.0, StepK, farK) * gk * (Core > 0.0 ? lerp(1.0, lerp(clamp(0.4 / max(A.T * exp(-gTau), 0.001), 1.0, 4.0), 1.0, glow), farK) : 1.0);
-#if AZR_DISTURB == 3
-		if (Plane > 0.0 && t < 160.0) skip = min(skip, bAir ? air - 72.0 : AzrVol_Skip(s, 72.0));
-#else
 		if (Plane > 0.0 && t < 160.0) skip = min(skip, AzrVol_Skip(s, 72.0));
-#endif
 		[branch] if (t > fake)
 		{
 			// 地平線那圈便宜的雲：一步 1.2 km、只讀一次粗的「有沒有雲」，不刻細節。讀的是同一份雲形、同一套打光，所以和立體雲接得起來，位置固定在世界，太陽、空氣怎麼變就跟著變
@@ -1433,7 +1464,11 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			// 雲面：[t, t + ds] 這一段取一點
 			float len = min(ds, tEnd - t), tq = t + (0.5 + ((bT ? frac(xi + 0.618034 * float(it)) : xi) - 0.5) * 0.98) * len; float3 q = AzrP_At(d, tq); float pq = tq * AzrVolK, sq = AzrVol_Dist(q, pq, P_VOL); GN[1]++; sNear = sq; tNear = tq;
 #if AZR_DISTURB
+#if AZR_DISTURB == 3
+			if (AzrDisN > 0) { AZRD_KEEPPUT(AzrDis_FindAt(q, false)) } const float near = 1.6;      // 跨步時只知道離多遠；真的踩在雲面上才問從哪裡搬來
+#else
 			const float near = AzrDisV;
+#endif
 #endif
 			AZRP_HERE(true) float2 f = AzrP_FineP(q, sq, pq);
 #if AZR_DISTURB

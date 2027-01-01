@@ -320,7 +320,17 @@ AzrDisPt AzrDis_FindAt(float3 m, bool hi)      // 光束的洞跟高度有關，
 #ifndef AZR_CPP
 	[branch] if (all(m == AzrBmWasAt)) return AZRB_WASGET;
 #endif
+#if AZR_DISTURB == 3 && !defined(AZR_CPP)
+	// 所有缺口已經合成一張（BeamMergeCS），這裡只讀，不一發一發問
+	AzrDisPt o = AzrDis_None();
+	[branch] if (!hi && m.z > AZRV_Z0 && m.z < AZRV_Z0 + AZRV_H && all(abs(m.xy - BeamWin.xy) < BeamWin.z))
+	{
+		const float3 u = F3(m.x / AZRB_WIDE, m.y / AZRB_WIDE, (m.z - AZRV_Z0) / AZRV_H); const float h = BeamWide.SampleLevel(BeamWrap, u, 0.0).y * 1280.0 - 900.0;
+		[branch] if (h > -890.0) { const float4 g = BeamMove.SampleLevel(BeamWrap, u, 0.0); o.d = g.xyz; o.gain = g.w; o.hole = h; o.rest = 1.0; o.far = max(0.7 * h, 0.0); o.c = 0.3 * smoothstep(-890.0, -800.0, h); }
+	}
+#else
 	const AzrDisPt o = AzrBm_Add(AzrDis_FindNuke(m, hi), m, hi);
+#endif
 #ifndef AZR_CPP
 	AzrBmWasAt = m; AzrBmWas = AZRB_WASPUT(o);
 #endif
