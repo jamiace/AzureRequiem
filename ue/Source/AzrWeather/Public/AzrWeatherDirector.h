@@ -355,7 +355,7 @@ private:
 	int32 LampN = 0;
 	void UpdateCloudLamps();
 	void UpdateCloudDisturb(double Dt);
-	struct FCloudBeam { FVector P0, P1, Dir; double Len = 0, Age = 0, Held = 0, K = 0; int32 Miss = 0; bool bLive = true; };      // 雲的座標（東、北、高，m）
+	struct FCloudBeam { FVector P0, P1, P, Dir; int32 Slot = 0; double Len = 0, Age = 0, Held = 0, K = 0; int32 Miss = 0; bool bLive = true; };      // 雲的座標（東、北、高，m）
 	TArray<FCloudBeam, TInlineAllocator<2>> CloudBeams;      // [0]＝最新的
 	int32 BeamN = 0; bool bBeamFast = false; static constexpr int32 kBeams = 12;      // 同 AZRB_MAX
 	FVector4f BeamA[kBeams], BeamB[kBeams], BeamC[kBeams], BeamD[kBeams], BeamE[kBeams];

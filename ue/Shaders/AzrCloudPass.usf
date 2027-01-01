@@ -54,7 +54,7 @@ bool AzrP_MapPt(float3 m);
 #define AZRH_OCC(m) (!AzrMapUse || AzrP_MapPt(m))
 #endif
 #define AZRV_LOOP [loop]
-#if defined(AZR_DISTURB) && (AZR_DISTURB == 1 || AZR_DISTURB == 3)
+#if (defined(AZR_DISTURB) && (AZR_DISTURB == 1 || AZR_DISTURB == 3)) || AZRP_BEAMGEN
 int BeamN;      // ANZU 的光束打穿雲（AzrCloudBeam.ush），5 組數字、最多 12 個洞
 float4 BeamA[12];
 float4 BeamB[12];
@@ -62,6 +62,8 @@ float4 BeamC[12];
 float4 BeamD[12];
 float4 BeamE[12];
 #define AZRB_BUF
+Texture3D<float4> BeamTex;      // 一發一塊網格（BeamCS）：推開多遠、在缺口裡多深、圓柱的光
+SamplerState BeamSmp;
 #endif
 #include "/Project/AzrWeather/AzrCloudVolSun.ush"
 #include "/Project/AzrWeather/AzrFlatSky.ush"
@@ -169,6 +171,31 @@ void AzrP_Events()
 	AzrVolT = FlowT;
 #endif
 }
+
+#if AZRP_BEAMGEN
+#include "/Project/AzrWeather/AzrCloudBeam.ush"
+// 震盪束的網格：光束亮著時每格算一次（ANZU 邊飛邊射，光束跟著平移），熄了就不再算
+RWTexture3D<float4> OutBeam;
+int BeamK;
+[numthreads(4, 4, 4)]
+void BeamCS(uint3 Id : SV_DispatchThreadID)
+{
+	const float4 A = BeamA[BeamK], B = BeamB[BeamK], C = BeamC[BeamK], D = BeamD[BeamK], E = BeamE[BeamK]; const float2 up = float2(E.z, C.z);
+	const float3 u = (float3(Id) + 0.5) / float3(192.0, 48.0, 48.0); const float s = u.x * (B.w + 2000.0) - 1000.0, y = (2.0 * u.y - 1.0) * (0.5 * D.y + AZRB_HALF), z = (2.0 * u.z - 1.0) * AZRB_HALF; const float3 g = AzrBm_Cell(s, y, z, D.y, B.w, up);
+	// 有限長的發光圓柱：照到的光和離軸心多遠成反比、乘上看得到它多長（兩端的夾角）。表面＝1
+	const float rho = max(AzrBm_Rho(clamp(s, 0.0, B.w)), 1.0), ny = y - D.z, r = max(length(float2(ny, z)), 1.0), face = max(r, rho); float e = rho / face * (atan((B.w - s) / face) + atan(s / face)) / PI;
+	// 中間的雲：從光束表面走到這一格，照推開以後的樣子讀 8 點。雲裡的光會散開，不是直直被擋掉，所以只算兩成的厚度【提案】
+	float tau = 0.0; const float len = max(r - rho, 0.0);
+	[loop] for (int i = 0; i < 8; i++)
+	{
+		const float q = lerp(rho, r, (float(i) + 0.5) / 8.0) / r, py = D.z + ny * q, pz = z * q; const float3 h = AzrBm_Cell(s, py, pz, D.y, B.w, up); if (h.z > 0.0) continue;
+		const float3 m = A.xyz + B.xyz * s + E.xyz * (py + h.x) + C.xyz * (pz + h.y); if (m.z < AZRV_Z0 || m.z > AZRV_Z0 + AZRV_H) continue;
+		tau += smoothstep(-60.0, 60.0, AzrVol_Raw(m, 1.0, VolS, VolV, Shape, Smp)) * len / 8.0;
+	}
+	e *= exp(-0.2 * AZRV_EXT * 0.6 * tau) * (1.0 - smoothstep(0.7, 1.0, max(abs(z) / AZRB_HALF, abs(y) / (0.5 * D.y + AZRB_HALF))));
+	OutBeam[uint3(Id.xy, Id.z + uint(C.w) * 48u)] = float4(g, max(e, 0.0));
+}
+#endif
 
 #if AZRP_FLOWGEN
 RWTexture3D<float4> OutFlow;

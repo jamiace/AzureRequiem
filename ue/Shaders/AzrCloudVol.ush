@@ -151,14 +151,14 @@ float AzrVol_PileS(float3 m, AzrDisPt o, float two, float pix, AZRV_ARGS)
 static const float AZRB_CRISP = 0.9;      // 洞壁的小起伏加深幾成【提案】
 static const float AZRB_SHADE = 130.0;      // 洞壁大凹凸的明暗，換算成幾公尺深的溝【提案】
 static const float AZRB_AO = 0.8;      // 洞壁凹處照到的天空少幾成（凹到底約少四成五、凸到底約多三成）【提案】
-static const float AZRB_GNAW = 170.0;      // 洞外面這一圈的雲也啃掉幾公尺：貼著洞剩下的薄雲原本是一條平滑的弧，像布（12-31 查證退過）【提案】
-static const float AZRB_GNAWR = 620.0;      // 啃到洞外多遠
-static const float AZRB_BITE = 260.0;      // 最多挖進去幾公尺【提案】
+static const float AZRB_GNAW = 90.0;      // 洞外面這一圈的雲也啃掉幾公尺：貼著洞剩下的薄雲原本是一條平滑的弧，像布（12-31 查證退過）【提案】
+static const float AZRB_GNAWR = 350.0;      // 啃到洞外多遠
+static const float AZRB_BITE = 150.0;      // 最多挖進去幾公尺【提案】
 float AzrVol_BeamCut(float3 m, float hole, float amp, float pix, AZRV_ARGS)      // amp＝挖多深的倍率：洞慢慢補回來的時候挖得更深更碎，看起來是零零散散長回來，不是整圈縮小
 {
 	const float bite = AZRB_BITE * amp; AzrBmGnaw = 0.0; if (hole > 250.0 || hole < -max(bite, AZRB_GNAWR) || amp <= 0.0) return -hole;
-	const float4 n = AZRV_N(F3(m.x + 0.35 * m.z, m.y - 0.2 * m.z, 1.2 * m.z) / 2300.0, 0.0); float c = 0.65 * smoothstep(0.32, 0.72, n.y);
-	if (pix < 24.0) c += 0.35 * (1.0 - smoothstep(10.0, 24.0, pix)) * smoothstep(0.32, 0.72, AZRV_N(F3(m.y, m.x + 0.3 * m.z, 1.1 * m.z) / 900.0, 0.0).y);
+	const float4 n = AZRV_N(F3(m.x + 0.35 * m.z, m.y - 0.2 * m.z, 1.2 * m.z) / 1300.0, 0.0); float c = 0.65 * smoothstep(0.32, 0.72, n.y);
+	if (pix < 24.0) c += 0.35 * (1.0 - smoothstep(10.0, 24.0, pix)) * smoothstep(0.32, 0.72, AZRV_N(F3(m.y, m.x + 0.3 * m.z, 1.1 * m.z) / 520.0, 0.0).y);
 	AzrBmGnaw = AZRB_GNAW * c * smoothstep(-AZRB_GNAWR, -0.4 * AZRB_GNAWR, hole); if (hole < -bite) return -hole;
 	if (!AzrBmFine) AzrBmPit = c - 0.42;
 	// 補回來的時候多挖的那一份只用大塊、不成顆的花紋：小團塊的花紋跟著放大的話，挖剩的尖端會脫離雲身，變成一顆顆浮著的圓球（12-31 查證退過 240 秒那格）【提案】

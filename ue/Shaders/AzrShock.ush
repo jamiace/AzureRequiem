@@ -47,14 +47,15 @@ float AzrSk_Near(float R0, float away) { return (1.0 - smoothstep(20.0, 36.0, aw
 #define AZRSK_FLARE 1.6
 #define AZRSK_ARC 4.8
 float AzrSk_Arc(float s, float C) { const float u = 1.0 - saturate(s / C); return sqrt(max(1.0 - u * u, 0.0)); }
-float AzrSk_Shape(float s, float R0, float To) { const float C = AZRSK_ARC * 1.5 * R0, x = saturate((s - C) / max(To - C, 1.0)); return AzrSk_Arc(s, C) * (1.0 + (AZRSK_FLARE - 1.0) * x * (0.35 + 0.65 * x)); }      // s：離起點幾公尺；To：玩家在起點前面幾公尺
-float AzrSk_To(float oa) { return clamp(oa, 2500.0, 9000.0); }
+float AzrSk_Shape(float s, float R0, float2 To) { const float C = AZRSK_ARC * 1.5 * R0, x = saturate((s - C) / max(To.x - C, 1.0)); return AzrSk_Arc(s, C) * lerp(To.y, AZRSK_FLARE, x * (0.35 + 0.65 * x)); }      // s：離起點幾公尺；To.x：玩家在起點前面幾公尺；To.y：弧結束那裡多粗，見 AzrSk_To
+// 貼著鏡頭擦過時整根會縮小（AzrSk_Base），5 公里外的起點只剩一個尖點，看不出圓弧：起點那頭最少留 .88 個光束半徑（約 80 公尺）粗
+float2 AzrSk_To(float oa, float away, float R0) { return float2(clamp(oa, 2500.0, 9000.0), clamp(0.88 * R0 * AZRSK_FLARE / (0.66 * away), 1.0, AZRSK_FLARE)); }
 // 從旁邊擦過時弧結束那裡的半徑。張開以後最粗只到鏡頭離軸心的 .66（畫面上張開約 80 度），不然自己的飛機和半個畫面都被蓋住；整根一起縮，形狀不變
 float AzrSk_Base(float R, float away) { return min(R, 0.66 / AZRSK_FLARE * away); }
 // 視線離光束多遠（1＝外皮）：沿視線找「離軸心的距離 ÷ 那裡的半徑」最小的地方。粗細會變，不能只看離軸心最近的那一點。傳回 x＝p、y＝那一點離鏡頭多遠、z＝那裡的半徑
-float3 AzrSk_Tube(float oa, float da, float a, float b, float dm, float Rb, float R0, float Tmax)
+float3 AzrSk_Tube(float oa, float da, float a, float b, float dm, float Rb, float R0, float Tmax, float2 To)
 {
-	const float To = AzrSk_To(oa); float lo = 0.0, hi = Tmax; const float e = abs(da) > 1.0e-4 ? da : 1.0e-4, t0 = (2.0 - oa) / e; if (e > 0.0) lo = max(lo, t0); else hi = min(hi, t0); if (hi <= lo) return float3(1.0e3, 1.0, 1.0);
+	float lo = 0.0, hi = Tmax; const float e = abs(da) > 1.0e-4 ? da : 1.0e-4, t0 = (2.0 - oa) / e; if (e > 0.0) lo = max(lo, t0); else hi = min(hi, t0); if (hi <= lo) return float3(1.0e3, 1.0, 1.0);
 	const float wide = 4.0 * max(Rb, 1.0) / sqrt(a); lo = clamp(-b - wide, lo, hi); hi = clamp(-b + wide, lo, hi);      // 再遠的地方一定超過 2 倍半徑，不用找
 	[loop] for (int n = 0; n < 9; n++)
 	{
@@ -70,12 +71,12 @@ float AzrSk_Gone(float K);
 float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float Radius, float K, float Age, float Far, float Px, float4 beam, float AtB, out float At)
 {
 	float4 col[AZRSK_LAYERS]; float dep[AZRSK_LAYERS]; [unroll] for (int q = 0; q < AZRSK_LAYERS; q++) { col[int(q)] = float4(0.0, 0.0, 0.0, 0.0); dep[int(q)] = 1.0e7; }
-	const float oa = dot(O, X), d0 = dot(D, X), dy = dot(D, Y), dz = dot(D, Z), R0 = max(Radius, 1.0), away = max(length(O - X * oa), 1.0), To = AzrSk_To(oa);
+	const float oa = dot(O, X), d0 = dot(D, X), dy = dot(D, Y), dz = dot(D, Z), R0 = max(Radius, 1.0), away = max(length(O - X * oa), 1.0); const float2 To = AzrSk_To(oa, away, R0);
 	// 光束在這個距離看起來多粗，和 AzrShock_Pillar 同一條式子；1.5：遠看那種畫法藍灰的外層
 	const float th = AzrSk_Thin(K), Rw = AzrSk_Wide(R0, away, K, Age), Rbm = lerp(1.3 * Rw, AzrSk_Base(Rw / th, away) * th, AzrSk_Near(R0, away));
 	[loop] for (int i = 0; i < AZRSK_RINGS; i++)
 	{
-		const float a0 = Age - AZRSK_LAG * i; if (a0 < 0.0 || a0 >= 5.0) continue; const float go = 1.0 - exp(-a0 / 0.20), burst = (i == 0 ? 3.0 : 1.2) * exp(-a0 * 7.0), S = AZRSK_RING * Radius * (7.0 + 6.4 * i) * (0.45 + 0.55 * go), z = Radius * 0.8 + AZRSK_GAP * i + 60.0 * (1.0 - exp(-a0 / 0.30)), g = a0 / 5.0, fade = (1.0 + burst) * (i == 0 ? 1.0 : smoothstep(0.0, 0.03, a0)) * pow(1.0 - g, 1.4), hot = exp(-a0 * 1.1) + 0.6 * burst;
+		const float a0 = Age - AZRSK_LAG * i; if (a0 < 0.0 || a0 >= 5.0) continue; const float go = 1.0 - exp(-a0 / 0.20), burst = (i == 0 ? 3.0 : 1.2) * exp(-a0 * 7.0), S = AZRSK_RING * Radius * (7.0 + 6.4 * i) * (0.50 + 0.15 * go + 0.35 * (1.0 - exp(-a0 / 1.3))), z = Radius * 0.8 + AZRSK_GAP * i + 60.0 * (1.0 - exp(-a0 / 0.30)), g = a0 / 5.0, fade = (1.0 + burst) * (i == 0 ? 1.0 : smoothstep(0.0, 0.03, a0)) * pow(1.0 - g, 1.4), hot = exp(-a0 * 1.1) + 0.6 * burst;
 		// S：這一圈多大，砲口那圈 1.75 個光束半徑，往前每圈大 1.6 個，最大那圈跟以前一樣 4.95 個；z：在砲口前面多遠。每一圈自己也是一出現最快、最亮，再慢下來
 		// 碗：x = -0.62 r²（單位是這一圈的半徑 S），最前面在 z
 		const float ox = (oa - z) / S, oy = dot(O, Y) / S, oz = dot(O, Z) / S, a = max(0.62 * (dy * dy + dz * dz), 1.0e-5), b = d0 + 1.24 * (dy * oy + dz * oz), h = b * b - 4.0 * a * (ox + 0.62 * (oy * oy + oz * oz)); if (h <= 0.0) continue;
@@ -96,7 +97,7 @@ float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 	}
 	{      // 出口的強光：一下子炸亮，半秒內退掉。它在砲口那麼遠，不是蒙在鏡頭上
 		const float tp = max(-dot(O, D), 0.0), q = length(O + D * tp) / Radius, f = exp(-Age * 5.5) * (1.0 - smoothstep(13.0, 19.0, q));
-		if (tp > 0.0 && tp < Far) { col[6] = float4((AZRSK_CORE * 5.0 * exp(-q * q / 5.0) + AZRSK_BLUE * 3.0 * exp(-q / 4.6)) * f, 0.0); dep[6] = tp; }
+		if (tp > 0.0 && tp < Far) { col[6] = float4((AZRSK_CORE * 2.2 * exp(-q * q / 1.1) + AZRSK_BLUE * 1.5 * exp(-q / 3.0)) * f, 0.0); dep[6] = tp; }
 	}
 	// 由近到遠疊。At＝出力最多的那一層離多遠，拿去算被雲擋幾成
 	float3 sum = 0.0; float keep = 1.0, last = -1.0, most = 0.0; bool done = false; At = AtB;
@@ -118,9 +119,9 @@ float AzrSk_Gone(float K) { const float s = AzrSk_Past(K); return 1.0 - smoothst
 float4 AzrShock_Pillar(float3 O, float3 D, float3 X, float3 Y, float3 Z, float Radius, float Len, float Sea, float K, float Age, float Far, float Dither, float Px, out float At)
 {
 	At = 1.0e6; const float oa = dot(O, X), da = dot(D, X); const float3 op = O - X * oa; const float away = length(op);
-	const float R0 = max(Radius, 1.0), R = AzrSk_Wide(R0, away, K, Age), W = max(R * 6.2, R0 * 3.0), To = AzrSk_To(oa), C0 = AZRSK_ARC * 1.5 * R0;      // 至少 3 個半徑：光束收成一條線以後，砲口的餘光還要畫
+	const float2 To = AzrSk_To(oa, away, max(Radius, 1.0)); const float R0 = max(Radius, 1.0), R = AzrSk_Wide(R0, away, K, Age), W = max(R * 6.2, R0 * 3.0), C0 = AZRSK_ARC * 1.5 * R0;      // 至少 3 個半徑：光束收成一條線以後，砲口的餘光還要畫
 	const float3 dp = D - X * da; const float a = max(dot(dp, dp), 1.0e-6), b = dot(op, dp) / a, h = b * b - (dot(op, op) - W * W) / a; if (h <= 0.0) return 0.0;
-	const float tip = min(Len, 150.0 + Age * 120000.0), e = abs(da) > 1.0e-4 ? da : 1.0e-4, s0 = (-max(R, 1.5 * R0) - oa) / e, s1 = (tip - oa) / e;      // 前端 0.25 秒跑完全長
+	const float tip = Len, e = abs(da) > 1.0e-4 ? da : 1.0e-4, s0 = (-max(R, 1.5 * R0) - oa) / e, s1 = (tip - oa) / e;      // 一射出就是全長（導演 1/1 14:30：「光束是光速進行」）
 	const float t0 = max(max(-b - sqrt(h), min(s0, s1)), 0.0), t1 = min(min(sqrt(h) - b, max(s0, s1)), Far); if (t1 <= t0) return 0.0;
 	// 把光束當成兩端圓頭的膠囊：視線最靠近軸心的地方超出中段時，改取最靠近端點的那一點。順著看不會破圓洞；以前直接移到出口前 1.5 個半徑那個面，從側面看會移到光柱外面，砲口裂一道縫、露出後面的天空（12-31 側面拍到）。off 只算超出兩端多遠：用離 pc 多遠的話，光束中途被海擋住時，正對光束盡頭那一小圈會變成一個黑點（1/1 拍到）
 	const float a0 = oa - da * b, pc = clamp(a0, 0.04 * C0, 0.86 * Len);
@@ -153,16 +154,16 @@ float4 AzrShock_Pillar(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 		// 能量流：導演選的第三種（1/1 11:28「光束要用第三種，但是要立體」），整段是他看過的那張圖的程式，照抄。不准繞圈、打捲、像彩帶，不准收成平行的管子，也不准重寫
 		// p：視線離軸心多遠（1＝火流外皮）；fwd：正的＝往光柱那邊看。粗細見 AzrSk_Slim
 		// Rs：紋路的長度用固定的尺，不跟著粗細變，不然張開的地方紋路會被拉長、流得比較快
-		const float th = AzrSk_Thin(K), sa = sqrt(a), dm = length(cross(op, dp)) / sa, Rs = 0.66 * R0; const float3 tu = AzrSk_Tube(oa, da, a, b, dm, AzrSk_Base(R / th, away) * th, R0, Len + 9000.0); const float Rb = tu.z, p = tu.x, fwd = -b * sa / max(away, 1.0);
-		const float Rg = AzrSk_Base(R / th, away) * th, To1 = AzrSk_To(oa); float t = -b;
-		[unroll] for (int q = 0; q < 3; q++) { const float rr = max(AzrSk_Shape(max(oa + da * t, 30.0), R0, To1) * Rg, dm * 0.5); t = -b - sqrt(max(rr * rr - dm * dm, 0.01 * rr * rr)) / sa; }      // 視線碰到外皮的地方：粗細會變，來回修三次
+		const float th = AzrSk_Thin(K), sa = sqrt(a), dm = length(cross(op, dp)) / sa, Rs = 0.66 * R0; const float3 tu = AzrSk_Tube(oa, da, a, b, dm, AzrSk_Base(R / th, away) * th, R0, Len + 9000.0, To); const float Rb = tu.z, p = tu.x, fwd = -b * sa / max(away, 1.0);
+		const float Rg = AzrSk_Base(R / th, away) * th; float t = -b;
+		[unroll] for (int q = 0; q < 3; q++) { const float rr = max(AzrSk_Shape(max(oa + da * t, 30.0), R0, To) * Rg, dm * 0.5); t = -b - sqrt(max(rr * rr - dm * dm, 0.01 * rr * rr)) / sa; }      // 視線碰到外皮的地方：粗細會變，來回修三次
 		t = max(t, 0.0);
 		const float3 S = op + dp * t; const float ax = oa + da * t, s = ax / Rs, f = t * Px / (Rb * sqrt(max(1.0 - p * p, 0.0) + 0.06)); const float2 u = normalize(float2(dot(S, Y), dot(S, Z)) + 1.0e-3);
 		// 火流：貼在表面、順著光束走的長條，近的大、遠的密，細到一個畫素以下就收掉。往外緣視線越斜，條紋自己會擠密，看得出是圓的
 		// 流速是 b8802d13 的 3 倍（導演 1/1 14:14：「貼圖流動的速度要300%」）：每秒幾公尺＝Age 的係數 ÷ s 的係數 × Rs，四層都剛好 3 倍。粗的兩層直接把 Age 乘 3；細的兩層同時把紋路拉長，不然一格就跑過半條以上，會閃、會看起來倒著流
 		const float n1 = AzrSk_N(float3(u * 3.2, s * 0.07 - Age * 9.6)) - 0.5, n2 = AzrSk_N(float3(u * 8.0 + 7.0 + n1, s * 0.13 - Age * 19.5)) - 0.5, n3 = AzrSk_N(float3(u * 19.0 + 3.0 + n1 * 2.0, s * 0.145 - Age * 20.0769)) - 0.5;
 		const float w = (1.0 - smoothstep(0.06, 0.30, f)) * 0.9 * n1 + (1.0 - smoothstep(0.025, 0.11, f)) * 0.8 * n2 + (1.0 - smoothstep(0.010, 0.045, f)) * 0.5 * n3;
-		const float fe = saturate((ax / Len - 0.6) / 0.4), lit = smoothstep(0.0, 8.0, oa + da * tu.y) * (1.0 - fe) * (1.0 - fe) * exp(-2.0 * fe) * (1.0 - smoothstep(0.35, 1.0, ax / (150.0 + Age * 120000.0))) * gone * smoothstep(25.0, 140.0, Far) * saturate((Far - t) / 60.0), bang = exp(-Age * 4.0);
+		const float fe = saturate((ax / Len - 0.6) / 0.4), lit = smoothstep(0.0, 8.0, oa + da * tu.y) * (1.0 - fe) * (1.0 - fe) * exp(-2.0 * fe) * gone * smoothstep(25.0, 140.0, Far) * saturate((Far - t) / 60.0), bang = exp(-Age * 4.0);
 		// 由裡到外：不透明的白芯 → 亮青藍的火舌 → 濃藍 → 深藍光暈。火流只推動外皮的界線，芯永遠是實心的
 		const float face = smoothstep(-0.15, 0.35, fwd), pq = p - 0.50 * w * smoothstep(0.10, 0.50, p), arc = oa + da * tu.y, white = 1.0 - smoothstep(0.08, 0.54, pq * AzrSk_Arc(arc, AZRSK_ARC * 1.5 * R0) / max(AzrSk_Arc(arc, AZRSK_ARC * R0), 0.05)), ice = 1.0 - smoothstep(0.36, 0.80, pq), fire = 1.0 - smoothstep(0.60, 1.02, pq), skin = 1.0 - smoothstep(0.80, 1.22, pq);
 		const float aura = exp(-max(p - 0.85, 0.0) * 1.8) * (1.0 - smoothstep(1.0, 2.1, p)) * face, body = white * face * lit, ca = max(0.97 * skin * face, 0.62 * aura) * lit;
@@ -172,7 +173,7 @@ float4 AzrShock_Pillar(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 		const float shade = lerp(1.0 - 0.15 * smoothstep(0.55, 1.05, p), 1.0, white);
 		// 灰階：暗灰的邊、中灰、淺灰、亮絲，像被壓縮的空氣；看得清楚靠明暗，不靠顏色。只有最外緣和每條絲的邊帶淺藍（rimb）
 		const float rimb = saturate(max(smoothstep(0.50, 0.92, pq), 2.8 * glint * (1.0 - glint))) * (1.0 - white), flow = clamp(1.0 + 1.5 * thin1, 0.55, 1.35);
-		const float grey = lerp(lerp(lerp(0.34, 0.50, fire), 0.74, ice) * flow, 1.30, 0.75 * glint * fire), heart = (1.6 + 0.9 * pow(white, 4.0)) * clamp(1.0 + 1.4 * thin1, 0.6, 1.5);      // heart：白芯也留灰階和流動的紋路，不是燈管
+		const float grey = lerp(lerp(lerp(0.34, 0.50, fire), 0.74, ice) * flow, 1.30, 0.75 * glint * fire), heart = (0.95 + 0.35 * pow(white, 4.0)) * clamp(1.0 + 2.2 * thin1 + 0.9 * n1, 0.45, 1.6);      // heart：白芯也留灰階和流動的紋路，不是燈管
 		float3 cc = (lerp(grey * lerp(AZRSK_GREY, AZRSK_EDGE, rimb), heart * AZRSK_CORE, pow(white, 1.5)) * (skin * face * shade) + 0.30 * AZRSK_EDGE * ((1.0 + 1.6 * bang) * aura * (1.0 - skin))) * lit;
 		// 起點弧面：法線和頂上的亮面照網頁版（StingrayView.ts 第 47～49、73、91～93 行）。shape＝越正對著看越亮；cap＝順著光束看時弧頂那一塊亮
 		[branch] if (arc < AZRSK_ARC * 1.5 * R0)
@@ -205,7 +206,7 @@ float AzrSk_Foam(float2 p, float t)
 // 打到海面：海上一片強光、往外擴的白浪圈、衝上來的水霧。沒有這個的話，光束碰到海就斷，看起來像一根棒子停在半空（12-31 退過）。Sea＝沿著光束多遠碰到海面（m）【提案】
 float4 AzrShock_Sea(float3 O, float3 D, float3 X, float R, float Sea, float K, float Age, float Far, out float At)
 {
-	At = 1.0e6; const float a = Age - Sea / 120000.0; if (a <= 0.0) return 0.0; const float3 o = O - X * Sea; float4 c = 0.0; const float on = AzrSk_Gone(K), flash = 1.0 + 3.5 * exp(-a * 3.0);
+	At = 1.0e6; const float a = Age; if (a <= 0.0) return 0.0; const float3 o = O - X * Sea; float4 c = 0.0; const float on = AzrSk_Gone(K), flash = 1.0 + 3.5 * exp(-a * 3.0);
 	const float ts = D.z < -1.0e-3 ? -o.z / D.z : 1.0e6;
 	[branch] if (ts > 0.0 && ts < Far * 1.02 + 40.0)
 	{

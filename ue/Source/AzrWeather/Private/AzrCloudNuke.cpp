@@ -61,6 +61,7 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarBeam(TEXT("azr.CloudBeam"), 1, TEXT("1＝ANZU 的震盪束會把雲打穿、震開；0＝不推雲（並排比對用）"));
 TAutoConsoleVariable<float> CVarBeamGlow(TEXT("azr.CloudBeam.Glow"), 6.f, TEXT("震盪束照亮旁邊的雲多亮：洞邊的雲是畫面全白的幾倍【提案】"));
+TAutoConsoleVariable<int32> CVarBeamRedo(TEXT("azr.CloudBeam.Redo"), 0, TEXT("調樣子用：1＝震盪束的網格每格都重算（改了 AzrCloudBeam.ush 的數字、重載著色器後才看得到）；0＝光束熄了就不再算"));
 TAutoConsoleVariable<float> CVarBeamHold(TEXT("azr.CloudBeam.HoldSec"), -1.f, TEXT("拍照核對用：0 以上＝震盪束打的洞停在開火後第幾秒；−1＝照時間走"));
 
 FAutoConsoleCommandWithWorldAndArgs CmdBeam(TEXT("azr.CloudBeam.Test"), TEXT("只打洞、沒有光束，核對方向用：azr.CloudBeam.Test 前方幾公里 離海面幾公尺 往右轉幾度 往上幾度 [起點每秒往右移幾公尺]；clear＝拿掉"),
@@ -79,10 +80,10 @@ void AAzrWeatherDirector::CloudBeam(const FVector& FromCm, const FVector& Dir, d
 	if (CloudBeams.IsEmpty() || !CloudBeams[0].bLive || (CloudBeams[0].Dir | D) < .99999)
 	{
 		if (CloudBeams.Num() >= kBeams) CloudBeams.Pop();      // 25 秒一發、留 5 分鐘，剛好 12 個：第 13 發打出來時最舊的那個已經補滿
-		FCloudBeam B; B.P0 = B.P1 = P; B.Dir = D; B.Len = LengthM; CloudBeams.Insert(B, 0);
+		FCloudBeam B; for (bool bUsed = true; bUsed; ) { bUsed = false; for (const FCloudBeam& Z : CloudBeams) if (Z.Slot == B.Slot) { bUsed = true; B.Slot++; break; } } B.P0 = B.P1 = P; B.Dir = D; B.Len = LengthM; CloudBeams.Insert(B, 0);
 		UE_LOG(LogAzrDisturb, Log, TEXT("震盪束打穿雲：起點 東 %.0f、北 %.0f、高 %.0f m，方向 %.3f %.3f %.3f"), FromCm.Y / 100.0, FromCm.X / 100.0, FromCm.Z / 100.0, D.X, D.Y, D.Z);
 	}
-	FCloudBeam& B = CloudBeams[0]; B.K = K; B.Miss = 0; if (K > .7) { B.P1 = P; B.Held = B.Age; }      // 光束還粗的時候一路掃過去、一路打穿；開始變細以後洞就停在原地【提案】
+	FCloudBeam& B = CloudBeams[0]; B.K = K; B.P = P; B.Miss = 0; if (K > .7) { B.P1 = P; B.Held = B.Age; }      // 光束還粗的時候一路掃過去、一路打穿；開始變細以後洞就停在原地【提案】
 }
 
 void AAzrWeatherDirector::ClearCloudBeams() { CloudBeams.Reset(); BeamN = 0; }
@@ -94,9 +95,10 @@ void AAzrWeatherDirector::UpdateCloudBeams(double Dt)
 	for (FCloudBeam& B : CloudBeams)
 	{
 		if (Dt > 0.0) { B.Age += Dt; if (B.bLive && ++B.Miss > 2) { B.bLive = false; B.K = 0.0; } }
-		const double Age = Hold >= 0.f ? Hold : B.Age, P0[3] = {B.P0.X, B.P0.Y, B.P0.Z}, P1[3] = {B.P1.X, B.P1.Y, B.P1.Z}, D[3] = {B.Dir.X, B.Dir.Y, B.Dir.Z}; azrw::CloudBeam O;
-		if (BeamN >= kBeams || CVarBeam.GetValueOnGameThread() == 0 || !azrw::BeamHole(P0, P1, D, B.Len, Age, B.Held, Glow * B.K * FMath::Exp(-7.0 * (1.0 - B.K)) * (1.0 + 7.0 * FMath::Exp(-3.0 * B.Age)), O)) continue;
-		BeamA[BeamN] = FVector4f(O.a[0], O.a[1], O.a[2], O.a[3]); BeamB[BeamN] = FVector4f(O.b[0], O.b[1], O.b[2], O.b[3]); BeamC[BeamN] = FVector4f(O.c[0], O.c[1], O.c[2], O.c[3]); BeamD[BeamN] = FVector4f(O.d[0], O.d[1], O.d[2], O.d[3]); BeamE[BeamN] = FVector4f(O.e[0], O.e[1], 0, 0); BeamN++; bBeamFast |= Age - B.Held < 6.0;
+		const double Age = Hold >= 0.f ? Hold : B.Age, P0[3] = {B.P0.X, B.P0.Y, B.P0.Z}, P1[3] = {B.P1.X, B.P1.Y, B.P1.Z}, P2[3] = {B.P.X, B.P.Y, B.P.Z}, D[3] = {B.Dir.X, B.Dir.Y, B.Dir.Z}; azrw::CloudBeam O;
+		const double Light = Glow * B.K * FMath::Exp(-7.0 * (1.0 - B.K)) * (1.0 + 7.0 * FMath::Exp(-3.0 * B.Age));      // 跟著光束變粗變細、熄掉
+		if (BeamN >= kBeams || CVarBeam.GetValueOnGameThread() == 0 || !azrw::BeamCut(P0, P1, P2, D, B.Len, Age, Light, B.Slot, B.bLive || Hold >= 0.f || CVarBeamRedo.GetValueOnGameThread() != 0, O)) continue;
+		const auto V = [](const float* F) { return FVector4f(F[0], F[1], F[2], F[3]); }; BeamA[BeamN] = V(O.a); BeamB[BeamN] = V(O.b); BeamC[BeamN] = V(O.c); BeamD[BeamN] = V(O.d); BeamE[BeamN] = V(O.e); BeamN++; bBeamFast |= Age - B.Held < 6.0;
 	}
 	CloudBeams.RemoveAll([](const FCloudBeam& B) { return !B.bLive && B.Age >= azrw::kBeamBack; });
 }

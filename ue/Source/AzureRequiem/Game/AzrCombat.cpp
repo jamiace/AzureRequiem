@@ -168,6 +168,8 @@ void FAzrCombat::Step(double Dt, azr::AircraftState& Air, const azr::ControlInpu
 			if (F.throttle > Dead || F.brake > Dead) { Q.throttle = F.throttle; Q.brake = F.brake; }
 			Q.highG |= F.highG; Q.psm |= F.psm; Q.autoLevel |= F.autoLevel; A.cmdGun |= K.bGun; A.cmdFire |= K.bFire; A.cmdFireHeld = K.bFireHeld; A.cmdFlare |= K.bFlare;
 #if !UE_BUILD_SHIPPING
+			if (Sim->time < GrazeHold.Z && Sim->time > GrazeHold.Z - 41)      // 直直飛：只固定方向和速度，位置照樣自己往前，不搬
+			{ auto& P = A.state; Q = azr::ControlInput(); Q.throttle = .5; A.cmdFire = A.cmdFireHeld = A.cmdGun = A.cmdFlare = false; P.setHeading(FMath::Fmod(GrazeHold.X + 360, 360), GrazeHold.Y); P.speed = 235; P.vel.copy(P.fwd).multiplyScalar(235); P.pitchRate = P.rollRate = P.yawRate = 0; } else
 			if (CVarFace->GetInt() != 0 && Tester && Sim->s2) Tester->Face(*Sim, A, CVarFace->GetInt(), CVarFaceLow.GetValueOnGameThread(), CVarFaceBeam.GetValueOnGameThread()); else
 			if (static const bool bHuman = FParse::Param(FCommandLine::Get(), TEXT("AzrHuman")); bHuman && Tester) { Tester->Step(*Sim, A); static double Said = 0; if (FMath::Abs(Sim->time - Said) > 15) { Said = Sim->time; UE_LOG(LogTemp, Display, TEXT("測試代飛：%.0f 秒 %s，機體 %.0f"), Sim->time, UTF8_TO_TCHAR(Tester->note.c_str()), A.hp); } }
 #endif
@@ -201,9 +203,27 @@ static TAutoConsoleVariable<FString> CVarAnzuKill(TEXT("azr.AnzuKill"), TEXT("")
 static TAutoConsoleVariable<int32> CVarAnzuSeed(TEXT("azr.AnzuSeed"), 0, TEXT("測試拍攝用：大於 0＝azr.AnzuStage 跳段那一刻把戰況的亂數固定成這個，ANZU 每次都在同一個地方；前後對照才會是同一個畫面"));
 static TAutoConsoleVariable<FString> CVarAnzuShot(TEXT("azr.AnzuShot"), TEXT(""), TEXT("測試拍攝用，配 azr.AnzuPut：打哪裡的北,東,高, ANZU 搬到北,東（azr.AnzuPut 那一刻）, 玩家在出口往前,往左幾公尺,離海面多高, 看哪裡：出口往前幾公尺,離海面多高。ANZU、震波圈、雲被打穿都在同一個畫面"));
 static TAutoConsoleVariable<FString> CVarAnzuPut(TEXT("azr.AnzuPut"), TEXT(""), TEXT("測試拍攝用：第幾秒,往北,往東,往上（離 ANZU 幾公尺）,機頭方位幾度[,鎖定後往左挪幾公尺]：那一刻把玩家搬過去，ANZU 馬上開始充能（要先跳到第三階段）。寫在 -ExecCmds 時逗號改用冒號。不用等戰況走到"));
+static TAutoConsoleVariable<FString> CVarAnzuGraze(TEXT("azr.AnzuGraze"), TEXT(""), TEXT("測試拍攝用：光束貼著雲海水平射過來。第幾秒開始充能,光束離海面多高,開砲那一刻玩家離 ANZU 幾公尺,在 ANZU 機頭偏右幾度,玩家在光束右邊幾公尺,上面幾公尺。只有拍攝時 ANZU 才降到那個高度，遊戲裡照規則是 6,096 公尺"));
+void FAzrCombat::AnzuGraze(StingrayDirector& S)
+{
+	using Vec = azr::sim::Vector3; TArray<FString> W; CVarAnzuGraze.GetValueOnGameThread().Replace(TEXT(":"), TEXT(",")).ParseIntoArray(W, TEXT(",")); if (W.Num() < 6) return; double V[6] = {}; for (int32 I = 0; I < 6; I++) V[I] = FCString::Atod(*W[I]);
+	// 每秒只降 60 公尺，所以充能要排在 90 秒以後
+	auto& Path = azr::sim::STINGRAY().path; Path.alt = Path.bossAlt = V[1]; if (!bAnzuJump || Sim->time < V[0]) return; static double Done = -1; static Vec Aim; if (Sim->time < Done) Done = -1; if (Done > 0 && Sim->time > Done + 40) return;
+	if (Done < 0)
+	{
+		S.beam.shots = FMath::Max(S.beam.shots, 1); if (S.seq != "charge" || !S.beamLead) { S.seq = "post"; S.seqT = 0; return; } const double ToFire = S.beam.dur - S.beam.t; if (ToFire > 9) return; Done = Sim->time;
+		// 開砲那一刻兩邊在哪裡先算好，再倒推玩家現在站哪：之後直直飛，不再搬
+		const double Way = FMath::Atan2(S.fwd.x, -S.fwd.z) + FMath::DegreesToRadians(V[3]); const Vec Out(FMath::Sin(Way), 0, -FMath::Cos(Way)), Side(FMath::Cos(Way), 0, FMath::Sin(Way)); Vec A(S.pos); A.addScaledVector(S.vel, ToFire); Aim.copy(A).addScaledVector(Out, V[2]);
+		auto& P = Sim->player->state; Vec At(Aim), See(A), F; At.addScaledVector(Side, V[4]); At.y += V[5]; See.addScaledVector(S.vel, 2); See.y += V[5] * .6; F.subVectors(See, At).normalize(); const double Nose = FMath::RadiansToDegrees(FMath::Atan2(F.x, -F.z)), El = FMath::RadiansToDegrees(FMath::Asin(F.y));
+		P.pos.copy(At).addScaledVector(F, -235 * ToFire); P.setHeading(FMath::Fmod(Nose + 360, 360), El); P.speed = 235; P.vel.copy(P.fwd).multiplyScalar(235); P.pitchRate = P.rollRate = P.yawRate = 0; Sim->player->prevVel.copy(P.vel); Paths.Reset(); bMoved = true; GrazeHold = FVector(Nose, El, Sim->time + 40);
+		UE_LOG(LogTemp, Display, TEXT("貼雲海：%.1f 秒就位，%.1f 秒後開砲"), Sim->time, ToFire);
+	}
+	if (S.beam.dirLocked && !S.beam.firing) { S.beam.aimPoint.set(Aim.x, S.beam.origin.y, Aim.z); S.beamLineTo(S.beam.aimPoint, S.beam.origin, S.beam.dir); S.beam.aimPoint.y = S.beam.origin.y; S.beamLineTo(S.beam.aimPoint, S.beam.origin, S.beam.dir); }
+	if (FMath::Fmod(Sim->time, .5) < 1 / 60.) { Vec Gap; Gap.subVectors(Sim->player->pos(), S.beam.origin); const double T = Gap.dot(S.beam.dir); Gap.addScaledVector(S.beam.dir, -T); UE_LOG(LogTemp, Display, TEXT("貼雲海：%.1f 秒，鎖定 %d 開火 %d，光束高 %.0f（斜 %.3f），玩家離光束 %.0f m、沿光束 %.0f m、高 %.0f；砲口 東 %.0f 北 %.0f 方向 %.3f %.3f"), Sim->time, int32(S.beam.dirLocked), int32(S.beam.firing), S.beam.origin.y, S.beam.dir.y, Gap.length(), T, Sim->player->pos().y, S.beam.origin.x, -S.beam.origin.z, S.beam.dir.x, -S.beam.dir.z); }
+}
 void FAzrCombat::AnzuTest()
 {
-	if (!Sim->s2) return; StingrayDirector& S = *Sim->s2; const FString Go = CVarAnzuStage.GetValueOnGameThread(), Kill = CVarAnzuKill.GetValueOnGameThread();
+	if (!Sim->s2) return; AnzuGraze(*Sim->s2); StingrayDirector& S = *Sim->s2; const FString Go = CVarAnzuStage.GetValueOnGameThread(), Kill = CVarAnzuKill.GetValueOnGameThread();
 	if (!bAnzuJump && Sim->time > 6) { bAnzuJump = true; if (const int32 Seed = CVarAnzuSeed.GetValueOnGameThread(); Seed > 0) azr3::Random::seed(uint32(Seed)); TArray<FString> To; Go.ParseIntoArray(To, TEXT("+")); if (To.Num() && To[0] == TEXT("nocine")) { S.decloaks = 1; To.RemoveAt(0); } for (const FString& Q : To) S.debugStage(TCHAR_TO_UTF8(*Q)); TArray<FString> K; Kill.ParseIntoArray(K, TEXT("+")); for (const FString& Q : K) { const int32 N = FCString::Atoi(*Q); if (N > 0 && N < int32(S.parts.size())) { S.parts[N]->alive = false; S.parts[N]->hp = 0; } } }
 	TArray<FString> Put; CVarAnzuPut.GetValueOnGameThread().Replace(TEXT(":"), TEXT(",")).ParseIntoArray(Put, TEXT(","));
 	const TArray<double> Spot = [] { TArray<FString> W; CVarAnzuShot.GetValueOnGameThread().ParseIntoArray(W, TEXT(",")); TArray<double> V; for (const FString& Q : W) V.Add(FCString::Atod(*Q)); return V; }();

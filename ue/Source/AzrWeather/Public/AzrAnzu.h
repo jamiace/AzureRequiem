@@ -31,7 +31,7 @@ struct FAnzuLook
 	struct FWakePoint { FVector2D At, Dir; double Age, K, Z; }; TArray<FWakePoint> Wake; double WakeHull = 495;
 	struct FBeam { FVector From = FVector::ZeroVector, Dir = FVector::ForwardVector; double K = 0, Radius = 1, Length = 1, Age = 0, Charge = 0, Sea = 0; } Beam;      // Sea＝沿光束多遠碰到海面（m，0＝沒碰到）。      // K＝光束剩幾成（0＝沒射）；Charge＝充能幾成（還沒射的時候），那時 From 是出口
 	struct FLaser { FVector From, To; double K, R = 2, Seed = 0; bool bFlare = false; }; TArray<FLaser> Lasers;
-	struct FLight { FVector At; double Candela, Range; }; TArray<FLight> Lights;      // 震盪束的光，最多 4 盞
+	struct FLight { FVector At; double Candela, Range; FVector Dir = FVector::UpVector; double Len = 0, R = 0; }; TArray<FLight> Lights;      // 震盪束的光，最多 4 盞。Len＝0 是一顆球狀的光（充能）；大於 0 是一段發光圓柱：At 中心、Dir 方向、Len 長、R 半徑（公尺），Candela 是整段加起來
 	struct FBit { int32 Kind; FTransform At; FVector3f Colour; }; TArray<FBit> Bits;
 };
 
