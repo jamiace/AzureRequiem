@@ -67,7 +67,7 @@ def check(go, why="", seen="", said=""):
     if bad: raise SystemExit("沒有換清單，線上還是舊的")
     pack, got, state = hashlib.sha256(n["manifest"].encode()).hexdigest(), {}, {}; no = proofs(b, pack, got, state); old = before(b, man, pack)
     free, stop = waive(man["version"], said, state, man); no = [] if free else no + stop
-    if free: got["first"] = {"version": man["version"], "size": {"bytes": man.get("bytes"), "download": man.get("download")}}; print("免測（沒有跑，不是跑過）：%s 沒在電腦上開過，第一次編著色器會不會當掉、記憶體、顯示記憶體、張數都沒量。依據：%s" % (man["version"], said))
+    if free: got["first"] = {"version": man["version"], "size": {"bytes": man.get("bytes"), "download": man.get("download")}}; print("免測（沒有跑，不是跑過）：%s 沒跑全新開啟和核爆那兩份檢查，第一次編著色器會不會當掉、檢查要的記憶體和張數都沒有紀錄。依據：%s" % (man["version"], said))
     print("貼在下載連結旁：" + fr.line(got["first"] or {"version": man["version"], "size": {"bytes": man.get("bytes"), "download": man.get("download")}}))
     ask = fr.undecided(got["first"]) + ["核爆：" + x for x in fr.bumps(got["nuke"])] + [x for x in (fr.near(got["first"]),) if x]
     try: hot = json.loads(call(b + key(fr.key("heat", pack)), raw=True))
