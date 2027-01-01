@@ -36,7 +36,7 @@ static const float3 AZRSK_BLUE = 0.55 * AZRSK_EDGE;      // 外層的光暈
 float AzrSk_Past(float K) { return AZRSK_FADE * (1.0 - saturate(K)); }      // 開始收之後幾秒
 float AzrSk_Thin(float K) { const float s = saturate(AzrSk_Past(K) / 1.15); return 0.05 + 0.95 * pow(1.0 - s, 2.2); }
 // 射出後粗細是穩定時的幾倍：先一截細光，約 0.25 秒最粗（2 倍），約 1 秒收穩。皇牌空戰 Zero 98.70（細）→98.77（整條到頂）→98.97（最粗，約兩倍）→100.00（穩住）
-float AzrSk_Grow(float Age) { const float u = max(Age, 0.0) / 0.25; return lerp(0.3, 1.0, smoothstep(0.0, 0.12, Age)) + pow(max(u, 1.0e-4) * exp(1.0 - u), 3.0); }
+float AzrSk_Grow(float Age) { return lerp(0.3, 1.0, smoothstep(0.0, 0.12, Age)); }
 // 光束這時多粗。射出瞬間爆粗：從鏡頭旁邊擦過時只粗到鏡頭那裡的 .6，不然鏡頭整個被包在裡面，全白半秒，看不到光束掠過（12-31 試拍）。離得遠的照舊
 float AzrSk_Wide(float R0, float away, float K, float Age) { return R0 * AzrSk_Thin(K) * min(1.14 * AzrSk_Grow(Age), max(0.6 * away / R0, 1.14)) * (1.0 + 0.025 * sin(Age * 43.0) * K); }
 // 離軸心約 3.3 公里內都改算圓柱表面，從 1.8 公里起漸漸換回遠看的畫法。人在中彈範圍裡也用這個，只有幾乎正對軸心（23 公尺內）照舊

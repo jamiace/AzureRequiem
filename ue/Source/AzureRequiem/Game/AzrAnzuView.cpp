@@ -235,7 +235,7 @@ void FAzrAnzuView::Beam(Sim& Sim, double Dt)
 	}
 	// 光：照整根發光圓柱算，一開砲整根就亮。這盞是砲口那段，照 ANZU
 	//   亮度跟著看得到的粗細走：三條式子同 AzrShock.ush 的 AzrSk_Thin、AzrSk_Grow、AzrSk_Gone，那邊改這邊要跟著改
-	const double Past = B.fadeSec * (1 - K), Thin = .05 + .95 * FMath::Pow(1 - FMath::Clamp(Past / 1.15, 0.0, 1.0), 2.2), U1 = FMath::Max(Age, 0.0) / .25, Grow = FMath::Lerp(.3, 1.0, FMath::SmoothStep(0.0, .12, Age)) + FMath::Pow(FMath::Max(U1, 1e-4) * FMath::Exp(1 - U1), 3.0), Gone = 1 - FMath::SmoothStep(.9, 1.9, Past);
+	const double Past = B.fadeSec * (1 - K), Thin = .05 + .95 * FMath::Pow(1 - FMath::Clamp(Past / 1.15, 0.0, 1.0), 2.2), Grow = FMath::Lerp(.3, 1.0, FMath::SmoothStep(0.0, .12, Age)), Gone = 1 - FMath::SmoothStep(.9, 1.9, Past);
 	const double Lum = kBeamGlow * Thin * FMath::Max(Grow, 1.0) * Gone; if (Lum <= 0) return;
 	const double Fat = FMath::CeilToDouble(B.radius * .5 * Thin * Grow / 5) * 5;      // 半徑給一半：引擎對貼近的粗光源會算太亮（離中心 100 公尺多三成），一半時和真的圓柱差 5% 以內。5 公尺一階，不用每格重建燈【提案】
 	const auto Add = [&](double Mid, double Len, double Candela, double Range) { L.Lights.Add({Q.From + Q.Dir * Mid, Candela, Range, Q.Dir, Len, Fat}); };

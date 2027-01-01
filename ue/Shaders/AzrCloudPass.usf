@@ -64,6 +64,7 @@ float4 BeamE[12];
 #define AZRB_BUF
 float4 BeamOpt;      // 省法的測試開關：x＝沒被推動的地方不縮步、y＝缺口的壁朝哪直接算（azr.CloudBeam.Still、Wall）、z＝測速用，關掉哪幾種（azr.CloudBeam.Off，位元，0＝全開）
 #define AZRB_ON(b) ((uint(BeamOpt.z) & (b)) == 0u)
+Texture3D<float2> BeamLit;      // 裂開以後每格收到多少光（AzrBm_Lit）
 Texture3D<float2> TearTex;      // 切口撕開的樣子，先算好的
 Texture3D<float4> BeamTex;      // 一發一塊網格（BeamCS）：推開多遠、在缺口裡多深、圓柱的光
 SamplerState BeamSmp;
@@ -219,6 +220,7 @@ void AzrP_Events()
 #include "/Project/AzrWeather/AzrCloudBeam.ush"
 // 震盪束的網格：光束亮著時每格算一次（ANZU 邊飛邊射，光束跟著平移），熄了就不再算
 RWTexture3D<float4> OutBeam;
+RWTexture3D<float2> OutLit;
 int BeamK;      // 第幾發；加 100＝不算中間的雲；1000＝算切口撕開的樣子
 [numthreads(4, 4, 4)]
 void BeamCS(uint3 Id : SV_DispatchThreadID)
@@ -239,6 +241,26 @@ void BeamCS(uint3 Id : SV_DispatchThreadID)
 	}
 	e *= exp(-0.2 * AZRV_EXT * 0.6 * tau) * (1.0 - smoothstep(0.7, 1.0, max(abs(z) / AZRB_HALF, abs(y) / (0.5 * D.y + AZRB_HALF))));
 	OutBeam[uint3(Id.xy, Id.z + uint(C.w) * 48u)] = float4(g, max(e, 0.0));
+	// 裂開以後這一格收到多少光：只算壁和底附近。一、從推開以前的位置往上找到原本的雲海表面，光照那裡查；二、往上六個方向照裂開以後的雲走 1.9 公里，看得到幾成天空
+	float2 l = float2(0.0, 1.0);
+	[branch] if (BeamK < 100 && g.z > -400.0 && g.z < 250.0)
+	{
+		const float3 p = A.xyz + B.xyz * s + E.xyz * (y + g.x) + C.xyz * (z + g.y); float top = clamp(p.z, AZRV_Z0 + 10.0, AZRV_Z0 + AZRV_H - 40.0); const float z0 = top;
+		[loop] for (int n = 0; n < 8; n++) top = min(top + max(AzrVol_Raw(float3(p.xy, top), 1.0, VolS, VolV, Shape, Smp) + 20.0, 0.0), AZRV_Z0 + AZRV_H - 40.0);
+		const float3 at = A.xyz + B.xyz * s + E.xyz * y + C.xyz * z; float see = 0.0;
+		[loop] for (int k = 0; k < 6; k++)
+		{
+			const float3 dir = k == 0 ? float3(0.0, 0.0, 1.0) : float3(0.77 * cos(1.2566 * k), 0.77 * sin(1.2566 * k), 0.64); float t = 90.0, st = 90.0, od = 0.0;      // 第一段跳過：那是雲面自己
+			[loop] for (int i = 0; i < 6; i++)
+			{
+				st = 90.0 * pow(1.45, float(i)); const float3 w = at + dir * (t + 0.5 * st), v = w - A.xyz; t += st; const float ly = dot(v, E.xyz), lz = dot(v, C.xyz); const float3 h = AzrBm_Cell(dot(v, B.xyz), ly, lz, D.y, B.w, up); if (h.z > 0.0) continue;
+				const float3 m = w + E.xyz * h.x + C.xyz * h.y; if (m.z > AZRV_Z0 && m.z < AZRV_Z0 + AZRV_H) od += smoothstep(-60.0, 60.0, AzrVol_Raw(m, 1.0, VolS, VolV, Shape, Smp)) * st;
+			}
+			see += exp(-0.2 * AZRV_EXT * 0.6 * od) / 6.0;
+		}
+		l = float2((top - z0) / AZRV_H, see);      // 越深、兩側的壁擋掉越多天空，就越暗；光束亮著時另外加圓柱的光
+	}
+	OutLit[uint3(Id.xy, Id.z + uint(C.w) * 48u)] = l;
 }
 #endif
 
@@ -897,12 +919,12 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 {
 	const float3 fc = AzrP_Facing(q); AzrPNear = fc.y;
 #if AZRD_BEAM
-	// 缺口的壁和底是新露出來的雲面。光的表記的是還沒裂開的雲海，那裡原本埋在雲裡，照原處查就黑掉一大片（導演 1/1 19:15：「為啥劃開雲結果是黑色的啊？」）。所以從原本的位置往上找到雲海表面，改查那裡的光
-	AzrBmSunUp = 0.0; AzrBmBare = 0.0;
+	// 缺口的壁和底是新露出來的雲面。預先算好的光記的是還沒裂開的雲海，那裡原本埋在雲裡，照原處查就是黑的（導演 1/1 19:15、20:39）。裂開以後每格收到多少光，開砲時跟推雲一起算進網格，這裡只讀
+	AzrBmSunUp = 0.0; AzrBmBare = 0.0; float lit = 1.0;
 	if (AzrDisN > 0)
 	{
-		const float w = AZRB_ON(64u) ? AZRB_SKY * smoothstep(-400.0, 0.0, AzrDis_Sum(q).hole) : 0.0;
-		[branch] if (w > 0.0) { const float3 p = AzrVol_Q(q); float z = p.z; [loop] for (int i = 0; i < 5; i++) z = min(z + max(AzrVol_Raw(float3(p.xy, z), 1.0, P_VOL) + 20.0, 0.0), AZRV_Z0 + AZRV_H - 40.0); AzrBmSunUp = w * (z - p.z) / AZRV_H; AzrBmBare = w / AZRB_SKY * smoothstep(0.0, 300.0, CamM.z - q.z); }
+		const float w = AZRB_ON(64u) ? smoothstep(-300.0, -30.0, AzrDis_Sum(q).hole) : 0.0;
+		[branch] if (w > 0.0) { const float2 g = AzrBm_Lit(q); AzrBmSunUp = w * g.x; lit = lerp(1.0, g.y, w); AzrBmBare = w * smoothstep(0.0, 300.0, CamM.z - q.z); }
 	}
 #endif
 	AzrVolSunPt o = AzrVolSun_At(q, pl, pit, Six, fc.xy, SunDir.z, VolG0, VolG1, Smp);
@@ -933,6 +955,7 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 		if (SunVol.z > 0.0 && asis < 1.0) AzrPMs = (1.0 - asis) * AZRP_OLDTOP * (AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q) AZRP_BM(+ float3(0.0, 0.0, AzrBmSunUp)), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc))); else AzrPMs = 0.0;
 		o.Sky *= AZRP_OLDTOP; o.Alb *= AZRP_OLDTOP;
 	}
+	AZRP_BM(o.Sky *= lit; AzrPMs *= lit;)
 	// 人在雲裡、快到交接的高度：雲底那份光往上越來越亮，比上面雲頂那份還亮四成，畫面一秒內 83 → 156 再掉回 110。所以在雲裡時不准比上面那份亮。從下面看雲底時 inCloud＝0，一點都不變
 	if (asis > 0.0) { oldSky = lerp(oldSky, min(oldSky, o.Sky), inCloud * smoothstep(1060.0, 1110.0, q.z)); o.Sky = lerp(o.Sky, oldSky, asis); o.Alb = lerp(o.Alb, kit, asis); }
 	return o;
