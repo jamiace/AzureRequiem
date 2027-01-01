@@ -40,7 +40,7 @@ private:
 	void Lasers(azr::sim::Sim& Sim, double Dt, const FVector& EyeM);
 	void Throw();
 	void Spots(azr::sim::Sim& Sim, double Dt);
-	TWeakObjectPtr<AAzrAnzu> Body; TWeakObjectPtr<AAzrBoom> Boom; FAnzuLook L; FVector Pos = FVector::ZeroVector, Vel = FVector::ZeroVector; FQuat Rot = FQuat::Identity;
+	TWeakObjectPtr<AAzrAnzu> Body; TWeakObjectPtr<AAzrBoom> Boom; FAnzuLook L; FVector Pos = FVector::ZeroVector, Vel = FVector::ZeroVector; FQuat Rot = FQuat::Identity, RotWas = FQuat::Identity, RotNow = FQuat::Identity; double RotT = -1, RotSpan = 1;
 	TWeakObjectPtr<UWorld> Home; TWeakObjectPtr<UTextureRenderTargetCube> Sky; TArray<TStrongObjectPtr<UMaterialInterface>> Keep;
 	TMap<int32, double> Lit;      // 每具引擎點著幾成：修好的那一刻慢慢點燃，不是一格就全亮
 	TArray<int32> Variant; TArray<double> Burnt; TMap<int32, FVector> Last; TArray<FBit> Bits;
