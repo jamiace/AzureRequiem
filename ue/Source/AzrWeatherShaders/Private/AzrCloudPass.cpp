@@ -35,6 +35,7 @@ DECLARE_GPU_STAT_NAMED(AzrCloudLight, TEXT("AzrCloudLight"));
 DECLARE_GPU_STAT_NAMED(AzrCloudHide, TEXT("AzrCloudHide"));
 
 static TAutoConsoleVariable<int32> CVarBeamStill(TEXT("azr.CloudBeam.Still"), 1, TEXT("1＝光束沒推動的雲不縮步（畫面一樣，只省時間）；0＝照舊，測速對照用"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarBeamSplit(TEXT("azr.CloudBeam.Split"), 1, TEXT("1＝碰不到光束的洞的點用平常那一份著色器（畫面一樣，只省時間）；0＝整個畫面都用光束那一份，測速對照用"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarBeamWall(TEXT("azr.CloudBeam.Wall"), 1, TEXT("1＝缺口的壁朝哪直接從光束軸心算；0＝現場讀六點，測速和畫面對照用"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarBeamOff(TEXT("azr.CloudBeam.Off"), 0, TEXT("測速用，畫面會錯，平常 0。要關的加起來：1 推開、2 刪雲、4 光束照雲、8 撕碎花紋、16 往太陽取樣時的推開、32 縮步、64 光的表往上挪、128 缺口裡大步跨"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarPass(TEXT("azr.CloudPass"), 0, TEXT("（真的太陽光才生效）1＝固定立體雲用自己寫的繪製步驟；0＝引擎內建的體積雲。雲影圖一律還是引擎算【提案】"));
@@ -356,6 +357,7 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float2>, SmokeTex)
 		SHADER_PARAMETER(FIntPoint, SmokeMax)
 		SHADER_PARAMETER(float, SmokeOn)
+		SHADER_PARAMETER(int32, BeamSplit)
 		SHADER_PARAMETER(FUintVector2, TileMin)
 		SHADER_PARAMETER(FVector4f, AaJit)
 		SHADER_PARAMETER(FUintVector2, TileMax)
@@ -1043,7 +1045,7 @@ void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& 
 	for (int32 Left = Rows; Left > 0;)
 	{
 		const int32 Face = G.SkyRow / N, Y0 = G.SkyRow % N, Num = FMath::Min3(Left, N - Y0, FMath::Max(N / 4, 8));
-		FAzrCloudCS::FParameters* X = GB.AllocParameters<FAzrCloudCS::FParameters>();
+		FAzrCloudCS::FParameters* X = GB.AllocParameters<FAzrCloudCS::FParameters>(); X->BeamSplit = 0;
 		FillLight(GB, X, C, Tau, Mid, true);
 		X->OutCloud = GB.CreateUAV(Tex[Face]); X->TileMin = FUintVector2(0, Y0); X->TileMax = FUintVector2(N, Y0 + Num); X->ViewMin = FIntPoint::ZeroValue; X->Sparse = X->Parity = 0; X->SparseList = nullptr; X->SparseArgs = nullptr; X->Stride = 1; X->Offset = FUintVector2(0, 0); X->StepK = 1.f;
 		X->CubeFace = Face; X->CubeSize = float(N); X->CubeCam = FVector3f(Pos + View.ViewMatrices.GetPreViewTranslation()); X->CubeAP = GB.RegisterExternalTexture(Scene->RealTimeReflectionCaptureCamera360APLutTexture);
@@ -1307,7 +1309,7 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 			// 前 kRingReal 列：遠雲，照鏡頭真的高度，一排排都在自己的位置。後 kRingBack 列：貼在海平線的那層背景，從雲底的高度平看
 			for (const bool bBack : {false, true})
 			{
-				FAzrCloudCS::FParameters* X = GB.AllocParameters<FAzrCloudCS::FParameters>(); C.CamM.Z = bBack ? kBackZ + G.In.LookUp : float(R.At.Z); FillLight(GB, X, C, Tau, Mid, false);
+				FAzrCloudCS::FParameters* X = GB.AllocParameters<FAzrCloudCS::FParameters>(); X->BeamSplit = 0; C.CamM.Z = bBack ? kBackZ + G.In.LookUp : float(R.At.Z); FillLight(GB, X, C, Tau, Mid, false);
 				X->OutCloud = A; X->OutDist = B; X->TileMin = FUintVector2(T * kRingStrip, bBack ? kRingReal : 0); X->TileMax = FUintVector2((T + Each) * kRingStrip, bBack ? kRingH : kRingReal); X->ViewMin = FIntPoint::ZeroValue; X->Sparse = X->Parity = 0; X->SparseList = nullptr; X->SparseArgs = nullptr; X->Stride = 1; X->Offset = FUintVector2(0, 0); X->StepK = 1.f;
 				X->PlanePos.W = 0.f; X->RingM = RingShape(Km.X); if (bBack) X->RingM.Y = FMath::Min(kBackFrom, .8f * X->RingM.X); X->RingTop = bBack ? kRingH * kRingStep : R.Top; X->RingCam = FVector3f(FVector(R.At.Y + G.In.WindM.X, R.At.X + G.In.WindM.Y, C.CamM.Z) * 100.0 + View.ViewMatrices.GetPreViewTranslation());
 				FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("Ring %d +%d %d", T, Each, bBack ? 1 : 0), CS, X, FComputeShaderUtils::GetGroupCount(FIntPoint(Each * kRingStrip, bBack ? kRingBack : kRingReal), 8));
@@ -1723,6 +1725,9 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		}
 #endif
 	}
+	// 只有光束的洞時分兩趟：碰不到洞的點用平常那一份（有燈時用照燈的那一份），碰得到的才用光束那一份（azr.CloudBeam.Split）
+	const TShaderMapRef<FAzrCloudCS> BeamCS(Map, Perm); const bool bSplit = Perm.Get<FAzrCloudDisturbDim>() == 3 && !bStats && !bCap && !bKit && !Smoke && CVarBeamSplit.GetValueOnRenderThread() > 0;
+	if (bSplit) { Perm.Set<FAzrCloudDisturbDim>(0); Perm.Set<FAzrCloudCS::FLamps>(C.LampN > 0); }
 	const TShaderMapRef<FAzrCloudCS> CS(Map, Perm);
 	FRDGBufferRef Stats = nullptr; FRDGBufferUAVRef StatsUav = nullptr;
 	if (bStats)
@@ -1750,7 +1755,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	FRDGBufferSRVRef const NoList = GB.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GB));
 	FRDGTextureUAVRef FrontUav = nullptr, FrontDistUav = nullptr;
 	if (Smoke) { FrontUav = GB.CreateUAV(Front, ERDGUnorderedAccessViewFlags::SkipBarrier); FrontDistUav = GB.CreateUAV(FrontDist, ERDGUnorderedAccessViewFlags::SkipBarrier); }
-	else if (Perm.Get<FAzrCloudDisturbDim>() > 0)      // 著色器裡有這兩格，沒有煙時要給個空的
+	else if (Perm.Get<FAzrCloudDisturbDim>() > 0 || bSplit)      // 著色器裡有這兩格，沒有煙時要給個空的
 	{
 		const auto None = [&](EPixelFormat F) { return GB.CreateUAV(GB.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), F, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudNoFront")), ERDGUnorderedAccessViewFlags::SkipBarrier); };
 		FrontUav = None(PF_FloatRGBA); FrontDistUav = None(PF_R32_FLOAT);
@@ -1761,7 +1766,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	FRDGBufferUAVRef const NearUav = GB.CreateUAV(FRDGBufferUAVDesc(Near), ERDGUnorderedAccessViewFlags::SkipBarrier);
 	const auto Fill = [&](FRDGTextureUAVRef OutC, FRDGTextureUAVRef OutD, int32 Y0, int32 Y1, uint32 Sparse, FRDGBufferSRVRef List, FRDGBufferRef Args)
 	{
-		FAzrCloudCS::FParameters* X = GB.AllocParameters<FAzrCloudCS::FParameters>();
+		FAzrCloudCS::FParameters* X = GB.AllocParameters<FAzrCloudCS::FParameters>(); X->BeamSplit = 0;
 		X->SceneDepth = P.DepthTexture; X->OutCloud = OutC; X->OutDist = OutD; X->OutFront = FrontUav; X->OutFrontDist = FrontDistUav; X->SmokeTex = Smoke ? Smoke : GSystemTextures.GetBlackDummy(GB); X->SmokeMax = Smoke ? Smoke->Desc.Extent - 1 : FIntPoint::ZeroValue; X->SmokeOn = !Smoke ? 0.f : Smoke->Desc.Format == PF_G32R32F ? 2.f : 1.f; X->Sparse = Sparse; X->Parity = Parity; X->SparseList = List; X->SparseArgs = Args; X->OutNear = NearUav; X->NearW = NearN.X;
 		X->TileMin = FUintVector2(0, Y0); X->TileMax = FUintVector2(Size.X, Y1); X->ViewMin = R.Min; X->AaJit = AaJit; X->Stride = Stride; X->Offset = Off; X->StepK = FMath::Clamp(CVarStepK.GetValueOnRenderThread(), .25f, 4.f);
 		FillLight(GB, X, C, Tau, Mid, bCap); FillRing(GB, X, C.CamM, bRing); X->OutStats = StatsUav;
@@ -1815,6 +1820,11 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		if (bFar && Y > 0) break;      // 名單一次算完，不分橫帶
 		if (bKit) { DrawKit(CloudUav, DistUav, Y, Y1, bSparse ? 1 : 0, NoList, nullptr, bSparse ? FIntVector(FMath::DivideAndRoundUp(N.X, 32), FMath::DivideAndRoundUp(N.Y, 16), 1) : FIntVector(FMath::DivideAndRoundUp(N.X, 8 * Stride), FMath::DivideAndRoundUp(N.Y, 8 * Stride), 1)); continue; }
 		FAzrCloudCS::FParameters* const X = bFar ? Fill(CloudUav, DistUav, 0, Size.Y, 2, GB.CreateSRV(RestList), RestArgs) : Fill(CloudUav, DistUav, Y, Y1, bSparse ? 1 : 0, NoList, nullptr); const FIntVector Groups = bSparse ? FIntVector(FMath::DivideAndRoundUp(N.X, 32), FMath::DivideAndRoundUp(N.Y, 16), 1) : FComputeShaderUtils::GetGroupCount(N, 8 * Stride);
+		if (bSplit)
+		{
+			FAzrCloudCS::FParameters* const Hit = GB.AllocParameters<FAzrCloudCS::FParameters>(); *Hit = *X; X->BeamSplit = 1; Hit->BeamSplit = 2;
+			if (bFar) FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS beam rest"), Fl, BeamCS, Hit, RestArgs, 0); else FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS beam y%d", Y), Fl, BeamCS, Hit, Groups);
+		}
 		if (bFar && !SkyJob.X) { FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS rest"), Fl, CS, X, RestArgs, 0); continue; }
 		if (Y > 0 || !SkyJob.X) { FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS y%d", Y), Fl, CS, X, Groups); continue; }
 		FAzrCloudPairParameters* const Two = GB.AllocParameters<FAzrCloudPairParameters>(); Two->Main = *X; Two->Sky = *SkyJob.X;
@@ -1847,7 +1857,12 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 			FAzrCloudSparseArgsCS::FParameters* A = GB.AllocParameters<FAzrCloudSparseArgsCS::FParameters>(); A->SparseList = GB.CreateSRV(List); A->OutArgs = GB.CreateUAV(Args, PF_R32_UINT);
 			FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("SparseArgs"), Fl, TShaderMapRef<FAzrCloudSparseArgsCS>(Map), A, FIntVector(1, 1, 1));
 			if (bKit) DrawKit(GB.CreateUAV(Cloud2), GB.CreateUAV(Dist2), 0, Size.Y, 2, GB.CreateSRV(List), Args, FIntVector::ZeroValue);
-			else FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS sparse"), Fl, CS, Fill(GB.CreateUAV(Cloud2), GB.CreateUAV(Dist2), 0, Size.Y, 2, GB.CreateSRV(List), Args), Args, 0);
+			else
+			{
+				FAzrCloudCS::FParameters* const Y = Fill(GB.CreateUAV(Cloud2, ERDGUnorderedAccessViewFlags::SkipBarrier), GB.CreateUAV(Dist2, ERDGUnorderedAccessViewFlags::SkipBarrier), 0, Size.Y, 2, GB.CreateSRV(List), Args);
+				if (bSplit) { FAzrCloudCS::FParameters* const Hit = GB.AllocParameters<FAzrCloudCS::FParameters>(); *Hit = *Y; Y->BeamSplit = 1; Hit->BeamSplit = 2; FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS beam sparse"), Fl, BeamCS, Hit, Args, 0); }
+				FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS sparse"), Fl, CS, Y, Args, 0);
+			}
 		}
 		if (Smoke)
 		{
