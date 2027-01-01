@@ -23,8 +23,10 @@ static const float3 AZRSK_BLUE = float3(0.16, 0.47, 1.0);      // 外層：同�
 #define AZRSK_RINGS 3
 // 三圈（和同時推開的那層薄殼）的半徑縮成原本的幾成，每一刻都一樣。導演 1/1 11:25：「圓圈擴散，用現在的版本，但是半徑25%」。最大約 4.5 個光束半徑；往前衝多遠、時間、顏色都沒動
 #define AZRSK_RING 0.25
+// 收尾時剩幾成粗（導演 12-31：「要拿開砲時的光束去變細」）：開始收之後 1 秒剩一半、2 秒剩四分之一、3 秒剩一成。以前縮得慢（2 秒還有三分之二），還沒看出變細就淡光了（遊戲電腦 1/1 拍到）【提案】
+float AzrSk_Thin(float K) { return 0.03 + 0.97 * pow(saturate(K), 5.0); }
 // 光束這時多粗。射出瞬間爆粗：從鏡頭旁邊擦過時只粗到鏡頭那裡的 .6，不然鏡頭整個被包在裡面，全白半秒，看不到光束掠過（12-31 試拍）。離得遠的照舊
-float AzrSk_Wide(float R0, float away, float K, float Age) { return R0 * (0.05 + 0.95 * pow(saturate(K), 1.5)) * (1.14 + min(2.5 * exp(-Age * 6.0) + 0.3 * exp(-Age * 1.8), max(0.6 * away / R0 - 1.14, 0.0))) * (1.0 + 0.025 * sin(Age * 43.0) * K); }
+float AzrSk_Wide(float R0, float away, float K, float Age) { return R0 * AzrSk_Thin(K) * (1.14 + min(2.5 * exp(-Age * 6.0) + 0.3 * exp(-Age * 1.8), max(0.6 * away / R0 - 1.14, 0.0))) * (1.0 + 0.025 * sin(Age * 43.0) * K); }
 // 離軸心約 3.3 公里內都改算圓柱表面，從 1.8 公里起漸漸換回遠看的畫法。人在中彈範圍裡也用這個，只有幾乎正對軸心（23 公尺內）照舊
 float AzrSk_Near(float R0, float away) { return (1.0 - smoothstep(20.0, 36.0, away / R0)) * smoothstep(0.10, 0.25, away / R0); }
 // 貼著看的光柱半徑。g＝離鏡頭那一段多遠（沿著光束）。照真的粗細算，貼著看柱子會張開 120 度，是一片扇形；近的收細、遠的那頭放粗，兩邊才接近平行，看起來是一根柱子。第一個數字就是扇形張開多少：.30＝張開 34 度，雷雨的灰白天空前面還是一片扇形（遊戲電腦 1/1 拍到）；.13＝約 15 度，還看得出張開；.08 配第二個數字 .046，左右兩頭差不到一倍【提案】
@@ -36,7 +38,7 @@ float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 	// 圈套在光柱外面：在光柱後面的那半圈要被光柱擋住，不然看起來三圈平貼在光束上（導演 1/1）
 	float tb = 1.0e6, hide = 0.0;      // 在光柱前面的那半圈只留前緣：碗裡的霧蓋上去的話，遠的那一段光柱就不見了
 	{
-		const float oa = dot(O, X), R0 = max(Radius, 1.0); const float3 op = O - X * oa, dp = D - X * d0; const float away = max(length(op), 1.0), a = max(dot(dp, dp), 1.0e-6), b = dot(op, dp) / a, Rb = lerp(AzrSk_Wide(R0, away, K, Age), AzrSk_Slim(R0, away, d0 * b), AzrSk_Near(R0, away)), p = length(cross(op, dp)) / (sqrt(a) * Rb);
+		const float oa = dot(O, X), R0 = max(Radius, 1.0); const float3 op = O - X * oa, dp = D - X * d0; const float away = max(length(op), 1.0), a = max(dot(dp, dp), 1.0e-6), b = dot(op, dp) / a, Rb = lerp(AzrSk_Wide(R0, away, K, Age), AzrSk_Slim(R0, away, d0 * b) * max(AzrSk_Thin(K), 0.15), AzrSk_Near(R0, away)), p = length(cross(op, dp)) / (sqrt(a) * Rb);
 		if (b < 0.0 && p < 1.9) { tb = max(-b - 0.5 * exp(-5.0 * p * p) * Rb / sqrt(a), 0.0); hide = 0.97 * (1.0 - smoothstep(1.0, 1.9, p)) * AzrSk_Gone(K) * step(0.0, oa + d0 * tb); }
 	}
 	const float clear = 1.0 - 0.88 * hide;
@@ -73,8 +75,8 @@ float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 	return float4(sum, 1.0 - keep);
 }
 
-// 收尾淡掉多少。光芯比螢幕最白亮好幾倍，照剩幾成慢慢淡的話，前 3 秒看起來一點都沒淡（導演 12-31：「而且還很濃是怎樣」）；一開始收就要掉得快，看起來才是一路變淡【提案】
-float AzrSk_Gone(float K) { K = saturate(K); return K * exp(-7.0 * (1.0 - K)); }
+// 收尾淡掉多少。光芯比螢幕最白亮好幾倍，照剩幾成慢慢淡的話，前 3 秒看起來一點都沒淡（導演 12-31：「而且還很濃是怎樣」）；一開始收就要掉得快，看起來才是一路變淡【提案】。次方從 7 改成 4：粗細也同時縮，粗細乘濃度比以前還少一點，照在雲和飛機上的光（AzrCloudNuke.cpp，還是 7）跟得上，不用改
+float AzrSk_Gone(float K) { K = saturate(K); return K * exp(-4.0 * (1.0 - K)) * smoothstep(0.22, 0.60, K); }
 
 // 能量流的一層殼：n＝這一點在柱子的哪一面（單位圓上）、q＝沿著柱子多遠（流動已經算進去）、seed＝第幾層。傳回這裡有沒有一股能量（0～1）。每一股都斜斜地繞著柱身走
 float AzrSk_Strand(float2 n, float q, float seed, float twist, float wide)
@@ -141,7 +143,7 @@ float4 AzrShock_Pillar(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 			const float up = sqrt(1.0 - y * y); const float3 S = op + dp * (-b - up * rr * Rb / sa); const float2 n = float2(dot(S, Y), dot(S, Z)) / (rr * Rb);
 			const float m = AzrSk_Strand(n, q * (k == 1 ? 1.25 : 1.0), k == 1 ? 1.0 : (k == 2 ? 4.0 : 7.0), 0.38, k == 1 ? 0.34 : (k == 2 ? 0.24 : 0.13));
 			// 一股的中間最亮、邊上壓成深藍，一股一股才分得開；朝著鏡頭的亮，往兩側彎過去就暗
-			const float lamb = 0.10 + 0.90 * up * up, al = smoothstep(0.0, 0.7, m) * smoothstep(0.12, 0.62, up) * 0.9;
+			const float lamb = 0.10 + 0.90 * up * up, al = smoothstep(0.0, 0.7, m) * smoothstep(0.12, 0.62, up) * (0.9 - 0.9 * smoothstep(0.04, 0.14, t * Px / Rb));      // 細到剩幾個畫素就不畫一股一股的，不然變成一排小點
 			const float3 col = lerp(float3(0.001, 0.018, 0.22), float3(0.02, 0.34, 1.55), m * lamb) + AZRSK_CORE * (1.3 * m * m * m * m * m * m * lamb * lamb);
 			cc = lerp(cc, col, al); ca += al * (1.0 - ca);
 		}
