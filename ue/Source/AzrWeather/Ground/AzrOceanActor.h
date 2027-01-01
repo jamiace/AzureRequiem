@@ -27,7 +27,10 @@ class AZRWEATHER_API AAzrOceanActor : public AActor
 public:
 	AAzrOceanActor();
 
-	/** 海面材質（空白 = /Game/AzrWeather/Materials/M_AzrOcean） */
+	/** 換關前叫：放開上一關的岸邊圖、島倒影表，不然它們會留在顯示卡裡。新地圖好了會自己重接 */
+	void DropIsle();
+
+	/** 海面材質（舊海面，只給編輯器比對用；空白 = 用新海面） */
 	UPROPERTY(EditAnywhere, Category = "Azr|海", meta = (DisplayName = "材質"))
 	TObjectPtr<UMaterialInterface> OceanMaterial;
 
@@ -95,7 +98,9 @@ private:
 	void SetScalar(FName Name, float Value) const;
 	void SetVector(FName Name, const FLinearColor& Value) const;
 	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> MaterialV1;
+	TObjectPtr<UMaterialInterface> MaterialV1;      // 舊海面；平常是空的，切過去才載
+	TSoftObjectPtr<UMaterialInterface> OldOcean;
+	void LoadOldOcean();
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> MaterialV2;
 	int32 AppliedV2 = -1;          // 目前用的是哪一個（-1＝還沒設）
@@ -125,6 +130,9 @@ private:
 	/** 每格把「太陽從鏡頭看得到幾成」畫進 4×4 小圖，約 0.6 秒平滑（OceanSea22Occ） */
 	void UpdateSunVis(float DeltaSeconds);
 	bool bIsleTab = false;      // 島倒影的山高表交給材質了沒
+	bool bStage3Sea = false;      // 現在接的是第三關那份（有河）
+	/** 建新海面的動態材質，所有貼圖和開關從頭接 */
+	void MakeV2Material();
 	FLinearColor BlastBox = FLinearColor(0, 0, 0, 0);      // 交給材質的是哪一塊的高度圖（核爆的山影；飛到別的島附近會換）
 	int32 ShoreSerial = 0;
 	bool bShoreBound = false;      // 岸邊距離場交給材質了沒

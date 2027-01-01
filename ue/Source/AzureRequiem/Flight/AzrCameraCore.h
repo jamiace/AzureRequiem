@@ -1,5 +1,5 @@
 // Azure Requiem UE5 驗證：機後／機鼻鏡頭（移植自 src/render/CameraController.ts，只取 chase、nose 與右搖桿觀察）
-//   沒移植：觀音山隧道內的鏡頭限制（這裡沒有隧道）
+//   觀音山隧道內的鏡頭限制在 confine（第三關才掛，見 Game/AzrStage3World.cpp）
 //   地面高度由呼叫端提供（UE 那一層用地形做射線）
 #pragma once
 #include "AzrFlightCore.h"
@@ -17,6 +17,8 @@ public:
   bool noseView = false;
   bool shakeEnabled = true;
   double viewFov = 62;      // 平飛的直向視角。62＝網頁版；縮小時鏡頭往後退，飛機在畫面上的大小和位置不變，加速變寬的幅度等比縮小
+  /** 第三關隧道：把鏡頭 pos 留在隧道裡，傳回這裡該用的地面；plane＝自機位置。沒掛就只看地面高度 */
+  std::function<double(V3& pos, const V3& plane, double ground)> confine;
   void Reset();
   CameraOut Update(double dt, const AircraftState& s, const AircraftDef& def, const FlightCommon& C, const CameraDef& cd,
                    double lookX, double lookY, const std::function<double(double, double)>& groundHeight, const V3* target = nullptr, bool trackHeld = false);      // target：選定的目標；trackHeld：△ 長按，看著它

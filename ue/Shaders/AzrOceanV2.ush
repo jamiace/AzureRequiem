@@ -321,26 +321,22 @@ struct AzrV2Shore
 	float2 dir;     // 離岸方向（世界 X、Y 的單位向量；往外海）
 	float on;
 };
-// 好幾座島拼一張（Box.w＝幾座，大於 1）：排法同 AzrGroundCore.h 的 IsleTile；最下面 64 列左邊是「這一格歸哪座島」，右邊是每座島的範圍和圓
+// 好幾座島拼一張（Box.w＝幾座，大於 1）：最下面 64 列左邊是「這一格歸哪座島」，右邊每座島四格：範圍、圓、在這張圖裡的位置、在山高表裡的位置（AzrGroundCore.h 的 PackShore 寫的）
 static float4 AZR_ISLE_DISC = float4(0.0, 0.0, 1e9, 1e9);      // 材質節點寫入：包住整座島的圓（中心 X、Y、半徑，m）和最高點（m）；好幾座時是現在看的那一座
 static float3 AZR_SHORE_TILE = float3(0.0, 0.0, 0.0);          // 現在看的那座島在拼圖裡的左上角和邊長（像素）；0＝沒有拼
 static float2 AZR_SHORE_DIM = float2(1.0, 1.0);
-static float AZR_SHORE_SLOT = 0.0;
+static float3 AZR_TAB_TILE = float3(0.0, 0.0, 0.0);            // 現在看的那座島在山高表裡的左上角和邊長（像素）；0＝沒有拼
 static float4 AZR_ISLE_BOX = float4(0.0, 0.0, 0.0, 0.0);        // 現在看的那座島的範圍（公分）
-float3 AzrV2_Tile(float K, float N)
-{
-	float H = N * 0.5, Q = K - 1.0, R = floor(Q * 0.5);
-	if (K < 0.5) return float3(0.0, 0.0, N);
-	return float3((Q - 2.0 * R) * H, N + R * H, H);
-}
+/** 第 K 座島的第 I 格資料 */
+float4 AzrV2_IsleInfo(Texture2D ST, float K, int I) { uint W, H; ST.GetDimensions(W, H); return ST.Load(int3(64 + int(K) * 4 + I, int(H) - 64, 0)); }
 /** 接下來都看第 K 座島：換掉範圍、圓、拼圖位置（呼叫後把 Box 換成 AZR_ISLE_BOX） */
 void AzrV2_PickIsle(Texture2D ST, float K)
 {
 	uint W, H; ST.GetDimensions(W, H); AZR_SHORE_DIM = float2(W, H);
-	float4 a = ST.Load(int3(64 + int(K) * 3, int(H) - 64, 0));
-	AZR_ISLE_DISC = ST.Load(int3(65 + int(K) * 3, int(H) - 64, 0));
+	float4 a = ST.Load(int3(64 + int(K) * 4, int(H) - 64, 0));
+	AZR_ISLE_DISC = ST.Load(int3(65 + int(K) * 4, int(H) - 64, 0));
 	AZR_ISLE_BOX = float4(a.x * 3200.0, a.y * 3200.0, a.z * 3200.0, 1.0);
-	AZR_SHORE_TILE = AzrV2_Tile(K, AZR_SHORE_DIM.x); AZR_SHORE_SLOT = K;
+	AZR_SHORE_TILE = ST.Load(int3(66 + int(K) * 4, int(H) - 64, 0)).xyz;
 }
 /** 這一點歸哪座島（−1＝附近沒有） */
 float AzrV2_IsleOf(Texture2D ST, float2 PM)
@@ -507,6 +503,8 @@ static float AzrV2_gUnres = 1.0;                               // 這個像素�
 static float3 AzrV2_gOutScat = float3(0.0, 0.0, 0.0);      // 材質節點算完的水色、吸收：引擎問單層水那兩個輸出時直接拿，不重算整片海
 static float3 AzrV2_gOutAbs = float3(0.0, 0.0, 0.0);
 static float AzrV2_gSun = 0.0;                                   // 太陽在海上的亮光落在這裡幾成（AzrOceanV2_Surface 寫）：OceanReflection 收小時只收天空的倒影，這裡補回去（build_ground_content.py）
+static float AzrV2_gKit = 0.0;
+static float2 AzrV2_gKitS = float2(0.0, 0.0);      // 認可的日落：細亮點幾成、這一點的浪坡（AzrOceanV2_Surface 寫，AzrV2_JitterNormal 讀）
 static float AzrV2_gGust = 0.0;                                  // 高空日落：陣風大的地方少映一點天光（AzrOceanV2_Surface 寫，AzrV2_ReflDown 讀；材質節點不用改）
 // 天空往某個方向的平均亮度（引擎天光擷取的低階展開）：很柔，只有大片的顏色，沒有太陽圓盤      //sea22
 float3 AzrV2_SkyDir(float3 n)      //sea22
@@ -557,6 +555,9 @@ static const float AZR_SEA44_RES = 1.0;      // 白天的海：低解析度算�
 static const float AZR_SEA42_FOOT = 1.0;      // 島腳的純藍邊：只在島的倒影裡把水色換成暗的中性色，太陽 9 度以上、沒開 Isle 或 Glow 時完全不變；0＝原樣【提案】      //cu42
 static const float AZR_SEA_BK = 1.0;      // 太陽 6～14 度：日落的海與白天的海兩段平分，不重複疊加；0＝原樣【提案】      //bk
 static const float AZR_SEA26_GLARE = 1.0;      // 白天面向太陽的反光收成一粒粒；0＝原樣【提案】      //gl26
+static const float AZR_SEA_KITSAND = 0.2;      // 認可的日落：細亮點佔剩下起伏的幾成（再乘 .25）【提案】
+static const float AZR_SEA_KITGLOW = 0.45;      // 認可的日落：飛高以後太陽正下方那一道倒影有多亮（太陽旁邊那塊天的幾倍）【提案】
+static const float AZR_SEA_KITROW = 1.15;      // 認可的日落：細浪紋的坡度幾倍【提案】
 float AzrV2_ReflDown(float3 N, float3 V, float DistM);      // 在下面，夜裡補海面映的天要先用到
 static const float AZR_SEA24_BODY = 0.08;      // 夜裡近處的海至少有頭頂夜空的幾成亮【提案】      //nt25
 static const float AZR_SEA24_MOON = 7.0;      // 月光亮片有多亮（那一帶天空的幾倍）【提案】      //sea24
@@ -692,6 +693,18 @@ float2 AzrV2_Rows(Texture2D NT, SamplerState NS, float2 P, float2 Al, float FR, 
 	}      //cu49
 	r.x *= 1.6 / sqrt(max(sw, 1e-3)); return r;      //cu49
 }      //cu49
+// 認可的日落：海面、光路上沙子一樣細的亮點（兩個方向的浪坡，平均 0、約 1 個標準差）。當年是每格換的亂數，現在釘在海面上，大小約一點，照一點蓋到的範圍換級（漸變），不會每格跳
+float2 AzrV2_KitSand(Texture2D NT, SamplerState NS, float2 P, float2 Al, float FR, float FW, float T)
+{
+	const float l = log2(max(FR * 1.3, 0.12)), k = floor(l), q = l - k, h = log2(max(FW * 1.6, 0.12)), j = floor(h), p = h - j; const float2 b = float2(dot(P, Al), P.x * Al.y - P.y * Al.x); float2 v = float2(0.0, 0.0); float sw = 0.0;
+	for (int i = 0; i < 4; i++)
+	{
+		const float di = (i & 1) != 0 ? 1.0 : 0.0, dj = i > 1 ? 1.0 : 0.0, w = (di > 0.5 ? q : 1.0 - q) * (dj > 0.5 ? p : 1.0 - p); if (w <= 0.0) continue;
+		const float2 c = float2(b.x * exp2(-(k + di)) + T * 0.55 * exp2(-0.5 * max(k + di, 0.0)) + 13.7 * (k + di), b.y * exp2(-(j + dj)) + 29.3 * (j + dj));
+		v += float2(AzrV2_RowNoise(NT, NS, c) - 0.5, AzrV2_RowNoise(NT, NS, c + float2(97.3, 151.9)) - 0.5) * w; sw += w * w;
+	}
+	v *= 5.2 / sqrt(max(sw, 1e-3)); return float2(clamp(v.x, -2.5, 2.5), clamp(v.y, -2.5, 2.5));
+}
 // 太陽倒影的細顆粒：釘在海面、跟著浪走的小浪面。橫向約 4～5 個像素、縱向約 2 個，大小是定值，照像素大小換級（漸變）。0～1、平均 0.5      //cu54
 float AzrV2_Grain(Texture2D NT, SamplerState NS, float2 P, float2 Al, float FR, float FW, float T)      //cu54
 {      //cu54
@@ -829,6 +842,19 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float lowK = 1.0 - smoothstep(8.0, 20.0, SunDir.w);
 	grad -= tc * s1 * (m1 + max(av - a0, 0.0)) * AZR_V2_VIS * lerp(1.0, smoothstep(0.0, 0.10, tanC), lowK * smoothstep(600.0, 1500.0, -CamRelCm.z * 0.01));      // r21：低空（約 2,000 呎以下）照認可版 r18，太陽倒影到海平線才是碎亮點，不是一整條黃柱
 	unres *= 0.5 + 0.5 * saturate(m2 - m1 * m1);
+	// 認可的日落（第 4、5 份天空，這三個都是 0；別的天空是 1，下面整段不跑）：濾波把比兩點窄的浪全收進粗糙度，海糊成一片、光路變寬。用釘在海面、大小跟著一點蓋到的範圍走的橫紋把收掉的坡度還一部分回來，不是每格換的亂數，不會閃【提案】
+	const float kitSea = 1.0 - saturate(max(max(AZR_SEA22_SKY, AZR_SEA22_GLOW), AZR_SEA22_REAL));
+	const float kitRow = kitSea * (1.0 - smoothstep(300.0, 1200.0, -CamRelCm.z * 0.01));      // 飛高了細浪本來就看不到，不補
+	[branch] if (kitRow > 0.0 && AZR_OC_FILTER > 0.5)
+	{
+		// 走向每 20 度一格、兩格之間換過去（同下面照真實照片那一段）：直接跟著視線轉的話，浪紋會繞著鏡頭一圈圈
+		const float kn = atan2(tc.y, tc.x) / 0.3490659, km = round(kn), kd = kn - km, ka = km * 0.3490659, kb = ka + (kd < 0.0 ? -0.3490659 : 0.3490659), kx = 0.5 * smoothstep(0.36, 0.5, abs(kd));
+		float kr = AzrV2_Rows(NT, NS, P, float2(cos(ka), sin(ka)), max(fx, fy), min(fx, fy), T).x;
+		[branch] if (kx > 0.0) kr = lerp(kr, AzrV2_Rows(NT, NS, P, float2(cos(kb), sin(kb)), max(fx, fy), min(fx, fy), T).x, kx) / sqrt((1.0 - kx) * (1.0 - kx) + kx * kx);
+		grad += tc * (s1 * kr * AZR_SEA_KITROW * lerp(1.0, 0.1, smoothstep(1000.0, 5000.0, dcam)) * kitRow); unres *= 1.0 - 0.25 * kitRow;      // 遠處的海認可圖是平順的，橫紋收到一成
+		grad *= lerp(1.0, 0.45, smoothstep(1700.0, 3600.0, dcam) * kitRow);      // 最遠那一帶，大浪的明暗也比認可圖粗，坡度收一半多一點【提案】
+		AzrV2_gKit = kitRow * lerp(0.7, 0.2, smoothstep(1000.0, 4000.0, dcam)); AzrV2_gKitS = AzrV2_KitSand(NT, NS, P, float2(cos(ka), sin(ka)), max(fx, fy), min(fx, fy), T);
+	}
 	O.Normal = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, 1.0));
 	// 白天近島的太陽碎光（li40）：近岸把倒影糊開（inSh）會連太陽一起糊成一片灰白。只在朝太陽的那一道、比太陽鏡面點遠的海面收回一半；左右和遠近都柔柔淡出，離島 2.8 km 外、太陽低於 28° 都是 0【提案】      //li40
 	float glK = inSh * smoothstep(28.0, 36.0, SunDir.w) * smoothstep(0.77, 0.97, -dot(tc, SunDir.xy / max(length(SunDir.xy), 1e-3))) * (1.0 - smoothstep(0.55, 0.95, tanC / sqrt(1.0 + tanC * tanC) / max(sin(radians(SunDir.w)), 0.1)));      //li40
@@ -936,7 +962,25 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	// 雲洞裡的海：鏡頭 5,000 呎以上、太陽低時，海面映的橘紅天光收掉（不然像岩漿），露出深藍紫；太陽正下方只留一道暖光：越往太陽越窄，兩側柔柔淡出。低空完全不變（2026-12-25）【提案】      //cu21
 	float cuHi = smoothstep(1524.0, 2700.0, -CamRelCm.z * 0.01) * lowK * smoothstep(-6.0, -1.0, SunDir.w);      //cu21
 	float cuLat = (vh.x * sh.y - vh.y * sh.x) / (0.022 + 0.20 * saturate(V.z)), cuGlow = exp(-cuLat * cuLat) * smoothstep(0.0, 0.5, -dot(vh, sh));      //cu21
+	cuHi *= 1.0 - kitSea; AzrV2_gGust *= 1.0 - kitSea;      // 認可的日落（第 4、5 份天空，這三個都是 0）：海只映天空。這兩段在高空把倒影收掉八成到九成七、改填固定的深藍，飛到 10,000 ft 海變成深藍黑。別的天空這三個是 1，不變
 	if (cuHi > 0.0) { AzrV2_gGust = lerp(AzrV2_gGust, lerp(0.975, 0.83, cuGlow), cuHi); O.Sss += shSky * lerp(float3(0.030, 0.036, 0.095), float3(0.022, 0.048, 0.062), hi24) * (cuHi / PI); }      //cu21
+	// 認可的日落，高空往下看：海幾乎是黑的（12-31 查證，一萬呎 8,19,58）。多映一點頭頂的天，不加固定的顏色【提案】
+	const float kitDn = kitSea * 0.12 * smoothstep(1000.0, 2500.0, -CamRelCm.z * 0.01) * smoothstep(0.03, 0.25, tanC);
+	[branch] if (kitDn > 0.0) O.Sss += AzrV2_SkyAt(normalize(float3(-vh.x * 0.6, -vh.y * 0.6, 0.8)), 0.5) * kitDn;
+	// 認可的日落，背著太陽那邊：遠海被濾得很粗，映到的是高處較亮的天，海平線下比貼著海平線的紫天亮一條（往上飛 1,000～3,000 ft，右側亮 12 階）。最遠那一帶斜著看，映的本來就是貼著海平線的天：比它亮就收到一樣亮，朝太陽那邊天比海亮、不動【提案】
+	const float kitLow = kitSea * (1.0 - smoothstep(0.004, 0.022, tanC));
+	[branch] if (kitLow > 0.0)
+	{
+		const float3 W = float3(0.2126, 0.7152, 0.0722); const float lo = dot(AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, 0.012)), 0.05), W), up = dot(AzrV2_SkyAt(normalize(float3(-vh.x, -vh.y, 0.20)), 0.35), W);
+		AzrV2_gGust = max(AzrV2_gGust, kitLow * saturate(1.0 - 0.95 * lo / max(up, 1e-6)));
+	}
+	// 認可的日落，飛高以後：濾波把遠海的浪收進粗糙度，太陽的倒影被攤到看不見，2,000 ft 以上光路整條不見（12-31 往上飛第 6～8 秒）。補回太陽正下方那一道：映的是太陽旁邊那塊天，寬窄照太陽仰角加俯角。400 ft 只補最遠那一段，接起斷掉的光路【提案，估算】
+	const float kitUp = kitSea * AZR_SEA_KITGLOW * smoothstep(-1.2, -0.1, SunDir.w) * max(smoothstep(200.0, 800.0, -CamRelCm.z * 0.01) * lerp(1.0, 0.3, smoothstep(1.5, 2.5, SunDir.w)), 0.3 * (1.0 - smoothstep(0.02, 0.08, tanC)));      // 17:50 太陽還高一點，本來的光路就看得到，照 17:58 補會亮得像一條燈
+	[branch] if (kitUp > 0.0)
+	{
+		const float az = acos(clamp(-dot(vh, sh), -1.0, 1.0)), wd = lerp(0.006, 0.012, smoothstep(130.0, 500.0, -CamRelCm.z * 0.01)) + 0.12 * (radians(max(SunDir.w, 0.0)) + tanC), g = exp(-0.5 * az * az / (wd * wd)) * exp(-tanC / 0.12);
+		[branch] if (g > 0.004) O.Sss += AzrV2_SkyAt(normalize(float3(sh.x, sh.y, 0.03)), 0.05) * (kitUp * g * lerp(2.0 * AzrV2_Spark(P, sh, max(fx, fy), min(fx, fy), T, 0.3, 1.0), 1.0, max(lerp(0.45, 0.85, smoothstep(150.0, 1500.0, -CamRelCm.z * 0.01)), 0.45 * (1.0 - smoothstep(130.0, 350.0, -CamRelCm.z * 0.01)))));
+	}
 	// 日落的海（太陽 14° 以下漸入，低空）：各項可單獨關；白天是 0（2026-12-25）【提案】      //sea22
 	// 照真實照片重畫的海（下面 k49 那一段）會把 O.Sss 和 AzrV2_gGust 整份換掉：k49＝1（太陽 -4～9 度、鏡頭 800 m 以下）時，前面只寫進這兩個的天空讀取全是白做。old49 是 false 就跳過，畫面完全一樣      //sk27
 	// 夜裡（azr.OceanNight 1）：太陽 -4～-9 度漸漸換上，太陽比 -4 度高時 nn49 是 0，日落和白天一個數都不變
@@ -1211,6 +1255,7 @@ float AzrV2_ReflDown(float3 N, float3 V, float DistM)
 float4 AzrV2_JitterNormal(float3 N, float3 V, float Rough, float2 Rnd, float Part, float DistM)
 {
 	float var = pow(max(Rough, 1e-3), 4.0);
+	if (AzrV2_gKit > 0.0) Part = AZR_SEA_KITSAND * AzrV2_gKit;
 	Part *= 0.25;      // 一個像素一個亂數會變成細沙一樣的雜點：大半交給引擎的粗糙度【提案】
 	float sg = sqrt(0.5 * var * Part);
 	float r = sg * sqrt(-2.0 * log(max(Rnd.x, 1e-4)));
@@ -1220,6 +1265,7 @@ float4 AzrV2_JitterNormal(float3 N, float3 V, float Rough, float2 Rnd, float Par
 	float vl = max(length(vh), 1e-4);
 	vh = vh / vl;
 	float sa = r * cos(a), sb = r * sin(a);
+	if (AzrV2_gKit > 0.0) { sa = sg * AzrV2_gKitS.x; sb = sg * AzrV2_gKitS.y; }
 	float far = AzrV2_ReflFar(DistM);
 	float2 g = float2(N.x, N.y) / max(N.z, 0.05) * lerp(0.8, 1.0, far);      // 朝鏡頭的傾斜為正；近處倒影用的浪坡收小，相鄰浪面的反差才不會太大【提案】
 	float s = dot(g, vh) + sa;
@@ -1252,16 +1298,13 @@ static float AZR_ISLE_NEAR = 900.0;      // m；四格多一點（isle_tab_check
  */
 float3 AzrV2_IslandTab(Texture3D IT, SamplerState ITS, float2 PM, float2 d)
 {
-	float size = 2.0 * (AZR_ISLE_DISC.z + 8450.0), hp = AZR_SHORE_SLOT < 0.5 ? 0.5 / 256.0 : 0.5 / 128.0, rim = size * (0.5 - 2.0 * hp);      // 同 AzrGroundCore.h 的 IsleTabSizeM；差一格不碰到邊（取樣是繞圈的）
+	uint W, H, A; IT.GetDimensions(W, H, A);
+	float size = 2.0 * (AZR_ISLE_DISC.z + 8450.0), hp = 0.5 / (AZR_TAB_TILE.z > 0.5 ? AZR_TAB_TILE.z : float(W)), rim = size * (0.5 - 2.0 * hp);      // 同 AzrGroundCore.h 的 IsleTabSizeM；差一格不碰到邊（取樣是繞圈的）
 	float2 id = float2(1.0 / (abs(d.x) > 1e-5 ? d.x : 1e-5), 1.0 / (abs(d.y) > 1e-5 ? d.y : 1e-5)), g = AZR_ISLE_DISC.xy - PM;
 	float s0 = max(max(g.x * id.x - rim * abs(id.x), g.y * id.y - rim * abs(id.y)), 0.0);
 	float2 q = (PM + d * s0 - AZR_ISLE_DISC.xy) * (1.0 / size);
 	q = float2(clamp(q.x, hp - 0.5, 0.5 - hp) + 0.5, clamp(q.y, hp - 0.5, 0.5 - hp) + 0.5);
-	if (AZR_SHORE_TILE.z > 0.5)
-	{
-		uint W, H, A; IT.GetDimensions(W, H, A);
-		float3 u = AzrV2_Tile(AZR_SHORE_SLOT, 256.0); q = float2((u.x + q.x * u.z) / W, (u.y + q.y * u.z) / H);
-	}
+	if (AZR_TAB_TILE.z > 0.5) q = float2((AZR_TAB_TILE.x + q.x * AZR_TAB_TILE.z) / W, (AZR_TAB_TILE.y + q.y * AZR_TAB_TILE.z) / H);
 	float3 m = IT.SampleLevel(ITS, float3(q.x, q.y, atan2(d.y, d.x) / AZR_TWO_PI), 0.0).xyz;
 	if (m.x < 1e-6) return float3(0.0, 0.0, 0.0);
 	m.y /= m.x; m.z /= m.x;      // 表裡的距離乘過正切
@@ -1304,17 +1347,17 @@ float4 AzrV2_IslandReflect(Texture2D ST, SamplerState SS, Texture3D IT, SamplerS
 		float best = -1.0, score = 0.0; float3 bm = mt;
 		for (int n = 0; n < int(Box.w); n++)
 		{
-			AzrV2_PickIsle(ST, float(n));
+			AZR_ISLE_DISC = AzrV2_IsleInfo(ST, float(n), 1);
 			float2 e = AZR_ISLE_DISC.xy - PM; float u = dot(e, d), v = e.x * d.y - e.y * d.x, w = AZR_ISLE_DISC.z * AZR_ISLE_DISC.z - v * v;
 			if (w <= 0.0) continue;
 			w = sqrt(w);
 			if (u + w <= 0.0 || (k - Width) * max(u - w, 1.0) >= AZR_ISLE_DISC.w) continue;
 			float3 m = float3(1.0 / max(u - w, 1.0), 0.0, 0.0);
-			[branch] if (AZR_OC_ISLETAB > 0.5) m = AzrV2_IslandTab(IT, ITS, PM, d);
+			[branch] if (AZR_OC_ISLETAB > 0.5) { AZR_TAB_TILE = AzrV2_IsleInfo(ST, float(n), 3).xyz; m = AzrV2_IslandTab(IT, ITS, PM, d); }
 			if (m.x > score) { score = m.x; best = float(n); bm = m; }
 		}
 		if (best < 0.0) return Miss;
-		AzrV2_PickIsle(ST, best); Box = AZR_ISLE_BOX; mt = bm;
+		AzrV2_PickIsle(ST, best); AZR_TAB_TILE = AzrV2_IsleInfo(ST, best, 3).xyz; Box = AZR_ISLE_BOX; mt = bm;
 	}
 	else if (AZR_OC_SKIP > 0.5)
 	{
@@ -1444,7 +1487,13 @@ float3 AzrV2_PointLight(float3 P, float3 N, float3 V, float Rough, float4 L, flo
 	// 靠近爆炸是淡黃，往外變金、變橘、變暗（網頁版的層次；整合組 12-29 看圖提的）。顏色比網頁版的燈濃：Unreal 的底片曲線會把亮的顏色洗淡，照原色出來是土黃，像沙地【提案】
 	const float r = L.w > 0.0 ? d / L.w : 0.3, close = exp(-r * r * 30.0), knee = 1.5 + 0.3 * close, top = max(C.x, max(C.y, C.z)); const float3 tint = C / max(top, 1e-6);
 	const float noon = smoothstep(0.25, 0.65, View.DirectionalLightDirection.z);      // 太陽高時整片海已經很亮，火光只在浪尖看得到；不減的話一大片海變橘褐（整合組 12-29 正午）【提案】
-	float e = top * (q * q / d2 * 0.3183) * (face * lerp(0.3, 0.05, noon) + spec * lerp(1.0, 0.6, noon)) * (0.75 * View.PreExposure); e = e / (1.0 + e / knee); const float hot = e / knee;
+	// 散射和反光分開收：合在一起收時，近的大爆炸整片海都頂到上限，浪的明暗不見，白天有一格像沙灘（12-30 船爆炸，400 公尺、大小 4.8）。
+	// 散射的上限跟著浪面走（浪背仍是暗的），白天水面幾乎不散射，只留很小的底；反光只給朝火球的浪面【提案：份量】。離線對照：tools/ue/sea_flash/near.py
+	const float E = top * (q * q / d2 * 0.3183) * (0.75 * View.PreExposure), ed = E * face * lerp(0.3, 0.05, noon), cap = lerp(1.1 * (0.03 + face), 0.015, noon);
+	const float toFire = smoothstep(0.0, 0.35, face), es = E * spec * lerp(1.0, 0.6, noon) * lerp(0.35 + 0.65 * toFire, toFire, noon);
+	// 反光的上限也跟著浪面走：越正對火球的浪越亮，白天船前面那片才有深淺，不會每個浪都頂到同一個淡橘色（12-30，420 公尺仍有 28% 像沙）。夜裡照舊【提案】
+	const float top2 = lerp(1.0, 0.02 + 0.98 * pow(max(mirror, 1e-4), 25.0) * (1.0 - exp(-3.0 * face)), noon);
+	const float e = min(ed / (1.0 + ed / cap) + es / (1.0 + es / (knee * top2)), knee), hot = e / knee;
 	const float3 deep = tint * tint * tint, gold = float3(pow(tint.x, 1.8), pow(tint.y, 1.8), pow(tint.z, 1.8)), pale = float3(pow(tint.x, 0.6), pow(tint.y, 0.6), tint.z);
 	return lerp(lerp(deep, gold, hot * hot), pale, min(1.0, close * hot * 1.3)) * (e / View.PreExposure * lerp(0.55, 1.1, close));
 }

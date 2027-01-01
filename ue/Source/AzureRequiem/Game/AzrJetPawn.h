@@ -79,11 +79,12 @@ private:
 	void UseTakeoff(const azrw::Takeoff& T);
 	bool ReloadTakeoff();
 	/** 任務的天氣和時刻（網頁版 MISSION_ENV）。傳回值同 ReloadTakeoff */
-	bool MissionSky(); bool MissionIsland();
+	bool MissionSky(); bool MissionIsland(); int32 MissionMap() const; bool DropMap(bool bStarting = false); void OpenMap(); bool bLaunchLater = false; int32 SwapWait = 0, SwapHold = 0, SwapGap = 0; bool bSwapped = false;      // SwapGap＝舊地圖收掉了，還要等幾格才載新的；bSwapped＝已經收過，接著載
 	double SupplyLeft = -1;      // 補給頁：自動飛行再過幾秒自己回戰場；-1＝等玩家按
 	int32 MenuSong = -1;      // 標題 7、出擊準備 6；-1＝不歸選單管
 	void LiftStart();
 	void ShowTakeoffNotes();
+	void TakePlane();      // 換成 Settings.aircraft 那一架
 	void StartLoad();
 	/** 把設定套到操作、手把、鏡頭、聲音、畫面 */
 	void ApplySettings();
@@ -97,7 +98,7 @@ private:
 	/** 雲一律算 1080 條線（和錄影同樣多的點），視窗更大時由 TSR 放大到滿 */
 	void FitResolution();
 	/** 抬頭顯示：算出這一格要畫的線和字，交給疊在視窗上的 SAzrFlightHud */
-	void DrawFlightHud(const azr::AircraftState& Now, const azr::CameraOut& C, double Dt);
+	void DrawFlightHud(const azr::AircraftState& Now, const azr::CameraOut& C, double Dt, double Frac);
 	mutable TWeakObjectPtr<class AAzrIslandActor> Island;
 	double GroundAt(double NorthM, double EastM) const;
 	bool HitGround(double Dt);
@@ -107,6 +108,7 @@ private:
 	FVector CrashAt = FVector::ZeroVector; TArray<FVector> CrashTo; double CrashMove = -1;      // 火球中間、可以退去的地方、第幾秒開始退（-1＝還在等顯示卡回答）
 	FVector CrashEye = FVector::ZeroVector;      // 墜毀後鏡頭要退到的地方（北、東、上，公尺）
 	TArray<FVector> ScoutAt; int32 ScoutNow = 0, ScoutWait = -1, ScoutPick = 0; double ScoutBest = -1; void ScoutBegin(); bool Scouting();      // 空戰開打前找沒有雲的高度：可以去的地方（北、東、高）、正在問第幾個、等了幾格（-1＝還沒問）、目前最好的
+	int32 SkySettle = 0; void SettleSky(bool bJump, double Real = 0);      // 換位置後還要幾格，海面反射的天空才換成新地方的
 	double Revive = 0; bool bBlack = false; TSharedPtr<class SImage> Curtain;      // 重飛後還要幾秒才全亮；現在蓋著黑幕
 	double DeadFor = -1, SmokeAcc = 0;      // DeadFor：墜毀後過了幾秒（−1＝還在飛）
 	UPROPERTY() TObjectPtr<class UAzrFlightSound> Sound;
@@ -156,6 +158,6 @@ private:
 	bool bPaused = false, bReady = false;
 	azrload::Bar Load; double LoadStart = 0, LoadLast = 0, LoadWorst = 0; bool bLoadStuck = false;      // 讀取的進度
 	double BoomClock = 0;
-	azrw::Takeoff TakeoffDone; TArray<FString> TakeoffNotes; bool bFileStart = false, bLaunchNext = false, bMenuSky = false;      // 上次用的內容、還沒給玩家看的話；bFileStart＝起點是檔案給的；bLaunchNext＝讀取畫面走完直接起飛；bMenuSky＝在選單調過時間、天氣，檔案再改過才照檔案
+	azrw::Takeoff TakeoffDone; TArray<FString> TakeoffNotes; bool bFileStart = false, bLaunchNext = false, bMenuSky = false, bFlyNext = false;      // 上次用的內容、還沒給玩家看的話；bFileStart＝起點是檔案給的；bLaunchNext＝讀取畫面走完直接起飛；bMenuSky＝在選單調過時間、天氣，檔案再改過才照檔案
 	FIntPoint LastView = FIntPoint(0, 0);
 };

@@ -91,7 +91,8 @@ CameraOut ChaseCamera::Update(double dt, const AircraftState& s, const AircraftD
     pos.x += Rand(-1, 1) * amp * k; pos.y += Rand(-1, 1) * amp * k; pos.z += Rand(-1, 1) * amp * k;
     q = mul(q, eulerQ(Rand(-1, 1) * amp * 0.006 * zoom, Rand(-1, 1) * amp * 0.006 * zoom, Rand(-1, 1) * amp * 0.01, false));
   }
-  const double ground = (groundHeight ? groundHeight(pos.x, pos.z) : -1e9) + 3;
+  double ground = (groundHeight ? groundHeight(pos.x, pos.z) : -1e9) + 3;
+  if (confine) ground = confine(pos, s.pos, ground);
   if (pos.y < ground) pos.y = ground;
   fov = damp(fov, 58 + 8 * spd + 4 * ab + 14 * std::max(0.0, abKick) + 9 * hg, 4, dt);
   CameraOut out; out.pos = pos; out.quat = q; out.fovDeg = fov * viewFov / 62;

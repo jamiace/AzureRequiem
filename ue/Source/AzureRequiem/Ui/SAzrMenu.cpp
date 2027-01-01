@@ -32,8 +32,10 @@ void SAzrMenu::Button(FPainter& P, TArray<FItem>& Items, const FString& Id, floa
 void SAzrMenu::Loading(FPainter& P) const
 {
 	const FColor Text(0xdf, 0xe9, 0xf2), Gold(0xf7, 0xc9, 0x48); TArray<FString> Rows; Info.LoadText.ParseIntoArray(Rows, TEXT("\n"));
-	if (Info.LoadPct <= 0 && Rows.Num() == 1) Rows[0] += FString::Printf(TEXT("（%d 秒）"), int32(FPlatformTime::Seconds() - Opened));      // 還在 0% 時進度條和光帶都不會動，用秒數讓人看得出沒有當掉【提案】
+	if (const int32 Sec = int32(FPlatformTime::Seconds() - Opened); Info.LoadPct <= 0 && Rows.Num() == 1 && Sec > 0) Rows[0] += FString::Printf(TEXT("（%d 秒）"), Sec);      // 還在 0% 時進度條和光帶都不會動，用秒數讓人看得出沒有當掉【提案】
 	const float W = FMath::Min(420.f, Wide * .7f), X = (Wide - W) / 2, Msg = Rows.Num() * 24.f; float Y = (1080 - (51 + 14 + Msg + 14 + 6)) / 2;      // 標題行高 51、每行字 24、間隔 14、進度條 6，整疊上下置中
+	// 先把別頁才有的畫法畫一次，再用整片底色蓋掉：戰果報告、暫停第一次打開時才建它們的著色器，那一格停 60～70 毫秒（遊戲電腦 01-01，三趟都在戰果報告打開那一刻）
+	P.Blur(Wide, 1080, 4); P.Lines({FVector2f(8, 8), FVector2f(40, 8), FVector2f(40, 40)}, Gold, 1, 2); P.Lines({FVector2f(8, 60), FVector2f(40, 90)}, Gold, 1, 7); P.Hollow(TEXT("A"), 60, 30, 34, Serif, 0, Gold, 1); P.Tri(100, 30, 10, 10, 1, Gold); P.Cells(120, 20, 40, 8, 6, 4, Gold, 1); P.Round(170, 20, 20, 20, 3, Gold, .5f, Text, 1, 1);
 	P.Box(0, 0, Wide, 1080, FColor(0x07, 0x0d, 0x14)); P.Text(TEXT("AZURE REQUIEM"), Wide / 2, Y + 25.5f, 34, Bold, Text, 1, 4.08f, 0); Y += 51 + 14;
 	for (const FString& R : Rows) { P.Text(R, Wide / 2, Y + 12, 16, Regular, Text, 1, 0, 0); Y += 24; } Y += 14;
 	const float F = W * float(FMath::Clamp(Info.LoadPct, 0.0, 100.0)) / 100; P.Round(X, Y, W, 6, 3, FColor(0x1c, 0x2b, 0x3a), 1, FColor(0x1c, 0x2b, 0x3a), 0, 0); if (F <= 0) return;
@@ -246,7 +248,7 @@ void SAzrMenu::Settings(FPainter& P, TArray<FItem>& Items) const
 		}
 		P.Box(In, Y, Re - In, 1, Line, .55f); const FString Rt = bPad ? TEXT("手把按鍵還原預設") : TEXT("鍵盤按鍵還原預設"); Button(P, Items, TEXT("按鍵還原"), In, Y + 11, P.Width(Rt, 14, Semi) + 22, 34, Rt, 14, LookGhost, [this, bPad]() { if (bPad) Opt->gamepadBindings.Reset(); else Opt->keyBindings.Reset(); Host.Changed(); Say(bPad ? TEXT("手把按鍵已還原預設") : TEXT("鍵盤按鍵已還原預設")); }); Y += 55; Close(); break;
 	}
-	case ETab::Game: Open(TEXT("機體")); P.Text(TEXT("換機體在「出擊準備」第一步，現在能飛的只有 F-14。這一版還不能改遊戲參數。"), In, Y + 14, 13.5f, Regular, Muted); Y += 30; Close(); break;
+	case ETab::Game: Open(TEXT("機體")); P.Text(TEXT("換機體在「出擊準備」第一步，八架都能飛。這一版還不能改遊戲參數。"), In, Y + 14, 13.5f, Regular, Muted); Y += 30; Close(); break;
 	case ETab::Data:
 	{
 		const FString File = FPaths::Combine(FPlatformProcess::UserDir(), TEXT("AzureRequiem"), TEXT("azure-requiem-settings.json"));
@@ -321,7 +323,8 @@ void SAzrMenu::Rank(FPainter& P, const FString& Id, float X, float Y, float W, f
 	else if (Ch == 'D') Set({{V(0, 0), V(44, 0), V(60, 16), V(60, 64), V(44, 80), V(0, 80)}, {V(16, 14), V(16, 66), V(38, 66), V(44, 60), V(44, 20), V(38, 14)}}, FColor(0xd9, 0xe0, 0xe6), FColor(0x97, 0xa3, 0xae), FColor(0x4c, 0x56, 0x60), FColor(0xb4, 0xbe, 0xc7));
 	else Set({{V(6, 33), V(54, 33), V(54, 47), V(6, 47)}}, FColor(0x7f, 0x93, 0xa6), FColor(0x5d, 0x71, 0x86), FColor(0x3b, 0x4b, 0x5a), FColor(0x6a, 0x7f, 0x92));
 	const float Sc = FMath::Min(W / 84, H / 92), Ox = X + W / 2 - 25 * Sc, Oy = Y + H / 2 - 40 * Sc; const auto At1 = [&](const V& Q) { return V(Ox + (Q.X - Q.Y * .176f) * Sc, Oy + Q.Y * Sc); }; const float Was = P.A; P.A *= Alpha;
-	for (const FLoop& L : Lp) { TArray<FVector2f> Q; for (const V& Z : L) Q.Add(At1(Z)); Q.Add(Q[0]); Q.Add(Q[1]); P.Lines(Q, FColor(0x07, 0x11, 0x1b), 1, 7 * Sc); }
+	for (const FLoop& L : Lp) { TArray<FVector2f> Q; for (const V& Z : L) Q.Add(At1(Z)); const V A0 = Q[0], A1 = Q[1]; Q.Add(A0); Q.Add(A1);      // 先抄出來：陣列滿了會搬家，直接加自己的元素會當掉（失敗的「—」剛好 4 點）
+		P.Lines(Q, FColor(0x07, 0x11, 0x1b), 1, 7 * Sc); }
 	const FStop Metal[] = {{0, C[0], 1}, {.44f, C[1], 1}, {.5f, C[2], 1}, {.6f, C[1], 1}, {1, C[3], 1}}; TArray<FSlateVertex> Vx; TArray<SlateIndex> Ix; const FSlateRenderTransform Tr = P.G->GetAccumulatedRenderTransform();
 	TArray<float> Ys; for (int32 I = 0; I <= 80; I += 2) Ys.Add(float(I)); for (const FLoop& L : Lp) for (const V& Z : L) Ys.Add(Z.Y); Ys.Add(38.6f); Ys.Add(40.8f); Ys.Sort();
 	for (int32 I = 0; I + 1 < Ys.Num(); I++)      // 一條一條梯形填滿（奇偶規則）
@@ -372,7 +375,7 @@ void SAzrMenu::Debrief(FPainter& P, TArray<FItem>& Items) const
 	}
 	// ---- 右邊：成績
 	const FStop Sd[] = {{0, FColor(4, 10, 16), .55f}, {1, FColor(6, 14, 22), .2f}}; P.Gradient(Sx, 89, Side, 991, Sd); const float X = Sx + Pad, Cw = Side - 2 * Pad; float Y = 103;
-	Btn(TEXT("db:more"), X, Y, 84, 34, bReportOpen ? TEXT("◂ 收起") : TEXT("詳細 ▸"), false, [this]() { M->bReportOpen = !bReportOpen; }); Y += 44;
+	Btn(TEXT("db:more"), X, Y, 84, 34, bReportOpen ? TEXT("◀ 收起") : TEXT("詳細 ▶"), false, [this]() { M->bReportOpen = !bReportOpen; }); Y += 44;
 	const auto Card = [&](float H) {
 		const float Xs[] = {X, X + 12, X + Cw - 12, X + Cw}; P.Strip(Xs, [&](float V) { return FVector2f(Y + FMath::Max(0.f, V - (X + Cw - 12)), Y + H - FMath::Max(0.f, X + 12 - V)); }, [&](float) { return WithA(FColor(11, 24, 37), .72f); });
 		P.Lines({FVector2f(X, Y), FVector2f(X + Cw - 12, Y), FVector2f(X + Cw, Y + 12), FVector2f(X + Cw, Y + H), FVector2f(X + 12, Y + H), FVector2f(X, Y + H - 12), FVector2f(X, Y)}, Blue, .18f, 1); P.Box(X, Y, 3, 22, Blue, .85f); };
@@ -507,6 +510,7 @@ void SAzrMenu::Input(double Dt, const FAzrMenuKeys& K)
 	const bool bOk = PadButton(0) || K.bOk, bBack = PadButton(1) || K.bBack || (Now == EAzrPage::Sortie && K.bErase), bAny = PadAny() || K.bAny;
 	if (Now == EAzrPage::Title && Revealed < 0) { if (bAny && !bAnyWas) Reveal(); bAnyWas = bAny; return; } bAnyWas = bAny;
 	const bool bSo = Now == EAzrPage::Sortie || bPick; if (bSo) SortieKeys(K); const double First = !bSo ? .38 : bPick ? .35 : .4, Next = bSo ? (bPick ? .09 : .16) : Now == EAzrPage::Title ? .16 : .13;      // 出擊準備和兵裝清單的連發同網頁版
+	if (Now == EAzrPage::Supply && !bPick) for (const TCHAR C : K.Letters) if (C == TEXT('W') || C == TEXT('S')) Move(C == TEXT('W') ? TEXT("up") : TEXT("down"));      // 補給頁網頁版 W、S 也能上下
 	if (Dir.IsEmpty()) Held.Reset(); else if (Dir != Held) { if (Held != TEXT("x")) { Held = Dir; Hold = First; Move(*Dir); } } else if ((Hold -= Dt) <= 0) { Hold = Next; Move(*Dir, true); }
 	const EAzrPage Was = Now; if (bOk && !bOkWas && T - LastOk > .3) { LastOk = T; bOkWas = true; Confirm(); } if (Now != Was) return; bOkWas = bOk;      // 換頁後要放開再按才算
 	if (bBack && !bBackWas && T - LastBack > .3) { LastBack = T; bBackWas = true; Back(); } if (Now != Was) return; bBackWas = bBack;

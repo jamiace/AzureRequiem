@@ -1,6 +1,7 @@
 // src/world/tunnel.ts、src/game/m3Geo.ts 的實作（逐行對照，比對見 tools/ue/s3_parity_test.cpp）
 #include "AzrM3Geo.h"
 #include "AzrD03Data.generated.h"
+#include "AzrPortals.h"
 #include <map>
 #include <set>
 #include <unordered_map>
@@ -25,7 +26,7 @@ TunnelOpen tunnelOpenLen(int bi) {
   return cache[bi] = { S[size_t(k0)], len - S[size_t(k1)] };
 }
 static TunnelHit& markOpen(TunnelHit& h) { const TunnelOpen o = tunnelOpenLen(h.bore); h.open = h.out <= 0 && (h.s < o.a || h.len - h.s < o.b); return h; }
-double tunnelCeil(const TunnelHit& h, double lat) { const double q = std::min(1.0, std::fabs(lat) / h.hw); return h.ceil - tunnelArch(h.ceil - h.deck) * q * q; }
+double tunnelCeil(const TunnelHit& h, double lat) { if (h.bore < 2) return h.deck + portalArch(std::min(h.hw, std::fabs(lat))); const double q = std::min(1.0, std::fabs(lat) / h.hw); return h.ceil - tunnelArch(h.ceil - h.deck) * q * q; }
 
 namespace {
 constexpr double CELL = 64;
@@ -166,9 +167,22 @@ std::function<bool(const Vector3&)> tunnelViewer(const Vector3& a, bool on) {
     return false;
   };
 }
+/** 觀音山隧道（terrain.ts 的 portalTop）：洞口照坡面斜切，露天段只有路面和護欄 */
+static std::optional<double> portalTop(const TunnelHit& t, double y, double g) {
+  const double al = std::fabs(t.lat);
+  if (t.open || t.out > 0) {
+    if (y > t.deck - 2.2 && y < t.ceil + 3.5) { if (al < t.hw - 1.5) return std::max(g, t.deck); if (al < t.hw) return std::max(g, t.deck + 2.4); return std::nullopt; }
+    if (y <= t.deck - 2.2 && g < t.deck - 4 && al < t.hw && std::fabs(jsMod(jsMod(t.s, 40) + 40, 40) - 20) < 2.5 && std::fabs(al - t.hw * 0.45) < 3) return t.deck - 2.2;
+    return std::nullopt;
+  }
+  if (abovePortal(t.bore, t.s, t.len, y - t.deck) > 0.5) return std::nullopt;      // 洞口坡面的外面：照整理過的山坡
+  if (y > t.deck - 2 && y < t.ceil + 3.5) return al < t.hw - 1 && y < tunnelCeil(t) - 1.2 ? t.deck : y + 3;
+  return std::nullopt;
+}
 std::optional<double> tunnelTop(double x, double y, double z, double g) {
   const auto t = tunnelAt(x, z, true, 4.5, 2.5);
   if (!t) return std::nullopt;
+  if (t->bore < 2) return portalTop(*t, y, g);
   const double al = std::fabs(t->lat);
   if (t->open) {      // 露天段：路面、擋土牆或護欄；路面底下只有橋墩（每 40 m 一對）會撞；洞門那一側開口以外都會撞
     const TunnelOpen o = tunnelOpenLen(t->bore); const double pd = std::min(std::fabs(t->s - o.a), std::fabs(t->len - o.b - t->s));

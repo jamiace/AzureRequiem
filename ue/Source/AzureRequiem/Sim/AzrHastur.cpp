@@ -251,7 +251,7 @@ void HasturDirector::goTunnel() {
   const auto& T = M3_TUNNEL(); const Vector3 &a = T[0], &b = T[1];
   Vector3 v; v.subVectors(a, b).setY(0).normalize();      // 隧道外往洞口的方向（反過來）
   Vector3 pre(a), pre2(a); pre.addScaledVector(v, 2200); pre.y = a.y + 60; pre2.addScaledVector(v, 700); pre2.y = a.y + 8;
-  ctl.mode = "path"; ctl.path = { pre, pre2 }; ctl.path.insert(ctl.path.end(), T.begin(), T.end()); ctl.pi = 0; ctl.spd = M3().cruise;
+  ctl.mode = "path"; ctl.path = { pre, pre2 }; ctl.path.insert(ctl.path.end(), T.begin(), T.end()); if (keepAbove) for (size_t i = 2; i < ctl.path.size(); i++) ctl.path[i].y += 9; ctl.pi = 0; ctl.spd = M3().cruise;      // 隧道的點是路面高，照著飛機身有一半埋在路裡（網頁版就這樣）；遊戲裡離路面 9 公尺，和前一點的 8 公尺接得上
   marker = Marker{ a, "TUNNEL" };
 }
 void HasturDirector::flowChase() {
@@ -591,10 +591,15 @@ void HasturDirector::pilot(double dt) {
   const double maxTurn = (gMax * 9.81 / std::max(60.0, st.speed)) * dt, ang = jsm::acos(clamp(st.fwd.dot(dir), -1, 1));
   const Vector3 prev(st.fwd);
   if (ang > 1e-4) st.fwd.lerp(dir, std::min(1.0, maxTurn / ang)).normalize();
-  const bool above = keepAbove && terrain;
-  if (above && pulsing()) {      // 脈衝只有 2 G，機頭朝下就拉不起來：很快帶到水平，前面有山就朝上
-    Vector3 look(h.pos()); look.addScaledVector(st.fwd, std::max(400.0, st.speed * 2)); const double up = std::max({ terrainHeight(look.x, look.z), terrainHeight(h.pos().x, h.pos().z), 0.0 }) + 140 - h.pos().y, least = up > 0 ? clamp(up / 400, 0.0, 0.85) : 0;
-    if (st.fwd.y < least) { st.fwd.y = std::min(least, st.fwd.y + 5 * dt); st.fwd.normalize(); }
+  // 網頁版沒有這一段（keepAbove）。way：往隧道去、還沒到洞口前。離洞口前的定點 1.5 km 內不管，那裡本來就要貼地進去，擋了會繞不進洞
+  const bool way = C.mode == "path" && C.pi < 2 && hypot2(want.x - h.pos().x, want.z - h.pos().z) > 1500, above = keepAbove && (terrain || way); const double margin = way ? 40 : 120;
+  if (!pulsing()) pullUp = false;
+  if (above && (pulsing() || way)) {      // 脈衝只有 2 G，機頭朝下就拉不起來；往隧道那段沒有看地形：都帶到水平，前面有山就朝上
+    Vector3 look(h.pos()); look.addScaledVector(st.fwd, std::max(400.0, st.speed * 2)); const double up = std::max({ terrainHeight(look.x, look.z), terrainHeight(h.pos().x, h.pos().z), 0.0 }) + margin + 20 - h.pos().y;
+    // 照原本的方向衝完會鑽到地下的那幾次，機頭帶到朝上 17 度左右。只壓平的話它飛得比網頁版遠，代飛最後一段的勝率從 53% 掉到 48%；拉起是 53%（177、200、333 場）【提案】
+    if (pulsing() && prev.y < -0.02 && h.pos().y + prev.y * M3().pulseMach * MACH * (pulseUntil - now()) < std::max(terrainHeight(look.x, look.z), 0.0)) pullUp = true;
+    const double least = std::max(up > 0 ? clamp(up / 400, 0.0, 0.85) : 0, pullUp ? 0.3 : 0);
+    if (pulsing() || up > 0) if (st.fwd.y < least) { st.fwd.y = std::min(least, st.fwd.y + (pulsing() ? 5 : 1.5) * dt); st.fwd.normalize(); }
   }
   // 姿態：機翼傾斜對準轉彎方向
   Vector3 turn; turn.subVectors(st.fwd, prev).multiplyScalar(1 / std::max(1e-4, dt));
@@ -607,7 +612,7 @@ void HasturDirector::pilot(double dt) {
   Vector3 back(st.fwd); back.negate(); Matrix4 m; m.makeBasis(st.right, st.up, back); st.quat.setFromRotationMatrix(m);
   st.vel.copy(st.fwd).multiplyScalar(st.speed);
   h.pos().addScaledVector(st.vel, dt);
-  if (above) { const double low = std::max(terrainHeight(h.pos().x, h.pos().z), 0.0) + 120; if (h.pos().y < low) h.pos().y = std::min(low, h.pos().y + 1500 * dt); }
+  if (above) { const double low = std::max(terrainHeight(h.pos().x, h.pos().z), 0.0) + margin; if (h.pos().y < low) h.pos().y = std::min(low, h.pos().y + 1500 * dt); }
   st.g = 1 + lat / 9.81; st.throttle = 0.85; st.afterburner = st.speed > 320; st.abVis = st.afterburner ? 1 : 0.4;
   h.prevVel.copy(st.vel); h.accel.set(0, 0, 0);
 }

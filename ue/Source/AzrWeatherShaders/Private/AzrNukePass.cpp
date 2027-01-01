@@ -159,11 +159,11 @@ class FAzrNukeGradePS : public FGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrNukeGradePS, "/Project/AzrWeather/AzrNukePass.usf", "GradePS", SF_Pixel);
 
-FAzrNukeInput G;      // 只在繪圖執行緒用
+FAzrNukeInput& G = *new FAzrNukeInput;      // 只在繪圖執行緒用
 float GGrade = 1.f;      // 這一格光圈剩幾成
 FVector4f GVeil(0, 0, 0, 0), GBurst(0, 0, 1, 0);      // 閃光後幾秒、多強、震波掃過鏡頭多白；爆心離鏡頭（m，引擎座標）、鏡頭多高
 FVector2f GShock(0, 0);
-TRefCountPtr<IPooledRenderTarget> GNoise;      // 疙瘩的雜訊，算一次一直留著
+TRefCountPtr<IPooledRenderTarget>& GNoise = *new TRefCountPtr<IPooledRenderTarget>;      // 疙瘩的雜訊，算一次一直留著
 
 // 立體煙：畫在一半解析度的圖上。在雲走步之前畫一次（雲要知道煙有多遠），合成時沿用
 constexpr int32 kVolStep = 2;
@@ -237,7 +237,7 @@ public:
 		if (Pass == EPostProcessingPass::MotionBlur && FMath::Abs(GGrade - 1.f) > .001f && !View.bIsSceneCapture) Out.Add(FPostProcessingPassDelegate::CreateStatic(&GradePass));
 	}
 };
-TSharedPtr<FAzrNukeGradeExtension, ESPMode::ThreadSafe> GExtension;
+TSharedPtr<FAzrNukeGradeExtension, ESPMode::ThreadSafe>& GExtension = *new TSharedPtr<FAzrNukeGradeExtension, ESPMode::ThreadSafe>;
 }  // namespace
 
 void AzrSetNukes(const FAzrNukeInput& In)

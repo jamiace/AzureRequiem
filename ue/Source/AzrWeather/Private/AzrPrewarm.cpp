@@ -125,6 +125,13 @@ bool FAzrPrewarm::Tick()
 	return true;
 }
 
+void FAzrPrewarm::Loaded()
+{
+	if (Stage != EStage::Done) return;
+	const uint64 C = Created(), N = C - LastCount; LastCount = C; PlayCount += N;
+	if (N > 0) UE_LOG(LogTemp, Display, TEXT("[AzrPrewarm] 讀取畫面後面建了 %llu 個著色器，不算玩的時候"), N);
+}
+
 int32 FAzrPrewarm::Watch(double RealSeconds)
 {
 	AzrPsoPlanRecord(); if (Stage != EStage::Done) return 0;

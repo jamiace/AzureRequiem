@@ -18,7 +18,7 @@ public:
 	void Reset(const azr::sim::Sim& Sim);
 	void Event(const azr::sim::SimEvent& E, azr::sim::Sim& Sim);
 	/** Body：這一格機身畫在哪（公尺），沒畫就是空的；Dt：這一格幾秒，暫停是 0；bNuke：核爆正在調整個畫面的顏色，這裡不搶 */
-	void Draw(azr::sim::Sim& Sim, const FTransform* Body, double Back, double Dt, bool bNuke);
+	void Draw(azr::sim::Sim& Sim, const FTransform* Body, double Back, double Dt, const FVector& EyeM, bool bNuke);
 	void Warm(const FVector& EyeCm, const FVector& Ahead) { if (Fx.IsValid()) Fx->Warm(EyeCm, Ahead); }
 	/** 這一刻的干擾有多重（0～1）：抬頭顯示歪掉、無線電雜訊（main.ts m3Emp） */
 	static double Jam(const azr::sim::Sim& Sim);

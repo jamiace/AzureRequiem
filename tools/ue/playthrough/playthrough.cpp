@@ -8,6 +8,8 @@
 #include "../../../ue/Source/AzureRequiem/Sim/AzrRadio.h"
 #include "../../../ue/Source/AzureRequiem/Sim/AzrSim.h"
 #include "../../../ue/Source/AzureRequiem/Sim/AzrTerrain.h"
+#include "../../../ue/Source/AzureRequiem/Game/AzrTestPilot.h"
+#include <deque>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -23,12 +25,18 @@ static std::string f1(double v) { char b[48]; std::snprintf(b, sizeof b, "%.1f",
 /** 第三關：和 s3_parity_test 同一塊合成的地（觀音山、海岸、一座小山）和 export-s3.ts 造的城。真的地圖要在 Unreal 裡驗 */
 static double hill(double x, double z, double cx, double cz, double R, double H) { const double u = 1 - ((x - cx) * (x - cx) + (z - cz) * (z - cz)) / (R * R); return u > 0 ? H * u * u : 0; }
 static double s3Height(double x, double z) { return std::max({ std::min(37.0, std::max(-60.0, (0.6 * x + 0.8 * z - 9000) / 60)), hill(x, z, 400, 13000, 3500, 1100), hill(x, z, 23000, 21000, 3000, 520) }); }
+/** 合成的山在觀音山隧道兩頭把洞口埋住；真的地圖有挖開，這裡也挖一條 240 m 寬的槽 */
+static double s3Cut(double x, double z) {
+  const double h = s3Height(x, z); if (h < 200) return h; const auto& T = M3_TUNNEL(); const size_t n = T.size();
+  for (int e = 0; e < 2; e++) { const Vector3 &a = e ? T[n - 1] : T[0], &b = e ? T[n - 2] : T[1]; const double dx = a.x - b.x, dz = a.z - b.z, L = std::hypot(dx, dz), rx = x - a.x, rz = z - a.z, u = (rx * dx + rz * dz) / L, w = std::fabs(rx * dz - rz * dx) / L; if (u > 0 && u < 2500 && w < 120) return 200; }
+  return h;
+}
 static std::string CityFile;
 static void ResetCity() {
   std::ifstream cf(CityFile); std::string t((std::istreambuf_iterator<char>(cf)), {}); const Value v = json::parse(t); std::vector<CityBuilding> list;
   for (size_t k = 0; k < v.size(); k++) { CityBuilding b; for (size_t i = 0; i < v[k]["p"].size(); i++) b.pts.push_back(float(v[k]["p"][i].asNumber())); b.base = float(v[k]["b"].asNumber()); b.h = float(v[k]["h"].asNumber()); b.id = int(k); b.fixed = v[k]["f"].asBool(); list.push_back(std::move(b)); }
   DESTRUCT().setCity(std::move(list));
-  TERRAIN().height = s3Height; TERRAIN_EXTRA().fn = [](double x, double z) { return DESTRUCT().cityTop(x, z); }; TERRAIN_EXTRA().fn3 = [](double x, double, double z) { return DESTRUCT().cityTop(x, z); }; TERRAIN_EXTRA().fnStatic = [](double x, double z) { return DESTRUCT().cityTop(x, z, true); };
+  TERRAIN().height = s3Cut; TERRAIN_EXTRA().fn = [](double x, double z) { return DESTRUCT().cityTop(x, z); }; TERRAIN_EXTRA().fn3 = [](double x, double, double z) { return DESTRUCT().cityTop(x, z); }; TERRAIN_EXTRA().fnStatic = [](double x, double z) { return DESTRUCT().cityTop(x, z, true); };
 }
 
 struct Play {
@@ -51,12 +59,12 @@ struct Play {
   void Mix(double v) { uint64_t u; std::memcpy(&u, &v, 8); digest = (digest ^ u) * 1099511628211ull; }
 
   void Start(const std::string& map, const std::string& diff, uint32_t seed) {
-    MissionRoster r = defaultRoster(); r.settings.story = true; r.settings.mission = map; r.settings.difficulty = diff; r.allies[0].aircraft = "F-14";
+    MissionRoster r = defaultRoster(); if (const char* L = std::getenv("AZR_LOAD")) { const std::string l = L; const size_t c = l.find(','); r.allies[0].sp1 = l.substr(0, c); r.allies[0].sp2 = l.substr(c + 1); } r.settings.story = true; r.settings.mission = map; r.settings.difficulty = diff; r.allies[0].aircraft = "F-14";
     if (map == "D02") { r.settings.altitude = jsRound(20000 * 0.3048); r.waves = mission2Waves(); }
     if (map == "D03") { r.settings.d03Mission = true; r.settings.groundDefenses = true; }
     if (radio) radio->reset(); radio.reset(); voice.now.reset();      // 照遊戲的順序：先清無線電，再換 Sim
     if (map == "D03") { sim.reset(); setTerrainMap("D03"); ResetCity(); }
-    azr3::Random::seed(seed); sim = std::make_unique<Sim>(r); sim->empLate = true; azr3::Random::seed(seed + 1000);
+    azr3::Random::seed(seed); sim = std::make_unique<Sim>(r); sim->empLate = true; if (sim->m3) { sim->m3->keepAbove = !std::getenv("AZR_WEB"); sim->m3->stepOnce = !std::getenv("AZR_WEB"); }      /* 遊戲裡 Hastur 不鑽地、每步只移動一次；AZR_WEB=1＝照網頁版 */ azr3::Random::seed(seed + 1000);
     radio = std::make_unique<Radio>(RadioSettings()); voice.R = this; radio->audio = &voice; last = 0; digest = 1469598103934665603ull;
   }
   std::string subtitle; double subAt = 0; int subs = 0; std::string fileWas; std::string cineWas; double cineAt = 0; int wrongFrames = 0;
@@ -90,15 +98,52 @@ struct Play {
     if (nm != cineWas) { if (!cineWas.empty()) Log("演出結束", cineWas + " 共 " + f1(T - cineAt) + " 秒"); if (!nm.empty()) { Log("演出開始", nm); cineAt = T; bool any = false; for (auto* a : cn->target) any |= a->active(); if (!any && !sim->s2) Bad("演出沒有對象", nm); } cineWas = nm; last = T; }
     if (!nm.empty() && T - cineAt > 60) Bad("演出超過 60 秒還沒結束", nm);
   }
+  /** AZR_EXT=1：照 Unreal 的做法，玩家先在外面飛一步再走 Sim（AAzrJetPawn::SimOnce），看順序不同會不會改變勝負 */
+  azr::AircraftState ext;
+  void Outside(double dt) {
+    static const bool on = std::getenv("AZR_EXT") != nullptr; if (!on) return; Aircraft& p = *sim->player; if (!p.active()) { sim->flyPlayer = nullptr; return; }
+    p.state.toCore(ext); azr::StepFlight(ext, toFlightDef(*p.def), flightCommon(), HARD_CEILING_FT, p.input, dt); sim->flyPlayer = [this](Aircraft& a, double) { a.state.fromCore(ext); };
+  }
+  /** 匿蹤機的框什麼時候消失：網頁版寫在抬頭顯示裡（CombatHUD.ts:918，Unreal 在 AzrCombatHudCore.cpp Targets），代飛看不見就會換目標。這裡沒有鏡頭，用機頭方向當畫面中央、視角 60 度估 */
+  void HudHides() {
+    const Aircraft& pl = *sim->player; const Vector3 &f = pl.state.fwd, &u = pl.state.up; Vector3 r; r.crossVectors(f, u); const double K = std::tan(3.141592653589793 / 6) / 540;
+    for (Aircraft* a : sim->aircraft) {
+      if (!a->active() || !sim->isStealth(*a)) { a->hidden = false; continue; }
+      Vector3 d; d.copy(a->pos()).sub(pl.pos()); const double z = d.dot(f), x = d.dot(r), y = d.dot(u); const bool in = z > 0 && std::fabs(x) < 226 * K * z && y < 196 * K * z && y > -186 * K * z;
+      a->hidden = a->cloakT > 0 && (!in || a->plasma);
+    }
+  }
+  /** follow：第三關追擊到出隧道，把玩家放在 Hastur 2 秒前的位置和方向（代飛鑽不過隧道），出來後交還代飛 */
+  /** human：Game/AzrTestPilot.h 的打法，不開不死、不加彈藥。AZR_LOAD=QAAM,TLS 換兩格特殊兵裝；AZR_TRACE=1 每幾秒記一行 */
+  /** 第三關各段：玩家離 Hastur 6,000 ft 以內的秒數、總秒數、最長連續在外 */
+  struct Near { double in = 0, all = 0, out = 0, worst = 0; }; std::map<std::string, Near> nearBy;
+  void Close(double dt) {
+    if (!sim->m3 || !sim->m3->hastur || !sim->m3->hastur->active() || !sim->result.empty() || !sim->player->active()) return; Near& n = nearBy[sim->m3->phase]; n.all += dt;
+    if (sim->m3->hastur->pos().distanceTo(sim->player->pos()) <= 6000 * .3048) { n.in += dt; n.out = 0; } else { n.out += dt; n.worst = std::max(n.worst, n.out); }
+  }
+  std::unique_ptr<TestPilot> human; double traced = -9; Vector3 hWas;
+  void Trace() {
+    static const double Every = std::getenv("AZR_TRACE") ? std::atof(std::getenv("AZR_TRACE")) : 5; if (!human || !std::getenv("AZR_TRACE") || sim->time - traced < Every) return; traced = sim->time; const Aircraft& p = *sim->player; std::string s = human->note + "｜" + p.ai->note + " 血" + f1(p.hp) + " 速" + f1(p.state.speed) + " 高" + f1(p.pos().y) + " 砲" + f1(p.weapons->gunAmmo);
+    for (const auto& w : p.weapons->slots) s += " " + w.def->id + f1(w.ammo);
+    if (sim->m3 && sim->m3->hastur) { const auto& h = *sim->m3->hastur; s += " H" + f1(100 * sim->m3->hasturFrac()) + "% C" + f1(100 * sim->m3->centerFrac()) + "% " + sim->m3->flyMode() + f1(sim->m3->pathIndex()) + "速" + f1(h.state.speed) + "實" + f1(h.pos().distanceTo(hWas) * 60) + (h.plasmaOn() ? "漿" : "") + " 距" + f1(h.pos().distanceTo(p.pos())) + " 誤擊" + f1(sim->m3->ffCount) + " 丟" + f1(sim->m3->lostT); }
+    if (sim->s2) { const auto& b = *sim->s2; s += " " + b.stage + " 第" + f1(b.phase) + "段"; if (b.hull) s += " 本體" + f1(100 * b.hull->hp / b.hull->maxHp) + "% 距" + f1(b.hull->pos().distanceTo(p.pos())); int n = 0; for (const auto* q : b.parts) if (!q->isHull() && q->active() && b.partAllowed(*q)) n++; s += " 可打" + f1(n) + " 架" + f1(sim->enemiesOnField()); if (p.target) s += " 打" + p.target->label(); }
+    Log("代飛", s);
+  }
+  bool follow = false; std::deque<FlightState> trail;
+  void Follow() {
+    auto* m = follow ? sim->m3.get() : nullptr; if (!m || !m->hastur || (m->phase != "chase" && m->phase != "tunnel")) return;
+    trail.push_back(m->hastur->state); if (trail.size() < 120) return; FlightState& p = sim->player->state; p.pos.copy(trail.front().pos); p.quat = trail.front().quat; p.fwd = trail.front().fwd; p.up = trail.front().up; p.right = trail.front().right; p.vel = trail.front().vel; p.speed = trail.front().speed; trail.pop_front();
+  }
   bool Step(double dt) {      // false＝這場結束
-    radio->emp = sim->nukeInterference(*sim->player); radio->update(dt, *sim); sim->step(dt);
+    radio->emp = sim->nukeInterference(*sim->player); radio->update(dt, *sim); Follow(); Outside(dt); HudHides(); if (sim->m3 && sim->m3->hastur) hWas = sim->m3->hastur->pos(); sim->step(dt);
+    Trace(); Close(dt);
     if (voice.now && sim->time >= voice.now->at) { const auto fn = std::move(voice.now->f); voice.now.reset(); if (fn) fn(); }
     for (size_t i = 0; i < sim->events.size(); i++) {
       const SimEvent e = sim->events[i]; radio->onEvent(e, *sim); const std::string& t = e.type;
       if (t == "music") Log("配樂", std::to_string(e.cue) + (e.hold ? "（先不換）" : "")); else if (t == "objective") { Log("任務目標", e.zh); if (e.zh.empty() || e.en.empty()) Bad("任務目標缺中文或英文", e.en + e.zh); }
       else if (t == "wave") { Log("波次", std::to_string(e.wave) + "，" + std::to_string(e.count) + " 架，從 " + e.dirName); last = sim->time; }
       else if (t == "destroyed" && e.victim) { Log("擊墜", (e.killer ? e.killer->label() : std::string("（沒有人）")) + " → " + e.victim->label() + "（" + e.cause + "）"); last = sim->time; }
-      else if (t == "damage") last = sim->time; else if (t == "resupply") { Log("補給", "飛出戰場"); if (sim->s2) { sim->s2->resupplyDone(std::nullopt, std::nullopt); Log("補給", "回來"); } } else if (t == "result") Log("結果", sim->result + " " + sim->resultReason);
+      else if (t == "damage") last = sim->time; else if (t == "resupply") { Log("補給", "飛出戰場"); if (sim->s2) { if (human) { const auto L = sim->player->loadout; const char* B = std::getenv("AZR_LOAD2"); const std::string l = B ? B : ""; const size_t c = l.find(','); if (B) sim->s2->resupplyDone(l.substr(0, c), l.substr(c + 1)); else sim->s2->resupplyDone(L.sp1, L.sp2); } else sim->s2->resupplyDone(std::nullopt, std::nullopt); Log("補給", "回來"); } } else if (t == "result") Log("結果", sim->result + " " + sim->resultReason);
       else if (t == "scene") { std::string s; for (auto& x : e.ids) { s += x + " "; std::string id = x.substr(0, x.find('#')); if (LINES()[id].isNull() && id.find('{') == std::string::npos) Bad("腳本指到不存在的台詞", x); } Log("台詞組", s); last = sim->time; }
       else if (t.rfind("m3", 0) == 0 && t != "m3Laser") Log("HASTUR", t + (e.on ? " 開" : ""));
       else if (t.rfind("s2", 0) == 0 && t != "s2lockTone" && t != "s2jam" && t != "s2splash" && t != "s2ripple" && t != "s2beamHit") Log("ANZU", t + " " + e.phase + (e.partUnit ? " " + e.partUnit->label() : ""));
@@ -125,17 +170,18 @@ int main(int n, char** v) {
     Play R; const uint32_t seed = s0 + uint32_t(k);
     try {
       if (mode == "restart") { R.Start(map, diff, seed + 5000); R.sim->player->ai = std::make_unique<AIController>(R.sim->player, R.sim.get(), 0, true); while (R.sim->time < 90) R.Step(1. / 60); R.bad.clear(); R.log.clear(); R.seen.clear(); R.subtitle.clear(); R.cineWas.clear(); R.endIdle = R.banner = -1; }
-      R.Start(map, diff, seed); if (mode == "god" || mode == "city" || mode == "final" || mode == "strong") R.sim->cheats.noDamage = true; if (mode == "strong" || mode == "final") { auto& C = R.sim->cheats; C.infMissiles = C.noMslCooldown = true; C.lockMul = 3; } if (mode == "win" || mode == "restart" || mode == "god" || mode == "city" || mode == "final" || mode == "strong") { R.sim->player->ai = std::make_unique<AIController>(R.sim->player, R.sim.get(), 0, true); }
+      R.Start(map, diff, seed); R.follow = mode == "follow"; R.trail.clear(); if (mode == "god" || mode == "city" || mode == "final" || mode == "strong" || mode == "follow") R.sim->cheats.noDamage = true; if (mode == "strong" || mode == "final") { auto& C = R.sim->cheats; C.infMissiles = C.noMslCooldown = true; C.lockMul = 3; } if (mode == "win" || mode == "restart" || mode == "god" || mode == "city" || mode == "final" || mode == "strong" || mode == "follow" || mode == "human") { R.sim->player->ai = std::make_unique<AIController>(R.sim->player, R.sim.get(), 0, true); }
+      if (mode == "human") { R.human = std::make_unique<TestPilot>(); R.sim->playerManual = [&R](Aircraft& a) { R.human->Step(*R.sim, a); }; }
       bool jumped = false;
       while (R.sim->time < maxMin * 60) {
-        if ((mode == "city" || mode == "final") && R.sim->m3 && R.sim->time > 150 && !jumped) { jumped = true; R.sim->m3->debugPhase(mode); }      // 代飛鑽不過隧道，跳到城市段看後面
+        if ((mode == "city" || mode == "final") && R.sim->m3 && R.sim->time > (std::getenv("AZR_JUMP") ? std::atof(std::getenv("AZR_JUMP")) : 150) && !jumped) { jumped = true; R.sim->m3->debugPhase(mode); }      // 代飛鑽不過隧道，跳到城市段看後面
         if (mode == "die") { auto& p = *R.sim->player; p.input.pitch = 0; p.input.roll = 0; p.input.throttle = .3; } if (mode == "away") { auto& p = *R.sim->player; p.input.throttle = 1; p.input.pitch = 0; p.input.roll = 0; }
         if (!R.Step(1. / 60)) break;
       }
       if (R.sim->result.empty()) R.Bad("時間到還沒打完", "第 " + std::to_string(R.sim->wave) + " 波，剩 " + std::to_string(R.sim->enemiesOnField()) + " 架");
       for (auto& w : R.deep) for (int b = 0; b < 2; b++) { const auto& d = b ? w.second.second : w.second.first; if (d.n) R.Bad(b ? "飛機在建築裡面" : "飛機在山或海裡面", w.first + " 共 " + f1(d.n / 60.) + " 秒，最深 " + f1(d.m) + " m（" + f1(d.t) + " 秒，東 " + f1(d.x) + " 南 " + f1(d.z) + "）"); }
     } catch (const std::exception& e) { R.Bad("程式丟出錯誤", e.what()); }
-    const Sim& S = *R.sim; std::string o = "{\"map\":" + q(map) + ",\"mode\":" + q(mode) + ",\"diff\":" + q(diff) + ",\"seed\":" + std::to_string(seed) + ",\"result\":" + q(S.result) + ",\"reason\":" + q(S.resultReason) + ",\"sec\":" + f1(S.result.empty() ? S.time : S.resultTime) + ",\"wave\":" + std::to_string(S.wave) + ",\"score\":" + f1(S.score) + ",\"subs\":" + std::to_string(R.subs) + ",\"voices\":" + std::to_string(R.voice.played) + ",\"digest\":\"" + std::to_string(R.digest) + "\",\"bad\":[";
+    const Sim& S = *R.sim; std::string o = "{\"map\":" + q(map) + ",\"mode\":" + q(mode) + ",\"diff\":" + q(diff) + ",\"seed\":" + std::to_string(seed) + ",\"result\":" + q(S.result) + ",\"reason\":" + q(S.resultReason) + ",\"sec\":" + f1(S.result.empty() ? S.time : S.resultTime) + ",\"wave\":" + std::to_string(S.wave) + ",\"score\":" + f1(S.score) + ",\"subs\":" + std::to_string(R.subs) + ",\"voices\":" + std::to_string(R.voice.played) + ",\"digest\":\"" + std::to_string(R.digest) + "\",\"near\":{"; { bool first = true; for (auto& [k2, v2] : R.nearBy) { o += (first ? "" : ",") + q(k2) + ":[" + f1(v2.in) + "," + f1(v2.all) + "," + f1(v2.worst) + "]"; first = false; } } o += "},\"bad\":[";
     for (size_t i = 0; i < R.bad.size(); i++) o += (i ? "," : "") + R.bad[i]; o += "],\"log\":["; for (size_t i = 0; i < R.log.size(); i++) o += (i ? "," : "") + R.log[i]; std::printf("%s]}\n", o.c_str()); std::fflush(stdout);
   }
 }

@@ -1,7 +1,7 @@
 // 島的影子圖：背景算好「多高以下照不到太陽」，分很多格慢慢傳上去；畫面每點查兩次（算法 Core/AzrIslandShadow.h，著色器 AzrIsleShadow.ush）
 //   三張輪流：太陽從 A 走到 B 時，背景算再下一步的 C；走到 B 就換成 B→C。混幾成是看太陽真的走到哪，不看時間，所以影子跟太陽一起連續走。
 //   換時刻、快轉太快：當格整張重算，不等。
-//   一關有好幾座島：全部拼在一張（排法 azr::ground::IsleTile），最下面一列記每座島的中心和邊長；太陽只有一個，方向共用，著色器每座都查，取最暗的
+//   一關有好幾座島：全部拼在一張（排法 azr::ground::PackIsles），最下面一列記每座島的中心和邊長；太陽只有一個，方向共用，著色器每座都查，取最暗的
 //   開著時島和樹不必再投引擎的影子，引擎的影子圖只剩飛機、船這些會動的東西，每格照算
 #include "AzrWeatherDirector.h"
 #include "AzrShadowHalf.h"
@@ -16,6 +16,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Tasks/Task.h"
 #include "UObject/Package.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+
+CSV_DEFINE_CATEGORY(AzrShadowCut, true);
 
 DEFINE_LOG_CATEGORY_STATIC(LogAzrIsleShadow, Log, All);
 
@@ -89,20 +92,27 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 		else UE_LOG(LogAzrIsleShadow, Warning, TEXT("找不到 M_AzrIsleShadow（先用 AZR_GROUND_ONLY=ocean_v2 跑 build_ground_content.py）：月光下沒有雲影"));
 	}
 	const AAzrIslandActor* Isle = AAzrIslandActor::Find(GetWorld());
-	if (Isle && Isle->GetSerial() != IsleShSerial) { IsleSh.Reset(); IsleShTex.Reset(); bIsleShTried = false; IsleShSerial = Isle->GetSerial(); }      // 換關：島重建過
+	if (Isle && Isle->GetSerial() != IsleShSerial)      // 換關：島重建過
+	{
+		if (IsleShTex.Num() > 0) for (TObjectIterator<UMaterialInstanceDynamic> It; It; ++It) for (const FName N : {FName(TEXT("AzrIsA")), FName(TEXT("AzrIsB"))})      // 材質還抓著上一關的圖，那兩張（各 37.5 MB）就一直佔著顯示卡（12-31 遊戲電腦），換回空的
+			if (UTexture* T = nullptr, *D = nullptr; It->GetTextureParameterValue(FHashedMaterialParameterInfo(N), T) && IsleShTex.Contains(T) && It->GetTextureParameterDefaultValue(FHashedMaterialParameterInfo(N), D) && D) It->SetTextureParameterValue(N, D);
+		IsleSh.Reset(); IsleShTex.Reset(); bIsleShTried = false; IsleShSerial = Isle->GetSerial();
+	}
 	if (bWant && !IsleSh && !bIsleShTried)
 	{
 		if (!Isle || !Isle->HasActorBegunPlay()) return;      // 島還沒建好：下一格再看
 		bIsleShTried = true;
 		TSharedPtr<FAzrIsleShadowState> S = MakeShared<FAzrIsleShadowState>();
 		const TArray<const AAzrIslandActor*> All = Isle->AllIsles();
-		bool bOk = All.Num() > 0;
+		bool bOk = All.Num() > 0; std::vector<int> Sizes;
 		for (int32 I = 0; I < All.Num(); I++)
 		{
-			FAzrIsleShadowState::FIsle One; One.H = All[I]->GetRockHeights(); One.At = azr::ground::IsleTile(I, kN);
+			FAzrIsleShadowState::FIsle One; One.H = All[I]->GetRockHeights();
 			if (One.H) One.Area = azrw::FitIsleShadow(*One.H, All.Num() > 1);
-			bOk &= One.Area.ok; S->Total += One.At.n * One.At.n * 4; S->Isles.Add(MoveTemp(One));
+			bOk &= One.Area.ok; Sizes.push_back(azr::ground::IsleTileN(I, kN, One.Area.sizeM, azr::ground::kIsleShadowCellM, azr::ground::kIsleShadowStep)); S->Total += Sizes.back() * Sizes.back() * 4; S->Isles.Add(MoveTemp(One));
 		}
+		const azr::ground::IslePack Pack = azr::ground::PackIsles(Sizes, azr::ground::kIsleShadowStep);
+		for (int32 I = 0; I < All.Num(); I++) S->Isles[I].At = Pack.t[size_t(I)];
 		if (All.Num() == 0) return;      // 這一關沒有島
 		if (!bOk || !IsleMoonMat)
 		{
@@ -111,14 +121,14 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 		}
 		for (int32 I = 0; I < 3; I++)
 		{
-			const int32 Rows = azr::ground::IsleAtlasRows(All.Num(), kN), H = All.Num() > 1 ? Rows + 1 : Rows;
-			UTexture2D* T = UTexture2D::CreateTransient(kN, H, PF_G16R16);
+			const int32 W = Pack.w, Rows = Pack.h, H = All.Num() > 1 ? Rows + 1 : Rows;
+			UTexture2D* T = UTexture2D::CreateTransient(W, H, PF_G16R16);
 			uint16* P = static_cast<uint16*>(T->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE));
-			FMemory::Memzero(P, SIZE_T(kN) * H * 4);
-			for (int32 K = 0; H > Rows && K < All.Num(); K++)      // 最下面一列：第 2K 格＝中心 X、Y，第 2K＋1 格＝邊長（都是 2 m 一級，中心加 65,536）
+			FMemory::Memzero(P, SIZE_T(W) * H * 4);
+			for (int32 K = 0; H > Rows && K < All.Num(); K++)      // 最下面一列：第 3K 格＝中心 X、Y，第 3K＋1 格＝邊長（都是 2 m 一級，中心加 65,536）和拼圖裡的邊長（像素），第 3K＋2 格＝拼圖裡的左上角
 			{
-				uint16* Q = P + (SIZE_T(Rows) * kN + K * 2) * 2; const azrw::IsleShadowArea& Ar = S->Isles[K].Area;
-				Q[0] = uint16(FMath::RoundToInt32((Ar.cx + 65536.0) / 2)); Q[1] = uint16(FMath::RoundToInt32((Ar.cy + 65536.0) / 2)); Q[2] = uint16(FMath::RoundToInt32(Ar.sizeM / 2)); Q[3] = 0;
+				uint16* Q = P + (SIZE_T(Rows) * W + K * 3) * 2; const azrw::IsleShadowArea& Ar = S->Isles[K].Area;
+				Q[0] = uint16(FMath::RoundToInt32((Ar.cx + 65536.0) / 2)); Q[1] = uint16(FMath::RoundToInt32((Ar.cy + 65536.0) / 2)); Q[2] = uint16(FMath::RoundToInt32(Ar.sizeM / 2)); Q[3] = uint16(S->Isles[K].At.n); Q[4] = uint16(S->Isles[K].At.x); Q[5] = uint16(S->Isles[K].At.y);
 			}
 			T->GetPlatformData()->Mips[0].BulkData.Unlock();
 			T->SRGB = false;
@@ -129,7 +139,7 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 			IsleShTex.Add(T);
 		}
 		IsleSh = S;
-		UE_LOG(LogAzrIsleShadow, Log, TEXT("島的影子圖：%d 座島，主島 %d×%d、一格 %.1f m，三張共 %.0f MB"), All.Num(), kN, kN, S->Isles[0].Area.sizeM / kN, 3.0 * S->Total / 1048576.0);
+		UE_LOG(LogAzrIsleShadow, Log, TEXT("島的影子圖：%d 座島，主島 %d×%d、一格 %.1f m，每張 %d×%d，三張共 %.0f MB"), All.Num(), kN, kN, S->Isles[0].Area.sizeM / kN, Pack.w, Pack.h, 12.0 * Pack.w * Pack.h / 1048576.0);
 	}
 
 	if (!bWant && IsleSh) IsleSh->bHave = false;
@@ -214,7 +224,7 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 	{
 		// 月光下的雲影：濃度和太陽同一個規則（導演 12-27「看月亮的高度，跟太陽一樣規則」），仰角 3 度以下慢慢收（AzrSun_Vol）
 		static const IConsoleVariable* HighVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudHigh"));
-		IsleMoonMid->SetScalarParameterValue(TEXT("SunVolShadow"), bMoonCloud ? 1.f + (HighVar ? FMath::Clamp(HighVar->GetInt(), 0, 3) : 0) : 0.f);
+		IsleMoonMid->SetScalarParameterValue(TEXT("SunVolShadow"), bMoonCloud ? 1.f + VolShadowUp() + (HighVar ? FMath::Clamp(HighVar->GetInt(), 0, 3) : 0) : 0.f);
 		IsleMoonMid->SetScalarParameterValue(TEXT("SunVolShadowK"), bMoonCloud ? MoonCloudShadowK() : 0.f);
 	}
 	if (MoonLight && bTrueSunWas && bMoon != bIsleMoonOn)
@@ -245,6 +255,7 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 void AAzrWeatherDirector::UpdateSunShadowNear(bool bOn)
 {
 	static IConsoleVariable* Last = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Clipmap.LastLevel"));
+	if (Last) { CSV_CUSTOM_STAT(AzrShadowCut, SunLastLevel, Last->GetInt(), ECsvCustomStatOp::Set); }      // 上一格用的圈數：平常 22、azr.SunShadowNear 17 時 17
 	if (!Last || (!bOn && ShadowLevelWas < 0)) return;
 	if (bOn && ShadowLevelWas < 0) ShadowLevelWas = Last->GetInt();
 	const int32 Want = bOn ? FMath::Clamp(CVarNear.GetValueOnGameThread(), 13, ShadowLevelWas) : ShadowLevelWas;

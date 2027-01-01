@@ -1,5 +1,6 @@
 // 見 AzrOceanActor.h。未實測（盲寫，ROG 整批編譯）。
 #include "AzrOceanActor.h"
+#include "AzrSeaTile.h"
 #include "AzrGroundCore.h"
 #include "AzrIslandActor.h"
 #include "AzrStage3Actor.h"
@@ -27,9 +28,10 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrOcean, Log, All);
 
 namespace
 {
-	const TCHAR* DefaultOceanMaterial = TEXT("/Game/AzrWeather/Materials/M_AzrOcean.M_AzrOcean");
 	const TCHAR* DefaultMPC = TEXT("/Game/AzrWeather/MPC_AzrWeather.MPC_AzrWeather");
 	const TCHAR* DefaultOceanMaterialV2 = TEXT("/Game/AzrWeather/Materials/M_AzrOceanV2.M_AzrOceanV2");
+	/** 第三關：同一片海，淡水河染成深濁綠（build_ground_content.py 的 build_ocean_v2(river)） */
+	const TCHAR* Stage3OceanMaterialV2 = TEXT("/Game/AzrWeather/Materials/M_AzrOceanV2_S3.M_AzrOceanV2_S3");
 	// 新海面（OceanV2）的 MPC 名稱
 	const FName NV2(TEXT("OceanV2")), NV2Swell(TEXT("OceanV2Swell")), NV2Fetch(TEXT("OceanV2FetchKm")), NV2Cap(TEXT("OceanV2Whitecap")), NV2Surf(TEXT("OceanV2Surf")),
 		NV2ShoreFoam(TEXT("OceanV2ShoreFoam")), NV2Shallow(TEXT("OceanV2ShallowM")), NV2Deep(TEXT("OceanV2DeepM")), NV2Sss(TEXT("OceanV2CrestSSS")), NV2MinRough(TEXT("OceanV2MinRough")),
@@ -131,26 +133,49 @@ void AAzrOceanActor::RebuildOcean()
 		// 剔除用的範圍：浪會上下左右動，引擎不知道。多放兩個沒有三角形用到的點把範圍撐開 60 m
 		V.Add(Box.Min - FVector(6000.0, 6000.0, 6000.0)); V.Add(Box.Max + FVector(6000.0, 6000.0, 6000.0)); UV.Add(FVector2D::ZeroVector); UV.Add(FVector2D::ZeroVector);
 		TArray<FVector> N; N.Init(FVector(0, 0, 1), V.Num()); TArray<FProcMeshTangent> Tg; Tg.Init(FProcMeshTangent(FVector(1, 0, 0), false), V.Num()); TArray<FColor> Col; Col.Init(FColor::White, V.Num());
-		UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(this);
+		UProceduralMeshComponent* C = NewObject<UAzrSeaTile>(this);
 		C->SetupAttachment(Mesh); C->SetCastShadow(false); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->RegisterComponent();
 		C->CreateMeshSection(0, V, Idx, N, UV, Col, Tg, false); Tiles.Add(C);
 		NV += V.Num() - 2; NT += Idx.Num() / 3;
 	}
+	MakeV2Material();
+	// 舊海面平常不畫，卻一直抓著離岸圖等貼圖 21 MB 顯存：遊戲裡先放掉，真的切回舊海面（OceanV2 0）才載
+	const UWorld* const World = GetWorld();
+	if (MaterialV2 && World && World->IsGameWorld() && GetScalar(NV2, 1.f) > 0.5f) { if (OceanMaterial) OldOcean = OceanMaterial.Get(); OceanMaterial = nullptr; MaterialV1 = nullptr; }
+	else LoadOldOcean();
+	for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, MaterialV1 ? MaterialV1.Get() : static_cast<UMaterialInterface*>(MaterialV2));
+	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：%s、%d 頂點、%d 三角形，分 %d 塊"), M.nx > 0 ? TEXT("格線拉直") : TEXT("外圈一圈圈減半"), NV, NT, Tiles.Num());
+}
+
+void AAzrOceanActor::LoadOldOcean()
+{
 	UMaterialInterface* Mat = OceanMaterial;
-	if (!Mat) Mat = LoadObject<UMaterialInterface>(nullptr, DefaultOceanMaterial);
+	if (!Mat && !OldOcean.IsNull()) Mat = OldOcean.LoadSynchronous();
+	if (!Mat) Mat = MaterialV2;      // 舊海面的材質不進安裝檔（導演 01-01 01:00「舊的檔案如果是不行的就不要包進去」）：要比對舊海面，在編輯器把它填進 OceanMaterial
 	if (!Mat)
 	{
-		UE_LOG(LogAzrOcean, Warning, TEXT("找不到海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；改用引擎預設材質"), DefaultOceanMaterial);
+		UE_LOG(LogAzrOcean, Warning, TEXT("新、舊海面材質都沒有（先跑 ue/Scripts/build_ground_content.py）；改用引擎預設材質"));
 		Mat = UMaterial::GetDefaultMaterial(MD_Surface);
 	}
 	MaterialV1 = Mat;
-	UMaterialInterface* Mat2 = OceanMaterialV2;
+}
+
+void AAzrOceanActor::DropIsle()
+{
+	bShoreBound = bIsleTab = false; ShoreRetry = 0; IsleDisc = FVector4(0, 0, 1e9, 1e9); if (!MaterialV2) return;
+	for (const FName N : {NShoreTex, FName(TEXT("OceanIsleTab"))}) if (UTexture* T = nullptr; MaterialV2->GetTextureParameterDefaultValue(FHashedMaterialParameterInfo(N), T) && T) MaterialV2->SetTextureParameterValue(N, T);
+}
+
+void AAzrOceanActor::MakeV2Material()
+{
+	bStage3Sea = AAzrStage3Actor::Find(GetWorld()) != nullptr;
+	UMaterialInterface* Mat2 = bStage3Sea ? LoadObject<UMaterialInterface>(nullptr, Stage3OceanMaterialV2, nullptr, LOAD_Quiet | LOAD_NoWarn) : nullptr;
+	if (bStage3Sea && !Mat2) UE_LOG(LogAzrOcean, Warning, TEXT("找不到第三關的海面材質 %s（先跑 build_ground_content.py，AZR_GROUND_ONLY=ocean_s3）；河和海同色"), Stage3OceanMaterialV2);
+	if (!Mat2) Mat2 = OceanMaterialV2;
 	if (!Mat2) Mat2 = LoadObject<UMaterialInterface>(nullptr, DefaultOceanMaterialV2);
 	MaterialV2 = Mat2 ? UMaterialInstanceDynamic::Create(Mat2, this) : nullptr;
 	if (!MaterialV2) UE_LOG(LogAzrOcean, Warning, TEXT("找不到新海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；OceanV2 開著也只會用舊海面"), DefaultOceanMaterialV2);
 	SkyTabRT = nullptr; NoiseTab = nullptr; WaveRT.Reset(); bShoreBound = bIsleTab = false; ShoreRetry = 0; BlastBox = FLinearColor(0, 0, 0, 0); AppliedV2 = -1; SkyBound = -1; bSunVisOn = false;      // 新的材質還接著白圖（＝太陽沒被擋），下一格要重接，不然重建以後倒影不看雲（ROG 12-27 查到）
-	for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Mat);
-	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：%s、%d 頂點、%d 三角形，分 %d 塊"), M.nx > 0 ? TEXT("格線拉直") : TEXT("外圈一圈圈減半"), NV, NT, Tiles.Num());
 }
 
 void AAzrOceanActor::FollowCamera()
@@ -280,10 +305,12 @@ void AAzrOceanActor::UpdateWave()
 void AAzrOceanActor::UpdateV2()
 {
 	if (!WeatherMPC) return;
-	// 1. 換材質（兩個材質讀取時都載入了；換的那一格只換指標）
+	if ((AAzrStage3Actor::Find(GetWorld()) != nullptr) != bStage3Sea) MakeV2Material();      // 進出第三關：換一份材質，貼圖、開關全部重接（在讀取畫面後面）
+	// 1. 換材質（新海面讀取時就在；舊海面是比對用的，切過去那一次才載）
 	const int32 Want = (GetScalar(NV2, 1.f) > 0.5f && MaterialV2) ? 1 : 0;
 	if (Want != AppliedV2)
 	{
+		if (!Want && !MaterialV1) LoadOldOcean();
 		for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Want ? static_cast<UMaterialInterface*>(MaterialV2) : static_cast<UMaterialInterface*>(MaterialV1));
 		AppliedV2 = Want;
 	}
@@ -362,7 +389,7 @@ void AAzrOceanActor::UpdateV2()
 	// 雲影：固定立體雲開著時，海面自己沿太陽方向穿過那片雲算影子（AzrSeaShadow.ush）；舊的雲讀引擎的雲影圖。上層雲只在 azr.TrueSun 開著時才有
 	const auto CVarOn = [](const TCHAR* Name) { const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name); return V && V->GetInt() > 0; };
 	static const IConsoleVariable* HighVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudHigh"));
-	MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadow"), !CVarOn(TEXT("azr.CloudVol")) || !CVarOn(TEXT("azr.SeaVolShadow")) ? 0.f : CVarOn(TEXT("azr.TrueSun")) && HighVar ? 1.f + FMath::Clamp(HighVar->GetInt(), 0, 3) : 1.f);      // 2～4＝上層雲用第 1～3 種中層雲分布
+	MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadow"), !CVarOn(TEXT("azr.CloudVol")) || !CVarOn(TEXT("azr.SeaVolShadow")) ? 0.f : (AAzrWeatherDirector::Find(GetWorld()) ? AAzrWeatherDirector::Find(GetWorld())->VolShadowUp() : 0.f) + (CVarOn(TEXT("azr.TrueSun")) && HighVar ? 1.f + FMath::Clamp(HighVar->GetInt(), 0, 3) : 1.f));      // 2～4＝上層雲用第 1～3 種中層雲分布
 	if (const AAzrWeatherDirector* D = AAzrWeatherDirector::Find(GetWorld()))
 	{
 		// 太陽下山後換月亮：引擎不會把月光上的雲影套到水面，海面自己查同一張雲影圖，把影子裡的月光倒影收掉

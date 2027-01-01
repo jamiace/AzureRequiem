@@ -36,6 +36,9 @@ public:
   bool story = true;
   /** 遊戲裡開、和網頁版比對時關【我們訂的，和網頁版不同】：Mach 6 脈衝不往地底衝，位置不低於地面 120 m。網頁版沒有擋，會鑽到地下一萬多公尺 */
   bool keepAbove = false;
+  /** 遊戲裡開、和網頁版比對時關【導演 12-30「修正好」，和網頁版不同】：每一步只由 pilot 移動一次，飛的就是設定的速度。網頁版多跑了一次 stepFlight，實際快一倍，F-14 追不上 */
+  bool stepOnce = false;
+  bool pullUp = false;         // keepAbove 用：這次衝刺會鑽地，改成拉起
   int music = 0;
   std::set<int> muteKill;
   /** 'contact' | 'ys1' | 'chase' | 'tunnel' | 'ambush' | 'city' | 'down' | 'end' */
@@ -86,6 +89,7 @@ public:
   const std::string& flyMode() const { return ctl.mode; }
   int pathIndex() const { return ctl.pi; }
 
+  void debugCast(const std::string& a) { cast(a); }      // 測試用：馬上放一招，走正常的規則（距離、傷害、台詞）
 private:
   Sim* sim;
   FlagMap f; TimeMap t0;

@@ -3,6 +3,7 @@
 #include "AzrHudPaint.h"
 #include "../Sim/AzrS2State.h"
 #include "AzrStage3Hud.h"
+#include "AzrPlaneIcons.h"
 #include "../Sim/AzrHudRange.h"
 #include "../Sim/AzrTerrain.h"
 
@@ -57,7 +58,7 @@ void CombatHud::Weapons(Painter& p, sim::Aircraft& pl) {
 
   const double ix = p.v.w - 213 * k, iy = p.v.h - 125 * k; auto shape = [&](const std::vector<double>& s, double cx, double cy, double wx) { std::vector<double> o(s); for (size_t i = 0; i < o.size(); i += 2) { o[i] = cx + s[i] * k * wx; o[i + 1] = cy + s[i + 1] * k; } return o; };
   auto outline = [&](const std::vector<double>& s, HudColor c, double lw) { HudLine l; for (size_t i = 0; i < s.size(); i += 2) l.pts.push_back({s[i] + p.ox, s[i + 1] + p.oy}); l.close = true; l.col = c; l.width = std::max(1.0, lw * k); l.alpha = p.alpha; p.out.lines.push_back(std::move(l)); };
-  { const auto body = shape(F14Icon, ix, iy + 2 * k, 1); p.Area({body}, dc, dc == HudColor::Hud ? .28 : .3); outline(body, dc, 1.4); }      // 網頁的外框是 3.2 點縮到 .43 倍
+  { const auto body = shape(PlaneIcon(pl.def->id, F14Icon), ix, iy + 2 * k, 1); p.Area({body}, dc, dc == HudColor::Hud ? .28 : .3); outline(body, dc, 1.4); }      // 網頁的外框是 3.2 點縮到 .43 倍
   // 兵裝圖示：數量＝掛架數，裝填中由下往上填滿，裝好時亮一下
   sim::WeaponSlot* cur = ws.current(); if (!cur) return; const int nr = int(std::min<size_t>(cur->rails.size(), 8)), per = (nr + 1) / 2;
   for (int i = 0; i < nr; i++) {
@@ -83,14 +84,14 @@ void CombatHud::Targets(Painter& p, sim::Sim& sim, sim::Aircraft& pl, const Airc
   // 匿蹤機：從雷達上消失時，指引和雷達的箭頭淡出；不在中央框裡（或電漿匿蹤）連框也淡出
   for (Aircraft* ac : sim.aircraft) {
     if (!ac->active() || !sim.isStealth(*ac)) { ac->hidden = false; ac->boxA = ac->arrowA = 1; continue; }
-    const Proj q = p.Project(To(ac->pos())); const bool in = q.on && q.x > cx - 226 * k && q.x < cx + 226 * k && q.y > cy - 196 * k && q.y < cy + 186 * k; const double f = std::min(1.0, dt / .35);
+    const Proj q = p.Project(At(*ac)); const bool in = q.on && q.x > cx - 226 * k && q.x < cx + 226 * k && q.y > cy - 196 * k && q.y < cy + 186 * k; const double f = std::min(1.0, dt / .35);
     ac->hidden = ac->cloakT > 0 && (!in || ac->plasma); auto go = [f](double& v, double to) { v += (to - v) * f; if (v < .02) v = 0; if (v > .98) v = 1; }; go(ac->boxA, ac->hidden ? 0 : 1); go(ac->arrowA, ac->cloakT > 0 ? 0 : 1);
   }
   edgeL.clear(); edgeR.clear(); Aircraft* nxt = next && next->active() ? next : nullptr; const double hudR = sim::hudRangeM(pl);
   struct Ent { Aircraft* ac; Proj p; double d, size, fs, lw; std::vector<std::string> lines; bool show; double r[4]; }; std::vector<Ent> ents; Proj selP; bool bSel = false; double selD = 0;
   for (Aircraft* ac : sim.entities()) {
     if (ac == &pl || !ac->active() || !sim::allyHudVisible(*ac, pl)) continue;
-    const Proj q = p.Project(To(ac->pos())); const double d = Dist(ac->pos(), pl.pos()); const bool foe = ac->faction == "enemy", sel = ac == pl.target && d <= hudR && !(ac->hidden && ac->boxA <= 0);
+    const Proj q = p.Project(At(*ac)); const double d = Dist(ac->pos(), pl.pos()); const bool foe = ac->faction == "enemy", sel = ac == pl.target && d <= hudR && !(ac->hidden && ac->boxA <= 0);
     if (sel) { selP = q; bSel = true; selD = d; }
     if (!q.on) { if (!foe && !ac->ground) EdgeName(p, q, ac->name()); continue; }      // 僚機在畫面外：畫面邊緣的箭頭與名字
     double size = Lim(ac->radius() * 2.4 * focal / std::max(d, 1.0), (foe ? 38 : 30) * k, 120 * k);
@@ -140,7 +141,7 @@ void CombatHud::Targets(Painter& p, sim::Sim& sim, sim::Aircraft& pl, const Airc
   Aircraft* t = pl.target && pl.target->active() ? pl.target : nullptr; const double tD = t ? Dist(t->pos(), pl.pos()) : 1e18;
   { // 目標指引：目標離開中央範圍才出現
     Aircraft* lt = t && t->arrowA > .01 && tD <= ws.lockRange() ? t : nullptr; V3 to; bool on = false;
-    if (lt) { to = V3(lt->pos().x - now.pos.x, lt->pos().y - now.pos.y, lt->pos().z - now.pos.z); const Proj q = p.Project(To(lt->pos())); on = q.front && std::abs(q.x - cx) < 240 * k && std::abs(q.y - cy) < 200 * k; }
+    if (lt) { to = V3(lt->pos().x - now.pos.x, lt->pos().y - now.pos.y, lt->pos().z - now.pos.z); const Proj q = p.Project(At(*lt)); on = q.front && std::abs(q.x - cx) < 240 * k && std::abs(q.y - cy) < 200 * k; }
     locator.Update(lt ? &to : nullptr, lt, now, on, dt, pl.input.highG || pl.input.psm);
     if (lt && locator.alpha > .01) {
       const double dx = locator.dirX, dy = locator.dirY, r0 = 205 * k, rT = (205 + locator.extension) * k, hw = 6.5 * k, bx = cx + dx * r0, by = cy + dy * r0, tx = cx + dx * rT, ty = cy + dy * rT; p.alpha = locator.alpha * lt->arrowA;

@@ -8,17 +8,25 @@
 static const float AZR_FLATSKY_R = 6360000.0;      // Unreal 大氣那顆球的半徑（m）；只算天空顏色，不可拿去彎任何東西
 static const float AZR_FLATSKY_TOP = 0.70;         // 抬升到仰角 40 度收完；頭頂不動【提案】
 static const float AZR_FLATSKY_VEIL = 300000.0;    // 遠霧的尺度（m）【提案】：60 km 蓋 4%、100 km 11%、200 km 36%、300 km 63%、500 km 94%
+static const float AZR_FLATSKY_DAY = 0.0873;
+static const float AZR_FLATSKY_DAYTOP = 0.35;      // 白天：海平線改查高 5 度的天空，往上到仰角 20 度收完【提案】
 static const float3 AZR_FLATSKY_FLOOR = float3(0.0170, 0.0212, 0.0293);      // 夜空底光，同 AzrNight.ush 的 AzrNight_Floor
 
 /** 大氣那顆球的海平線在平視線下面幾弧度 */
 float AzrFlatSky_Dip(float CamZM) { float h = max(CamZM, 0.0); return atan(sqrt(h * (2.0 * AZR_FLATSKY_R + h)) / AZR_FLATSKY_R); }
+/** 白天的天空要多抬幾成（0～1）：遊戲把它寫在大氣厚度裡（60 km＋.1 km × 幾成），天空球的材質和雲都讀得到，材質不用重建。日落、夜裡、陰雨天是 0 */
+float AzrFlatSky_Day() { return saturate((ResolvedView.SkyAtmosphereTopRadiusKm - ResolvedView.SkyAtmosphereBottomRadiusKm - 60.0) * 10.0); }
 /** 畫面上看的方向 → 去大氣裡查的方向。z 朝上，x、y 是哪個軸都可以；0 度以下一律拿海平線的顏色 */
-float3 AzrFlatSky_Dir(float3 d, float CamZM)
+float3 AzrFlatSky_DirK(float3 d, float CamZM, float Day)
 {
 	float e = max(asin(clamp(d.z, -1.0, 1.0)), 0.0), f = saturate(1.0 - e / AZR_FLATSKY_TOP), q = e - (AzrFlatSky_Dip(CamZM) - 0.0009) * f * f;      // 留 0.05 度：剛好貼著那顆球會查到地面
+	// 白天貼著海平線那 4 度，藍光被幾百公里的空氣吃掉，引擎補回來的多次散射又太少，剩一條黃綠（導演 12-31「海平線那邊為啥一直有一條黃色」）。改查高一點、還沒發黃的那段天空；20 度以上不動
+	const float g = saturate(1.0 - e / AZR_FLATSKY_DAYTOP); q += AZR_FLATSKY_DAY * Day * g * g;
 	float2 h = d.xy / max(length(d.xy), 1e-5);
 	return float3(h * cos(q), sin(q));
 }
+float3 AzrFlatSky_Dir(float3 d, float CamZM) { return AzrFlatSky_DirK(d, CamZM, AzrFlatSky_Day()); }
+float3 AzrFlatSky_Raw(float3 d, float CamZM) { return AzrFlatSky_DirK(d, CamZM, 0.0); }      // 沒有白天那 5 度的
 /** 反過來：大氣裡的方向（例如太陽、月亮）→ 畫在畫面上的哪個方向。從鏡頭往「看得到的太陽」走的東西用這個 */
 float3 AzrFlatSky_Shown(float3 d, float CamZM)
 {

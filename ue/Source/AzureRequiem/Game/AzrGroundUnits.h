@@ -33,7 +33,7 @@ public:
 	/** Sim 走完一步（1/60 秒）以後：燒毀、黑煙、浪花、航跡 */
 	void Step(const azr::sim::Sim& Sim, double Dt, AAzrBoom* Boom);
 	/** 每格擺位置。Back：這一格比 Sim 的現在早幾秒（負的） */
-	void Draw(double Back, const FVector& EyeM);
+	void Draw(double Back, const FVector& EyeM, double MPerPx);
 	/** 讀取時在鏡頭前畫一份（完好、燒黑、航跡） */
 	void Warm(const FVector& EyeCm, const FVector& Ahead);
 	FString Report() const;      // 測試紀錄用
@@ -42,11 +42,20 @@ public:
 	bool TestStep(azr::sim::Sim& Sim, FVector& PosM, double& HeadingDeg);
 
 private:
-	struct FUnit { azr::sim::GroundUnit* G = nullptr; int32 Kind = 0; double LandZ = 0, DeadAt = 0, LeanX = 0, LeanZ = 0; bool bDead = false, bPlaced = false, bShown = false, bFar = false; FTransform At; int32 Wake = INDEX_NONE; };
-	struct FWake { azrwake::Wake W; bool bFresh = false; };
+	struct FUnit { azr::sim::GroundUnit* G = nullptr; int32 Kind = 0; double LandZ = 0, DeadAt = 0, LeanX = 0, LeanZ = 0; bool bDead = false, bPlaced = false, bShown = false, bFar = false; FTransform At; int32 Wake = INDEX_NONE; double Sea[5] = {}, Heave = 0, Pitch = 0, Roll = 0; };      // Sea：船底下從船尾到船頭五點的海面高度；Heave、Pitch、Roll：船跟著浪抬多高、前後和左右斜多少
+	struct FBlast { double X, Z, Age; };      // 核爆的底浪：掃過的海面沒有航跡
+	/** 船跟著浪走：問海面高度、把上一次的答案套到船上（AzrShipSea.h）。沒有船也沒關係 */
+	void Ride(const FVector& EyeM, bool bWarm);
+	static double SeaAt(const FUnit& U, double North, double East);
+	double SeaLead = 0; float SeaDone = -1.f; uint32 SeaKey = 1;
+	UPROPERTY() TArray<TObjectPtr<class UTexture>> SeaVol;
+	TWeakObjectPtr<class AAzrOceanActor> Ocean;
+	bool Swept(double X, double Z) const;
+	TArray<FBlast> Blasts;
+	struct FWake { azrwake::Wake W; bool bFresh = false; double Keep = 1; };      // Keep：航跡還剩幾成（翻了、毀了以後慢慢散掉）
 	void Paint(int32 I, bool bBurnt); void Ready(); void HideWarm(); FQuat Pose(const FUnit& U) const;
-	UStaticMeshComponent* NewUnit(); UProceduralMeshComponent* NewWake(); void Upload(int32 I, const FVector& EyeM);
-	TArray<FUnit> Units, SavedUnits; TArray<TUniquePtr<FWake>> Wakes, SavedWakes; FVector Eye = FVector::ZeroVector;
+	UStaticMeshComponent* NewUnit(); UProceduralMeshComponent* NewWake(); void Upload(int32 I, const FVector& EyeM, double MPerPx);
+	TArray<FUnit> Units, SavedUnits; TArray<TUniquePtr<FWake>> Wakes, SavedWakes; FVector Eye = FVector::ZeroVector; double PixelM = 0;      // PixelM：離鏡頭 1 公尺處一個像素幾公尺
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Pool;
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> WakePool;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> WarmUnits;

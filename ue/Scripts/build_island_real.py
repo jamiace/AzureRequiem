@@ -13,7 +13,7 @@ USH, HAZE = "/Project/AzrWeather/AzrIslandReal.ush", "/Project/AzrWeather/AzrHaz
 ISH = "/Project/AzrWeather/AzrIsleShadow.ush"      # 島自己的山影圖
 F1, F3, F4 = U.CustomMaterialOutputType.CMOT_FLOAT1, U.CustomMaterialOutputType.CMOT_FLOAT3, U.CustomMaterialOutputType.CMOT_FLOAT4
 MP = U.MaterialProperty
-ONLY = os.environ.get("AZR_ISLE_ONLY", "")      # materials＝只重建材質和樹的圖片，不重匯多邊形的樹；tree＝只重建貼圖樹那一份
+ONLY = os.environ.get("AZR_ISLE_ONLY", "")      # materials＝只重建材質和樹的圖片，不重匯多邊形的樹；tree＝只重建貼圖樹那一份；stage3＝只建第三關的樹
 TESTS = os.environ.get("AZR_ISLE_TESTS", "0") == "1"
 
 
@@ -122,6 +122,9 @@ def near(g, base, nrm, rock, wp, vn):
 
 def canopy_tex(name):
     """線性、BC7、有 mip；圖由 tools/ue/canopy_bake.py 產生"""
+    if not os.path.isfile(os.path.join(CANOPY, name + ".png")):      # 沒有原圖（雲端、別台電腦）：沿用已經匯入的那張。以前會接成空的，樹變成一片片黑板
+        x = bw.EAL.load_asset(bw.TEX_DIR + "/" + name) if bw.EAL.does_asset_exist(bw.TEX_DIR + "/" + name) else None
+        if x is not None: print("[build_island_real] 沒有 %s.png，沿用已經匯入的" % name); return x
     x = bw.import_texture(CANOPY, name + ".png", name)
     if x is not None:
         bw.set_texture_settings(x, gray=False, mips=True)
@@ -202,7 +205,11 @@ def interp(g, x):
     e = g.node(U.MaterialExpressionVertexInterpolator, -900); g.connect(x, "", e, ["VS", "Input", ""]); return e
 
 
-def card(g):
+# 第三關的樹：腳下地表的綠從航照來（tools/ue/stage3/roads.py 的 S3_TreeColor，x −16128～28224、z −12096～44352），不是島的圖
+S3_TINT = ("AzrCard_Base(Map, MapSampler, C,", "AzrCard_BaseG(Map.SampleLevel(MapSampler, (float2(W.y, -W.x) * 0.01 - float2(-16128.0, -12096.0)) / float2(44416.0, 56448.0), 0).rgb * 0.9, C,")
+
+
+def card(g, s3=None):
     """樹的圖片：4.8 km 內（稜線上 9 km）一叢一片面向鏡頭的四邊形（AzrCanopy.ush 後半）"""
     wp, uv, cam = g.node(U.MaterialExpressionWorldPosition, -2100), g.node(U.MaterialExpressionTextureCoordinate, -2100), g.node(U.MaterialExpressionCameraPositionWS, -2100)
     o = g.node(U.MaterialExpressionTransformPosition, -1900); bw.setp(o, "transform_source_type", U.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_INSTANCE); bw.setp(o, "transform_type", U.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD)
@@ -216,25 +223,26 @@ def card(g):
     to = g.custom("樹圖片：往鏡頭", "return normalize(Cam - O - Az * (AZR_CARD_Z * 100.0));", [("Cam", cam), ("O", o), ("Az", ax[2])], F3, include=CAN)
     tl = g.custom("樹圖片：往鏡頭（樹叢座標）", "return normalize(float3(dot(To, Ax), dot(To, Ay), dot(To, Az)));", [("To", to), ("Ax", ax[0]), ("Ay", ax[1]), ("Az", ax[2])], F3, include=CAN)
     k = g.custom("樹圖片：淡入淡出", "return AzrCanopy_CardK(O * 0.01, Cam * 0.01, Up, Ridge);", [("Ridge", ridge), ("O", o), ("Cam", cam), ("Up", up)], F1, include=CAN)
-    up, to, tl, k = interp(g, up), interp(g, to), interp(g, tl), interp(g, k); none = canopy_tex("T_AzrCanopyNone")
+    up, to, tl, k = interp(g, up), interp(g, to), interp(g, tl), interp(g, k); sd = interp(g, g.custom("樹圖片：每棵一個亂數", "return frac(O.x * 0.000737 + O.y * 0.001291);", [("O", o)], F1)); none = canopy_tex("T_AzrCanopyNone")
     h = g.custom("樹圖片：取樣", SHUT + "float2 q = float2(UV.x - 0.5, 0.5 - UV.y); float3 T = normalize(To), U = normalize(Up); AzrCardHit C = AzrCard_At(TC, TCSampler, TT, TTSampler, q, ddx(q), ddy(q), normalize(ToL)); "
-                 "OutN = AzrCard_WorldN(C.n, T, U); OutThin = AzrCard_Thin(C, U, W, Cam, SunD.xyz, Shut); OutMask = C.cov * (K >= 0.999 || InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) < K ? 1.0 : 0.0); return AzrCard_Base(Map, MapSampler, C, OutN, U, W, Cam, SunD.xyz, Shut);",
-                 [("Map", g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))), ("TC", g.texparam(none, "Card")), ("TT", g.texparam(none, "CardT")), ("UV", uv), ("To", to), ("Up", up), ("ToL", tl), ("K", k), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))] + isle_inputs(g), F3, include=[CAN, ISH], outputs=[("OutN", F3), ("OutMask", F1), ("OutThin", F1)])
+                 "OutN = AzrCard_WorldN(C.n, T, U); OutThin = AzrCard_Thin(C, U, W, Cam, SunD.xyz, Shut); OutMask = C.cov * AzrCard_Keep(q, K, Seed, C.open); return AzrCard_Base(Map, MapSampler, C, OutN, U, W, Cam, SunD.xyz, Shut);".replace(*S3_TINT if s3 else ("", "")),
+                 [("Map", g.texobj(s3 or bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))), ("TC", g.texparam(none, "Card")), ("TT", g.texparam(none, "CardT")), ("UV", uv), ("To", to), ("Up", up), ("ToL", tl), ("K", k), ("Seed", sd), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))] + isle_inputs(g), F3, include=[CAN, ISH], outputs=[("OutN", F3), ("OutMask", F1), ("OutThin", F1)])
     n = g.custom("樹圖片：取法線", "return X;", [("X", (h, "OutN"))], F3, include=USH)
     g.prop(g.custom("樹圖片：取形狀", "return X;", [("X", (h, "OutMask"))], F1, include=USH), MP.MP_OPACITY_MASK); g.prop(n, MP.MP_NORMAL)
-    grove_look(g, wp, n, h, g.custom("樹圖片：取透光", "return X;", [("X", (h, "OutThin"))], F1, include=USH))
+    grove_look(g, wp, n, h, s3=s3, thin=g.custom("樹圖片：取透光", "return X;", [("X", (h, "OutThin"))], F1, include=USH))
 
 
-def cards():
-    """四邊形網格＋五種樹各一個材質實例"""
-    mpc = bw.EAL.load_asset("/Game/AzrWeather/MPC_AzrWeather")
-    mat = material("M_AzrGroveCard", mpc, card, blend_mode=U.BlendMode.BLEND_MASKED, opacity_mask_clip_value=0.36, shading_model=U.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE, two_sided=True, tangent_space_normal=False, used_with_instanced_static_meshes=True)
+def cards(s3=None):
+    """四邊形網格＋五種樹各一個材質實例；s3＝第三關的樹色圖（只多建 M_S3GroveCard 和五個實例）"""
+    mpc, pre = bw.EAL.load_asset("/Game/AzrWeather/MPC_AzrWeather"), "M_S3GroveCard" if s3 else "M_AzrGroveCard"
+    mat = material(pre, mpc, lambda g: card(g, s3), blend_mode=U.BlendMode.BLEND_MASKED, opacity_mask_clip_value=0.36, shading_model=U.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE, two_sided=True, tangent_space_normal=False, used_with_instanced_static_meshes=True)
     for k in "ABCDE":
         c, t = canopy_tex("T_AzrGroveCard_" + k), canopy_tex("T_AzrGroveCardT_" + k)
-        mi = bw.load_or_create(bw.ROOT + "/Materials/M_AzrGroveCard_" + k, U.MaterialInstanceConstant, U.MaterialInstanceConstantFactoryNew()); bw.MEL.set_material_instance_parent(mi, mat)
+        mi = bw.load_or_create(bw.ROOT + "/Materials/" + pre + "_" + k, U.MaterialInstanceConstant, U.MaterialInstanceConstantFactoryNew()); bw.MEL.set_material_instance_parent(mi, mat)
         for n, x in (("Card", c), ("CardT", t)):
             if x is None or not bw.MEL.set_material_instance_texture_parameter_value(mi, n, x): bw.fail("樹圖片 %s：%s 沒有設進去" % (k, n))
         bw.MEL.update_material_instance(mi); bw.EAL.save_loaded_asset(mi)
+    if s3 and bw.EAL.does_asset_exist(bw.ROOT + "/Meshes/SM_AzrGroveCard"): return
     t = U.AssetImportTask()
     for a, b in (("filename", CANOPY + "/SM_AzrGroveCard.obj"), ("destination_path", bw.ROOT + "/Meshes"), ("destination_name", "SM_AzrGroveCard"), ("automated", True), ("replace_existing", True), ("save", True)): t.set_editor_property(a, b)
     U.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t]); m = bw.EAL.load_asset(bw.ROOT + "/Meshes/SM_AzrGroveCard")
@@ -244,7 +252,7 @@ def cards():
     if abs(e.x - 1600) > 1 or abs(e.y - 1600) > 1 or abs(e.z - 1600) > 1: bw.fail("樹圖片的四邊形匯入後大小不對：%s" % e)
 
 
-def grove_look(g, wp, vn, painted=None, thin=None):
+def grove_look(g, wp, vn, painted=None, thin=None, s3=None):
     """樹的顏色、水氣、夜間、透光。painted＝樹圖片已經算好的底色；None＝多邊形的樹；thin＝透光剩幾成"""
     uv = g.node(U.MaterialExpressionTextureCoordinate, -1800)
     m, cam = g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap")), g.node(U.MaterialExpressionCameraPositionWS, -1800)
@@ -252,12 +260,14 @@ def grove_look(g, wp, vn, painted=None, thin=None):
     base = painted or g.custom("樹：遠處收成草坡的顏色", "return AzrGrove_Far(B, W, Cam, SunD.z);", [("B", base), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F3, include=USH)
     base = backlit(g, base, vn)
     bk = back(g, wp, cam)
-    va = g.custom("山谷水氣", "return AzrIsland_Vapour(Map, MapSampler, W, Cam) * AzrIsland_VapourTree(SunD.z) * AzrIsland_VapourK(SunD.z);", [("Map", m), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F1, include=USH)
+    # 第三關（s3）沒有島的山谷水氣、遮蔽圖和背光坡補光：那三張圖只有島的範圍
+    va = g.custom("山谷水氣", "return 0.0;", [], F1, include=USH) if s3 else g.custom("山谷水氣", "return AzrIsland_Vapour(Map, MapSampler, W, Cam) * AzrIsland_VapourTree(SunD.z) * AzrIsland_VapourK(SunD.z);", [("Map", m), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F1, include=USH)
     bv = g.custom("底色＋水氣", "float Tw = smoothstep(0.02, -0.10, SunD.z) * smoothstep(-0.30, -0.16, SunD.z); return AzrIsland_VapourBase(lerp(B, dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(1.10, 0.92, 0.98), 0.60 * Tw), A, SunD.z);", [("B", base), ("A", va), ("SunD", g.param("SunDirection"))], F3, include=USH)
     g.prop(back_base(g, bv, vn, wp, cam, bk), MP.MP_BASE_COLOR)
     g.prop(g.custom("樹：透光", "return B * %s * (1.0 - 0.6 * K) * T;" % ("AZR_CARD_TRANS" if thin else "float3(0.9, 1.1, 0.45)"), [("B", base), ("K", bk), ("T", thin or g.custom("樹：透光多少", "return 1.0;", [], F1, include=USH))], F3, include=CAN if thin else USH), MP.MP_SUBSURFACE_COLOR)
     g.prop(g.custom("樹：粗糙度", "return 0.8;", [], F1, include=USH), MP.MP_ROUGHNESS)
     g.prop(g.custom("樹：高光", "return 0.2 * (1.0 - 0.9 * K);", [("K", bk)], F1, include=USH), MP.MP_SPECULAR)
+    if s3: g.prop(back_glow(g, night(g, back_base(g, base, vn, wp, cam, bk), vn), wp, cam, bk), MP.MP_EMISSIVE_COLOR); return
     left = sky_left(g, vn)
     if left is not None: g.prop(left, MP.MP_AMBIENT_OCCLUSION)
     g.prop(day_fill(g, back_glow(g, night(g, back_base(g, base, vn, wp, cam, bk), vn), wp, cam, bk), bv, vn, vn, left), MP.MP_EMISSIVE_COLOR)
@@ -312,6 +322,10 @@ def tree(mpc, isle):
 def main():
     mpc = bw.EAL.load_asset("/Game/AzrWeather/MPC_AzrWeather")
     isle = dict(two_sided=True, blend_mode=U.BlendMode.BLEND_OPAQUE, shading_model=U.MaterialShadingModel.MSM_DEFAULT_LIT, tangent_space_normal=False, used_with_nanite=True)
+    if ONLY == "stage3":      # 第三關的樹（先跑 build_stage3.py 的 R 步驟）
+        x = bw.EAL.load_asset(bw.ROOT + "/Stage3/City/T_S3_TreeColor"); cards(x) if x else bw.fail("沒有第三關的樹色圖")
+        bw.log("第三關的樹完成，失敗 %d 項：%s" % (len(getattr(bw, "FAILS", [])), getattr(bw, "FAILS", [])))
+        return
     if ONLY == "tree":
         tree(mpc, isle)
         bw.log("貼圖樹完成，失敗 %d 項：%s" % (len(getattr(bw, "FAILS", [])), getattr(bw, "FAILS", [])))

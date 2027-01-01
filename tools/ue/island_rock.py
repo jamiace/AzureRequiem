@@ -367,6 +367,11 @@ H = H + cl_ * ((noise2(X, Y, 130.0, 161, 3) - 0.5) * 26 + (noise2(X, Y, 48.0, 16
 nz_ = grads(nd.gaussian_filter(H, 4.0), dx)[2]; sr_ = nd.gaussian_filter(ss(0.88, 0.76, nz_) * ss(45.0, 130.0, H) * (keep_ if GULLY > 0 else 1.0), 6.0)
 DI = nd.distance_transform_edt((RM > 0.5) & (sr_ > 0.25)) * dx; UP = np.minimum(0.85 * DI, BULGE * (0.35 + 1.3 * ss(0.30, 0.70, noise2(X, Y, 260.0, 157, 3)))); UP = nd.gaussian_filter(UP, 0.8) * sr_ * (1 - CA); H = H + UP; log("岩體隆起 中位 %.0f、九成 %.0f、最多 %.0f m" % (*np.percentile(UP[UP > 1] if (UP > 1).any() else [0.0], [50, 90]), UP.max()))
 H = H + ss(1.0, 6.0, UP) * (0.5 * (cone(H, 2.0 * dx, 1.0) + cone(H, 2.0 * dx, -1.0)) - H)
+# 山頂、稜線補回網頁版的高度：上面修緩、攤平的步驟會把貼著海的高山再削掉一截（Lord Howe）。只補整片矮掉的份，溝和岩石的細部照留；最陡約 71 度【提案】
+from soften_islands import RIDGE, lost
+if ISLE in RIDGE[MAP]:
+    w_ = np.clip(nd.zoom(lost(np.maximum(raw, 0.0), nd.gaussian_filter(H, 1.5)[::K, ::K] - 14.0, dx * K), n / N0, order=1, mode="nearest", grid_mode=False), 0, 1)
+    for _ in range(2): up_ = w_ * nd.gaussian_filter(np.maximum(nd.gaussian_filter(cone(Hb, 2.9 * dx, 1.0) - H, 2.5), 0.0), 1.0) * ss(14.0, 40.0, H); H = H + up_; log("稜線補高：動到陸地 %.0f%%，最多 %.0f m" % (100 * (up_ > 1)[H > 2].mean(), up_.max()))
 NX, NY, NZ = grads(nd.gaussian_filter(H, 0.7), dx); W = nd.gaussian_filter(np.maximum(ss(0.70, 0.56, NZ), np.maximum(SC * ss(0.92, 0.80, NZ), np.maximum(CL * ss(0.84, 0.70, NZ), RM * (1 - CA) * ss(0.80, 0.68, NZ)))), 0.8).astype(np.float32); log("岩體占岩壁 %.0f%%" % (100 * RM[W > 0.3].mean())); W = (W * np.maximum(RM, CA)).astype(np.float32); NX, NY, NZ = grads(nd.gaussian_filter(H, 1.6), dx); H = H.astype(np.float32); BD = ss(5.0, 14.0, nd.gaussian_filter(np.abs(nd.laplace(H)), 0.8)) * (H > 12)      # 彎得急的地方（溝底、稜線）
 log("台階；岩壁占陸地 %.0f%%" % (100 * (W > 0.3)[H > 2].mean()))
 # 3 網格：海底只留淺的；陡的地方把長邊對切，切到約 9.5 m，裸岩再切到 EDGE_ROCK

@@ -116,3 +116,10 @@ float2 AzrFx_Heat(float2 Uv, float Along, float A, float Time)
 	const float2 u = float2(Along, Uv.y); const float f = exp(-Uv.y * Uv.y * 0.7) * smoothstep(0.0, 0.015, Uv.x) * (1.0 - smoothstep(0.25, 1.0, Uv.x));
 	return float2(sin(u.x * 3.1 + Time * 13.0 + sin(u.y * 2.3 - Time * 5.0)) * sin(u.y * 3.7 - Time * 11.0), sin(u.y * 2.9 + Time * 9.0 + sin(u.x * 1.9 + Time * 7.0)) * sin(u.x * 4.3 + Time * 15.0)) * (0.8 * A * f);
 }
+// 熱浪只晃遠的背景。鏡頭在機尾後面，熱浪在鏡頭和飛機中間，不擋的話平尾、噴口的邊緣會跟著晃成鋸齒。這一點和它會借到的兩邊，只要有一處比熱浪遠不到 45 m（熱浪長 40 m）就不晃，90 m 外才全晃【提案】
+float2 AzrFx_HeatFar(float2 R, float2 Suv, float W)
+{
+	const float2 o = R * float2(View.ViewSizeAndInvSize.y * View.ViewSizeAndInvSize.z, 1.0) * abs(ResolvedView.ScreenPositionScaleBias.xy) * 2.0;
+	const float n = min(CalcSceneDepth(Suv), min(CalcSceneDepth(Suv + o), CalcSceneDepth(Suv - o))) - W; return R * smoothstep(4500.0, 9000.0, n);
+}
+#define AzrFx_Heat(U, L, A, T) AzrFx_HeatFar(AzrFx_Heat(U, L, A, T), ScreenPositionToBufferUV(Parameters.ScreenPosition), Parameters.ScreenPosition.w)      // 材質裡寫的還是 AzrFx_Heat，不用重建材質

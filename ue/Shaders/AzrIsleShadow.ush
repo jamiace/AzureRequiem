@@ -12,14 +12,7 @@ float2 AzrIsle_Read(Texture2D Tex, float2 D, float4 Ax, float SizeM)
 	return Tex.SampleLevel(View.SharedBilinearClampedSampler, float2(U, V), 0).rg * 3072.0 - 128.0 - Over * Ax.zw;
 }
 
-// 第 K 座島在拼圖裡的位置：同 AzrGroundCore.h 的 IsleTile。回傳左上角 X、Y 和邊長（像素）；N＝拼圖的寬
-float3 AzrIsle_Tile(int K, float N)
-{
-	float H = N * 0.5, Q = float(K - 1), R = floor(Q * 0.5);
-	return K <= 0 ? float3(0.0, 0.0, N) : float3((Q - 2.0 * R) * H, N + R * H, H);
-}
-
-/** 同 AzrIsle_Read，讀拼圖裡第 K 塊。D＝離那座島中心多遠（m） */
+/** 同 AzrIsle_Read，讀拼圖裡的一塊；Tile＝左上角 X、Y 和邊長（像素）。D＝離那座島中心多遠（m） */
 float2 AzrIsle_ReadTile(Texture2D Tex, float2 D, float4 Ax, float SizeM, float3 Tile, float2 Dim)
 {
 	float U = dot(D, Ax.xy) / SizeM + 0.5, V = (D.y * Ax.x - D.x * Ax.y) / SizeM + 0.5;
@@ -39,10 +32,10 @@ float AzrIsle_Lit(float3 WCm, Texture2D TexA, Texture2D TexB, float4 Box, float4
 		const float2 Dim = float2(Wd, Ht); float Lit = 1.0;
 		[loop] for (int k = 0; k < int(Box.w) && Lit > 0.0; k++)
 		{
-			const float2 E = W.xy - (TexA.Load(int3(k * 2, int(Ht) - 1, 0)).rg * 131070.0 - 65536.0);
+			const float2 E = W.xy - (TexA.Load(int3(k * 3, int(Ht) - 1, 0)).rg * 131070.0 - 65536.0);
 			// 在這座島朝太陽那一側、或偏到旁邊：照不到它的影子（多留一成給兩張圖的方向差）
 			if (dot(E, AxA.xy) < -0.55 * Box.z || abs(E.y * AxA.x - E.x * AxA.y) > 0.55 * Box.z + 0.1 * abs(dot(E, AxA.xy))) continue;
-			const float Sz = TexA.Load(int3(k * 2 + 1, int(Ht) - 1, 0)).r * 131070.0; const float3 Tile = AzrIsle_Tile(k, Dim.x);
+			const float2 Sn = TexA.Load(int3(k * 3 + 1, int(Ht) - 1, 0)).rg, At = TexA.Load(int3(k * 3 + 2, int(Ht) - 1, 0)).rg * 65535.0; const float Sz = Sn.x * 131070.0; const float3 Tile = float3(round(At.x), round(At.y), round(Sn.y * 65535.0));
 			const float2 Y = lerp(AzrIsle_ReadTile(TexA, E, AxA, Sz, Tile, Dim), AzrIsle_ReadTile(TexB, E, AxB, Sz, Tile, Dim), Mix);
 			const float S = saturate((W.z + 4.5 - Y.x) / (Y.y - Y.x + 5.0));
 			Lit = min(Lit, S * S * (3.0 - 2.0 * S));
