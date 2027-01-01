@@ -1257,6 +1257,28 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 
 	const FVector Cam = P.ViewMatrix.Inverse().GetOrigin() * 0.01;      // m
 	FAzrCloudCommon C; const FVector2D At = FillCommon(C, Cam, TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer));
+	// ---- 震盪束的網格。每一種雲都要（立體雲海、認可的那片日落雲），所以空白圖一開始就給：沒開過砲、換關、讀取時用得到 BeamTex 的著色器才不會因為沒給值當掉（1/1 遊戲電腦，azr.CloudVol 0）
+	C.BeamSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); C.BeamTex = GSystemTextures.GetVolumetricBlackDummy(GB);
+	const auto Beams = [&](bool bNoOcc)      // bNoOcc：不算中間的雲擋掉多少光（那片日落雲不是用立體雲海的貼圖）
+	{
+		if (G.In.BeamN <= 0) { if (!bCap) G.Beam.SafeRelease(); }
+		else
+		{
+			const bool bNew = !G.Beam; FRDGTextureRef Grid = bNew ? GB.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(192, 48, 48 * 12), PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudBeam")) : GB.RegisterExternalTexture(G.Beam);
+			if (bNew) G.Beam = GB.ConvertToExternalTexture(Grid);
+			if (bNew || !bCap)
+			{
+				RDG_EVENT_SCOPE_STAT(GB, AzrCloudLight, "AzrCloudBeam"); const TShaderMapRef<FAzrCloudBeamCS> CS(Map); FRDGTextureUAVRef Uav = GB.CreateUAV(Grid, ERDGUnorderedAccessViewFlags::SkipBarrier);
+				for (int32 I = 0; I < G.In.BeamN; I++)
+				{
+					if (!bNew && G.In.BeamE[I].W < .5f) continue;
+					FAzrCloudBeamCS::FParameters* X = GB.AllocParameters<FAzrCloudBeamCS::FParameters>(); X->C = C; X->OutBeam = Uav; X->BeamK = I + (bNoOcc ? 100 : 0); ClearUnusedGraphResources(CS, X);
+					FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("BeamCS %d", I), CS, X, FIntVector(48, 12, 12));
+				}
+			}
+			C.BeamTex = Grid;
+		}
+	};
 
 	// ---- 雲形的三個大尺度的量：雲形貼圖換了才重算
 	if (!bCap) for (int32 I = 0; I < 8; I++) { FRHITexture* const Now = G.Tex[I] ? G.Tex[I]->GetReferencedTexture() : nullptr; if (Now != G.RingFrom[I]) { G.RingFrom[I] = Now; if (I != 5 && I != 7) G.bRingFull = true; else G.bRingAgain = true; } }      // 換了雲：圈整份重畫
@@ -1313,25 +1335,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		C.FlowTex = Flow; C.FlowSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Clamp>::GetRHI();
 	}
 	else if (!bCap) G.Flow.SafeRelease();
-	// ---- 震盪束的網格
-	C.BeamSmp = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI(); C.BeamTex = GSystemTextures.GetVolumetricBlackDummy(GB);
-	if (G.In.BeamN <= 0) { if (!bCap) G.Beam.SafeRelease(); }
-	else
-	{
-		const bool bNew = !G.Beam; FRDGTextureRef Grid = bNew ? GB.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(192, 48, 48 * 12), PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudBeam")) : GB.RegisterExternalTexture(G.Beam);
-		if (bNew) G.Beam = GB.ConvertToExternalTexture(Grid);
-		if (bNew || !bCap)
-		{
-			RDG_EVENT_SCOPE_STAT(GB, AzrCloudLight, "AzrCloudBeam"); const TShaderMapRef<FAzrCloudBeamCS> CS(Map); FRDGTextureUAVRef Uav = GB.CreateUAV(Grid, ERDGUnorderedAccessViewFlags::SkipBarrier);
-			for (int32 I = 0; I < G.In.BeamN; I++)
-			{
-				if (!bNew && G.In.BeamE[I].W < .5f) continue;
-				FAzrCloudBeamCS::FParameters* X = GB.AllocParameters<FAzrCloudBeamCS::FParameters>(); X->C = C; X->OutBeam = Uav; X->BeamK = I; ClearUnusedGraphResources(CS, X);
-				FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("BeamCS %d", I), CS, X, FIntVector(48, 12, 12));
-			}
-		}
-		C.BeamTex = Grid;
-	}
+	Beams(false);
 	if (!bCap) RunProbe(GB, Map, C);
 
 	// ---- 立體陽光資料：平常每格更新幾排；第一次、光源或鏡頭突然跳很遠時整份重算

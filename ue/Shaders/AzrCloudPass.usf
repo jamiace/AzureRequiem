@@ -180,13 +180,14 @@ int BeamK;
 [numthreads(4, 4, 4)]
 void BeamCS(uint3 Id : SV_DispatchThreadID)
 {
-	const float4 A = BeamA[BeamK], B = BeamB[BeamK], C = BeamC[BeamK], D = BeamD[BeamK], E = BeamE[BeamK]; const float2 up = float2(E.z, C.z);
+	const int K = BeamK % 100;
+	const float4 A = BeamA[K], B = BeamB[K], C = BeamC[K], D = BeamD[K], E = BeamE[K]; const float2 up = float2(E.z, C.z);
 	const float3 u = (float3(Id) + 0.5) / float3(192.0, 48.0, 48.0); const float s = u.x * (B.w + 2000.0) - 1000.0, y = (2.0 * u.y - 1.0) * (0.5 * D.y + AZRB_HALF), z = (2.0 * u.z - 1.0) * AZRB_HALF; const float3 g = AzrBm_Cell(s, y, z, D.y, B.w, up);
 	// 有限長的發光圓柱：照到的光和離軸心多遠成反比、乘上看得到它多長（兩端的夾角）。表面＝1
 	const float rho = max(AzrBm_Rho(clamp(s, 0.0, B.w)), 1.0), ny = y - D.z, r = max(length(float2(ny, z)), 1.0), face = max(r, rho); float e = rho / face * (atan((B.w - s) / face) + atan(s / face)) / PI;
 	// 中間的雲：從光束表面走到這一格，照推開以後的樣子讀 8 點。雲裡的光會散開，不是直直被擋掉，所以只算兩成的厚度【提案】
 	float tau = 0.0; const float len = max(r - rho, 0.0);
-	[loop] for (int i = 0; i < 8; i++)
+	[branch] if (BeamK < 100) [loop] for (int i = 0; i < 8; i++)
 	{
 		const float q = lerp(rho, r, (float(i) + 0.5) / 8.0) / r, py = D.z + ny * q, pz = z * q; const float3 h = AzrBm_Cell(s, py, pz, D.y, B.w, up); if (h.z > 0.0) continue;
 		const float3 m = A.xyz + B.xyz * s + E.xyz * (py + h.x) + C.xyz * (pz + h.y); if (m.z < AZRV_Z0 || m.z > AZRV_Z0 + AZRV_H) continue;
