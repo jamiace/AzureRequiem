@@ -38,10 +38,10 @@ struct Shot { double t0, t1; Vector3 at0, at1, to0, to1; double fov0, fov1, sx0,
 inline const std::vector<Shot>& Shots(const std::string& name)
 {
 	// 導演 2027-01-02（玩 0.61.3）：「lumen跟地獄犬的出場鏡頭，都pan的太快了」。鏡頭少切、少轉，不再讓飛機從鏡頭旁邊衝過去。每秒轉幾度用 tools/ue/cine/cine_speed.py 量，要在 4 度以內【提案】
-	// 開場（10 秒，朝東飛、太陽在右前方）：自機在前、僚機排在後面，慢慢靠近 → 從後上方看全隊，直直推進遊戲的追尾視角
+	// 開場（10 秒，朝東飛、太陽在右前方）：自機在右、僚機斜斜排在左後方，慢慢靠近，隊名在左下角出來，不蓋到飛機 → 隊名收掉後切到自機後面，慢慢停進遊戲的追尾視角
 	static const std::vector<Shot> Intro = {
-		{0, 5.8, {-16, 9, 44}, {-13, 8, 37}, {10, 0, -8}, {10, 0, -8}, 34, 34, 0, -.02, 0, -.02, 1, .4},
-		{5.8, 10, {16, 13, -135}, {10, 11, -118}, {16, -3, 0}, {10, -2, 0}, 44, 44, 0, .1, 0, .08, 1, .3}};
+		{0, 8.5, {-16, 7, 46}, {-12, 6, 35}, {10, 0, -8}, {9, 0, -7}, 34, 34, .1, .27, .1, .27, 1, .4},
+		{8.5, 10, {2, 7, -24}, {1, 6.6, -20}, {0, 1, 20}, {0, 2, 20}, 60, 62, 0, -.1, 0, -.1, 1, .3}};
 	// 地獄犬（約 19 秒，朝西飛、太陽在背後）：正面慢慢壓過來 → 暴君座艙（5 秒開口）→ 二號機在前、暴君在遠處（二號機回話）→ 全隊和隊名
 	static const std::vector<Shot> Cerb = {
 		{0, 4.85, {0, -60, 520}, {0, -18, 115}, {0, -6, -30}, {0, -3, -10}, 13, 20, 0, 0, 0, .04, 1, .5},
@@ -100,8 +100,8 @@ public:
 		const azr::CameraOut home = out; const bool bAnzu = Name == "anzu"; const double w = s.ease > 0 ? std::min(1., std::max(0., u)) : bAnzu ? Swell(s, lead, at) : 0; out.fovDeg = s.ease > 0 || bAnzu ? L(s.fov0, s.fov1, w) : Zoom(s, lead, at);
 		const auto sway = [&](double a) { return s.hand * .001 * (std::sin(t * 2.1 + a) + .6 * std::sin(t * 3.7 + a * 2.3) + .35 * std::sin(t * 6.1 + a * 4.1)) * 2; };      // 只看第幾秒，每次都一樣
 		Look(out, at, to, aspect, L(s.sx0, s.sx1, w) + sway(0), L(s.sy0, s.sy1, w) + sway(1.7));
-		// 開場後半慢慢滑進遊戲的追尾視角：交還操控那一格，鏡頭已經在原位
-		if (Name == "intro") if (const double b = Smooth(t, list.back().t0 + .6, list.back().t1 - .05); b > 0) { Blend(out, home, b); bHome = b > .97; }
+		// 開場最後慢慢停進遊戲的追尾視角：交還操控那一格，鏡頭已經在原位
+		if (Name == "intro") if (const double b = Smooth(t, list.back().t0, list.back().t1 - .05); b > 0) { Blend(out, home, b); bHome = b > .97; }
 		return true;
 	}
 
