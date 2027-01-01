@@ -14,8 +14,8 @@ float sat(float x){return clamp(x,0.,1.);} vec2 sat(vec2 x){return clamp(x,0.,1.
 float ss_(float a,float b,float x){float t=clamp((x-(a))/((b)-(a)),0.,1.);return t*t*(3.-2.*t);}
 #define step(a,b) ((b)>=(a)?1.0:0.0)
 ${s}
-vec3 inv(vec3 c){vec3 y=min(pow(c/.80,vec3(2.2)),vec3(.97));vec3 A=1.-.983729*y,B=.0245786-.432951*y,C=-.000090537-.238081*y;return (-B+sqrt(B*B-4.*A*C))/(2.*A)/1.05;}
-vec3 tone(vec3 c){c*=1.05;c=vec3(dot(c,vec3(.59719,.35458,.04823)),dot(c,vec3(.07600,.90834,.01566)),dot(c,vec3(.02840,.13383,.83777)));c=(c*(c+.0245786)-.000090537)/(c*(.983729*c+.432951)+.238081);c=vec3(dot(c,vec3(1.60475,-.53108,-.07367)),dot(c,vec3(-.10208,1.10813,-.00605)),dot(c,vec3(-.00327,-.07276,1.07602)));return pow(clamp(c,0.,1.),vec3(1./2.2))*.80;}
+vec3 inv(vec3 c){vec3 y=min(pow(c/.80,vec3(2.2)),vec3(.97));vec3 A=1.-.983729*y,B=.0245786-.432951*y,C=-.000090537-.238081*y;return (-B+sqrt(B*B-4.*A*C))/(2.*A)/2.0;}
+vec3 tone(vec3 c){c*=2.0;c=vec3(dot(c,vec3(.59719,.35458,.04823)),dot(c,vec3(.07600,.90834,.01566)),dot(c,vec3(.02840,.13383,.83777)));c=(c*(c+.0245786)-.000090537)/(c*(.983729*c+.432951)+.238081);c=vec3(dot(c,vec3(1.60475,-.53108,-.07367)),dot(c,vec3(-.10208,1.10813,-.00605)),dot(c,vec3(-.00327,-.07276,1.07602)));return pow(clamp(c,0.,1.),vec3(1./2.2))*.80;}
 void main(){ vec2 uv=gl_FragCoord.xy/Rz; float T=tan(radians(27.0)), as=Rz.y/Rz.x; vec2 n=(uv*2.-1.)*vec2(T,T*as), ap=(Apex*2.-1.)*vec2(T,T*as);
  // 鏡頭：讓砲口（原點）落在畫面 Apex 的位置
  vec3 f0=normalize(-Cam), up0=vec3(0,0,1), r0=normalize(cross(f0,up0)), u0=cross(r0,f0); vec3 a=normalize(vec3(ap,1.)); // 相機座標裡砲口的方向
