@@ -64,6 +64,8 @@ private:
   double flickT = 0, flick = 0;
   struct RadarView { double x0, y0, S, sc; std::function<std::pair<double, double>(double, double)> at; };
   void Ghosts(hud::Painter& p, sim::Sim& sim);
+  std::vector<std::pair<double, double>> beamTrail;      // 震盪束紅線剛掃過的方向：時間、世界方位
+  void BeamSweep(hud::Painter& c, const RadarView& r, const sim::Vector3& o, const sim::Vector3& d, bool locked);
   void Radar2(hud::Painter& c, sim::Sim& sim, const RadarView& r, double rx, double rz, double fx, double fz);
   /** 干擾中、或是 ANZU 自己：照第二關的畫法。傳回真的＝畫完了，一般的箭頭不用再畫 */
   bool Contact2(hud::Painter& c, sim::Sim& sim, sim::Aircraft& ac, const RadarView& r, double rx, double rz, double fx, double fz, bool& offEdge);

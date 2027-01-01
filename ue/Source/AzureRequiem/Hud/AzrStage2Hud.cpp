@@ -1,6 +1,7 @@
 // 第二關（ANZU）的抬頭顯示：移植自 src/ui/CombatHUD.ts 的 drawS2、drawShockPanel、drawRebootFx、雷達裡第二關的部分、drawWarnings 的假飛彈
 #include "AzrCombatHudCore.h"
 #include "AzrHudPaint.h"
+#include <algorithm>
 #include <cstdio>
 #include <random>
 
@@ -30,6 +31,20 @@ void CombatHud::Ghosts(Painter& p, sim::Sim& sim) {
   for (const auto& g : s2.ghosts) Toward(p, g.pos); if (sim.player->incoming.empty() && s2.ghosts.empty() && s2.unknownWarn()) Toward(p, s2.beam.origin);
 }
 
+/** 震盪束的射擊軌道：紅線從 ANZU 伸出去，跟著瞄準轉，後面拖一片淡掉的紅光（看得出從哪邊掃過來）；鎖定後停住、一直亮。紅帶就是會被打中的寬度，雷達比例小時至少 10 點寬 */
+void CombatHud::BeamSweep(Painter& c, const RadarView& r, const sim::Vector3& o, const sim::Vector3& d, bool locked) {
+  constexpr double Trail = .6;      // 【提案】紅光留幾秒
+  const auto& B = sim::STINGRAY().beam; const double yaw = std::atan2(d.z, d.x), len = B.range * std::hypot(d.x, d.z); const auto a = r.at(o.x, o.z); auto tip = [&](double h) { return r.at(o.x + std::cos(h) * len, o.z + std::sin(h) * len); };
+  beamTrail.erase(std::remove_if(beamTrail.begin(), beamTrail.end(), [&](const auto& q) { return clock - q.first > Trail; }), beamTrail.end()); beamTrail.push_back({clock, yaw});
+  for (size_t i = 1; i < beamTrail.size(); i++) {
+    const auto p = tip(beamTrail[i - 1].second), q = tip(beamTrail[i].second); auto al = [&](size_t j) { const double f = 1 - (clock - beamTrail[j].first) / Trail; return .4 * f * f; };
+    c.out.quads.push_back({{a.first, a.second, a.first, a.second, q.first, q.second, p.first, p.second}, {al(i - 1), al(i)}, HudColor::BeamRay});
+  }
+  const auto b = tip(yaw); const double lit = locked || long(std::floor(clock / .2)) % 2 == 0 ? 1 : .6;      // 鎖定前一亮一暗（不會整條消失，才看得出在掃），鎖定後一直亮
+  c.plain = true; c.alpha = (locked ? .5 : .3) * lit; c.Line({a.first, a.second, b.first, b.second}, HudColor::BeamRay, std::max(10., 2 * B.radius * r.sc / c.k));
+  c.plain = false; c.alpha = lit; c.Line({a.first, a.second, b.first, b.second}, HudColor::BeamRay, locked ? 3.6 : 2.8); c.alpha = 1;
+}
+
 void CombatHud::Radar2(Painter& c, sim::Sim& sim, const RadarView& r, double rx, double rz, double fx, double fz) {
   const auto& s2 = *sim.s2; const auto& P = sim::STINGRAY(); const double k = c.k; auto in = [&](const std::pair<double, double>& q, double m) { return q.first > r.x0 + m * k && q.first < r.x0 + r.S - m * k && q.second > r.y0 + m * k && q.second < r.y0 + r.S - m * k; };
   for (const auto& g : s2.ghosts) {      // 假飛彈：和追玩家的真飛彈一樣
@@ -39,10 +54,7 @@ void CombatHud::Radar2(Painter& c, sim::Sim& sim, const RadarView& r, double rx,
     const double z = 6 * k; c.plain = true; c.Line({q.first - z, q.second - z, q.first + z, q.second + z}, HudColor::Friend, 2); c.Line({q.first + z, q.second - z, q.first - z, q.second + z}, HudColor::Friend, 2); c.plain = false; c.Text("LOST", q.first + 9 * k, q.second - 9 * k, 11, HudColor::Friend, -1);
   }
   for (const auto& w : s2.ripples) { const double a = (sim.time - w.t) / P.search.rippleLife; if (a < 0 || a > 1) continue; if (const auto q = r.at(w.x, w.z); in(q, 4)) Rings(c, q.first, q.second, a, 1); }
-  if (s2.beamWarned() && (s2.beam.firing || (s2.countdown && s2.beam.charge > 0)) && (s2.beamLocked() || long(std::floor(clock / .2)) % 2 == 0)) {      // 震盪束的射擊軌道：鎖定前閃，鎖定後一直亮
-    const auto& o = s2.beam.origin; const auto& d = s2.beam.dir; const auto a = r.at(o.x, o.z), b = r.at(o.x + d.x * P.beam.range, o.z + d.z * P.beam.range);
-    c.plain = true; c.alpha = .35; c.Line({a.first, a.second, b.first, b.second}, HudColor::BeamRay, 6); c.alpha = 1; c.Line({a.first, a.second, b.first, b.second}, HudColor::BeamRay, 2); c.plain = false;
-  }
+  if (s2.beamWarned() && (s2.beam.firing || (s2.countdown && s2.beam.charge > 0))) BeamSweep(c, r, s2.beam.origin, s2.beam.dir, s2.beamLocked()); else beamTrail.clear();
   if (s2.jamming()) {      // 干擾：整張雪花，只有 ANZU 周圍是乾淨的
     const auto e = r.at(s2.pos.x, s2.pos.z); const double er = P.search.eyeR * r.sc, seed = std::floor(clock / .06), z = 1.2 * k;
     for (int i = 0; i < 900; i++) {
