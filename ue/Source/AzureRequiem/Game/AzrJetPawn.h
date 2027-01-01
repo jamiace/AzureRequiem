@@ -65,7 +65,7 @@ private:
 	void ToTitle(EAzrPage To);      // 回標題或出擊準備
 	/** 照出擊準備頁選的飛這一趟 */
 	void StartSortie(const FAzrSortie& S);
-	void MissionOver();
+	void MissionOver(); FString NextMission() const; void NextStage(bool bWin);
 	void CrashView(azrw::plane::V3& P, azrw::plane::V3& F, azrw::plane::V3& U);
 	/** 墜毀後變黑、重飛後亮回來 */
 	void FadeDead(double Dt);
@@ -152,7 +152,7 @@ private:
 	int32 ClockCut = 0; double ClockRate = SunSpeed, ClockNow = -1;      // 時間流速；-AzrHoldTime＝停在起始時刻、-AzrSunSpeed=N＝6～10 倍，兩個都是拍照、量測用
 	azrui::FSettings Settings; TSharedPtr<class SAzrMenu> Menu;
 	azr::FlightInputProcessor TestInput;      // 手把測試頁：和飛行用同一套解析，但不影響飛機
-	bool bTitle = false, bAutoHour = true, bAutoWeather = false, bWizardFromMenu = false;
+	bool bBooted = false, bTitle = false, bAutoHour = true, bAutoWeather = false, bWizardFromMenu = false;
 	double FlySeconds = 0, WeatherNext = 0, SongAt = -1, RumbleTest = -1, WallUntil = 0;      // 秒；負的＝沒有在做
 	int32 SongNow = -1; double SongLevel = 1;      // 飛行中正在放第幾號、音量幾倍；−1＝標題，不跟著戰況換
 	bool bPullUp = false, bHud = true;
