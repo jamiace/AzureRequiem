@@ -317,7 +317,7 @@ static AzrDisPt AzrBmWas = (AzrDisPt)0;
 #endif
 AzrDisPt AzrDis_FindAt(float3 m, bool hi)      // 光束的洞跟高度有關，所以要整個位置都一樣才用上次的答案
 {
-#ifndef AZR_CPP
+#if !defined(AZR_CPP) && AZR_DISTURB != 3      // 只有光束時現在只讀兩張圖，記著上次的答案反而每一步都要多帶 13 個數字
 	[branch] if (all(m == AzrBmWasAt)) return AZRB_WASGET;
 #endif
 #if AZR_DISTURB == 3 && !defined(AZR_CPP)
@@ -332,7 +332,7 @@ AzrDisPt AzrDis_FindAt(float3 m, bool hi)      // 光束的洞跟高度有關，
 #else
 	const AzrDisPt o = AzrBm_Add(AzrDis_FindNuke(m, hi), m, hi);
 #endif
-#ifndef AZR_CPP
+#if !defined(AZR_CPP) && AZR_DISTURB != 3
 	AzrBmWasAt = m; AzrBmWas = AZRB_WASPUT(o);
 #endif
 	return o;
