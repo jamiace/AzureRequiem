@@ -615,7 +615,7 @@ void MidCS(uint3 Id : SV_DispatchThreadID)
 #if AZRP_CLOUD
 #if AZRP_RING
 #define AZRP_RINGK (6.2831853 / 8192.0 / RingM.w)      // 一欄是一列的幾倍寬；欄數＝C++ 的 kRingW
-#define AZRP_T0 RingM.y
+#define AZRP_T0 (RingHi > 0 ? RingM.y / max(length(d.xy), 1e-3) : RingM.y)      // 上層雲從圓柱（平的距離）開始
 #else
 #define AZRP_T0 0.0
 #endif
@@ -662,7 +662,14 @@ float RingW;
 //   圖是同一個 CloudCS 畫的（AZRP_RING），雲形、陽光、顏色都一樣，每格只重畫一小條。存的是還沒加空氣的顏色，空氣在畫面這邊照當下算
 float4 RingM;           // x＝交接距離（m，0＝不用圈）、y＝圈從哪裡開始（m）、z＝圈畫到哪裡（m）、w＝一列幾弧度
 #endif
+// 遠處的上層雲也存成貼圖（azr.CloudHiRing）：25 公里外的中層雲、30 公里外的卷雲，跟著圈一起畫、一起換。每格真的走到那裡就停，改讀存好的。
+//   切口是世界裡的一根圓柱（圍著存的那份的中心）：真的雲停在圓柱上、存的從圓柱上開始，鏡頭怎麼移都接得起來。中層雲、卷雲高度不同，分開存，各照自己的高度換算。鏡頭在中層雲底下才用：往上看，兩層一定在低雲後面【提案】
+#define AZRP_HIROWS 448.0      // 中層雲、卷雲各幾列；＝C++ 的 kHiRows
+#define AZRP_HI_MIDZ 6985.0
+#define AZRP_HI_CIZ 11400.0
+float4 HiM;             // x＝中層雲從幾公尺起讀存的（0＝不用）、y＝卷雲、z＝用幾成、w＝畫存的那份時一個像素幾弧度：照畫面的粗細，雲形讀的圖才一樣糊，交接處的小雲不會換一個樣子
 #if AZRP_RING
+uint RingHi;            // 0＝照舊畫遠雲；1＝只畫中層雲；2＝只畫卷雲
 float RingTop;          // 最上面一列的仰角
 float3 RingCam;         // 圈的中心（引擎座標，加過 PreViewTranslation，cm）
 #elif !AZRP_CUBE
@@ -676,6 +683,20 @@ Texture2D RingBS;
 float4 RingAO;          // 鏡頭離那一份的中心多遠（東、北、高，m）、w＝那一份最上面一列的仰角
 float4 RingBO;
 float RingMix;
+Texture2D HiTA;
+Texture2D HiTB;
+float4 HiRA;            // 那一份：中層雲最上面的仰角、一列幾弧度，卷雲最上面的仰角、一列幾弧度
+float4 HiRB;
+// 走到圓柱要多遠：o＝鏡頭離那份的中心（東、北）
+float AzrP_HiCut(float3 d, float2 o, float R) { const float a = max(dot(d.xy, d.xy), 1e-6), b = dot(o, d.xy), k = dot(o, o) - R * R; return k >= 0.0 ? 1e9 : (sqrt(b * b - a * k) - b) / a; }
+// 讀存的那份：視線碰到那層雲的高度（zc）的地方，從那份的中心看過去是哪個方向。tm＝那裡離鏡頭多遠
+float4 AzrP_HiRead(bool bB, int band, float3 d, out float tm)
+{
+	const float zc = band == 1 ? AZRP_HI_MIDZ : AZRP_HI_CIZ; const float4 o = bB ? RingBO : RingAO, r = bB ? HiRB : HiRA; const float2 q = band == 1 ? r.xy : r.zw;
+	tm = (zc - CamM.z) / max(d.z, 1e-4); const float2 v = o.xy + d.xy * tm; const float el = atan2(zc - (CamM.z - o.z), max(length(v), 1.0)), y = clamp((q.x - el) / q.y, 0.5, AZRP_HIROWS - 0.5);
+	const float2 u = float2(atan2(v.x, v.y) / 6.2831853, (y + (band == 1 ? 0.0 : AZRP_HIROWS)) / (2.0 * AZRP_HIROWS));
+	return bB ? HiTB.SampleLevel(RingSmp, u, 0.0) : HiTA.SampleLevel(RingSmp, u, 0.0);
+}
 // 這個方向該讀圈圖的哪裡。圈是在另一個位置畫的（鏡頭飛走了幾百公尺），所以仰角照「雲在同一個高度」換算：zc＝那邊的雲大約多高，(zc − 圈的中心高) ÷ (zc − 鏡頭高)。
 //   整片用同一個算式，圖只會平滑地拉長縮短。以前逐點照存下來的雲距離修正：前後兩朵雲差幾十公里，快速爬升時遠雲就撕成一塊塊直角方塊（12-27 日落爬升 18～23 秒 ROG）
 float2 AzrP_RingUv(float3 d, float4 o)
@@ -1160,7 +1181,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	AzrVolPlane = 0.0; const float Plane = 0.0, xi = 0.5;
 #elif AZRP_RING
 	const float az = (float(px.x) + 0.5) * RingM.w * AZRP_RINGK, el = RingTop - (float(px.y) + 0.5) * RingM.w; float3 cam = RingCam, d = float3(sin(az) * cos(el), cos(az) * cos(el), sin(el)), dir = float3(d.y, d.x, d.z);
-	const float2 sv = float2(px) + 0.5; float tMax = RingM.z; AzrVolK = RingM.w * AZRP_RINGK; AzrVolPlane = 0.0; const float Plane = 0.0;
+	const float2 sv = float2(px) + 0.5; float tMax = RingM.z; AzrVolK = RingHi > 0 ? HiM.w : RingM.w * AZRP_RINGK; AzrVolPlane = 0.0; const float Plane = 0.0;
 	// 海平線以上那層背景：每格起步的地方都一樣。每格錯開的話，圈圖不會像主畫面那樣一格格平均掉，雲的上緣就變成一根根針刺、稀薄的中層雲變成一撮白點（12-28 ROG 500 m 朝南）
 	const float xi = el > 0.0 ? 0.5 : BlueNoiseScalar(px, 0); const bool bBack = RingM.y < 0.9 * RingM.x;
 #else
@@ -1221,6 +1242,9 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 
 	AzrPAcc A; A.Lum = 0.0; A.T = 1.0; A.WSum = 0.0; A.WT = 0.0;
 #if !AZRP_CUBE && !AZRP_RING
+	// 換新的一份時每個像素挑一份，切口和讀的圖一定同一份（兩份的圓柱中心不同，混著用會有一圈雲算兩次）
+	const float hiPick = frac(xi * 7.0 + 0.37); const bool bHiB = hiPick < RingMix, bHi = HiM.x > 0.0 && d.z > 0.0 && frac(xi * 5.0 + 0.71) < HiM.z;
+	const float2 HiCut = bHi ? float2(AzrP_HiCut(d, (bHiB ? RingBO : RingAO).xy, HiM.x), AzrP_HiCut(d, (bHiB ? RingBO : RingAO).xy, HiM.y)) : 1e9;
 	AzrPAcc Mid = A; bool bMid = bRing && tMax > tCut; const bool bMix = bMid;
 	// 高空雲不在圈裡，海平線以上 4 度內的視線走到交接就停的話，58～107 km 的卷雲在 4 度那裡被切成一條直線（12-29 ROG 15:48、6,000 m 朝北）。低雲、中層雲照舊停在交接，高空雲照 4 度以上那樣畫到淡完。飛得低時那裡的卷雲在 107 km 外，本來就沒有，不多算
 	const bool bTail = bJoin && HighOn > 0.5 && ciBot.y < 107000.0 && tSee > tCut; if (bTail) tMax = min(tSee, 107000.0);
@@ -1304,6 +1328,9 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #endif
 		const bool bDue = bThin && gTau > 1e-6 && (bStop || band != 0 || bPast);      // 走完了、或要離開低雲時還有沒打的光：先補打，前後順序才對
 		if (!bDue && band < 0) { if (tEnd >= 1e9) { bEnd = true; break; } t = max(tEnd, probe) + 0.02; continue; }
+#if AZRP_RING
+		if (RingHi > 0 && band != int(RingHi)) { t = tEnd + 0.02; continue; }
+#endif
 #if !AZRP_CUBE && !AZRP_RING
 		if (bTail && band < 2) { if (bPast && !bDue) { t = tEnd + 0.02; continue; } tEnd = min(tEnd, max(tCut, t)); }
 #endif
@@ -1312,6 +1339,20 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		{
 			// 上層雲：一段一段算（和原本一樣約 96 m 一段，20 km 外 192 m），段和段頭尾相接。高空兩層是閉合式積分
 			if (band == 2 && t > 107000.0) { t = tEnd + 0.02; continue; }
+#if !AZRP_CUBE && !AZRP_RING
+			[branch] if (bHi)
+			{
+				const float hc = band == 1 ? HiCut.x : HiCut.y;
+				if (t >= hc - 0.05)
+				{
+					// 顏色、透光直接疊上去；這一層後面的都在圖裡了，一次走完
+					float tm; const float4 h = AzrP_HiRead(bHiB, band, d, tm); const float w = A.T * (1.0 - h.a);
+					A.Lum += A.T * h.rgb / AZRP_STORE; A.WT += w * max(tm, hc); A.WSum += w; A.T *= h.a; if (gNear > 1e8 && A.T < 0.99) gNear = t;
+					hiPhase = -1.0; t = tEnd + 0.02; continue;
+				}
+				tEnd = min(tEnd, hc);
+			}
+#endif
 #if AZRP_RING
 			// 海平線以上那層背景只留低雲：100 km 外的中層碎雲在圈圖上一朵不到一格，變成一撮閃白的碎點（12-28 ROG 500 m 朝南）。70 km 起漸漸收掉，不會有一條切口【提案】
 			if (band == 1 && bBack && t > 100000.0) { t = tEnd + 0.02; continue; }
@@ -1598,7 +1639,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	OutCloud[px] = Res;
 #if AZRP_RING
 	// 沒有雲的格子也要有距離（當作在低雲的高度），不然橫著飛時雲邊會冒亮點
-	{ const float h = abs(d.z) > 1e-4 ? (1500.0 + LookUp - CamM.z) / d.z : 0.0; OutDist[px] = (T > 0.99 ? (h > RingM.x ? min(h, RingM.z) : 1.2 * RingM.x) : tAP) * 0.001; }
+	[branch] if (RingHi == 0) { const float h = abs(d.z) > 1e-4 ? (1500.0 + LookUp - CamM.z) / d.z : 0.0; OutDist[px] = (T > 0.99 ? (h > RingM.x ? min(h, RingM.z) : 1.2 * RingM.x) : tAP) * 0.001; }
 #elif !AZRP_CUBE
 	OutDist[px] = T > 0.99 ? 1e9 : tAP;
 	[branch] if (NearW > 0 && gNear < 1e8) InterlockedMin(OutNear[uint(px.y) / 16 * NearW + uint(px.x) / 16], uint(gNear));
