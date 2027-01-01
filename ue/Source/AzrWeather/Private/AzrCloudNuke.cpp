@@ -1,6 +1,7 @@
 // 核彈推開固定立體雲、火光照亮雲：事件清單，每格算出現在的數值，交給雲的繪製步驟和所有讀雲的材質（MPC_AzrTrueSun）
 //   時間曲線在 Core/AzrCloudDisturb.h（數值照網頁版），著色器在 ue/Shaders/AzrCloudDisturb.ush，逐項對照在 tools/ue/cloud_disturb/README.md
 #include "AzrWeatherDirector.h"
+#include "AzrPlaneTone.h"
 #include "AzrCloudPass.h"
 #include "AzrNukePass.h"
 #include "Camera/PlayerCameraManager.h"
@@ -84,6 +85,7 @@ void AAzrWeatherDirector::CloudBeam(const FVector& FromCm, const FVector& Dir, d
 		UE_LOG(LogAzrDisturb, Log, TEXT("震盪束打穿雲：起點 東 %.0f、北 %.0f、高 %.0f m，方向 %.3f %.3f %.3f"), FromCm.Y / 100.0, FromCm.X / 100.0, FromCm.Z / 100.0, D.X, D.Y, D.Z);
 	}
 	FCloudBeam& B = CloudBeams[0]; B.K = K; B.P = P; B.Miss = 0; if (K > .7) { B.P1 = P; B.Held = B.Age; }      // 光束還粗的時候一路掃過去、一路打穿；開始變細以後洞就停在原地【提案】
+	FVector At; FVector3f Go; float Len = 0.f; const double Lit = BeamNow(At, Go, Len); AzrSetPlaneBeam(At, Go, Len, float(Lit * DisplayWhite()));
 }
 
 void AAzrWeatherDirector::ClearCloudBeams() { CloudBeams.Reset(); BeamN = 0; }

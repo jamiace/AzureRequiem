@@ -318,7 +318,7 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 		}
 		const azrw::ToneTable Tone = AzrToneAt(Dir->GetSun().elevationDeg); Fx.SetTone(AzrFlameToneAt(Dir->GetSun().elevationDeg, Dir->NukeLook()));
 		FAzrPlaneToneInput Pt; Pt.Center = GetActorLocation(); ON_SCOPE_EXIT { AzrSetPlaneTone(Pt); };
-		Pt.BmK = float(Dir->BeamNow(Pt.BmAt, Pt.BmDir, Pt.BmLen) * Dir->DisplayWhite() * CVarF14Beam.GetValueOnGameThread());
+		Pt.BmGain = CVarF14Beam.GetValueOnGameThread(); Pt.BmK = float(Dir->BeamNow(Pt.BmAt, Pt.BmDir, Pt.BmLen) * Dir->DisplayWhite() * Pt.BmGain);
 		{
 			const double El = Dir->GetSun().elevationDeg; Pt.W = CVarF14DayTone.GetValueOnGameThread() * float(1 - AzrToneNight(El)); Pt.Kp = PlaneContrast(El, Storm); Pt.Dusk = DuskReal(El);
 			if (FAzrPrewarm::Get().Drawing() && CVarF14DayTone.GetValueOnGameThread() > 0) Pt.W = FMath::Max(Pt.W, 1e-4f);      // 夜裡起飛、飛到天亮才第一次用到，讀取時先畫

@@ -31,7 +31,7 @@ float3 AzrBm_Cell(float s, float y, float z, float S, float Len, float2 up)
 #endif
 #ifndef AZRB_ONLYCELL
 AZRD_STATIC int AzrBmN = 0;
-AZRD_STATIC float AzrBmRim = 1.0;      // 貼著切口的雲是散的、薄的，往裡 120 m 才恢復原來那麼濃；不做的話邊緣像剪下來的白紙（12-31 雲端飛近看過）【提案】
+AZRD_STATIC float AzrBmRim = 1.0;      // 貼著切口的雲是散的、薄的，往裡 60 m 才恢復原來那麼濃；不做的話邊緣像剪下來的白紙（12-31 雲端飛近看過）【提案】
 AZRD_STATIC float AzrBmPit = 0.0;      // 切口這一點凹進去多少：小起伏照它加深，凹的地方打光暗一點，不然看起來像一塊布（12-31 量過）
 AZRD_STATIC float AzrBmGnaw = 0.0;      // 缺口外面這一圈的雲面被啃掉幾公尺（AzrVol_BeamCut 順手算的）
 AZRD_STATIC bool AzrBmFine = false;      // 正在算小起伏：那裡看濃度決定刻多深，要讀原來的濃度

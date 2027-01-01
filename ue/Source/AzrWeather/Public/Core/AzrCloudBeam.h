@@ -18,7 +18,7 @@ inline bool BeamCut(const double from[3], const double to[3], const double at[3]
 	else { const double h = std::hypot(dir[0], dir[1]); S = 0.0; y[0] = h > 1e-3 ? -dir[1] / h : 1.0; y[1] = h > 1e-3 ? dir[0] / h : 0.0; y[2] = 0.0; }
 	const double z[3] = {dir[1] * y[2] - dir[2] * y[1], dir[2] * y[0] - dir[0] * y[2], dir[0] * y[1] - dir[1] * y[0]}; double now = -0.5 * S;
 	for (int i = 0; i < 3; i++) { o.a[i] = float(from[i] + 0.5 * S * y[i]); o.b[i] = float(dir[i]); o.c[i] = float(z[i]); o.e[i] = float(y[i]); now += q[i] * y[i]; }
-	o.a[3] = float(0.9 * (1.0 - std::exp(-t / 0.02)) + 0.1 * (1.0 - std::exp(-t / 1.5)));      // 0.05 秒推開八成二，剩下的慢慢散開一點【提案】
+	o.a[3] = 1.f;      // 開砲那格就全開（導演 14:30「一瞬間」）。以前留一成慢慢開，缺口頭 0.7 秒比較窄，玩家貼著缺口邊、隔著一層薄雲看，三圈就被擋住
 	o.b[3] = float(len); o.c[3] = float(slot); o.d[0] = float(1.0 - BeamSmooth((t - kBeamHold) / (kBeamBack - kBeamHold))); o.d[1] = float(S); o.d[2] = float(now); o.d[3] = float(light); o.e[3] = live ? 1.f : 0.f; return true;
 }
 }

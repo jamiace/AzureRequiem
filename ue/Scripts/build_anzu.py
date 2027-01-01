@@ -100,7 +100,7 @@ def shock():
 const float3 O = (Cam - From.xyz) * 0.01, D = -normalize(Vw); const float Cs = max(dot(D, ResolvedView.ViewForward), 0.05), Far = SceneZ * 0.01 / Cs, Dt = InterleavedGradientNoise(Parameters.SvPosition.xy, ResolvedView.StateFrameIndexMod8); float At = 1.0e6;
 float4 c = 0.0; [branch] if (Kind < 0.5) c = AzrShock_Shot(O, D, AxisX.xyz, AxisY.xyz, AxisZ.xyz, A.x, A.y, From.w, A.z, A.w, Far, Dt, 2.0 * ResolvedView.ViewSizeAndInvSize.z / ResolvedView.ViewToClip[0][0], At); else c = AzrShock_Charge(O, D, AxisX.xyz, AxisY.xyz, AxisZ.xyz, A.x, A.z, A.w, Far, Dt, At);      // 不能寫成 ? :，那樣兩邊都會算，At 會被另一邊蓋掉
 float k = 0.0; [branch] if (c.a + dot(c.rgb, 1.0) > 0.0) { [loop] for (int q = 0; q < 8; q++) k += 0.125 * AzrCloudFx_Keep(GetViewportUV(Parameters) + float2((q & 3) - 1, (q >> 2) * 2 - 1) * ResolvedView.ViewSizeAndInvSize.zw, ResolvedView.ViewSizeAndInvSize.xy, At, ResolvedView.StateFrameIndex, Cover, Dist, Cover2, Dist2); }      // 取 8 點平均：雲是隔幾點輪流畫的，距離一直行一直行不一樣，只讀一點光束會被切成梳子（12-31 雲端看過）
-Cover0 = c.a * k; return c.rgb * k * AzrFx_FlameNits(View.OneOverPreExposure);""",
+if (Kind < 0.5) k = lerp(k, 1.0, AzrSk_Clear(O, D, AxisX.xyz, A.x, At)); Cover0 = c.a * k; return c.rgb * k * AzrFx_FlameNits(View.OneOverPreExposure);""",
         [S(g, "Kind"), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1900)), ("Vw", cam(g)), ("SceneZ", g.node(U.MaterialExpressionSceneDepth, -1900)), V(g, "From"), V(g, "A"), V(g, "AxisX", (1, 0, 0, 0)), V(g, "AxisY", (0, 1, 0, 0)), V(g, "AxisZ", (0, 0, 1, 0))] + T, F3, include="/Project/AzrWeather/AzrShock.ush", outputs=[("Cover0", F1)])
     g.prop(c, P.MP_EMISSIVE_COLOR); g.prop(c, P.MP_OPACITY, "Cover0"); f.finish(m)
 

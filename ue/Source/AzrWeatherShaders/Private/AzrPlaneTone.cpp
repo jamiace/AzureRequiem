@@ -69,7 +69,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAzrPlaneLightParams, )
 	SHADER_PARAMETER_ARRAY(FVector4f, PlV, [16])
 	SHADER_PARAMETER_ARRAY(FVector4f, PlN, [3])
 	SHADER_PARAMETER_ARRAY(FVector4f, PlT, [3])
-	SHADER_PARAMETER_ARRAY(FVector4f, PlQ, [2])
+	SHADER_PARAMETER_ARRAY(FVector4f, PlQ, [3])
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 #define AZR_PLANE_LIGHT(Name) class Name : public FGlobalShader { \
@@ -109,7 +109,7 @@ void PlaneLightParams(FAzrPlaneLightParams* X, const FSceneView& V, TRDGUniformB
 	X->PlMin = Stash.R.Min; X->PlMax = Stash.R.Max; X->PlShow = In.Show; for (int32 I = 0; I < 16; I++) X->PlV[I] = In.V[I];
 	for (int32 I = 0; I < 2; I++) X->PlN[I] = FVector4f(FVector3f(In.Noz[I] + V.ViewMatrices.GetPreViewTranslation()), In.NozRad);
 	X->PlN[2] = FVector4f(FVector3f(In.NozAft), In.NozDeep);
-	X->PlQ[0] = FVector4f(FVector3f(In.BmAt + V.ViewMatrices.GetPreViewTranslation()), In.BmK); X->PlQ[1] = FVector4f(In.BmDir, In.BmLen);
+	X->PlQ[0] = FVector4f(FVector3f(In.BmAt + V.ViewMatrices.GetPreViewTranslation()), In.BmK); X->PlQ[1] = FVector4f(In.BmDir, In.BmLen); X->PlQ[2] = FVector4f(FVector3f(In.Center + V.ViewMatrices.GetPreViewTranslation()), 0.f);
 	X->PlT[0] = FVector4f(FVector3f(In.TunO + V.ViewMatrices.GetPreViewTranslation()), In.TunEye); X->PlT[1] = In.TunA; X->PlT[2] = In.TunB;
 }
 
@@ -192,4 +192,9 @@ void AzrSetPlaneTone(const FAzrPlaneToneInput& I)
 	static bool bHooked = false;
 	if (!bHooked && (I.W > 0.f || I.bQuarter)) { bHooked = true; GetRendererModule().RegisterPostOpaqueRenderDelegate(FPostOpaqueRenderDelegate::CreateStatic(&AzrRenderPlaneTone)); }
 	if (bHooked) { FAzrPlaneToneIn J; static_cast<FAzrPlaneToneInput&>(J) = I; if (I.Env) J.EnvRef = I.Env->TextureReference.TextureReferenceRHI; ENQUEUE_RENDER_COMMAND(AzrPlaneToneIn)([I = MoveTemp(J)](FRHICommandListImmediate&) { In = I; }); }
+}
+
+void AzrSetPlaneBeam(const FVector& AtCm, const FVector3f& Dir, float LenCm, float K)
+{
+	ENQUEUE_RENDER_COMMAND(AzrPlaneBeamIn)([=](FRHICommandListImmediate&) { In.BmAt = AtCm; In.BmDir = Dir; In.BmLen = LenCm; In.BmK = K * In.BmGain; });
 }
