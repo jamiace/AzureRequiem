@@ -540,9 +540,9 @@ void AAzrJetPawn::ApplySettings()
 	Combat.Carry(Settings.arms);
 	azr::InputSettings& I = Input.settings; I.invertPitch = Settings.invertPitch; I.sensitivity = Settings.sensitivity; I.deadzone = Settings.deadzone; I.triggerThreshold = Settings.triggerThreshold; I.abThreshold = Settings.abThreshold; TestInput.settings = I;
 	for (int32 A = 0; A < azr::PA_Count; A++) Mapper.pad[A] = Settings.Pad(A);
-	Chase.shakeEnabled = Settings.cameraShake; LastView = FIntPoint(0, 0);      // 下一格 FitResolution 重設解析度
+	Chase.shakeEnabled = Settings.cameraShake && !FAzrCombat::CleanShot(); LastView = FIntPoint(0, 0);      // 下一格 FitResolution 重設解析度
 	if (Sound) { Sound->Volume = Settings.volume; Sound->FlightVolume = Settings.flightVolume; Sound->SfxVolume = Settings.sfxVolume; Sound->GunVolume = Settings.gunVolume; Sound->MusicVolume = Settings.musicVolume; }
-	Combat.RadioVolume(Settings.voice, Settings.volume, Settings.voiceVolume);
+	if (FAzrCombat::CleanShot()) { if (Sound) Sound->MusicVolume = 0; Combat.RadioVolume(Settings.voice, 0, 0); } else Combat.RadioVolume(Settings.voice, Settings.volume, Settings.voiceVolume);
 }
 
 // 天氣 6＝超級好天氣：晴，天空換成鮮藍那組（azr.VividDay）。只有選單選得到，隨機換天氣只抽 0～5
@@ -794,9 +794,9 @@ static TAutoConsoleVariable<FString> CVarAnzuEye(TEXT("azr.AnzuEye"), TEXT(""), 
 void AAzrJetPawn::DrawFlightHud(const azr::AircraftState& Now, const azr::CameraOut& C, double Dt)
 {
 	UGameViewportClient* V = GetWorld()->GetGameViewport(); if (!V) return;
-	if (!HudView.IsValid()) V->AddViewportWidgetContent(SAssignNew(HudView, SAzrFlightHud), 4);      // 在左上角的 FPS 和裝置文字下面
+	if (!HudView.IsValid()) { V->AddViewportWidgetContent(SAssignNew(HudView, SAzrFlightHud), 4); HudView->WarmText(Combat.StoryChars); }      // 在左上角的 FPS 和裝置文字下面
 	bPullUp = bReady && !bPaused && DeadFor < 0 && (Combat.InStage3() ? Combat.PullUp(Now) : azr::GroundDanger(Now.pos, Now.vel, 30.48, [this](double X, double Z) { return GroundAt(-Z, X); }));      // 100 ft，網頁版 src/data/common.ts 的 pullUpAlt
-	HudView->bWarm = !bReady; if (FAzrCombat::FResupply Rs; Menu.IsValid() && !bPaused && !bTitle && Combat.TakeResupply(Rs)) OpenSupply(Rs); if (!bPaused) Combat.Feel(Dt, bReady && DeadFor < 0); HudView->Danger = Combat.Danger(); HudView->Flash = Combat.Blink(); HudView->Hit = Combat.BeamRed(); HudView->Bleach = Combat.NukeWhite(); HudView->Shade = Combat.InCine() ? 0 : Combat.CineHome() ? FMath::Min(1.0, HudView->Shade + Dt / 1.2) : 1 - .8 * Combat.BeamGlare();
+	HudView->bWarm = !bReady; if (FAzrCombat::FResupply Rs; Menu.IsValid() && !bPaused && !bTitle && Combat.TakeResupply(Rs)) OpenSupply(Rs); if (!bPaused) Combat.Feel(Dt, bReady && DeadFor < 0); HudView->Danger = Combat.Danger(); HudView->Flash = Combat.Blink(); HudView->Hit = Combat.BeamRed(); HudView->Bleach = Combat.NukeWhite(); HudView->Shade = Combat.InCine() ? 0 : Combat.CineHome() ? FMath::Min(1.0, HudView->Shade + Dt / 1.2) : 1 - .8 * Combat.BeamGlare(); if (FAzrCombat::CleanShot()) HudView->Danger = HudView->Flash = HudView->Hit = 0;
 	if (!bReady || (DeadFor >= 0 && !Combat.InBattle())) { HudView->List.Clear(); return; }      // 墜毀後不顯示速度、高度、機頭（同網頁版）；空戰還有無線電和 MISSION FAILED
 	azr::HudView W; W.pos = C.pos; W.quat = C.quat; W.fovDeg = VerticalFovDeg; W.nose = Chase.noseView; W.look = Chase.LookAmount(); W.h = 1080; W.w = LastView.Y > 0 ? 1080.0 * LastView.X / LastView.Y : 1920;
 	azr::HudPlane P; P.throttle = LastInput.throttle; P.brake = LastInput.brake; P.highG = LastInput.highG; P.warns = Combat.Warnings(); Combat.Gauge(P.speedOff, P.altOff);
@@ -928,7 +928,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	Now.vel = Air.vel; Now.right = azr::V3(Now.fwd.y * Now.up.z - Now.fwd.z * Now.up.y, Now.fwd.z * Now.up.x - Now.fwd.x * Now.up.z, Now.fwd.x * Now.up.y - Now.fwd.y * Now.up.x); DrawFlightHud(Now, C, bHold ? 0.0 : Dt);
 	Combat.Hear(!bHold && DeadFor < 0); if (Sound) Sound->Fly(Air, Def, !bHold, bPullUp);
 	RollDeg = R.Roll; Teleport(P.x, P.y, P.z, R.Yaw, R.Pitch); FeelLog(DeltaSeconds, Dt, S, C);
-	if (Overlay.IsValid()) { if (bTestEye) Overlay->SetVisibility(EVisibility::Collapsed);      /* 固定鏡頭：風線是飛機加速的效果，不畫 */ const FVector Vel(-Air.vel.z, Air.vel.x, Air.vel.y), Fw(F.x, F.y, F.z), Up(U.x, U.y, U.z); Overlay->Fly(Air, Def, FVector(Vel | (Up ^ Fw), Vel | Up, Vel | Fw), FMath::Tan(FMath::DegreesToRadians(VerticalFovDeg / 2)), bHold ? 0.0 : Dt); }
+	if (Overlay.IsValid()) { if (bTestEye || FAzrCombat::CleanShot()) Overlay->SetVisibility(EVisibility::Collapsed);      /* 固定鏡頭：風線是飛機加速的效果，不畫 */ const FVector Vel(-Air.vel.z, Air.vel.x, Air.vel.y), Fw(F.x, F.y, F.z), Up(U.x, U.y, U.z); Overlay->Fly(Air, Def, FVector(Vel | (Up ^ Fw), Vel | Up, Vel | Fw), FMath::Tan(FMath::DegreesToRadians(VerticalFovDeg / 2)), bHold ? 0.0 : Dt); }
 	Drone.vx = -Air.vel.z; Drone.vy = Air.vel.x; Drone.vz = Air.vel.y;      // 左上角的速度顯示用
 	if (Jet)
 	{

@@ -3,6 +3,8 @@
 #include "Game/AzrAnzuView.h"
 
 #include "AzrBoom.h"
+#include "Game/AzrCombat.h"
+#include "Game/AzrFlightSound.h"
 #include "AzrWeatherDirector.h"
 #include "Engine/World.h"
 #include "Sim/AzrTerrain.h"
@@ -248,7 +250,7 @@ void FAzrAnzuView::Unveil(Sim& Sim, double Dt)
 /** CIWS 雷射。遠看至少有幾個畫素粗，不會斷成虛線；開火 .1 秒內變粗變亮，打完 .3 秒內變細收掉；砲口一顆亮點，打中的地方一小撮火星 */
 void FAzrAnzuView::Lasers(Sim& Sim, double Dt, const FVector& EyeM)
 {
-	StingrayDirector& S = *Sim.s2; const double T = Sim.time; FX& X = Boom->Sim; L.Lasers.Reset();
+	StingrayDirector& S = *Sim.s2; const double T = Sim.time; FX& X = Boom->Sim; L.Lasers.Reset(); if (FAzrCombat::CleanShot()) return;
 	// 粗細【提案】：離鏡頭最近的地方多遠就多粗，遠近看起來差不多；上下限照砲口的距離訂。另一頭在 9 公里外，不拿來算，不然朝自己射來的那道會粗到把鏡頭包住
 	const auto Wide = [&EyeM](const FVector& A, const FVector& B) { const double M = FVector::Dist(EyeM, A); return FMath::Max(2.6, FMath::Clamp(FVector::Dist(EyeM, FMath::ClosestPointOnSegment(EyeM, A, B)) * .038, M * .0070, M * .0140)); };
 	for (FAnzuLook::FLaser& Z : Shots) Z.K -= Dt / .3; Shots.RemoveAll([](const FAnzuLook::FLaser& Z) { return Z.K <= 0; });
@@ -388,7 +390,11 @@ void FAzrAnzuView::Draw(Sim& Sim, double Back, double Dt, const FVector& EyeM, d
 {
 	if (!Body.IsValid() || !Boom.IsValid()) return; if (!Sim.s2 || !Sim.s2->hull) { if (L.bShow || L.Wake.Num() || L.Beam.K > 0) Reset(); return; }
 	StingrayDirector& S = *Sim.s2; const double T = Sim.time; const int32 N = AAzrAnzu::Parts().Num(); if (L.Yaw.Num() != N) { L.Yaw.Init(0, N); L.Seen.Init(true, N); }
-	Vel = U(S.vel); Pos = U(S.pos) + Vel * Back; { const Quaternion& Q = S.quat; Rot = FQuat(Q.z, -Q.x, -Q.y, Q.w); }      // 四元數換軸：同 make_anzu.py
+	Vel = U(S.vel); Pos = U(S.pos) + Vel * Back; {
+		const Quaternion& Q = S.quat; const FQuat Now(Q.z, -Q.x, -Q.y, Q.w);      // 轉向和位置一樣畫在前後兩步之間，不然張數不是剛好 60 時轉彎會一頓一頓
+		if (T != RotT) { RotSpan = T - RotT; bool bNext = RotSpan > 0 && RotSpan < .2; RotWas = bNext ? RotNow : Now; RotNow = Now; RotT = T; if (!bNext) RotSpan = 1; }
+		Rot = FQuat::Slerp(RotWas, RotNow, FMath::Clamp(1 + Back / RotSpan, 0.0, 1.0));
+	}      // 四元數換軸：同 make_anzu.py
 	bool bShown = S.revealed || S.stage == "reveal" || S.stage == "search" || S.sinking; const double Since = S.crashT >= 0 ? T - S.crashT : -1, Gone = Since > BURN_SEC ? FMath::Min(1.0, (Since - BURN_SEC) / BURN_FADE) : 0; if (Gone >= 1) bShown = false;
 	L.bShow = bShown; L.Body = FTransform(Rot, Pos); L.Show = 1 - Gone; L.Time = T; const double Far = FVector::Dist(EyeM, Pos);
 	L.Cloak = S.sinking || S.stage == "end" || S.stage == "intro" ? 0 : (1 - FMath::Clamp((Far - 3000) / 4000, 0.0, 1.0));      // 3 公里（約 9,800 ft）內全強，7 公里外沒有

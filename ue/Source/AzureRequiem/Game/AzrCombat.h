@@ -112,12 +112,15 @@ public:
 	void Press(const FKeys& K);
 	/** 走一步（1/60 秒），飛機已經飛完這一步。Hull 0～1；bDead：墜毀中，武器停、飛彈照飛。劇情帶著飛（開場編隊、地獄犬登場）時會改 Air */
 	void Step(double Dt, azr::AircraftState& Air, const azr::ControlInput& In, double Hull, bool bDead);
+	/** -AzrTestClean（錄影用）：只畫 ANZU、震盪束、玩家飛機，只出引擎和震盪束的聲音，鏡頭不震。戰況照算，正常玩不受影響 */
+	static bool CleanShot();
 	/** 每格：把飛彈、標靶、曳光彈擺到畫面上。Frac：這一格落在前後兩步之間的哪裡（0～1） */
 	void Draw(double Frac, const FVector& EyeM, double Dt, double Night);
 	/** 中央的警告：飛彈來襲、被鎖定、快撐不住、出界。和 PULL UP、STALL 一起排，所以要在畫飛行那一份之前拿 */
 	std::vector<azr::HudWarn> Warnings() const { return Sim ? azr::CombatHud::Warnings(*Sim) : std::vector<azr::HudWarn>(); }
 	/** 雷達下面那一行的天氣和時刻 */
 	void Env(const FString& Weather, double Hour) { Hud.Env(TCHAR_TO_UTF8(*Weather), Hour); }
+	static inline FString StoryChars;      // 三關台詞、任務文字用到的每個中文字，抬頭顯示讀取時先做好光暈
 	void DrawHud(azr::HudList& Out, const azr::AircraftState& Now, const azr::HudView& View, double Dt);
 	void ViewDir(const azr::V3& D);
 	/** 聲音：放在哪個元件上播、鏡頭的右邊（引擎座標）；Hear 每格把機砲、鎖定、警報、別架飛機的狀態交給它，要在 Sound->Fly 之前叫 */
