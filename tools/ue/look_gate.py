@@ -84,10 +84,11 @@ def compare(old, new, ok={}, sheet=True):
 def shoot(out):
     look = re.search(r'FlightLook = TEXT\("([^"]+)"', open(os.path.join(ROOT, MODE), encoding="utf-8").read()).group(1); par = {k: float(v) for k, v in (x.split("=") for x in look.split(","))}      # 雲的參數直接抄遊戲現在用的
     subprocess.run(["rm", "-rf", OUT]); os.makedirs(OUT); subprocess.run(["chmod", "777", OUT])
-    # -AzrAlign：固定在同一格按下拍照。以前看著色器編多久，每次差 1～3 格，同一版拍兩次就差 0.3～0.5 階，常被擋；固定以後白天那張拍兩次一個點都不差（01-01，640×360）
+    # -AzrAlign：固定在同一格按下拍照。以前看著色器編多久，每次差 1～3 格，同一版拍兩次就差 0.3～0.5 階，常被擋；固定以後 0.61.0 和 0.61.1 同一格一個點都不差（01-01，1280×720）。
+    # 29：畫面抖動每 11 格一輪，掃 8～49 格，底圖 day_400 是在 18、29、40 那一格拍的；拍在別格，連 0.61.0 自己都過不了自己的底圖
     for sky, first, cams in SETS:
         j = "%s/%d.json" % (OUT, sky); json.dump({"settle_frames": 30, "settle_seconds": 0, "max_wait_seconds": 900, "res": [1280, 720], "exposure": "fixed", "shots": [dict(c[0], params={k: int(v) if v == int(v) else v for k, v in par.items()}) for c in cams]}, open(j, "w")); t = time.time()
-        subprocess.run(["su", "ue", "-c", "timeout -s KILL 3000 %s %s/ue/AzureRequiem.uproject %s %s -AzrAlign=8 -AzrAlignHold=24 -AzrSkySet=%d '-ini:Engine:[ConsoleVariables]:azr.CloudPass.SunFirst=%d,[ConsoleVariables]:azr.Isles=0,[ConsoleVariables]:azr.IsleTrees=0' -ResX=1280 -ResY=720 > %s/%d.log 2>&1" % (SHOOT, PROJ, j, OUT, sky, first, OUT, sky)])
+        subprocess.run(["su", "ue", "-c", "timeout -s KILL 3000 %s %s/ue/AzureRequiem.uproject %s %s -AzrAlign=8 -AzrAlignHold=29 -AzrSkySet=%d '-ini:Engine:[ConsoleVariables]:azr.CloudPass.SunFirst=%d,[ConsoleVariables]:azr.Isles=0,[ConsoleVariables]:azr.IsleTrees=0' -ResX=1280 -ResY=720 > %s/%d.log 2>&1" % (SHOOT, PROJ, j, OUT, sky, first, OUT, sky)])
         log = open("%s/%d.log" % (OUT, sky), encoding="utf-8", errors="replace").read(); print("第 %d 份天空拍了 %d 分鐘" % (sky, (time.time() - t) / 60), flush=True)
         for l in log.splitlines():
             if "錄影檢查沒過" in l or re.search(r"Azr\w+\.us[fh].*error", l): print("  " + l[:300])
