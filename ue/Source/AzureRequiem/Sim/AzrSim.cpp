@@ -74,6 +74,17 @@ bool Sim::frozen(const Aircraft& ac) const {
   if ((_cine && !has(_cine->target, &ac)) || s2Frozen(ac)) return true;
   return cheats.freezeAll ? !ac.isPlayer : cheats.freezeEnemies && ac.faction == "enemy";
 }
+/** 玩家的機動與速度倍率：玩家用一份放大過的機體資料（其他同機種的飛機不受影響） */
+void Sim::applyPlayerPerf() {
+  if (!playerBaseDef) playerBaseDef = player->def;
+  const double m = cheats.maneuverMul, v = cheats.speedMul;
+  if (m == 1 && v == 1) { player->def = const_cast<AircraftDefinition*>(playerBaseDef); return; }
+  AircraftDefinition d = *playerBaseDef;
+  for (double* p : {&d.pitchRate, &d.rollRate, &d.yawRate}) *p *= m;
+  for (double* p : {&d.maxSpeed, &d.cruiseSpeed, &d.acceleration, &d.afterburnerThrust}) *p *= v;
+  for (std::optional<double>* p : {&d.maxSpeedSL, &d.milSpeed, &d.milSpeedSL}) if (*p) **p *= v;
+  player->setOwnDef(d);
+}
 
 // ------------------------------------------------------------------ 名單
 std::vector<Aircraft*> Sim::allies() const { std::vector<Aircraft*> v; for (auto* a : aircraft) if (a->faction == "ally") v.push_back(a); return v; }

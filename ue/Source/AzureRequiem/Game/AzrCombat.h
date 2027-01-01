@@ -54,6 +54,9 @@ public:
 	static FString Arm(const FString (&Names)[3], int32 Slot, int32 Dir, const FString& Plane);
 	/** 帶這三種。空戰中下一次出擊才換，其他模式馬上換 */
 	void Carry(const FString (&Names)[3]);
+	/** 暫停選單的作弊功能（Screens.ts cheatsPage）：整個遊戲共用一份，換任務、再戰、進打靶場都留著，不存檔。改完叫 ApplyCheats */
+	azr::sim::Cheats Cheat;
+	void ApplyCheats();
 	/** 離開打靶場：回到進去之前那一場，彈藥、冷卻、敵機都還在 */
 	void Leave();
 	bool InBattle() const { return Mode == EAzrFight::Battle; }
@@ -143,6 +146,7 @@ public:
 	/** 電磁干擾之後真正送進飛行的桿量；衝擊波把姿態和位置推了多少（網頁版寫在 Sim.step，自己這架在外面飛，所以由 AAzrJetPawn 叫） */
 	void Jam(azr::ControlInput& In, double Dt);
 	void Knock(azr::AircraftState& Air, double Dt, bool bAfter);
+	void Pin(const azr::AircraftState& Air) { if (Sim) Sim->player->state.fromCore(Air); }      // 定住自己的飛機：戰鬥那邊的玩家也放回原位
 	bool Tumbling() const { return Sim && Sim->player && Sim->player->tumble.lengthSq() > .0025; }      // 正被核彈震波掀著翻
 	/** 讀取時：把模型先畫一份看不見的 */
 	bool StockAnzu(bool bWant) { return Anzu.Stock(bWant); }      // 第二關才留著 ANZU
