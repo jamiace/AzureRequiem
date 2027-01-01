@@ -117,6 +117,8 @@ static TAutoConsoleVariable<float> CVarRingSeaHaze(TEXT("azr.CloudRing.SeaHaze")
 static TAutoConsoleVariable<float> CVarRingOnly(TEXT("azr.CloudRing.Only"), 0.f, TEXT("雲端拍單張用：整份重畫時只畫鏡頭左右各幾度；0＝整圈（遊戲裡一律 0）"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingSec(TEXT("azr.CloudRing.Sec"), 2.2f, TEXT("幾秒重畫完一整圈。太陽最快每分鐘 2.5 度，2.2 秒走不到 .1 度【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingKeep(TEXT("azr.CloudRing.Keep"), 1500.f, TEXT("圈圖畫好就存著當貼圖讀，鏡頭離開它的中心幾公尺（平的距離）才重畫。0＝舊做法，離開 200 m、太陽動 .02 度就重畫，飛行中等於每格都在畫。依據：舊做法換上場的那份，中心本來就可能在鏡頭前面 2,500 m（預測的上限），讀的時候照每一格存的距離修正方向；1,500 m 再加重畫那兩秒多飛的，仍在那個範圍附近【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarHiRing(TEXT("azr.CloudHiRing"), 0.f, TEXT("中層雲幾公里外改讀存好的貼圖（建議 25），跟著海平線那圈一起畫、飛遠才重畫；0＝每格真的算。鏡頭在 5,700 m 以下、沒有核彈時才用"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarHiRingCi(TEXT("azr.CloudHiRing.Ci"), 30.f, TEXT("卷雲幾公里外改讀存好的貼圖"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarRingAsync(TEXT("azr.CloudRing.Async"), 0, TEXT("1＝圈圖放到顯示卡的另一條隊伍畫，和近的雲、合成、後製同時跑；0＝排在近的雲前面畫。算的東西一樣，顯示卡不支援就照舊。整份重畫那一格照舊排隊，當格就要用。ROG 01-01 短飛鎖 60：整格省約 .75 毫秒、多約 7 瓦【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarRingBatch(TEXT("azr.CloudRing.Batch"), 1, TEXT("圈圖湊滿幾條才一次送去畫；1＝有一條就畫一條。ROG 12-30：一條改兩條，圈的毫秒只多兩成。可是圈和近的雲同時在跑，整格只差 .6～1.4 毫秒，而且會一張快一張慢，所以預設不湊，留著量圈的上限【提案】"), ECVF_RenderThreadSafe);
 // 認可的那片日落雲（AzrCloudKit.usf）
@@ -393,6 +395,12 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(FIntPoint, ViewMin)
 		SHADER_PARAMETER(FVector4f, RingM)
 		SHADER_PARAMETER(float, RingTop)
+		SHADER_PARAMETER(uint32, RingHi)
+		SHADER_PARAMETER(FVector4f, HiM)
+		SHADER_PARAMETER(FVector4f, HiRA)
+		SHADER_PARAMETER(FVector4f, HiRB)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HiTA)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HiTB)
 		SHADER_PARAMETER(FVector3f, RingCam)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RingA)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RingB)
@@ -875,7 +883,7 @@ struct FState
 	FVector3f NewSun = FVector3f::ZeroVector, HoldSun = FVector3f::ZeroVector, GoalSun = FVector3f::ZeroVector;      // 導演程式這一格給的、沿用中的、正在算的
 	FVector4f NewAway = FVector4f(0, 0, 0, 0), HoldAway = FVector4f(0, 0, 0, 0);
 	// 海平線那圈雲：上一份、這一份、正在畫的
-	struct FRing { TRefCountPtr<IPooledRenderTarget> Tex, Dist, Soft; FVector At = FVector::ZeroVector; float Top = 0.f; } Ring[3];      // At＝中心（雲的座標：東、北、高，m）
+	struct FRing { TRefCountPtr<IPooledRenderTarget> Hi; FVector4f HiRow = FVector4f(0, 0, 0, 0); FVector2f HiKm = FVector2f::ZeroVector; TRefCountPtr<IPooledRenderTarget> Tex, Dist, Soft; FVector At = FVector::ZeroVector; float Top = 0.f; } Ring[3];      // At＝中心（雲的座標：東、北、高，m）
 	int32 RingStrip = -1;      // 正在畫的那份畫到第幾條；-1＝沒有在畫
 	float SkyOwe = 0.f, LightOwe = 0.f;      // 照秒數更新時欠了幾排，湊滿 8 排才送一次
 	float RingMix = 1.f, RingOwe = 0.f;
@@ -884,6 +892,7 @@ struct FState
 	bool bRingSeen = false, bRingReady = false;      // 有沒有上一格；這一份能不能用了（日落停掉一陣子，要重畫一圈才能用）
 	float RingEl = 0.f, RingW = 0.f;      // 上一格太陽多高（度）；圈雲開幾成
 	TRefCountPtr<FRDGPooledBuffer> OldRain;      // 以前的陰雨天：雨下在哪裡
+	FVector2f HiWas = FVector2f::ZeroVector;      // 遠處的上層雲：上一格要存的是幾公里外
 	FVector2f RingKm = FVector2f::ZeroVector;      // 照哪個交接距離畫的
 	FVector3f RingSun = FVector3f::ZeroVector;
 	FVector3f SunWas = FVector3f::ZeroVector; int32 Glide = 0; uint32 SunFrame = 0; bool bRingCatch = false;      // 按住改時間：太陽一格走不到半度、可是一直走。Glide＝還要當作在滑幾格；bRingCatch＝圈還在追，追上以前不整圈重畫
@@ -1278,12 +1287,20 @@ float RingWant(const FVector& Cam, float Dt, bool& bRun)
 	return G.RingW;
 }
 
-void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, FAzrCloudCommon C, FRDGTextureRef const (&Tau)[2], FRDGTextureRef Mid)
+constexpr int32 kHiRows = 448;      // ＝AzrCloudPass.usf 的 AZRP_HIROWS
+// 遠處的上層雲要不要存（azr.CloudHiRing）、中層雲和卷雲各從幾公里起。只有平常那種上層雲用：陰雨那層厚雲的高度不同
+FVector2f HiWant(const FAzrCloudCommon& C)
+{
+	const float K = CVarHiRing.GetValueOnRenderThread(); if (K <= 0.f || C.HighOn < .5f || C.HighOn > 1.5f || G.In.bKit || C.CamM.Z > 5900.f) return FVector2f::ZeroVector;
+	return FVector2f(FMath::Clamp(K, 15.f, 45.f), FMath::Clamp(CVarHiRingCi.GetValueOnRenderThread(), 15.f, 60.f));
+}
+void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, FAzrCloudCommon C, FRDGTextureRef const (&Tau)[2], FRDGTextureRef Mid, float Pix)      // Pix＝畫面正中間一個像素幾弧度
 {
 	const FVector2f Km(FMath::Clamp(CVarRingKm.GetValueOnRenderThread(), 20.f, 150.f), CVarRingFarKm.GetValueOnRenderThread()); const FVector Cam(C.CamM);
 	if (Km != G.RingKm) { G.RingKm = Km; G.bRingFull = true; }
 	if (G.Glide > 0) G.bRingCatch = true;
-	FRDGTextureRef Tex[3], Dist[3], Soft[3];
+	FRDGTextureRef Tex[3], Dist[3], Soft[3], HiT = nullptr; const FVector2f HiKm = HiWant(C);
+	if (HiKm != G.HiWas) { if (HiKm.X > 0.f) G.bRingAgain = true; G.HiWas = HiKm; }      // 剛打開、剛飛回中層雲底下：照平常一條一條換一份有它的
 	for (int32 I = 0; I < 3; I++)
 	{
 		auto& R = G.Ring[I];
@@ -1322,7 +1339,9 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 		// 高度別猜到雲的高度去：著色器照「(雲高 − 圈的高) ÷ (雲高 − 鏡頭高)」換算仰角，圈的高度太接近雲，遠雲就被上下拉長到 2.9 倍，變成一條條直邊、一塊方框（12-31 10,000 ft 上下飛 ±300 ft，圈猜成 2,660 m）。
 		//   往雲的高度靠近最多兩成；離開雲的那個方向照舊猜，爬升時才跟得上【提案】。雲高同 AzrP_RingUv 的 zc
 		if (!bFull) { const double CloudZ = 2500.0 + G.In.LookUp; if (Cam.Z > CloudZ) R.At.Z = FMath::Max(R.At.Z, Cam.Z - 0.2 * FMath::Max(Cam.Z - CloudZ, 500.0)); else R.At.Z = FMath::Min(R.At.Z, Cam.Z + 0.2 * FMath::Max(CloudZ - Cam.Z, 700.0)); }
-		R.At.Z = FMath::Max(R.At.Z, FMath::Min(Cam.Z, 100.0)); R.Top = FMath::Atan2(FMath::Max(kRingTopM - float(FMath::Min(Cam.Z, R.At.Z)), 0.f) + 600.f, Km.X * 920.f); R.Top = FMath::Max(R.Top, .08f); G.RingSun = G.In.SunDir; }
+		R.At.Z = FMath::Max(R.At.Z, FMath::Min(Cam.Z, 100.0)); R.Top = FMath::Atan2(FMath::Max(kRingTopM - float(FMath::Min(Cam.Z, R.At.Z)), 0.f) + 600.f, Km.X * 920.f); R.Top = FMath::Max(R.Top, .08f); G.RingSun = G.In.SunDir;
+		// 上下各留 .4 度：鏡頭離開中心、換高度時讀得到外面一點。中層雲 6,500～7,470 m、畫到 60 km；卷雲 10,130～12,860 m、畫到 107 km（同 AzrCloudVolHigh.ush）
+		R.HiKm = HiKm; if (HiKm.X > 0.f) { const float Z = float(R.At.Z); const auto El = [&](float H, float D) { return FMath::Atan2(H - Z, D * 1000.f); }; const float M0 = El(6500.f, Km.X * 1.04f) - .007f, M1 = El(7470.f, HiKm.X) + .007f, C0 = El(10130.f, 107.f) - .007f, C1 = El(12860.f, HiKm.Y) + .007f; R.HiRow = FVector4f(M1, (M1 - M0) / kHiRows, C1, (C1 - C0) / kHiRows); } }
 	if (To > From)
 	{
 		RDG_EVENT_SCOPE_STAT(GB, AzrCloudRing, "AzrCloudRing");
@@ -1342,16 +1361,30 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 			}
 			return false;
 		};
+		if (R.HiKm.X > 0.f)
+		{
+			if (!R.Hi) { HiT = GB.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(kRingW, kHiRows * 2), PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudHiRing")); R.Hi = GB.ConvertToExternalTexture(HiT); AddClearUAVPass(GB, GB.CreateUAV(HiT), FVector4f(0.f, 0.f, 0.f, 1.f)); }
+			else HiT = GB.RegisterExternalTexture(R.Hi);
+		}
+		FRDGTextureUAVRef const HiU = HiT ? GB.CreateUAV(HiT, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 		for (int32 T = From; T < To; T += Each)
 		{
 			const bool bPush = Hit(T); Each = 1; if (!bOne) while (T + Each < To && Hit(T + Each) == bPush) Each++;
 			const TShaderRef<FAzrCloudCS> CS = bPush ? TShaderRef<FAzrCloudCS>(Pushed) : TShaderRef<FAzrCloudCS>(Calm);
 			if (Only > 0.f && FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, 360.0 * (T + 0.5) / Total)) > Only) continue;
 			// 前 kRingReal 列：遠雲，照鏡頭真的高度，一排排都在自己的位置。後 kRingBack 列：貼在海平線的那層背景，從雲底的高度平看
+			for (int32 Hi = 1; HiU && Hi <= 2; Hi++)
+			{
+				// 上層雲：只畫那一層，從圓柱開始。沒有核彈時才用，所以一律平常那份算式
+				FAzrCloudCS::FParameters* X = GB.AllocParameters<FAzrCloudCS::FParameters>(); X->BeamSplit = 0; X->BeamSkip = 0.f; C.CamM.Z = float(R.At.Z); FillLight(GB, X, C, Tau, Mid, false); const float St = Hi == 1 ? R.HiRow.Y : R.HiRow.W;
+				X->OutCloud = HiU; X->OutDist = B; X->TileMin = FUintVector2(T * kRingStrip, (Hi - 1) * kHiRows); X->TileMax = FUintVector2((T + Each) * kRingStrip, Hi * kHiRows); X->ViewMin = FIntPoint::ZeroValue; X->Sparse = X->Parity = 0; X->SparseList = nullptr; X->SparseArgs = nullptr; X->Stride = 1; X->Offset = FUintVector2(0, 0); X->StepK = 1.f; X->RingHi = Hi;
+				const float From0 = (Hi == 1 ? R.HiKm.X : R.HiKm.Y) * 1000.f; X->PlanePos.W = 0.f; X->RingM = FVector4f(From0, From0, Hi == 1 ? Km.X * 1040.f : 107000.f, St); X->RingTop = Hi == 1 ? R.HiRow.X : R.HiRow.Z + kHiRows * St; X->RingCam = FVector3f(FVector(R.At.Y + G.In.WindM.X, R.At.X + G.In.WindM.Y, C.CamM.Z) * 100.0 + View.ViewMatrices.GetPreViewTranslation()); X->HiM = FVector4f(0.f, 0.f, 0.f, FMath::Max(.9f * Pix, .00055f));
+				FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("HiRing %d +%d %d", T, Each, Hi), Fl, TShaderRef<FAzrCloudCS>(Calm), X, FComputeShaderUtils::GetGroupCount(FIntPoint(Each * kRingStrip, kHiRows), 8));
+			}
 			for (const bool bBack : {false, true})
 			{
 				FAzrCloudCS::FParameters* X = GB.AllocParameters<FAzrCloudCS::FParameters>(); X->BeamSplit = 0; X->BeamSkip = CVarBeamSplit.GetValueOnRenderThread() > 1 ? 1.f : 0.f; C.CamM.Z = bBack ? kBackZ + G.In.LookUp : float(R.At.Z); FillLight(GB, X, C, Tau, Mid, false);
-				X->OutCloud = A; X->OutDist = B; X->TileMin = FUintVector2(T * kRingStrip, bBack ? kRingReal : 0); X->TileMax = FUintVector2((T + Each) * kRingStrip, bBack ? kRingH : kRingReal); X->ViewMin = FIntPoint::ZeroValue; X->Sparse = X->Parity = 0; X->SparseList = nullptr; X->SparseArgs = nullptr; X->Stride = 1; X->Offset = FUintVector2(0, 0); X->StepK = 1.f;
+				X->OutCloud = A; X->OutDist = B; X->TileMin = FUintVector2(T * kRingStrip, bBack ? kRingReal : 0); X->TileMax = FUintVector2((T + Each) * kRingStrip, bBack ? kRingH : kRingReal); X->ViewMin = FIntPoint::ZeroValue; X->Sparse = X->Parity = 0; X->SparseList = nullptr; X->SparseArgs = nullptr; X->Stride = 1; X->Offset = FUintVector2(0, 0); X->StepK = 1.f; X->RingHi = 0;
 				X->PlanePos.W = 0.f; X->RingM = RingShape(Km.X); if (bBack) X->RingM.Y = FMath::Min(kBackFrom, .8f * X->RingM.X); X->RingTop = bBack ? kRingH * kRingStep : R.Top; X->RingCam = FVector3f(FVector(R.At.Y + G.In.WindM.X, R.At.X + G.In.WindM.Y, C.CamM.Z) * 100.0 + View.ViewMatrices.GetPreViewTranslation());
 				FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("Ring %d +%d %d", T, Each, bBack ? 1 : 0), Fl, CS, X, FComputeShaderUtils::GetGroupCount(FIntPoint(Each * kRingStrip, bBack ? kRingBack : kRingReal), 8));
 			}
@@ -1378,6 +1411,9 @@ void FillRing(FRDGBuilder& GB, FAzrCloudCS::FParameters* X, const FVector3f& Cam
 	X->RingA = bOn ? GB.RegisterExternalTexture(G.Ring[0].Tex) : None; X->RingAD = bOn ? GB.RegisterExternalTexture(G.Ring[0].Dist) : None; X->RingAO = Off(G.Ring[0]);
 	X->RingAS = bOn ? GB.RegisterExternalTexture(G.Ring[0].Soft) : None; X->RingBS = bOn ? GB.RegisterExternalTexture(G.Ring[1].Soft) : None;
 	X->RingB = bOn ? GB.RegisterExternalTexture(G.Ring[1].Tex) : None; X->RingBD = bOn ? GB.RegisterExternalTexture(G.Ring[1].Dist) : None; X->RingBO = Off(G.Ring[1]);
+	// 遠處的上層雲：兩份都有才用。5,200 m 起漸漸改回真的算，5,700 m 以上、有核彈時不用
+	const auto& A = G.Ring[0]; const auto& B = G.Ring[1]; const bool bMixed = G.RingMix >= 1.f, bHi = bOn && G.RingW > .999f && G.HiWas.X > 0.f && !G.In.bDisturb && B.Hi && B.HiKm == G.HiWas && (bMixed || (A.Hi && A.HiKm == G.HiWas)); const float W = bHi ? FMath::Clamp((5700.f - CamM.Z) / 500.f, 0.f, 1.f) : 0.f;
+	X->RingHi = 0; X->HiM = FVector4f(W > 0.f ? G.HiWas.X * 1000.f : 0.f, G.HiWas.Y * 1000.f, W, 0.f); X->HiRA = A.HiRow; X->HiRB = B.HiRow; X->HiTB = W > 0.f ? GB.RegisterExternalTexture(B.Hi) : None; X->HiTA = W > 0.f && !bMixed ? GB.RegisterExternalTexture(A.Hi) : X->HiTB;
 }
 
 // 雲不套抗鋸齒（azr.CloudPass.NoAA）：景深之後、TSR 之前記住這一格的畫面，TSR 之後把雲的部分換回來。三張都只在同一格裡用，不留到下一格
@@ -1746,7 +1782,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	// 鏡頭拉近到圈圖的一格比兩個像素還粗時不用圈，照舊真的畫
 	const FMatrix& Proj = View.ViewMatrices.GetProjectionMatrix(); const bool bRingFit = !bCap && 2.0 / (Proj.M[1][1] * FMath::Max(P.ViewportRect.Height(), 1)) > PI / kRingW;
 	bool bRingRun = false; if (!bCap) { const float World = View.Family->Time.GetDeltaWorldTimeSeconds(); RingWant(FVector(C.CamM), World > 0.f ? World : View.Family->Time.GetDeltaRealTimeSeconds(), bRingRun); }
-	if (bRingFit && bRingRun) RenderRing(GB, Map, View, C, Tau, Mid);
+	if (bRingFit && bRingRun) RenderRing(GB, Map, View, C, Tau, Mid, float(2.0 / (Proj.M[1][1] * FMath::Max(P.ViewportRect.Height(), 1))));
 	bRing = bRingFit && bRingRun && G.bRingReady && G.RingW > .001f;
 	}
 
