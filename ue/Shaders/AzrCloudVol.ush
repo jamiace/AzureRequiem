@@ -202,9 +202,16 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 	{
 #if defined(AZR_DISTURB) && AZR_DISTURB == 3 && !defined(AZR_CPP)
 		// 只有光束：推開後的雲已經整個算好存在大網格裡，讀一次就知道離雲面多遠、離缺口多深
-		[branch] if (any(abs(m.xy - BeamWin.xy) > BeamWin.z)) return AzrVol_Raw(m, l, AZRV_PASS);
-		const float2 g = BeamWide.SampleLevel(BeamWrap, F3(m.x / AZRB_WIDE, m.y / AZRB_WIDE, (m.z - AZRV_Z0) / AZRV_H), 0.0); const float hole = g.y * 1280.0 - 900.0, k = saturate((hole + 880.0) / 60.0); float raw = g.x * 640.0 - AZRV_OUT;
+		float raw, hole;
+		[branch] if (any(abs(m.xy - BeamWin.xy) >= BeamWin.z))      // 大網格外面（10.8 公里以外）：一發一發問，樣子和網格裡一樣
+		{
+			const AzrDisPt o = AzrDis_Low(m); hole = o.hole; raw = AzrVol_Raw(o.rest > 0.0 ? AzrVol_Keep(m + o.d) : m, l, AZRV_PASS); if (o.rest > 0.0 && raw < -60.0) raw = -60.0 + (raw + 60.0) / 1.75;
+		}
+		else
+		{
+		const float2 g = BeamWide.SampleLevel(BeamWrap, F3(m.x / AZRB_WIDE, m.y / AZRB_WIDE, (m.z - AZRV_Z0) / AZRV_H), 0.0); hole = g.y * 1280.0 - 900.0; raw = g.x * 640.0 - AZRV_OUT; const float k = saturate((hole + 880.0) / 60.0);
 		[branch] if (k < 1.0) raw = lerp(AzrVol_Raw(m, l, AZRV_PASS), raw, k);      // 沒被推到的雲照原本的讀，一點都不變
+		}
 		AzrDisRaw = raw; AzrDisFar = max(0.8 * hole, 0.0);
 		if (raw < -60.0 || hole > 80.0) { AzrBmGnaw = 0.0; return min(raw, -max(hole, 0.0)); }
 		const float torn = AzrVol_BeamCut(m, hole, 1.0, pix, AZRV_PASS); if (!AzrBmFine) { AzrBmRim = lerp(0.35, 1.0, smoothstep(0.0, 60.0, torn)); AzrBmPit *= 1.0 - smoothstep(60.0, 320.0, torn); }

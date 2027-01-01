@@ -36,6 +36,7 @@ DECLARE_GPU_STAT_NAMED(AzrCloudHide, TEXT("AzrCloudHide"));
 
 static TAutoConsoleVariable<int32> CVarBeamStill(TEXT("azr.CloudBeam.Still"), 1, TEXT("1＝光束沒推動的雲不縮步（畫面一樣，只省時間）；0＝照舊，測速對照用"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarBeamSplit(TEXT("azr.CloudBeam.Split"), 2, TEXT("碰不到光束的洞的點用平常那一份著色器（畫面一樣，只省時間）。2＝穿過推雲範圍、但一路都沒有雲的也算碰不到；1＝只看範圍；0＝整個畫面都用光束那一份，測速對照用"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarBeamWide(TEXT("azr.CloudBeam.Wide"), 254, TEXT("比對用：合成的大網格往四周用到幾格（一格 42.53 m），外面改成一發一發問；0＝全部一發一發問"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarBeamClear(TEXT("azr.CloudBeam.Clear"), 1, TEXT("1＝推開後哪裡是空的先算進網格，畫雲時一步跨過（畫面一樣，只省時間）；0＝一步一步問，測速對照用"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarBeamWall(TEXT("azr.CloudBeam.Wall"), 1, TEXT("1＝缺口的壁朝哪直接從光束軸心算；0＝現場讀六點，測速和畫面對照用"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarBeamOff(TEXT("azr.CloudBeam.Off"), 0, TEXT("測速用，畫面會錯，平常 0。要關的加起來：1 推開、2 刪雲、4 光束照雲、8 撕碎花紋、16 往太陽取樣時的推開、32 縮步、64 光的表往上挪、128 缺口裡大步跨"), ECVF_RenderThreadSafe);
@@ -450,7 +451,7 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER(float, CiJump)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStats)
 	END_SHADER_PARAMETER_STRUCT()
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { const FPermutationDomain D(P.PermutationId); return Supported(P) && int32(D.Get<FRing>()) + int32(D.Get<FCube>()) + int32(D.Get<FStats>()) + int32(D.Get<FLamps>()) <= (D.Get<FAzrCloudDisturbDim>() == 3 ? 0 : 1) && !(D.Get<FLamps>() && D.Get<FAzrCloudDisturbDim>() > 0); }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { const FPermutationDomain D(P.PermutationId); return Supported(P) && int32(D.Get<FRing>()) + int32(D.Get<FCube>()) + int32(D.Get<FStats>()) + int32(D.Get<FLamps>()) <= 1 && !(D.Get<FAzrCloudDisturbDim>() == 3 && (D.Get<FRing>() || D.Get<FCube>())) && !(D.Get<FLamps>() && D.Get<FAzrCloudDisturbDim>() > 0); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_CLOUD"), 1); }
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrCloudCS, "/Project/AzrWeather/AzrCloudPass.usf", "CloudCS", SF_Compute);
@@ -827,6 +828,7 @@ struct FState
 	uint32 BeamTurn = 0; int32 BeamLeft[12] = {}; float BeamOpen[12] = {};      // 每一發的網格是照缺口開幾成算的
 	TRefCountPtr<IPooledRenderTarget> Lit;      // 裂開以後每格收到多少光、周圍多遠以內沒有雲（同 Beam 的格子，21 MB）：和 Beam 同進退
 	TRefCountPtr<IPooledRenderTarget> Wide, Shift;      // 所有缺口合成的大網格：512×512×64 兩個 8 位元（34 MB）、256×256×32 半精度（17 MB）
+	FVector4f BeamFrom[12], BeamTo[12];      // 每一塊上次是哪一發（起點、方向）：同一塊換了一發，兩張網格都要重算
 	FIntPoint WideAt = FIntPoint::ZeroValue; float WideOpen[12] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};      // 上次的中心在第幾格；每一塊上次開著幾成，-1＝沒有
 	TRefCountPtr<IPooledRenderTarget> Beam;      // 震盪束的網格，12 塊（192×48×576，42 MB）：有光束時才有，全部補滿就還回去
 	int32 FlowZ = 0;      // 下一格從第幾層更新
@@ -1485,6 +1487,13 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		if (G.In.BeamN <= 0) { if (!bCap) { G.Beam.SafeRelease(); G.Lit.SafeRelease(); G.Tear.SafeRelease(); G.Wide.SafeRelease(); G.Shift.SafeRelease(); } }
 		else
 		{
+			bool bSwap = false;      // 任務重來、第 13 發接手最舊那一塊：位置跳很遠或方向變了，就當作從來沒算過
+			if (!bCap || !G.Beam) for (int32 I = 0; I < G.In.BeamN; I++)
+			{
+				const int32 Slot = FMath::Clamp(int32(G.In.BeamC[I].W), 0, 11); const FVector4f &A = G.In.BeamA[I], &B = G.In.BeamB[I];
+				if (G.WideOpen[Slot] >= 0.f && (FVector3f(A - G.BeamFrom[Slot]).SizeSquared() > 500.f * 500.f || (FVector3f(B) | FVector3f(G.BeamTo[Slot])) < .99999f)) { bSwap = true; G.BeamOpen[Slot] = -1.f; G.WideOpen[Slot] = -1.f; }
+				G.BeamFrom[Slot] = A; G.BeamTo[Slot] = B;
+			}
 			const bool bNew = !G.Beam; FRDGTextureRef Grid = bNew ? GB.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(192, 48, 48 * 12), PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudBeam")) : GB.RegisterExternalTexture(G.Beam);
 			FRDGTextureRef Lit = bNew || !G.Lit ? GB.CreateTexture(FRDGTextureDesc::Create3D(FIntVector(192, 48, 48 * 12), PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudBeamLit")) : GB.RegisterExternalTexture(G.Lit);
 			if (bNew) { G.Beam = GB.ConvertToExternalTexture(Grid); G.Lit = GB.ConvertToExternalTexture(Lit); }
@@ -1516,7 +1525,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 			if (bWide) { G.Wide = GB.ConvertToExternalTexture(Wide); G.Shift = GB.ConvertToExternalTexture(Shift); }
 			if (bWide || !bCap)
 			{
-				const FIntPoint To(FMath::RoundToInt(C.CamM.X / (8.f * kCell)) * 8, FMath::RoundToInt(C.CamM.Y / (8.f * kCell)) * 8); uint32 Mask = bWide ? 1u << 31 : 0u; bool bLeft[12]; for (int32 I = 0; I < 12; I++) bLeft[I] = G.WideOpen[I] >= 0.f;
+				const FIntPoint To(FMath::RoundToInt(C.CamM.X / (8.f * kCell)) * 8, FMath::RoundToInt(C.CamM.Y / (8.f * kCell)) * 8); uint32 Mask = bWide || bSwap ? 1u << 31 : 0u; bool bLeft[12]; for (int32 I = 0; I < 12; I++) bLeft[I] = G.WideOpen[I] >= 0.f;
 				for (int32 I = 0; I < G.In.BeamN; I++) { const int32 Slot = FMath::Clamp(int32(G.In.BeamC[I].W), 0, 11); bLeft[Slot] = false; if (G.In.BeamE[I].W >= .5f || G.WideOpen[Slot] < 0.f || FMath::Abs(G.WideOpen[Slot] - G.In.BeamD[I].X) >= .005f) { Mask |= 1u << I; G.WideOpen[Slot] = G.In.BeamD[I].X; } }
 				for (int32 I = 0; I < 12; I++) if (bLeft[I]) { Mask |= 1u << 31; G.WideOpen[I] = -1.f; }      // 有一道補滿、拿掉了
 				if (Mask || To != G.WideAt)
@@ -1525,7 +1534,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 					X->MergeAt = FIntVector4(To.X, To.Y, G.WideAt.X, G.WideAt.Y); X->MergeMask = Mask; ClearUnusedGraphResources(CS, X); FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("BeamMergeCS"), CS, X, FIntVector(64, 64, 8)); G.WideAt = To;
 				}
 			}
-			C.BeamWide = Wide; C.BeamMove = Shift; C.BeamWin = FVector4f(G.WideAt.X * kCell, G.WideAt.Y * kCell, 254.f * kCell, 0.f);
+			C.BeamWide = Wide; C.BeamMove = Shift; C.BeamWin = FVector4f(G.WideAt.X * kCell, G.WideAt.Y * kCell, CVarBeamWide.GetValueOnRenderThread() * kCell, 0.f);
 		}
 	};
 
@@ -1755,7 +1764,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	const bool bLampAsk = !bStats && C.LampN > 0 && !(Test & 12) && CVarLampOnly.GetValueOnRenderThread() > 0, bLampWarm = bLampAsk && G.In.bDisturb && G.In.DisA[0].Z <= 1.f && G.In.DisFire.X <= 0.f && (GFrameNumberRenderThread & 3) == 0;
 	FRDGTextureRef const Smoke = !bCap && !bLampWarm && !(Test & 8) && CVarFront.GetValueOnRenderThread() > 0 ? AzrNukeFront(GB, View, TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer), P.DepthTexture, R, Cam * 100.0) : nullptr; FRDGTextureRef Front = nullptr, FrontDist = nullptr;
 	if (Smoke) { Front = GB.CreateTexture(Cloud->Desc, TEXT("Azr.CloudFront")); FrontDist = GB.CreateTexture(Dist->Desc, TEXT("Azr.CloudFrontDist")); }
-	FAzrCloudCS::FPermutationDomain Perm; Perm.Set<FAzrCloudCS::FStats>(bStats); Perm.Set<FAzrCloudDisturbDim>((Test & 8) ? 0 : bStats ? (G.In.bDisturb || C.LampN > 0 || Smoke ? DisturbKind() : 0) : MainKind(C.LampN > 0 || Smoke)); Perm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f);
+	FAzrCloudCS::FPermutationDomain Perm; Perm.Set<FAzrCloudCS::FStats>(bStats); Perm.Set<FAzrCloudDisturbDim>((Test & 8) ? 0 : bStats && (G.In.bDisturb || G.In.BeamN <= 0) ? (G.In.bDisturb || C.LampN > 0 || Smoke ? DisturbKind() : 0) : MainKind(C.LampN > 0 || Smoke)); Perm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f);
 	if (bLampWarm || (bLampAsk && !G.In.bDisturb && !Smoke && G.In.BeamN <= 0)) { Perm.Set<FAzrCloudDisturbDim>(0); Perm.Set<FAzrCloudCS::FLamps>(true); }
 	if (!bCap)
 	{
