@@ -100,11 +100,12 @@ float4 AzrShock_Fronts(float3 O, float3 D, float3 X, float3 Y, float3 Z, float R
 		if (tp > 0.0 && tp < Far) { col[6] = float4((AZRSK_CORE * 2.2 * exp(-q * q / 1.1) + AZRSK_BLUE * 1.5 * exp(-q / 3.0)) * f, 0.0); dep[6] = tp; }
 	}
 	// 由近到遠疊。At＝出力最多的那一層離多遠，拿去算被雲擋幾成
-	float3 sum = 0.0; float keep = 1.0, last = -1.0, most = 0.0; bool done = false; At = AtB; const float tq = max(-dot(O, D), 1.0);      // tq：砲口離多遠。圈往後彎到砲口後面的那一段，遮擋照砲口算：照它自己算會比後面的雲還遠，整塊連強光一起消失，砲口旁多一塊硬邊的灰扇形
+	float3 sum = 0.0; float keep = 1.0, last = -1.0, most = 0.0; bool done = false; At = AtB; const float tq = max(-dot(O, D), 1.0);      // tq：砲口離多遠。圈往後彎、光束的餘光照到砲口後面的那一段，遮擋一律照砲口算：照它自己算會比後面的雲還遠，整塊連強光一起消失，砲口旁多一塊硬邊的灰扇形（5f757700 只改了圈，漏掉餘光）
 	[loop] for (int n = 0; n < AZRSK_LAYERS + 1; n++)
 	{
 		float next = 1.0e6; int pick = -1; [loop] for (int m = 0; m < AZRSK_LAYERS; m++) if (dep[int(m)] > last && dep[int(m)] < next) { next = dep[int(m)]; pick = int(m); }
-		float4 c = 0.0; float seen; if (!done && AtB <= next) { c = beam; next = AtB; done = true; seen = next; } else { if (pick < 0) break; c = col[pick]; last = next; seen = min(next, tq); }
+		float4 c = 0.0; if (!done && AtB <= next) { c = beam; next = AtB; done = true; } else { if (pick < 0) break; c = col[pick]; last = next; }
+		const float seen = oa + d0 * next < 0.0 ? min(next, tq) : next;
 		const float mine = keep * (c.a + (c.r + c.g + c.b) * 0.33); if (mine > most) { most = mine; At = min(seen, 1.0e6); } sum += c.rgb * keep; keep *= 1.0 - saturate(c.a);
 	}
 	return float4(sum, 1.0 - keep);
