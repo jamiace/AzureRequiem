@@ -13,6 +13,7 @@
 #include "ProceduralMeshComponent.h"
 
 static TAutoConsoleVariable<float> CVarVeilGlass(TEXT("azr.AnzuVeilGlass"), 1.f, TEXT("ANZU 隱身在空戰距離看起來像多深的玻璃（1＝預設，0＝只剩折射）"));
+static TAutoConsoleVariable<int32> CVarShockRings(TEXT("azr.ShockRings"), 1, TEXT("震盪束的三圈震波和出口強光：1＝畫（預設），0＝不畫（只給比對用）"));
 static TAutoConsoleVariable<float> CVarVeilLit(TEXT("azr.AnzuVeilLit"), 1.f, TEXT("ANZU 隱身在空戰距離的冷光輪廓、六角格多亮（1＝預設）"));
 
 namespace
@@ -79,9 +80,10 @@ bool AAzrAnzu::Build(UTextureRenderTargetCube* Env)
 	Add(0, FVector::ZeroVector, FQuat::Identity); int32 N = 0; for (const FPartInfo& P : Parts()) { const int32 M = GAnzuParts[N++].Mesh; PartMesh.Add(M < 0 ? -1 : Solid.Num()); if (P.Kind == TEXT("engine") || P.Kind == TEXT("mainEngine")) Engines.Add(N - 1); if (M >= 0) Add(M, P.Kind == TEXT("core") ? FVector::ZeroVector : P.Pos, P.Rest); }
 	const auto Lit = [&](int32 Mesh, int32 Kind) { UStaticMeshComponent* C = Piece(Mesh, RootComponent, true); C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true); C->SetMaterial(0, Glow(Kind)); C->TranslucencySortPriority = Kind; Shiny.Add(C); };
 	for (int32 I = kLaser; I < kFlame; I++) Lit(kAnzuBeam, 7); for (int32 I = 0; I < 8; I++) { Lit(kAnzuFlame, 5); Lit(kAnzuFlame, 6); }
-	for (int32 I = 0; I < 3; I++)      // 光束、充能的光球、射出時的震波
+	for (int32 I = 0; I < 2; I++)      // 光束（連三圈）、充能的光球
 	{
-		UStaticMeshComponent* C = Piece(kAnzuBeam, RootComponent, true); C->SetStaticMesh(Box); C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true); UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(ShockBase, this); M->SetScalarParameterValue(TEXT("Kind"), float(I)); C->SetMaterial(0, M); C->SetBoundsScale(1); C->TranslucencySortPriority = I; Shock.Add(C); ShockMat.Add(M);
+		UStaticMeshComponent* C = Piece(kAnzuBeam, RootComponent, true); C->SetStaticMesh(Box); C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true); UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(ShockBase, this); M->SetScalarParameterValue(TEXT("Kind"), float(I)); C->SetMaterial(0, M); C->SetBoundsScale(1); C->TranslucencySortPriority = I - 9; Shock.Add(C);      // 負的：玩家的尾焰、白霧在它前面，後畫；ANZU 的雲頂尾流（-10）在它後面，先畫
+	 ShockMat.Add(M);
 	}
 	check(Shiny.Num() == kShiny && Engines.Num() == 8);
 	for (int32 I = 0; I < 8; I++)
@@ -115,8 +117,8 @@ void AAzrAnzu::DrawBeam(const FAnzuLook& L)
 		UMaterialInstanceDynamic* M = ShockMat[I]; Shine(Shock[I], M, B.From + B.Dir * ((From + To) / 2), Q, FVector(To - From, Half * 2, Half * 2), A); M->SetVectorParameterValue(TEXT("From"), Dir4(B.From * 100, I == 0 ? B.Sea : 0));
 	};
 	if (B.Charge > 0) Box(1, -B.Radius * 4.2, B.Radius * 4.2, B.Radius * 4.2, FVector4(B.Radius, 0, B.Charge, FMath::Fmod(L.Time, 600.0)));
-	if (B.K <= 0) return; Box(0, -B.Radius * 2, B.Sea > 0 ? FMath::Min(B.Length, B.Sea + B.Radius * 24) : B.Length, B.Radius * 20, FVector4(B.Radius, B.Length, B.K, B.Age));      // 20＝5 倍半徑的光暈 × 剛射出時的 3.95
-	if (B.Age < 5.8) Box(2, -B.Radius * 22, B.Radius * 22 + 200, B.Radius * 22, FVector4(B.Radius, 0, B.K, B.Age));      // 200：震波環最遠走 630 公尺，含最大的圈也在 22 個半徑裡、22＝強光和震波圈最大多寬
+	if (B.K <= 0) return; const bool Rings = B.Age < 5.8 && CVarShockRings.GetValueOnGameThread() != 0;      // 三圈、出口強光和光束在同一個方塊裡一起排遠近（AzrShock_Shot），不再另外疊一個
+	Box(0, -B.Radius * (Rings ? 22 : 2), B.Sea > 0 ? FMath::Min(B.Length, B.Sea + B.Radius * 24) : B.Length, B.Radius * 20, FVector4(B.Radius, Rings ? B.Length : -B.Length, B.K, B.Age));      // 20＝5 倍半徑的光暈 × 剛射出時的 3.95；強光最寬 19
 }
 
 /** 雲頂的 V 字尾流：沿航跡一條帶子，兩側各一點（CloudWake.update） */
