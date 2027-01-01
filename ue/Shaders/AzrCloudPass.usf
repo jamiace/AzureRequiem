@@ -64,7 +64,7 @@ float4 BeamE[12];
 #define AZRB_BUF
 float4 BeamOpt;      // 省法的測試開關：x＝沒被推動的地方不縮步、y＝缺口的壁朝哪直接算（azr.CloudBeam.Still、Wall）、z＝測速用，關掉哪幾種（azr.CloudBeam.Off，位元，0＝全開）
 #define AZRB_ON(b) ((uint(BeamOpt.z) & (b)) == 0u)
-Texture3D<float4> BeamLit;      // xy＝裂開以後每格收到多少光（AzrBm_Lit）、z＝周圍多遠以內沒有雲（AzrBm_Clear）
+Texture3D<float4> BeamLit;      // xy＝裂開以後每格收到多少光（AzrBm_Lit）、z＝周圍多遠以內沒有雲（AzrBm_Clear）、w＝連原本的雲也沒有（AzrP_BeamHit）
 Texture3D<float2> TearTex;      // 切口撕開的樣子，先算好的
 Texture3D<float4> BeamTex;      // 一發一塊網格（BeamCS）：推開多遠、在缺口裡多深、圓柱的光
 SamplerState BeamSmp;
@@ -271,20 +271,21 @@ void BeamCS(uint3 Id : SV_DispatchThreadID)
 		l = float2((top - z0) / AZRV_H, see);      // 越深、兩側的壁擋掉越多天空，就越暗；光束亮著時另外加圓柱的光
 	}
 	// 推開後的雲整個先算進網格：這一格周圍多遠以內是空的。畫面的雲在這裡面一步跨完，不用一步一步問「推到哪、原來那裡有沒有雲」
-	float gap = 0.0;
+	float gap = 0.0, both = 0.0;      // both＝推開後的雲和原本的雲都不在
 	[branch] if (BeamK < 100 && A.w > 0.99)
 	{
-		const float3 a = float3(s, y, z); gap = AzrP_BeamGap(a, A, B, C, D, E, D.x);
+		const float3 a = float3(s, y, z); gap = AzrP_BeamGap(a, A, B, C, D, E, D.x); const float3 at = A.xyz + B.xyz * s + E.xyz * y + C.xyz * z; both = min(gap, max(-AzrVol_Raw(AzrVol_Keep(at), 0.0, VolS, VolV, Shape, Smp), 0.0));
 		// 雲形圖最遠只記 384 m。夠空的格子再往四周 12 個方向看一圈：那 12 顆球和中間這顆合起來蓋得住的最大一顆
 		[branch] if (gap > 180.0)
 		{
-			const float r = min(gap, 380.0); float m = 1e5;
-			[loop] for (int k = 0; k < 12; k++) { const float w = k & 1 ? 0.5257 : -0.5257, v = k & 2 ? 0.8507 : -0.8507; const float3 n = k < 4 ? float3(w, v, 0.0) : k < 8 ? float3(0.0, w, v) : float3(v, 0.0, w); m = min(m, AzrP_BeamGap(a + n * r, A, B, C, D, E, D.x)); }
+			const float r = min(gap, 380.0); float m = 1e5, m2 = 1e5;
+			[loop] for (int k = 0; k < 12; k++) { const float w = k & 1 ? 0.5257 : -0.5257, v = k & 2 ? 0.8507 : -0.8507; const float3 n = k < 4 ? float3(w, v, 0.0) : k < 8 ? float3(0.0, w, v) : float3(v, 0.0, w); const float g1 = AzrP_BeamGap(a + n * r, A, B, C, D, E, D.x); m = min(m, g1); if (both > 180.0) m2 = min(m2, min(g1, max(-AzrVol_Raw(AzrVol_Keep(at + (B.xyz * n.x + E.xyz * n.y + C.xyz * n.z) * r), 0.0, VolS, VolV, Shape, Smp), 0.0))); }
 			// 球心隔 r、最空的夾角 37.4 度（餘弦 .794）：蓋得住的半徑 q 滿足 q² − 2·.794·r·q + r² ＝ m²
-			const float e = m * m - r * r * (1.0 - 0.794 * 0.794); if (e > 0.0) gap = max(gap, 0.794 * r + sqrt(e));
+			const float e = m * m - r * r * (1.0 - 0.794 * 0.794); if (e > 0.0) gap = max(gap, 0.794 * r + sqrt(e)); const float e2 = m2 * m2 - r * r * (1.0 - 0.794 * 0.794); if (both >= r - 1.0 && m2 < 9e4 && e2 > 0.0) both = max(both, 0.794 * r + sqrt(e2));
 		}
 	}
-	OutLit[uint3(Id.xy, Id.z + uint(C.w) * 48u)] = float4(l, gap / 800.0, 0.0);
+	if (A.z + B.z * s + E.z * y + C.z * z > 4200.0) both = 0.0;      // 上層雲也會被推，碰得到那麼高的視線一律用光束那一份
+	OutLit[uint3(Id.xy, Id.z + uint(C.w) * 48u)] = float4(l, gap / 800.0, both / 800.0);
 }
 #endif
 
@@ -1050,6 +1051,7 @@ float4 AzrP_Finish(AzrPAcc A, float hz, float Stop, float tMax, float3 cam, floa
 }
 #define AZRP_SPLIT (!AZRP_CUBE && !AZRP_RING && !AZRP_STATS && !AZRP_KIT && (AZR_DISTURB == 0 || AZR_DISTURB == 3))
 #if AZRP_SPLIT
+float BeamSkip;      // 1＝方塊裡一路都空的視線也算沒碰到（azr.CloudBeam.Split 2）
 int BeamSplit;      // 0＝不分；1＝這一趟只畫碰不到光束的洞的點；2＝只畫碰得到的
 #ifndef AZRB_BUF
 int BeamN;
@@ -1058,17 +1060,28 @@ float4 BeamB[12];
 float4 BeamC[12];
 float4 BeamD[12];
 float4 BeamE[12];
+Texture3D<float4> BeamLit;
+SamplerState BeamSmp;
 #endif
 // 這條視線碰不碰得到任何一發的網格方塊（同 AzrBm_Span，四周各蓋 1,700 m、頭尾 1,000 m，再多留往太陽取樣的 300 m）
-bool AzrP_BeamHit(float3 o, float3 d)
+// 進了方塊再順著走：網格記著「原本的雲和推開後的雲都離多遠」，一路都是空的就等於沒碰到（人在缺口旁邊往上看、往遠處看都是這樣）。疊到兩發、走 24 步還沒出去的當作碰到
+bool AzrP_BeamHit(float3 o, float3 d, float tMax)
 {
+	float in0 = 0.0, in1 = -1.0; int at = 0;
 	[loop] for (int k = 0; k < BeamN; k++)
 	{
 		const float3 v = o - BeamA[k].xyz, p = float3(dot(v, BeamB[k].xyz), dot(v, BeamE[k].xyz), dot(v, BeamC[k].xyz)); float3 e = float3(dot(d, BeamB[k].xyz), dot(d, BeamE[k].xyz), dot(d, BeamC[k].xyz)); e = select(abs(e) > 1e-5, e, 1e-5);
 		const float3 lo = float3(-1300.0, -2000.0 - 0.5 * BeamD[k].y, -2000.0), hi = float3(BeamB[k].w + 1300.0, -lo.yz), a = (lo - p) / e, b = (hi - p) / e, n = min(a, b), f = max(a, b);
-		if (max(max(n.x, n.y), max(n.z, 0.0)) < min(f.x, min(f.y, f.z))) return true;
+		const float t0 = max(max(n.x, n.y), max(n.z, 0.0)), t1 = min(min(f.x, tMax), min(f.y, f.z)); if (t0 >= t1) continue; if (in1 > 0.0 || BeamA[k].w < 0.995) return true; in0 = t0; in1 = t1; at = k;
 	}
-	return false;
+	if (in1 <= 0.0) return false; if (BeamSkip < 0.5) return true;
+	[loop] for (int i = 0; i < 24; i++)
+	{
+		const float3 v = o + d * in0 - BeamA[at].xyz, u = saturate(float3((dot(v, BeamB[at].xyz) + 1000.0) / (BeamB[at].w + 2000.0), 0.5 + 0.5 * dot(v, BeamE[at].xyz) / (0.5 * BeamD[at].y + 1700.0), 0.5 + 0.5 * dot(v, BeamC[at].xyz) / 1700.0));
+		const float g = BeamLit.SampleLevel(BeamSmp, float3(u.xy, (BeamC[at].w + clamp(u.z, 0.5 / 48.0, 1.0 - 0.5 / 48.0)) / 12.0), 0.0).w * 800.0 - 70.0; if (g < 110.0) return true;      // 110：小鼓包往外長、雲面外的薄水氣
+		in0 += max(g - 90.0, 60.0); if (in0 >= in1) return false;
+	}
+	return true;
 }
 #endif
 [numthreads(8, 8, 1)]
@@ -1120,7 +1133,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 
 #if AZRP_SPLIT
 	// 有光束的洞時分兩趟畫：碰不到洞的點用沒有光束的那一份著色器，碰得到的才用有光束的。兩趟判斷的式子一字不差，一點只會有一趟畫
-	[branch] if (BeamSplit > 0 && AzrP_BeamHit(CamM, d) != (BeamSplit == 2)) return;
+	[branch] if (BeamSplit > 0 && AzrP_BeamHit(CamM, d, tMax) != (BeamSplit == 2)) return;
 #endif
 	{ UNROLL for (int i = 0; i < 9; i++) AzrBand[i] = SkyBand[i].rgb; AzrBandK = SkyBand[0].w; }
 	{ UNROLL for (int i = 0; i < 6; i++) AzrLid[i] = SkyLid[i]; AzrIsle = IslePos; }
