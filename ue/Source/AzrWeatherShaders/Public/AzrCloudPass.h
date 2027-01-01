@@ -40,6 +40,7 @@ struct FAzrCloudPassInput
 	FVector4f DisB[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	int32 BeamN = 0;      // ANZU 的震盪束打穿雲（ue/Shaders/AzrCloudBeam.ush）：現在有幾條。只有畫面的雲算它；立體陽光、天空拍攝、海平線那圈都照沒有洞的算，不多花時間和顯示卡記憶體
 	bool bBeamFast = false;      // 剛打穿、洞還在變大
+	float BeamAge = 1.0e9f;      // 最新那一發開砲後幾秒：雲一瞬間被推開，上一格的雲整張不能用
 	static constexpr int32 kBeams = 12;      // 同 AZRB_MAX
 	FVector4f BeamA[kBeams], BeamB[kBeams], BeamC[kBeams], BeamD[kBeams], BeamE[kBeams];
 	FVector3f DisFireAt = FVector3f(0, 0, 0);
