@@ -41,7 +41,7 @@ void Jets(FX& X, const FVector& O, int32 Num, int32 Each, double Wide, double To
 		}
 	}
 }
-constexpr double SZ = STINGRAY_SIZE, FT = .3048, kWakeLen = 100000 * FT, kWakeStep = 120, kWakeY = 20000 * FT + 12;      // 尾流的高度：導演 12-18「anzu尾流，都在20000ft」
+constexpr double SZ = STINGRAY_SIZE, FT = .3048, kWakeLen = 100000 * FT, kWakeStep = 120;
 struct FBurnLook { double Scale, Cover, R; };
 const FBurnLook Variants[6] = {{.08, .55, 1.3}, {.14, .75, 1.7}, {.22, .9, 1.1}, {.05, .6, 2.2}, {.3, .45, 1.5}, {.11, .95, 2.6}};
 bool Hot(const BossPart& B) { return B.part == "engine" || B.part == "mainEngine" || B.part == "core"; }
@@ -402,13 +402,13 @@ void FAzrAnzuView::Draw(Sim& Sim, double Back, double Dt, const FVector& EyeM, d
 	if (Dt > 0)
 	{
 		const bool bNear = Far < 30000; if (bShown) Turrets(Sim, Dt);
-		// 尾流：每 120 公尺記一點，頂點跟著兩翼尖的中點（機體中心後方 128 公尺）
+		// 尾流：每 120 公尺記一點，頂點跟著兩翼尖的中點（機體中心後方 128 公尺）。每一點留在 ANZU 飛過那裡的高度（導演 1/1 19:13「尾流跟著anzu高度」，取代 12-18 的固定 20,000 ft）
 		const bool bTrail = !S.sinking && S.stage != "intro" && S.stage != "end" && S.hull->alive; const FVector Tip = At(FVector(-128.4, 0, 10.6)); const FVector2D Way = FVector2D(U(S.fwd)).GetSafeNormal(); auto& Wk = L.Wake;
 		if (Wk.IsEmpty() ? bTrail : (Wk.Num() < 2 || FVector2D::Distance(FVector2D(Tip), Wk[1].At) >= kWakeStep)) Wk.Insert(FAnzuLook::FWakePoint(), 0);
 		if (Wk.Num())
 		{
-			Wk[0].At = FVector2D(Tip); Wk[0].Dir = Way; Wk[0].K = bTrail ? 1 : 0; Wk[0].Age = 0; bool bAny = false;
-			for (int32 I = 0; I < Wk.Num(); I++) { if (I) { Wk[I].Age = Wk[I - 1].Age + FVector2D::Distance(Wk[I].At, Wk[I - 1].At); if (Wk[I].Age > kWakeLen) Wk.SetNum(I + 1); } Wk[I].Z = kWakeY + (Tip.Z - kWakeY) * FMath::Exp(-Wk[I].Age / 2500); bAny |= Wk[I].K > .01; }
+			Wk[0].At = FVector2D(Tip); Wk[0].Z = Tip.Z; Wk[0].Dir = Way; Wk[0].K = bTrail ? 1 : 0; Wk[0].Age = 0; bool bAny = false;
+			for (int32 I = 0; I < Wk.Num(); I++) { if (I) { Wk[I].Age = Wk[I - 1].Age + FVector2D::Distance(Wk[I].At, Wk[I - 1].At); if (Wk[I].Age > kWakeLen) Wk.SetNum(I + 1); } bAny |= Wk[I].K > .01; }
 			if (!bAny) Wk.Reset();
 		}
 		if (bNear) Trail(Sim, Dt); if (S.sinking) Sinking(Sim, Dt); if (S.sinking && CVarWater->GetInt() != 0) { Boom->Sim.flashI = FMath::Min(Boom->Sim.flashI, FMath::Min(FMath::Lerp(1.0e4, 2.5e5, FMath::Clamp((Pos.Z - 200) / 500, 0.0, 1.0)), .15 * FMath::Square(FMath::Max(30.0, Boom->Sim.flashP.z)))); Boom->Sim.flashS = FMath::Min3(Boom->Sim.flashS, .003, 6.7e-8 * FMath::Square(FMath::Max(30.0, Boom->Sim.flashP.z))); /* 海面的光是照雲那盞給的（AzrCloudNuke 的 SeaRgb），離海越近越亮，照高度平方收 */ } Boom->Sim.grow = S.sinking && CVarWater->GetInt() != 0 ? .3 : 0; Boom->Sim.sparkK = S.sinking && CVarWater->GetInt() != 0 ? (S.crashT >= 0 ? 0 : .12) : 1; Spots(Sim, Dt); Engines(Sim, Dt); Beam(Sim, Dt);
