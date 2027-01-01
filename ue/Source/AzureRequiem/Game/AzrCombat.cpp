@@ -619,9 +619,14 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 	Arms->Boards(Boards);
 }
 
-void FAzrCombat::DrawHud(azr::HudList& Out, const azr::AircraftState& Now, const azr::HudView& View, double Dt) {
+void FAzrCombat::DrawHud(azr::HudList& Out, const azr::AircraftState& Now, const azr::HudView& View, double Dt, double Frac) {
 	if (!Sim) return; const double E = Radio ? Radio->emp : 0; if (InCrash()) { Out.Clear(); return; }      // 墜毀鏡頭整個抬頭顯示都清掉（main.ts 2578）
 	 if (InCine()) { Hud.Cine(Out, *Sim, Radio.Get(), View, E, Dt); return; }
+	Hud.where = [this, Back = (Frac - 1) / 60](const Aircraft& A)      // 和 Draw 畫機身的算法同一套
+	{
+		if (const auto* W = Paths.Find(A.id)) { const azrw::plane::PlaneState S = (*W)->At((*W)->End() + Back); return azr::V3(S.pos.y, S.pos.z, -S.pos.x); }
+		const Vector3& P = A.pos(); const Vector3& V = A.bossPart && Sim->s2 ? Sim->s2->vel : A.vel(); return azr::V3(P.x + V.x * Back, P.y + V.y * Back, P.z + V.z * Back);
+	};
 	Hud.Build(Out, *Sim, Range.Get(), Now, View, Dt); if (Radio) Hud.Story(Out, *Sim, Radio.Get(), View, E); Hud.Stage2(Out, *Sim, View, Dt); Glitch.Apply(Out, Range ? 0 : Interference(), FPlatformTime::Seconds(), Dt, View.w, View.h);
 }
 void FAzrCombat::ViewDir(const azr::V3& V) { if (Sim && !InCine()) Sim->viewDir = Vector3(V.x, V.y, V.z); }
