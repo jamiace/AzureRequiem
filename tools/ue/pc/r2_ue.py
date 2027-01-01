@@ -82,7 +82,7 @@ def check(go, why="", seen="", said=""):
         if blind: print("跟上一包 %s 比不了的（其中一包沒量）：%s" % (old["version"], "、".join(blind)))
         if bad: print("比上一包 %s 大或慢超過一成：\n  %s" % (old["version"], "\n  ".join(bad)) + ("\n  說明：" + why if why else ""))
         if bad and not why: no.append("R22 比上一包大或慢超過一成，沒有說明。知道原因就加 --why=原因 重跑，不知道就先查；說明要一起貼給導演")
-    print("開過、核爆的紀錄：" + ("都過" if not no else "沒過\n  " + "\n  ".join(no)))
+    print("開過、核爆的紀錄：" + (("這包免測，沒有跑" if free else "都過") if not no else "沒過\n  " + "\n  ".join(no)))
     if no and go: raise SystemExit("沒有換清單，線上還是舊的。照上面補跑或修好，不要改關卡繞過")
     if go and free:      # 另外放，不放 opened、nuke：以後不會被當成過關紀錄
         d = json.dumps({"format": "AzrUntested1", "version": man["version"], "manifest_sha256": pack, "ran": {"first": False, "nuke": False, "heat": hot is not None}, "said": said, "by": "協調者准，依據導演這則", "seen": seen}, ensure_ascii=False, indent=1).encode(); k = "ue/untested/%s.json" % pack
