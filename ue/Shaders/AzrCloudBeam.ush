@@ -12,7 +12,6 @@ static const float AZRB_HALF = 1700.0;      // 網格往光束四周各蓋多遠
 static const float AZRB_OPEN = 3.0;      // 雲被推開以後，缺口是光束的幾倍粗
 static const float AZRB_REACH = 2.3;      // 推到缺口的幾倍遠為止
 static const float AZRB_CUT = 0.5;      // 光束表面到缺口之間，裡面幾成直接刪掉、不往外推【提案】
-static const float AZRB_LIFT = 1.1;      // 缺口兩側堆高幾個光束半徑
 float AzrBm_Rho(float s) { return 91.44 * 1.5 * (1.0 + 0.6 * smoothstep(0.0, 9000.0, s)) * sqrt(saturate((s + 40.0) / 500.0)); }
 static const float AZRB_DEEP = 1.2;      // 光束底下推得比旁邊深幾倍：不加深的話只是一條淺溝。1.5 會把整層雲挖穿，從溝裡看到海，缺口上緣沿著平平的雲底切成一條直線（1/1 雲端 4 秒那格）【提案】
 // 缺口半徑。砲口前後至少 560 m：三圈最大約 450 m，炸開時把那裡的雲一起推開，才看得到整圈
@@ -21,10 +20,10 @@ float AzrBm_Open(float s) { return max(max(AzrBm_Rho(s), 1.0) * AZRB_OPEN, 560.0
 float3 AzrBm_Cell(float s, float y, float z, float S, float Len, float2 up)
 {
 	const float rho = max(AzrBm_Rho(s), 1.0), R = AzrBm_Open(s), W = R * AZRB_REACH, over = max(max(-s, s - Len), 0.0), flat = sqrt(up.x * up.x + up.y * up.y), ux = up.x / max(flat, 1.0e-3), uy = up.y / max(flat, 1.0e-3);
-	float ny = y - clamp(y, -0.5 * S, 0.5 * S); const float h = ny * ux + z * uy, deep = h < 0.0 ? lerp(1.0, AZRB_DEEP, saturate(flat)) : 1.0, sq = h / deep - h; ny += ux * sq; const float nz = z + uy * sq, r2 = sqrt(ny * ny + nz * nz), r = sqrt(r2 * r2 + over * over), x = saturate((W - r) / (W - R));
+	float ny = y - clamp(y, -0.5 * S, 0.5 * S); const float h = ny * ux + z * uy, deep = h < 0.0 ? lerp(1.0, AZRB_DEEP, saturate(flat)) : 1.0, sq = h / deep - h; ny += ux * sq; const float nz = z + uy * sq, r2 = sqrt(ny * ny + nz * nz), r = sqrt(r2 * r2 + over * over);
 	// 缺口邊的雲從 rs 那一圈搬出來，rs 到光束之間的直接刪掉。全從光束表面搬的話，整圈要拉長三倍，側壁和溝底被拉平（cecacb80）；這樣最多拉長 R/rs＝1.5 倍
-	const float rs = lerp(rho, R, AZRB_CUT), r0 = r < R ? r * rs / R : r < W ? rs + (r - R) * (W - rs) / (W - R) : r, k = r2 > 1.0 ? (r0 - r) / r2 * smoothstep(300.0, 1800.0, s) : 0.0, lift = AZRB_LIFT * rho * smoothstep(600.0, 2400.0, s) * x * x * (3.0 - 2.0 * x), back = h / deep * k * (deep - 1.0);      // 砲口附近只刪不推、也不堆高，不然推出來的雲蓋住 ANZU 翼尖的尾流和三圈
-	float py = ny * k + ux * back - up.x * lift, pz = nz * k + uy * back - up.y * lift;
+	const float rs = lerp(rho, R, AZRB_CUT), r0 = r < R ? r * rs / R : r < W ? rs + (r - R) * (W - rs) / (W - R) : r, k = r2 > 1.0 ? (r0 - r) / r2 * smoothstep(300.0, 1800.0, s) : 0.0, back = h / deep * k * (deep - 1.0);      // 砲口附近只刪不推，不然推出來的雲蓋住 ANZU 翼尖的尾流和三圈。兩側也不另外堆高：堆高的雲會把玩家那邊看過去的尾流蓋掉一截（1/1 遊戲電腦逐項關掉證實）
+	float py = ny * k + ux * back, pz = nz * k + uy * back;
 	// 比缺口還高的地方不從下面搬雲上來：雲海只堆在兩側，不然光束上空會浮出一團一團的雲（39e56ce2）
 	const float sky = smoothstep(0.35 * R, R, h) * saturate(flat) * (py * ux + pz * uy); py -= ux * sky; pz -= uy * sky; return float3(py, pz, R - r);
 }
