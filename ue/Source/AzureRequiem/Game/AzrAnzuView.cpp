@@ -408,7 +408,7 @@ void FAzrAnzuView::Draw(Sim& Sim, double Back, double Dt, const FVector& EyeM, d
 	if (Dt > 0)
 	{
 		const bool bNear = Far < 30000; if (bShown) Turrets(Sim, Dt);
-		// 尾流：每 120 公尺記一點，頂點跟著兩翼尖的中點（機體中心後方 128 公尺）。每一點留在 ANZU 飛過那裡的高度（導演 1/1 19:13「尾流跟著anzu高度」，取代 12-18 的固定 20,000 ft）
+		// 尾流：每 120 公尺記一點，頂點跟著兩翼尖的中點（機體中心後方 128 公尺）。每一點留在 ANZU 飛過那裡的高度，不准寫死（導演 12-18 就罵過被釘在 20,000 ft，1/1 19:13 又說「尾流跟著anzu高度」）
 		const bool bTrail = !S.sinking && S.stage != "intro" && S.stage != "end" && S.hull->alive; const FVector Tip = At(FVector(-128.4, 0, 10.6)); const FVector2D Way = FVector2D(U(S.fwd)).GetSafeNormal(); auto& Wk = L.Wake;
 		if (Wk.IsEmpty() ? bTrail : (Wk.Num() < 2 || FVector2D::Distance(FVector2D(Tip), Wk[1].At) >= kWakeStep)) Wk.Insert(FAnzuLook::FWakePoint(), 0);
 		if (Wk.Num())
