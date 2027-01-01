@@ -175,9 +175,21 @@ float2 AzrBm_Lit(float3 m)
 {
 	float2 o = float2(0.0, 1.0); AZRB_EACH(k)
 		const float3 v = m - AzrBmA[k].xyz; const float a = (dot(v, AzrBmB[k].xyz) + 1000.0) / (AzrBmB[k].w + 2000.0), b = 0.5 + 0.5 * dot(v, AzrBmE[k].xyz) / (0.5 * AzrBmD[k].y + AZRB_HALF), c = 0.5 + 0.5 * dot(v, AzrBmC[k].xyz) / AZRB_HALF;
-		if (any(abs(float3(a, b, c) - 0.5) >= 0.5)) continue; const float2 g = BeamLit.SampleLevel(BeamSmp, float3(a, b, (AzrBmC[k].w + clamp(c, 0.5 / 48.0, 1.0 - 0.5 / 48.0)) / 12.0), 0.0); if (g.x > o.x) o = g;
+		if (any(abs(float3(a, b, c) - 0.5) >= 0.5)) continue; const float2 g = BeamLit.SampleLevel(BeamSmp, float3(a, b, (AzrBmC[k].w + clamp(c, 0.5 / 48.0, 1.0 - 0.5 / 48.0)) / 12.0), 0.0).xy; if (g.x > o.x) o = g;
 	}
 	return o;
+}
+#endif
+#if defined(AZRB_BUF) && AZRD_BEAM && !defined(AZR_CPP)
+// 這一點周圍多遠以內沒有雲（m），已經扣掉網格一格裡的誤差（1 m 最多變 1 m，離格心最遠 90 m，照格心加權約 70 m）。不在網格裡、疊到兩發、正在裂開時傳 0＝照舊一步一步問
+float AzrBm_Clear(float3 m)
+{
+	float c = 1e5; int n = 0; AZRB_EACH(k)
+		const float3 v = m - AzrBmA[k].xyz; const float3 u = float3((dot(v, AzrBmB[k].xyz) + 1000.0) / (AzrBmB[k].w + 2000.0), 0.5 + 0.5 * dot(v, AzrBmE[k].xyz) / (0.5 * AzrBmD[k].y + AZRB_HALF), 0.5 + 0.5 * dot(v, AzrBmC[k].xyz) / AZRB_HALF);
+		if (any(abs(u - 0.5) >= 0.5)) continue; n++; if (AzrBmA[k].w < 0.995) return 0.0;
+		c = BeamLit.SampleLevel(BeamSmp, float3(u.xy, (AzrBmC[k].w + clamp(u.z, 0.5 / 48.0, 1.0 - 0.5 / 48.0)) / 12.0), 0.0).z * 800.0 - 70.0;
+	}
+	return n == 1 ? c : 0.0;
 }
 #endif
 // 缺口開著幾成：洞邊的碎邊、凹凸乘這個

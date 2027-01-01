@@ -64,7 +64,7 @@ float4 BeamE[12];
 #define AZRB_BUF
 float4 BeamOpt;      // 省法的測試開關：x＝沒被推動的地方不縮步、y＝缺口的壁朝哪直接算（azr.CloudBeam.Still、Wall）、z＝測速用，關掉哪幾種（azr.CloudBeam.Off，位元，0＝全開）
 #define AZRB_ON(b) ((uint(BeamOpt.z) & (b)) == 0u)
-Texture3D<float2> BeamLit;      // 裂開以後每格收到多少光（AzrBm_Lit）
+Texture3D<float4> BeamLit;      // xy＝裂開以後每格收到多少光（AzrBm_Lit）、z＝周圍多遠以內沒有雲（AzrBm_Clear）
 Texture3D<float2> TearTex;      // 切口撕開的樣子，先算好的
 Texture3D<float4> BeamTex;      // 一發一塊網格（BeamCS）：推開多遠、在缺口裡多深、圓柱的光
 SamplerState BeamSmp;
@@ -220,7 +220,16 @@ void AzrP_Events()
 #include "/Project/AzrWeather/AzrCloudBeam.ush"
 // 震盪束的網格：光束亮著時每格算一次（ANZU 邊飛邊射，光束跟著平移），熄了就不再算
 RWTexture3D<float4> OutBeam;
-RWTexture3D<float2> OutLit;
+RWTexture3D<float4> OutLit;
+// 推開後的雲離這裡多遠（m，正＝外面這麼遠以內沒有雲）。a＝光束的座標（沿光束、橫的兩個方向），K＝缺口現在開幾成
+float AzrP_BeamGap(float3 a, float4 A, float4 B, float4 C, float4 D, float4 E, float K)
+{
+	const float3 h = AzrBm_Cell(a.x, a.y, a.z, D.y, B.w, float2(E.z, C.z)); const float R = AzrBm_Open(a.x), hole = h.z - R * (1.0 - K), still = -h.z - (AZRB_REACH - 1.0) * R; if (hole > 0.0) return hole;      // 缺口裡：離壁多遠
+	const float3 p = A.xyz + B.xyz * a.x + E.xyz * (a.y + h.x * K) + C.xyz * (a.z + h.y * K); const float s = -AzrVol_Raw(AzrVol_Keep(p), 0.0, VolS, VolV, Shape, Smp); if (s <= 0.0) return 0.0;
+	// 被推動的雲，位置每走 1 m 在原來的雲裡最多走 1.75 m；沒被推到的照原樣
+	const float x = max(still, 0.0); return s <= x ? s : x + (s - x) / 1.75;
+}
+int BeamTurn;      // 0～3＝這一格畫面輪到哪四分之一；-1＝全部算（剛開砲、缺口在補）
 int BeamK;      // 第幾發；加 100＝不算中間的雲；1000＝算切口撕開的樣子
 [numthreads(4, 4, 4)]
 void BeamCS(uint3 Id : SV_DispatchThreadID)
@@ -241,6 +250,7 @@ void BeamCS(uint3 Id : SV_DispatchThreadID)
 	}
 	e *= exp(-0.2 * AZRV_EXT * 0.6 * tau) * (1.0 - smoothstep(0.7, 1.0, max(abs(z) / AZRB_HALF, abs(y) / (0.5 * D.y + AZRB_HALF))));
 	OutBeam[uint3(Id.xy, Id.z + uint(C.w) * 48u)] = float4(g, max(e, 0.0));
+	if (BeamTurn >= 0 && int(Id.z & 3) != BeamTurn) return;      // 光束跟著 ANZU 平移時，下面兩樣每格只重算四分之一（一格平移約 4 m，格子有 71 m）
 	// 裂開以後這一格收到多少光：只算壁和底附近。一、從推開以前的位置往上找到原本的雲海表面，光照那裡查；二、往上六個方向照裂開以後的雲走 1.9 公里，看得到幾成天空
 	float2 l = float2(0.0, 1.0);
 	[branch] if (BeamK < 100 && g.z > -400.0 && g.z < 250.0)
@@ -260,7 +270,21 @@ void BeamCS(uint3 Id : SV_DispatchThreadID)
 		}
 		l = float2((top - z0) / AZRV_H, see);      // 越深、兩側的壁擋掉越多天空，就越暗；光束亮著時另外加圓柱的光
 	}
-	OutLit[uint3(Id.xy, Id.z + uint(C.w) * 48u)] = l;
+	// 推開後的雲整個先算進網格：這一格周圍多遠以內是空的。畫面的雲在這裡面一步跨完，不用一步一步問「推到哪、原來那裡有沒有雲」
+	float gap = 0.0;
+	[branch] if (BeamK < 100 && A.w > 0.99)
+	{
+		const float3 a = float3(s, y, z); gap = AzrP_BeamGap(a, A, B, C, D, E, D.x);
+		// 雲形圖最遠只記 384 m。夠空的格子再往四周 12 個方向看一圈：那 12 顆球和中間這顆合起來蓋得住的最大一顆
+		[branch] if (gap > 180.0)
+		{
+			const float r = min(gap, 380.0); float m = 1e5;
+			[loop] for (int k = 0; k < 12; k++) { const float w = k & 1 ? 0.5257 : -0.5257, v = k & 2 ? 0.8507 : -0.8507; const float3 n = k < 4 ? float3(w, v, 0.0) : k < 8 ? float3(0.0, w, v) : float3(v, 0.0, w); m = min(m, AzrP_BeamGap(a + n * r, A, B, C, D, E, D.x)); }
+			// 球心隔 r、最空的夾角 37.4 度（餘弦 .794）：蓋得住的半徑 q 滿足 q² − 2·.794·r·q + r² ＝ m²
+			const float e = m * m - r * r * (1.0 - 0.794 * 0.794); if (e > 0.0) gap = max(gap, 0.794 * r + sqrt(e));
+		}
+	}
+	OutLit[uint3(Id.xy, Id.z + uint(C.w) * 48u)] = float4(l, gap / 800.0, 0.0);
 }
 #endif
 
@@ -1331,11 +1355,24 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #else
 		float s = sNear - 2.0 * abs(t - tNear);
 #endif
+#if AZR_DISTURB == 3
+		// 光束推開的範圍裡：先看網格記的「周圍多遠以內沒有雲」，夠空就直接跨過去，只讀一次
+		float air = 0.0; [branch] if (BeamOpt.w > 0.5 && AzrDisN > 0 && t <= fake && (Regroup < 0.5 || s <= -lim)) air = AzrBm_Clear(m);
+		const bool bAir = air > lim + 50.0;
+		[branch] if (!bAir && (Regroup < 0.5 || s <= -lim)) s = AzrVol_Dist(m, pix, P_VOL);
+		float skip = bAir ? air - lim : s > -lim ? -s - lim : AzrVol_Skip(s, lim);
+#else
 		[branch] if (Regroup < 0.5 || s <= -lim) s = AzrVol_Dist(m, pix, P_VOL);
-		float skip = s > -lim ? -s - lim : AzrVol_Skip(s, lim); // 前面的雲擋掉六成以後步子漸漸放大，最多 4 倍：再往裡只剩一點點光看得到（離線八個角度：透光平均差千分之二以內，計算量少一到三成）【提案】。近處不放大，穿雲照原樣
+		float skip = s > -lim ? -s - lim : AzrVol_Skip(s, lim);
+#endif
+		 // 前面的雲擋掉六成以後步子漸漸放大，最多 4 倍：再往裡只剩一點點光看得到（離線八個角度：透光平均差千分之二以內，計算量少一到三成）【提案】。近處不放大，穿雲照原樣
 		const float farK = Core > 0.0 ? smoothstep(600.0, 1800.0, t) : 1.0;      // 省法只用在遠處：600 m 內照原本的步子，到 1.8 km 才全開。近處步子一大，雲邊就有粗顆粒（ROG 12-27 爬升第 153 格）【提案】
 		const float ds = max(3.0, 0.22 * (5.0 + soft)) * lerp(1.0, StepK, farK) * gk * (Core > 0.0 ? lerp(1.0, lerp(clamp(0.4 / max(A.T * exp(-gTau), 0.001), 1.0, 4.0), 1.0, glow), farK) : 1.0);
+#if AZR_DISTURB == 3
+		if (Plane > 0.0 && t < 160.0) skip = min(skip, bAir ? air - 72.0 : AzrVol_Skip(s, 72.0));
+#else
 		if (Plane > 0.0 && t < 160.0) skip = min(skip, AzrVol_Skip(s, 72.0));
+#endif
 		[branch] if (t > fake)
 		{
 			// 地平線那圈便宜的雲：一步 1.2 km、只讀一次粗的「有沒有雲」，不刻細節。讀的是同一份雲形、同一套打光，所以和立體雲接得起來，位置固定在世界，太陽、空氣怎麼變就跟著變
