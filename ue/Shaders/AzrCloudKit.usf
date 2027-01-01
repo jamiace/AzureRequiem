@@ -1,0 +1,201 @@
+// =====================================================================================================
+// AzrCloudKit.usf：導演認可的那片日落雲（日落09，12-31 他選的「上面」）用自己的繪製步驟畫（azr.CloudKit 1）。
+//   雲形、濃度、天光直接用 AzrSkyKit18.ush，一個係數都不另外抄；這裡只決定「在哪裡取樣、多久打一次光」。
+//   引擎的走法每條視線最多約 1,007 步，雲裡每一步都往太陽取 10 點；這裡：
+//     1. 步子跟著距離變大（一個像素蓋住的雲本來就跟著距離變粗）。空的地方走粗步，踩到雲就退回去細走，雲邊不會少一截。
+//     2. 往太陽的遮光，累積到擋掉一成才算一次。
+//   離線數過（640×360 那個機位）：讀圖約五分之一，和密密走的差約 1/255（tools/ue/sky_lab/kit_fast.py）。毫秒沒在 ROG 量過。
+//   隔著點算、沿用上一格、疊到畫面上都是 AzrCloudPass.usf 原本那一套。數值全部【提案】。
+// =====================================================================================================
+#include "/Project/AzrWeather/AzrCloudPass.usf"
+#define AZRKIT_TIGHT 1      // 只有這裡開：一定沒有雲的高度不讀圖（引擎的材質用同一份檔，照舊）
+#include "/Project/AzrWeather/AzrSkyKit18.ush"
+
+// 貼圖借用原本的格子：VolHi＝分布圖 T_AzrSkyKit、Shape＝VT_AzrRealShape、VolS＝VT_AzrRealDetail
+float4 KitK[20];      // 排法見 AzrWeatherDirector.cpp 的 PushKit
+float4 KitPhase;      // g、g2、混合、二階以上的方向性
+float4 KitMs;         // 二階以上的陽光：幾成、遮光剩幾成
+float4 KitStep;       // 雲裡一步＝距離的幾倍、雲外一步＝幾倍、累積擋掉多少才打光、最短一步（m）
+float KitSkip;        // azr.CloudKit.Skip：1＝沒有雲的地方不讀圖、一次跨過去；畫面和 0 一樣
+float KitFine;        // azr.CloudKit.Fine：0＝近處不加密，和 24e4e315 一樣
+
+float Kit(int i) { return KitK[uint(i) / 4][uint(i) % 4]; }
+AzrKit Kit_Read()
+{
+	AzrKit K;
+	K.ACov = Kit(0); K.ABaseM = Kit(1); K.AThickM = Kit(2); K.AKm = Kit(3); K.ADir = Kit(4); K.AOffE = Kit(5); K.AOffN = Kit(6); K.ARag = Kit(7);
+	K.BCov = Kit(8); K.BBaseM = Kit(9); K.BThickM = Kit(10); K.BKm = Kit(11); K.BDir = Kit(12); K.BOffE = Kit(13); K.BOffN = Kit(14); K.BMix = Kit(15);
+	K.CAmt = Kit(16); K.CBaseM = Kit(17); K.CKm = Kit(18); K.CDir = Kit(19); K.COffE = Kit(20); K.COffN = Kit(21);
+	K.UCov = Kit(22); K.UBaseM = Kit(23); K.UThickM = Kit(24); K.UKm = Kit(25); K.UDir = Kit(26); K.UOffE = Kit(27); K.UOffN = Kit(28);
+	K.Dens = Kit(29); K.Shade = Kit(30); K.Lit = Kit(31); K.Warm = Kit(32); return K;
+}
+AzrCloudParams Kit_Params()
+{
+	AzrCloudParams P = AzrCloud_DefaultParams();
+	UNROLL for (int i = 0; i < 7; i++) P.SkyE[i] = float3(Kit(33 + i * 3), Kit(34 + i * 3), Kit(35 + i * 3));
+	P.SunGround = float3(Kit(54), Kit(55), Kit(56)); P.EvolutionM = Kit(57); P.TraceMaxKm = Kit(58); P.MsOcclusion = KitMs.y;
+	P.NightAmb = float3(Kit(59), Kit(60), Kit(61)); P.MoonCol = float3(Kit(63), Kit(64), Kit(65)); P.MoonDir = normalize(float3(Kit(66), Kit(67), Kit(68)) + float3(0.0, 0.0, 1e-6));
+	P.StepM = 0.0;      // 引擎把自發光每一階多重散射都加一次，材質那邊才要校正；這裡只加一次
+	P.ApNear = float4(0.0, 0.0, 0.0, 1.0); P.AerialExtra = 0.0; return P;
+}
+
+static AzrKit KitS;
+static AzrCloudParams KitP;
+static float3 KitCam, KitSun;      // 引擎的軸（北、東、高）；KitCam＝cm，風已經扣掉
+static float3 KitPut;            // 核彈、光束把雲推開時：這一點推開以前在哪（引擎軸，cm），其他時候 0
+static float KitGain, KitFar;    // 推開後濃淡剩幾倍；離有雲的地方至少多遠（m，0＝不知道）
+float3 Kit_Near(float3 rel, float3 put) { return AzrKit_CD(KitS, rel, KitCam + put, float2(0.0, 0.0), VolHi, HiSmp); }
+float3 Kit_CD(float3 rel)
+{
+	KitPut = 0.0; KitGain = 1.0; KitFar = 0.0;
+#if AZR_DISTURB
+	// 推雲的式子和雲海那片用同一份（AzrCloudDisturb.ush）：先換回推開以前的位置去問雲，再把洞邊削掉、把疊上來的那批疊上去
+	[branch] if (AzrDisN > 0)
+	{
+		const float3 m = AzrCloud_WorldM(KitCam + rel); const AzrDisPt o = AzrDis_Low(m); [branch] if (o.far > 400.0) { KitFar = o.far; return 0.0; }
+		KitGain = o.gain; KitPut = o.d.yxz * 100.0; float3 a = Kit_Near(rel, KitPut); if (a.x > 1.5e-5) a.x -= o.cut * 0.001;
+#if AZRD_BEAM
+		if (a.x > 1.5e-5) a.x = min(a.x, -o.hole * 0.001);
+#endif
+		[branch] if (o.pile.z > 0.0)
+		{
+			const float3 q = (AzrDis_Pile(m, o) - m).yxz * 100.0; float3 b = Kit_Near(rel, q); if (b.x > 1.5e-5) b.x -= AzrDis_PileCut(o, m.z) * 0.001;
+			if (b.x > a.x) { a = b; KitPut = q; }
+		}
+		return a.x > 1.5e-5 ? a : float3(max(a.x, 0.0) > 0.0 ? 1e-5 : 0.0, 0.0, 1.0);
+	}
+#endif
+	return Kit_Near(rel, 0.0);
+}
+// 緊接在 Kit_CD 後面叫：用它剛剛找到的位置
+AzrCloudUEOut Kit_Media(float3 rel, float3 cd, float shadowM) { AzrCloudUEOut O = AzrKit_Media(KitP, KitS, rel, KitCam + KitPut, float2(0.0, 0.0), cd, VolHi, HiSmp, Shape, Smp, VolS, Smp, shadowM, KitSun, Kit(62)); O.Extinction *= KitGain; O.Emissive *= KitGain; return O; }
+#define KIT_FIRE 0.12
+// 沿視線看，下一個可能有雲的高度在多遠（m）；現在就在裡面＝0，前面都沒有＝1e9。z0＝鏡頭高度、dz＝視線往上幾成
+float Kit_Next(float z0, float dz, float t)
+{
+	const float z = z0 + dz * t; float r = 1e9; if (AZRKIT_INA(z) || AZRKIT_INB(z)) return 0.0;
+	if (abs(dz) < 1e-6) return r;
+	const float2 e = ((dz > 0.0 ? AzrKitZ.xz : AzrKitZ.yw) - z0) / dz; if (e.x > t) r = e.x; if (e.y > t) r = min(r, e.y); return r;
+}
+// 空地的粗步一次跨過去，落點就是原本一步步走會踩到的那一格，所以畫面一樣。big＝最短粗步、kc＝粗步是距離的幾倍
+float Kit_Grid(float t, float to, float big, float kc)
+{
+	const float t1 = big / kc; if (t < t1) { t += big * max(ceil((min(to, t1) - t) / big), 0.0); if (t >= to) return t; }
+	return t < to ? t * pow(1.0 + kc, ceil(log(to / t) / log(1.0 + kc))) : t;
+}
+// 往光源隔著多少雲：同引擎的算法和距離，10 點、越遠越疏。以前誤寫死 50 km（認可圖當時是 8 km），10 點攤太開，身邊擋光的雲全漏掉，薄雲片一塊塊特別亮（12-31 協調者抓到）
+// near＝離鏡頭近（約 4 公里內）：最前面兩段 80 m、240 m 只取一點的話，那一點踩到雲就全暗、沒踩到就全亮，雲脊上一粒粒亮點、薄雲一片細沙（12-31 查證）。改取 3 點、2 點平均，算的是同一段
+float Kit_Tau(float3 rel, float3 L, float top, bool near)
+{
+	const float D = max(Kit(69), 1000.0); float e = 0.0, p = 0.0;
+	[loop] for (int i = 1; i <= 10; i++)
+	{
+		const float n = float(i * i) * 0.01, h = D * 0.5 * (p + n); if ((KitCam.z + rel.z) * 0.01 + L.z * h > top && L.z > 0.0) break;
+		const int m = near ? max(4 - i, 1) : 1; [loop] for (int j = 0; j < m; j++)
+		{
+			const float hj = D * lerp(p, n, (float(j) + 0.5) / float(m)); const float3 q = rel + L * (hj * 100.0), cd = Kit_CD(q); [branch] if (cd.x > 1.5e-5) e += Kit_Media(q, cd, hj).Extinction * D * (n - p) / float(m);
+		}
+		p = n;
+	}
+	return e;
+}
+
+[numthreads(8, 8, 1)]
+void KitCS(uint2 Id : SV_DispatchThreadID)
+{
+	ResolvedView = ResolveView(); AzrP_Events();
+	uint2 px = Id * Stride + Offset + TileMin;
+	[branch] if (Sparse == 1) px = uint2(Id.x * 2 + ((Id.y + Parity) & 1), Id.y) * 2 + Offset + TileMin;
+	else if (Sparse == 2) { const uint i = (Id.x >> 3) * 64 + Id.y * 8 + (Id.x & 7); if (i >= SparseList[0]) return; const uint v = SparseList[i + 1]; px = uint2(v & 0xffff, v >> 16); }
+	if (any(px >= TileMax)) return;
+	const float2 sv = float2(px) + 0.5 + float2(ViewMin) + AaJit.xy; const float devz = max(SceneDepth.Load(int3(int2(px) + ViewMin, 0)).r, 1e-12);
+	const float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam), d = float3(dir.y, dir.x, dir.z);
+	float tMax = min(length(SvPositionToTranslatedWorld(float4(sv, devz, 1.0)) - cam) * 0.01, Kit(58) * 1000.0);
+	const float xi = BlueNoiseScalar(uint2(sv), ResolvedView.StateFrameIndex / (Stride * Stride));
+#if AZRP_FRONT
+	// 同 CloudCS：核爆的煙要夾在兩份雲中間
+	float2 smoke = float2(1e9, 1.0);
+	[branch] if (SmokeOn > 0.5)
+	{
+		smoke.y = 0.0; UNROLL for (int sk = 0; sk < 5; sk++) { const float2 k = SmokeTex.Load(int3(clamp((int2(px) + (sk < 4 ? int2(sk & 1, sk >> 1) * 8 - 4 : 0)) >> 1, 0, SmokeMax), 0)); smoke = float2(min(smoke.x, k.x), max(smoke.y, k.y)); }
+		if (SmokeOn > 1.5 && smoke.y <= AZRP_SEE0) tMax = min(tMax, smoke.x);
+	}
+	const bool bSmoke = smoke.x < 1e8; bool bFrt = bSmoke;
+#endif
+#if AZR_DISTURB
+	AzrDisDir = d;
+#endif
+	KitS = Kit_Read(); KitP = Kit_Params(); AzrKitSkip = KitSkip > 0.5;
+	AzrKitZ = AzrKitSkip ? float4(AzrKit_ZRange(KitS.ACov, KitS.ABaseM, KitS.AThickM), AzrKit_ZRange(KitS.BCov, KitS.BBaseM, KitS.BThickM)) : float4(KitS.ACov > 0.0 ? KitS.ABaseM + float2(-0.85, 1.3) * KitS.AThickM + float2(-120.0, 120.0) : float2(1e9, -1e9), KitS.BCov > 0.0 ? KitS.BBaseM + float2(-0.85, 1.3) * KitS.BThickM + float2(-120.0, 120.0) : float2(1e9, -1e9));
+	bool jump = AzrKitSkip && KitS.UCov <= 0.0 && KitS.CAmt <= 0.0;      // 另外兩種雲不在上面那兩段高度裡；雲被推開時高度會變，也不能跨
+#if AZR_DISTURB
+	jump = jump && AzrDisN <= 0;
+#endif
+	KitCam = float3(CamM.y, CamM.x, CamM.z) * 100.0; KitSun = float3(SunDir.y, SunDir.x, SunDir.z);
+	const float3 l0 = ResolvedView.AtmosphereLightDirection[0].xyz, E0 = ResolvedView.AtmosphereLightIlluminanceOuterSpace[0].rgb * CloudK0.rgb;
+	const float ph = lerp(AzrP_HG(KitPhase.x, dot(dir, l0)), AzrP_HG(KitPhase.y, dot(dir, l0)), KitPhase.z), iso = 1.0 / (4.0 * PI);
+	const float3 phm = float3(ph, KitMs.x * lerp(iso, ph, KitPhase.w), KitMs.x * KitMs.x * KitMs.x * lerp(iso, ph, KitPhase.w * KitPhase.w)), occ = float3(1.0, KitMs.y, KitMs.y * KitMs.y * KitMs.y);
+
+	// 雲只在這兩個高度之間（同 AzrKit_Edge 的範圍）
+	float lo = 1e9, hi = -1e9;
+	if (KitS.ACov > 0.0) { lo = min(lo, KitS.ABaseM - 0.85 * KitS.AThickM - 120.0); hi = max(hi, KitS.ABaseM + 1.3 * KitS.AThickM + 120.0); }
+	if (KitS.BCov > 0.0) { lo = min(lo, KitS.BBaseM - 0.85 * KitS.BThickM - 120.0); hi = max(hi, KitS.BBaseM + 1.3 * KitS.BThickM + 120.0); }
+	if (KitS.UCov > 0.0) { lo = min(lo, KitS.UBaseM - 200.0); hi = max(hi, KitS.UBaseM + 1.1 * KitS.UThickM + 120.0); }
+	if (KitS.CAmt > 0.0) { lo = min(lo, KitS.CBaseM); hi = max(hi, KitS.CBaseM + 500.0); }
+	const float2 top = AzrP_Below(d, hi), bot = AzrP_Below(d, lo); float ta = max(top.x, 0.0), tb = min(top.y, tMax);
+	if (d.z > 0.0) ta = max(ta, bot.y); else tb = min(tb, bot.x);
+
+	AzrPAcc A; A.Lum = 0.0; A.T = 1.0; A.WSum = 0.0; A.WT = 0.0;
+#if AZRP_FRONT
+	AzrPAcc Frt = A;
+#endif
+	const float Stop = max(StopT, 0.01), big = 2.0 * KitStep.w;
+	float t = ta + 5.0 + xi * max(ta * KitStep.x, KitStep.w), gTau = 0.0, gT = 0.0, out0 = 0.0; float3 gAlb = 0.0, gSky = 0.0; bool fine = false;
+	[loop] for (int it = 0; it < 1400 && A.T > Stop; it++)
+	{
+#if AZRP_FRONT
+		if (bFrt && t >= smoke.x) { Frt = A; bFrt = false; }
+#endif
+		[branch] if (jump && !fine && t < tb) { const float to = min(Kit_Next(KitCam.z * 0.01, d.z, t), tb); if (to > t) t = Kit_Grid(t, to, big, KitStep.y); }
+		if (t >= tb && gTau <= 0.0) break;
+		[branch] if (t < tb)
+		{
+			float len = max(KitStep.w, t * KitStep.x); const float3 rel = dir * (t * 100.0), cd = Kit_CD(rel);
+			[branch] if (cd.x <= 1.5e-5) { if (fine) { out0 += len; if (out0 > 3.0 * len) fine = false; t += len; } else t += max(max(big, t * KitStep.y), KitFar - 200.0); }
+			else if (!fine) { fine = true; out0 = 0.0; t = max(t - max(big, t / (1.0 + KitStep.y) * KitStep.y) * (1.0 - 0.98 * xi), ta); continue; }
+			else
+			{
+				out0 = 0.0; const float see = A.T * exp(-gTau); len *= clamp(0.35 / max(see, 0.01), 1.0, 3.0);      // 前面已經擋掉六成五以上：後面的步子放大，最多三倍
+				const AzrCloudUEOut O = Kit_Media(rel, cd, 0.0); const float x = O.Extinction * len;
+				if (x > 0.0) { const float w = see * (1.0 - exp(-x)); gAlb += w * O.AlbedoRGB; gSky += w * O.Emissive / O.Extinction; gT += x * t; gTau += x; }
+				t += len;
+			}
+		}
+		[branch] if (gTau > 0.0 && (gTau * A.T >= KitStep.z * lerp(1.0 - 0.5 * KitFine, 1.0, smoothstep(2000.0, 4000.0, t)) || t >= tb || A.T * exp(-gTau) < Stop || !fine))
+		{
+			const float tm = gT / gTau, tau = Kit_Tau(dir * (tm * 100.0), l0, hi, KitFine > 0.0 && tm * lerp(0.8, 1.2, xi) < 4000.0); const float3 pc = AzrVolSun_AirPos((cam + dir * (tm * 100.0) - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT);
+			const float3 e0 = E0 * GetAtmosphereTransmittance(pc, l0, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
+			const float3 q = AzrP_At(d, tm); float3 more = 0.0;      // 火光、爆炸、尾焰：同上層雲那一套，不看小鼓包
+#if AZR_DISTURB
+			// 核爆火光：往爆心走一次，前面有雲就擋住，不然整片雲一起死白、沒有暗面（12-31 雲端 17:50 第 2～30 秒）。KIT_FIRE＝這片天空的曝光比雲海那套亮，火光要收小【提案】
+			[branch] if (DisFire.x > 0.0) { const float3 fl = normalize(DisFireAt - q); more += AzrVol_FireK(q, d, 0, 0.0, P_VOL) * (KIT_FIRE * lerp(0.05, 1.0, exp(-0.5 * Kit_Tau(dir * (tm * 100.0), float3(fl.y, fl.x, fl.z), hi, false)))); }
+#endif
+#if AZRP_LAMPON
+			if (LampN > 0) more += AzrVol_Lamps(q);
+#endif
+			gSky += more * (AZR_SL_ALBEDO * A.T * (1.0 - exp(-gTau)));
+			if (PlanePos.w > 0.0) gAlb *= AzrPlane_Sun(q - PlanePos.xyz, SunDir, 0.0, PlanePos, PlaneFwd, PlaneUp);
+			A.Lum += e0 * gAlb * dot(phm, exp(-tau * occ)) + gSky; const float part = A.T * (1.0 - exp(-gTau)); A.WT += part * tm; A.WSum += part;
+			A.T *= exp(-gTau); gTau = 0.0; gT = 0.0; gAlb = 0.0; gSky = 0.0;
+		}
+	}
+	float tAP; const float4 Res = AzrP_Finish(A, 1.0, Stop, tMax, cam, dir, d, tAP);
+	OutCloud[px] = Res; OutDist[px] = Res.a > 0.99 ? 1e9 : tAP;
+#if AZRP_FRONT
+	[branch] if (SmokeOn > 0.5)
+	{
+		if (bFrt) Frt = A; float4 f = Res; float tf = tAP; [branch] if (bSmoke) f = AzrP_Finish(Frt, 1.0, Stop, tMax, cam, dir, d, tf);
+		OutFront[px] = f; OutFrontDist[px] = f.a > 0.99 ? 1e9 : tf; [branch] if (bSmoke) OutCloud[px] = lerp(f, Res, smoothstep(AZRP_SEE0, 0.7, smoke.y));
+	}
+#endif
+}

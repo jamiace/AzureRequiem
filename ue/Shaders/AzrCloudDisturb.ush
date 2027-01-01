@@ -55,6 +55,7 @@ void AzrDis_SetFire(float3 At, float3 Col) { AzrDisFireAt = At; AzrDisFire = Col
 struct AzrDisPt { float3 d; float cut; float gain; float3 j; float slip; float far; float rest; float2 roll; float c; float steep; float hump; float calm; float rise; float tall; float tallg; float3 pile; float pileR; float peak;
 #if AZRD_BEAM
 	float hole;      // 光束的洞：在洞裡面幾公尺（負的＝在洞外）
+	float still;      // 離被推動的範圍還有幾公尺（正＝這裡的雲完全沒動）
 	float hb;      // 洞邊挖多深的倍率（AzrBmE.x）
 #endif
 };      // d＝要移動多少才是推開以前的位置、cut＝雲面往裡削幾公尺、gain＝濃度乘幾倍、far＝離有雲的地方至少多遠（m，0＝不知道）、rest＝還剩幾成被推開；j、slip 見 AzrDis_Speed；roll＝這一點每高 1 m 要再往外倒多少（已經加進 d）；hump＝震波剛掃過、雲面鼓起幾公尺（已經算在 cut 裡）；steep 見 AzrDis_One；calm＝1：四周 AZRD_NEAR 公尺以內沒有削、沒有鼓起，位移幾乎是直線變化；rise＝往外每走 1 m，抬高（d.z）變幾公尺
@@ -103,7 +104,7 @@ static const float AZRD_HIGH = 5320.0;        // 這個高度以上算上層雲�
 float AzrDis_Hole(float s) { return 1.6 * s / (0.5 + 1.1 * s); }
 AzrDisPt AzrDis_None() { AzrDisPt o; o.d = F3(0.0, 0.0, 0.0); o.cut = 0.0; o.gain = 1.0; o.j = F3(0.0, 0.0, 0.0); o.slip = 0.0; o.far = 0.0; o.rest = 0.0; o.roll = F2(0.0, 0.0); o.c = 0.0; o.steep = 0.0; o.hump = 0.0; o.calm = 0.0; o.rise = 0.0; o.tall = 0.0; o.tallg = 0.0; o.pile = F3(0.0, 0.0, 0.0); o.pileR = 0.0; o.peak = 0.0;
 #if AZRD_BEAM
-	o.hole = -1e6; o.hb = 1.0;
+	o.hole = -1e6; o.still = 1e5; o.hb = 1.0;
 #endif
 	return o; }
 #if AZRD_BEAM
@@ -228,7 +229,7 @@ float2 AzrDis_Span(float3 o, float3 d, float pad)
 		const float q = sqrt(h); x = min(x, -b - q); y = max(y, q - b);
 	}
 #if AZRD_BEAM
-	return AzrBm_Span(F2(x, y), o, d, pad);
+	return AzrBm_Tight(F2(x, y), o, d, pad);
 #else
 	return F2(x, y);
 #endif
@@ -249,7 +250,19 @@ AzrDisPt AzrDis_Tilt(AzrDisPt o, float z) { const float h = min(max(z - AzrDisUp
 //   開關要寫死在程式裡（編譯時就知道），不可放進看資料決定的分支，不然那些複本又會回來。量法：tools/ue/shader_size/
 #ifndef AZR_CPP
 static bool AzrDisHere = false;
+#if defined(AZR_DISTURB) && AZR_DISTURB == 3
+// 只有光束：三十幾個數字裡只有這十個會變，其他都是常數。整份記著的話，顯示卡每走一步都要多帶二十幾個數字
+struct AzrBmLite { float3 d; float hole; float still; float slip; float c; float gain; float rest; float far; };
+AzrBmLite AzrBm_Small(AzrDisPt o) { AzrBmLite b; b.d = o.d; b.hole = o.hole; b.still = o.still; b.slip = o.slip; b.c = o.c; b.gain = o.gain; b.rest = o.rest; b.far = o.far; return b; }
+AzrDisPt AzrBm_Full(AzrBmLite b) { AzrDisPt o = AzrDis_None(); o.d = b.d; o.hole = b.hole; o.still = b.still; o.slip = b.slip; o.c = b.c; o.gain = b.gain; o.rest = b.rest; o.far = b.far; return o; }
+static AzrBmLite AzrDisKeep = (AzrBmLite)0;
+#define AZRD_KEEPPUT(O) AzrDisKeep = AzrBm_Small(O);
+#define AZRD_KEEPGET AzrBm_Full(AzrDisKeep)
+#else
 static AzrDisPt AzrDisKeep = (AzrDisPt)0;
+#define AZRD_KEEPPUT(O) AzrDisKeep = O;
+#define AZRD_KEEPGET AzrDisKeep
+#endif
 #endif
 // 閃光燒掉火球周圍的低雲：先變淡、再從外往裡縮，燒到的範圍邊緣凹凸不齊。疊上來的那批一起燒掉
 AzrDisPt AzrDis_Burn(AzrDisPt o, float3 p, float2 at, float E)
@@ -292,25 +305,55 @@ AzrDisPt AZRD_FIND(float3 m, bool hi)
 #if AZRD_BEAM
 #ifndef AZR_CPP
 static float3 AzrBmWasAt = 1e30;
+#if AZR_DISTURB == 3
+static AzrBmLite AzrBmWas = (AzrBmLite)0;
+#define AZRB_WASGET AzrBm_Full(AzrBmWas)
+#define AZRB_WASPUT(O) AzrBm_Small(O)
+#else
 static AzrDisPt AzrBmWas = (AzrDisPt)0;
+#define AZRB_WASGET AzrBmWas
+#define AZRB_WASPUT(O) O
+#endif
 #endif
 AzrDisPt AzrDis_FindAt(float3 m, bool hi)      // 光束的洞跟高度有關，所以要整個位置都一樣才用上次的答案
 {
-#ifndef AZR_CPP
-	[branch] if (all(m == AzrBmWasAt)) return AzrBmWas;
+#if !defined(AZR_CPP) && AZR_DISTURB != 3      // 只有光束時現在只讀兩張圖，記著上次的答案反而每一步都要多帶 13 個數字
+	[branch] if (all(m == AzrBmWasAt)) return AZRB_WASGET;
 #endif
+#if AZR_DISTURB == 3 && !defined(AZR_CPP)
+	// 所有缺口已經合成一張（BeamMergeCS），這裡只讀，不一發一發問
+	AzrDisPt o = AzrDis_None();
+	[branch] if (!AZRB_ON(1u)) { }      // 測速用：走光束那份著色器，可是雲一點都不推
+	else if (!hi && m.z > AZRV_Z0 && m.z < AZRV_Z0 + AZRV_H && all(abs(m.xy - BeamWin.xy) < BeamWin.z))
+	{
+		const float3 u = F3((m.x - AZRB_WIDE0.x) / AZRB_WIDE, (m.y - AZRB_WIDE0.y) / AZRB_WIDE, (m.z - AZRV_Z0) / AZRV_H); const float h = BeamWide.SampleLevel(BeamWrap, u, 0.0).y * 1280.0 - 900.0;
+		[branch] if (h > -890.0) { const float4 g = BeamMove.SampleLevel(BeamWrap, u, 0.0); o.d = g.xyz; o.gain = g.w; o.hole = h; o.rest = 1.0; o.far = max(0.7 * h, 0.0); o.c = 0.3 * smoothstep(-890.0, -800.0, h); }
+	}
+	else o = AzrBm_Add(o, m, hi);      // 大網格外面、上層雲：一發一發問
+#else
 	const AzrDisPt o = AzrBm_Add(AzrDis_FindNuke(m, hi), m, hi);
-#ifndef AZR_CPP
-	AzrBmWasAt = m; AzrBmWas = o;
 #endif
+#if !defined(AZR_CPP) && AZR_DISTURB != 3
+	AzrBmWasAt = m; AzrBmWas = AZRB_WASPUT(o);
+#endif
+	return o;
+}
+#endif
+#if defined(AZR_DISTURB) && AZR_DISTURB == 3 && !defined(AZR_CPP)
+// AzrVol_Dist 剛問過的那一點是從哪裡搬來的：多深已經知道了，只再讀一張；大網格外面 AzrVol_Dist 自己問過、記著
+AzrDisPt AzrDis_FindLast(float3 m)
+{
+	[branch] if (any(abs(m.xy - BeamWin.xy) >= BeamWin.z)) return AZRD_KEEPGET;
+	AzrDisPt o = AzrDis_None(); const float h = AzrBmHole;
+	[branch] if (h > -890.0) { const float4 g = BeamMove.SampleLevel(BeamWrap, F3((m.x - AZRB_WIDE0.x) / AZRB_WIDE, (m.y - AZRB_WIDE0.y) / AZRB_WIDE, (m.z - AZRV_Z0) / AZRV_H), 0.0); o.d = g.xyz; o.gain = g.w; o.hole = h; o.rest = 1.0; o.far = max(0.7 * h, 0.0); o.c = 0.3 * smoothstep(-890.0, -800.0, h); }
 	return o;
 }
 #endif
 AzrDisPt AzrDis_SumAt(float3 m, bool hi)
 {
 #ifndef AZR_CPP
-	if (AzrDisHere) return AzrDis_Tilt(AzrDisKeep, m.z);
-	const AzrDisPt o = AzrDis_FindAt(m, hi); AzrDisKeep = o; return AzrDis_Tilt(o, m.z);
+	if (AzrDisHere) return AzrDis_Tilt(AZRD_KEEPGET, m.z);
+	const AzrDisPt o = AzrDis_FindAt(m, hi); AZRD_KEEPPUT(o) return AzrDis_Tilt(o, m.z);
 #else
 	return AzrDis_Tilt(AzrDis_FindAt(m, hi), m.z);
 #endif
@@ -383,9 +426,17 @@ float AzrDis_Speed(AzrDisPt o) { return max((dot(AzrDisDir, AzrDisDir) > 0.5 ? l
 AZRV_STATIC float AzrDisV = 1.0;
 AZRV_STATIC float AzrDisFar = 0.0;
 AZRV_STATIC float AzrDisV0 = 1.0;      // 不算往裡削的深淺
+AZRV_STATIC float AzrDisStill = 0.0;      // 離光束推得動的範圍還有幾公尺：這一段沒被拉長，不必縮步（Carmack 審查 1/1）
 AZRV_STATIC float AzrDisRaw = 0.0;     // 還沒往裡削以前離雲面多遠：削只會讓雲更遠，所以照這個跨也安全
 // 從剛剛問的那一點，沿著 AzrDisDir 走多遠以內，離雲面都還在 lim 公尺以外（負的＝不能跨）。s＝AzrVol_Dist 傳回的
-float AzrVol_Skip(float s, float lim) { if (AzrDisN == 0) return -s - lim; return max(max((-s - lim) / AzrDisV, (-AzrDisRaw - lim) / AzrDisV0), AzrDisFar - lim); }
+float AzrVol_Skip(float s, float lim)
+{
+	if (AzrDisN == 0) return -s - lim; float o = max(max((-s - lim) / AzrDisV, (-AzrDisRaw - lim) / AzrDisV0), AzrDisFar - lim);
+#if defined(AZR_DISTURB) && AZR_DISTURB == 3 && defined(AZRB_BUF)
+	const float x = -AzrDisRaw - lim; if (BeamOpt.x > 0.5 && AzrDisStill > 0.0) o = max(o, x <= AzrDisStill ? x : AzrDisStill + (x - AzrDisStill) / AzrDisV0);
+#endif
+	return o;
+}
 // 沒有立體資料的雲（地平線的假雲、上層雲）用：這個位置還剩幾成雲（0～1）。式子同網頁版的雲影圖（linear.ts 的 uCsNk），網頁版只看最新一顆，這裡兩顆都看
 float AzrDis_Keep(float2 p)
 {

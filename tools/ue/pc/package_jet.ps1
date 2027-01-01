@@ -39,6 +39,9 @@ foreach ($L in Select-String -Path "$Wt\ue\Config\DefaultGame.ini" -Pattern '^\+
 $Snd = "$C\Sound\f14_snd.bin"; if (!(Test-Path $Snd) -or (Get-Item $Snd).Length -lt 8000000) { throw "f14_snd.bin 不見了或是舊的（沒有戰鬥音效），先跑 make_sound.py" }
 foreach ($F in "voice.bin", "mission-script.json", "radio-lines.json") { if (!(Test-Path "$C\Story\$F") -or (Get-Item "$C\Story\$F").Length -lt 1000) { throw "少了劇情檔 $F，先跑 tools/ue/story/make_story.py" } }
 foreach ($I in 1..13) { if (!(Test-Path ("$C\Music\{0:d2}.ogg" -f $I))) { throw ("少了配樂 {0:d2}.ogg，先跑 make_ui.py" -f $I) } }
+# 出擊準備頁的圖：0.61.3 以前都沒裝到這台，機體頁左邊整塊空白（導演 1/2「為啥沒有飛機」）。在共用資料夾 UE_介面/Ui，放到 Content\AzrWeather\Ui
+foreach ($I in @("sortie_back", "sortie_stage") + @("fa18", "f22", "f35", "f14", "su30", "su35", "su47", "su57" | ForEach-Object { "plane_$_"; "plane_${_}_4k" })) { if (!(Test-Path "$C\Ui\$I.png")) { throw "少了出擊準備頁的圖 $I.png：把共用資料夾 UE_介面/Ui 的圖放到 $C\Ui" } }
+foreach ($I in "fa18", "f22", "f35", "su30", "su35", "su47", "su57") { if (!(Get-ChildItem "$C\Planes\SM_${I}_*.uasset" -ErrorAction SilentlyContinue)) { throw "少了 $I 的模型，選了會開不出來：解開共用資料夾 UE_自機 的 Content_自機_*.tar" } }
 if (!(Select-String -Path "$Wt\ue\Config\DefaultEngine.ini" -Pattern "^GameDefaultMap=/Game/AzrWeather/Maps/WeatherLab" -Quiet)) { throw "DefaultEngine.ini 的 GameDefaultMap 不是 WeatherLab（Unreal 自己改過），先改回來" }
 if (Test-Path "$Wt\ue\Config\Windows\WindowsEngine.ini") { throw "有空拍機版留下的 WindowsEngine.ini，會變成空拍機，先移走" }
 # 遊戲標題和暫停選單的版本讀 DefaultGame.ini 的 ProjectVersion：打包時才填，打包完照原樣放回去，不留在專案裡

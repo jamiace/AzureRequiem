@@ -6,6 +6,9 @@
 class UTexture;
 class UTextureRenderTarget2D;
 
+/** 雷雨那份天空頭上那片灰雲的底和頂（m）：32,000 ft 起、300 m 厚。跟 AzrCloudPass.usf 的 AZRG_Z0、AZRG_Z1 同一組 */
+constexpr float AzrGreyZ0 = 9754.f, AzrGreyZ1 = 10054.f;
+
 struct FAzrCloudPassInput
 {
 	bool bOn = false;
@@ -41,6 +44,7 @@ struct FAzrCloudPassInput
 	FVector4f DisB[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};
 	int32 BeamN = 0;      // ANZU 的震盪束打穿雲（ue/Shaders/AzrCloudBeam.ush）：現在有幾條。只有畫面的雲算它；立體陽光、天空拍攝、海平線那圈都照沒有洞的算，不多花時間和顯示卡記憶體
 	bool bBeamFast = false;      // 剛打穿、洞還在變大
+	float BeamAge = 1.0e9f;      // 最新那一發開砲後幾秒：雲一瞬間被推開，上一格的雲整張不能用
 	static constexpr int32 kBeams = 12;      // 同 AZRB_MAX
 	FVector4f BeamA[kBeams], BeamB[kBeams], BeamC[kBeams], BeamD[kBeams], BeamE[kBeams];
 	FVector3f DisFireAt = FVector3f(0, 0, 0);
@@ -70,6 +74,11 @@ struct FAzrCloudPassInput
 	FLinearColor CloudK[2] = {FLinearColor::White, FLinearColor::White};      // 太陽、月亮的 Cloud Scattered Luminance Scale
 	UTextureRenderTarget2D* Hide = nullptr;      // 雲完全擋住海的地方＝1（海的材質讀，AzrCloudPass.cpp 填）；約畫面的八分之一大
 	UTextureRenderTarget2D* Fx[4] = {};      // 半透明特效要讀的雲（AzrCloudFx.ush）：顏色和透過率、離鏡頭幾公尺，各兩張，照格數單雙輪流。沒有就不給
+	FVector3f KitNight = FVector3f::ZeroVector;      // 認可的日落：夜空球蓋上幾成（SkyNightWeb）、網頁畫面值換成亮度的倍率（SkyNightToLum）
+	bool bKit = false;      // 1＝畫導演認可的那片日落雲（AzrCloudKit.usf）：VolHi＝分布圖、Shape＝大雜訊、VolS＝細雜訊，其他雲圖不用
+	TStaticArray<FVector4f, 20> DuskK{InPlace, FVector4f(0, 0, 0, 0)};
+	FVector4f DuskPhase = FVector4f(0, 0, 0, 0);
+	FVector4f DuskMs = FVector4f(0, 0, 0, 0);
 	float CloudStepM = 12.f;
 	float MaxKm = 190.f;
 	float StopT = .005f;
@@ -78,6 +87,8 @@ struct FAzrCloudPassInput
 /** 遊戲執行緒每格呼叫一次。bOn＝false 就完全不畫 */
 AZRWEATHERSHADERS_API FIntPoint AzrCloudPassSize();      // 雲上一次實際畫多大（畫面比例不是 100% 時比視窗小）；還沒畫過是 0
 AZRWEATHERSHADERS_API void AzrSetCloudPass(const FAzrCloudPassInput& In);
+/** 只換光束那幾組數字（其他照舊）：天氣先跑、ANZU 後跑，等下一格才送的話，雲會比光束晚一格才裂開（導演 14:30：沒有時間差） */
+AZRWEATHERSHADERS_API void AzrSetCloudBeams(const FAzrCloudPassInput& In);
 /** 遊戲執行緒：從 From 往 To（最多 16 點；東、北、高，m，已扣掉風）看，隔著低雲各看得到多遠。過幾格才有答案；自己的雲沒開就一直沒有 */
 AZRWEATHERSHADERS_API void AzrCloudAsk(const FVector3f& From, TConstArrayView<FVector3f> To);
 /** 最近一次問的有答案了就回傳 true：每個方向看得到幾公尺，沒被擋＝到那一點的距離 */

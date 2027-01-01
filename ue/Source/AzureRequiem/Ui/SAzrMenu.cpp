@@ -32,8 +32,10 @@ void SAzrMenu::Button(FPainter& P, TArray<FItem>& Items, const FString& Id, floa
 void SAzrMenu::Loading(FPainter& P) const
 {
 	const FColor Text(0xdf, 0xe9, 0xf2), Gold(0xf7, 0xc9, 0x48); TArray<FString> Rows; Info.LoadText.ParseIntoArray(Rows, TEXT("\n"));
-	if (Info.LoadPct <= 0 && Rows.Num() == 1) Rows[0] += FString::Printf(TEXT("（%d 秒）"), int32(FPlatformTime::Seconds() - Opened));      // 還在 0% 時進度條和光帶都不會動，用秒數讓人看得出沒有當掉【提案】
+	if (const int32 Sec = int32(FPlatformTime::Seconds() - Opened); Info.LoadPct <= 0 && Rows.Num() == 1 && Sec > 0) Rows[0] += FString::Printf(TEXT("（%d 秒）"), Sec);      // 還在 0% 時進度條和光帶都不會動，用秒數讓人看得出沒有當掉【提案】
 	const float W = FMath::Min(420.f, Wide * .7f), X = (Wide - W) / 2, Msg = Rows.Num() * 24.f; float Y = (1080 - (51 + 14 + Msg + 14 + 6)) / 2;      // 標題行高 51、每行字 24、間隔 14、進度條 6，整疊上下置中
+	// 先把別頁才有的畫法畫一次，再用整片底色蓋掉：戰果報告、暫停第一次打開時才建它們的著色器，那一格停 60～70 毫秒（遊戲電腦 01-01，三趟都在戰果報告打開那一刻）
+	P.Blur(Wide, 1080, 4); P.Lines({FVector2f(8, 8), FVector2f(40, 8), FVector2f(40, 40)}, Gold, 1, 2); P.Lines({FVector2f(8, 60), FVector2f(40, 90)}, Gold, 1, 7); P.Hollow(TEXT("A"), 60, 30, 34, Serif, 0, Gold, 1); P.Tri(100, 30, 10, 10, 1, Gold); P.Cells(120, 20, 40, 8, 6, 4, Gold, 1); P.Round(170, 20, 20, 20, 3, Gold, .5f, Text, 1, 1);
 	P.Box(0, 0, Wide, 1080, FColor(0x07, 0x0d, 0x14)); P.Text(TEXT("AZURE REQUIEM"), Wide / 2, Y + 25.5f, 34, Bold, Text, 1, 4.08f, 0); Y += 51 + 14;
 	for (const FString& R : Rows) { P.Text(R, Wide / 2, Y + 12, 16, Regular, Text, 1, 0, 0); Y += 24; } Y += 14;
 	const float F = W * float(FMath::Clamp(Info.LoadPct, 0.0, 100.0)) / 100; P.Round(X, Y, W, 6, 3, FColor(0x1c, 0x2b, 0x3a), 1, FColor(0x1c, 0x2b, 0x3a), 0, 0); if (F <= 0) return;
@@ -246,7 +248,7 @@ void SAzrMenu::Settings(FPainter& P, TArray<FItem>& Items) const
 		}
 		P.Box(In, Y, Re - In, 1, Line, .55f); const FString Rt = bPad ? TEXT("手把按鍵還原預設") : TEXT("鍵盤按鍵還原預設"); Button(P, Items, TEXT("按鍵還原"), In, Y + 11, P.Width(Rt, 14, Semi) + 22, 34, Rt, 14, LookGhost, [this, bPad]() { if (bPad) Opt->gamepadBindings.Reset(); else Opt->keyBindings.Reset(); Host.Changed(); Say(bPad ? TEXT("手把按鍵已還原預設") : TEXT("鍵盤按鍵已還原預設")); }); Y += 55; Close(); break;
 	}
-	case ETab::Game: Open(TEXT("機體")); P.Text(TEXT("換機體在「出擊準備」第一步，現在能飛的只有 F-14。這一版還不能改遊戲參數。"), In, Y + 14, 13.5f, Regular, Muted); Y += 30; Close(); break;
+	case ETab::Game: Open(TEXT("機體")); P.Text(TEXT("換機體在「出擊準備」第一步，八架都能飛。這一版還不能改遊戲參數。"), In, Y + 14, 13.5f, Regular, Muted); Y += 30; Close(); break;
 	case ETab::Data:
 	{
 		const FString File = FPaths::Combine(FPlatformProcess::UserDir(), TEXT("AzureRequiem"), TEXT("azure-requiem-settings.json"));

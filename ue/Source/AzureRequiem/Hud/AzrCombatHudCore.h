@@ -34,6 +34,9 @@ public:
   void BuildMap();
   /** 勝負確定後第幾秒出現 MISSION ACCOMPLISHED／FAILED（−1＝還沒）：什麼時候出現由 FAzrCombat 看無線電講完了沒 */
   double endAt = -1;
+  /** 這架飛機這一格畫在哪（前一步和這一步之間）。框和名字要用這個：用戰鬥算到的位置會超前機身最多 1/60 秒（270 m/s 是 4.5 m），每格差得不一樣，框就一直跳（導演 2027-01-02 01:06「隊友飛機上的框框與名字都不停在跳動」） */
+  std::function<V3(const sim::Aircraft&)> where;
+  V3 At(const sim::Aircraft& a) const { return where ? where(a) : V3(a.pos().x, a.pos().y, a.pos().z); }
   // ---- AzrStoryHud.cpp
   /** 無線電字幕、頭像、戰況訊息、任務目標。接在 Build 後面 */
   void Story(HudList& out, sim::Sim& sim, sim::Radio* radio, const HudView& view, double emp);
@@ -64,6 +67,8 @@ private:
   double flickT = 0, flick = 0;
   struct RadarView { double x0, y0, S, sc; std::function<std::pair<double, double>(double, double)> at; };
   void Ghosts(hud::Painter& p, sim::Sim& sim);
+  std::vector<std::pair<double, double>> beamTrail;      // 震盪束紅線剛掃過的方向：時間、世界方位
+  void BeamSweep(hud::Painter& c, const RadarView& r, const sim::Vector3& o, const sim::Vector3& d, bool locked);
   void Radar2(hud::Painter& c, sim::Sim& sim, const RadarView& r, double rx, double rz, double fx, double fz);
   /** 干擾中、或是 ANZU 自己：照第二關的畫法。傳回真的＝畫完了，一般的箭頭不用再畫 */
   bool Contact2(hud::Painter& c, sim::Sim& sim, sim::Aircraft& ac, const RadarView& r, double rx, double rz, double fx, double fz, bool& offEdge);

@@ -13,6 +13,9 @@ struct AZRWEATHER_API FAzrF14Fx
 {
 	/** PointAt(狀態, 節點, 節點座標裡的點（網頁座標，公尺）) → 世界位置（公分） */
 	TFunction<FVector(const azrw::plane::PlaneState&, int32, const FVector3f&)> PointAt;
+	/** 向量噴嘴：第幾個噴口的位置（公分）和噴流往哪裡（預設往機尾）改成轉過以後的。沒設＝不轉 */
+	TFunction<void(const azrw::plane::PlaneState&, int32, FVector&, FVector&)> Aim;
+	bool bFlat = false;      // F-22 的扁噴口（網頁 uFlat）
 	TArray<int32> Fins;      // 方向舵的節點
 	bool Build(AActor* Owner, UTextureRenderTargetCube* Env);
 	void SetTone(const azrw::ToneTable& T);      // Unreal 調色曲線的表，火焰用

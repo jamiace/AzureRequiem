@@ -83,17 +83,23 @@ def textures():
 
 def art_mpc():
     c = bw.load_or_create(ART_PATH, unreal.MaterialParameterCollection, unreal.MaterialParameterCollectionFactoryNew())
-    have = {str(p.get_editor_property("parameter_name")): p for p in c.get_editor_property("scalar_parameters")}
-    lst = []
+    lst = list(c.get_editor_property("scalar_parameters")); at = {str(p.get_editor_property("parameter_name")): i for i, p in enumerate(lst)}; changed = False
+    # 順序不可動：材質照順序讀參數，換了順序、編號卻沒變，正式的雲會沿用舊著色器、讀到別人的數字（01-01 在 ROG 抓到）。新的加在最後；什麼都沒變就不存檔
     for n, v in ART + ART_VAO + ART_LENS:
-        p = have.get(n) or unreal.CollectionScalarParameter()
+        i = at.get(n)
+        if i is not None and abs(lst[i].get_editor_property("default_value") - float(v)) <= 1e-6 * max(1.0, abs(float(v))):
+            continue
+        p = unreal.CollectionScalarParameter() if i is None else lst[i]
         p.set_editor_property("parameter_name", n)
         p.set_editor_property("default_value", float(v))
-        lst.append(p)
-    names = {n for n, _ in ART + ART_VAO + ART_LENS}
-    lst += [p for n, p in have.items() if n not in names]      # 別的腳本加的（build_sky_kit.py 的 Kit*）留著
-    bw.setp(c, "scalar_parameters", lst)
-    bw.EAL.save_loaded_asset(c)
+        if i is None:
+            at[n] = len(lst); lst.append(p)
+        else:
+            lst[i] = p
+        changed = True
+    if changed:
+        bw.setp(c, "scalar_parameters", lst)
+        bw.EAL.save_loaded_asset(c)
     return c
 
 

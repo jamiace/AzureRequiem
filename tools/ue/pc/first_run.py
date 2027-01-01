@@ -12,8 +12,8 @@ LIMITS = {
     "compile_sec": None,        # 從點下去到編完幾秒。同上
     # 「能不能玩」（導演 12-29「沒把它當成一個要給人玩的遊戲來做」，cmsg_01L9yBdXPVuB4Ayt25crsJ8rEpH9KkSxQmZCgphEb66g5e）。
     # 他沒給數字的，以 Blade15（32 GB 記憶體、顯示卡 8 GB）開得順為準，建議值給協調者看過才填；沒填一律擋
-    "install_mb": 1600,          # 裝好多大【我們訂的】協調者 12-29
-    "download_mb": 1400,         # 下載多大【我們訂的】協調者 12-29
+    "install_mb": 2950,          # 裝好多大。導演 12-31 21:42 在卡片選「准,三關放同一包」（…YYVvZEvzkbfPkQVc2W1wP1，卡片寫下載 2.5、裝好 2.7 GB）；實際 2,676 再加一成是我們訂的
+    "download_mb": 2670,         # 下載多大。同上；實際 2,424 再加一成是我們訂的
     "first_sec": 120,           # 全新狀態，從點下去到在飛幾秒（目標 90）【我們訂的】協調者 12-29
     "second_sec": 25,          # 同一個執行檔第二次開，幾秒在飛【我們訂的】協調者 12-29
     "slowest_sec": None,        # 最慢的單一著色器幾秒
@@ -34,6 +34,7 @@ LIMITS = {
     "heat_under45": .01,        # 低於 45 張的秒數，最多佔幾成
     "heat_brakes": 2,           # 供電煞車，兩趟合計最多幾次
     "heat_temp": 83,            # 最後 5 分鐘平均溫度
+    "lit_before": 2.0,          # 引爆前 1 秒的每張平均亮度（0～255）都要超過這麼多；黑幕是 0。還黑著就是檢查無效【我們訂的】
     "white_after_sec": 3.0,     # 引爆後幾秒內允許全白（閃光；程式自己 1.8 秒退完，12-29 白天的錄影到 3.1 秒才低於一成）【我們訂的】
     "white_most": .10,          # 之後每一張死白的面積不可以超過幾成（好的停格最多 .008）【我們訂的】
     "nuke_until_sec": 145,      # 要一路看到引爆後幾秒（火光約 136 秒退完）
@@ -137,7 +138,7 @@ def judge(rec, kind, pack, lim=None):
         p99 = num(g, "frame_p99_ms")
         if p99 is not None and p99 > lim["first_p99_ms"]: bad("平飛最慢 1%% 一張 %g 毫秒，超過 %g" % (p99, lim["first_p99_ms"]))
         sc = rec.get("scene") or {}
-        for what, x, sky in (("第一次開", g, 2), ("第二次開", (rec.get("second") or {}).get("game") or {}, 2), ("空戰和核爆", sc.get("game") or {}, 3)):      # sky：第 0 份＝1、第 1 份＝2
+        for what, x, sky in (("第一次開", g, 2), ("第二次開", (rec.get("second") or {}).get("game") or {}, 2), ("空戰和核爆", sc.get("game") or {}, 19)):      # sky：第 0 份＝1、第 1 份＝2、第 4 份＝16。17:45 是導演認可的日落（第 4 份），所以空戰和核爆那趟是三份都要飛到
             if x.get("skies") != sky: bad("%s飛的天空不對（%s，要 %d），不是玩家會看到的" % (what, x.get("skies"), sky))
             if x.get("view") != VIEW: bad("%s不是用 %s 量的（%s），記憶體和張數不算數" % (what, VIEW.replace("x", "×"), x.get("view")))
             if abs((num(x, "scale_pct") or 0) - SCALE) > .1: bad("%s真正畫的比例是 %s%%，要 %g%%（選單的縮放要在 100%%）" % (what, x.get("scale_pct"), SCALE))
@@ -165,6 +166,7 @@ def judge(rec, kind, pack, lim=None):
         except (TypeError, ValueError): fr = []
         if r.get("hour") != hour or not fr: bad(name + "：沒有拍"); continue
         if any(w < 0 for _, w in fr): bad(name + "：有圖讀不到")
+        if (num(r, "lit") or 0) <= lim["lit_before"]: bad("%s：引爆前畫面還是黑的（平均亮度 %s），這次檢查無效" % (name, r.get("lit")))
         if fr[0][0] > lim["nuke_gap_sec"]: bad("%s：引爆後 %.1f 秒才開始拍" % (name, fr[0][0]))
         if fr[-1][0] < lim["nuke_until_sec"]: bad("%s：只拍到引爆後 %.0f 秒，火光還沒退完" % (name, fr[-1][0]))
         gap = max([(b[0] - a[0], a[0]) for a, b in zip(fr, fr[1:])] or [(0, 0)])
@@ -349,20 +351,25 @@ def first(open_game, man_path, root, tmp, say=print, dirs=None, others=lambda: N
         if os.path.exists(copy): say("分身還有刪不掉的檔（遊戲可能還開著），關掉以後刪 " + copy)
     r["ended"] = now(); return r
 
-NUKE = ["-AzrUnfocused", "-AzrStickTest", "-AzrTestStraight", "-AzrBattle", "-AzrGod", "-AzrSeed=5", "-AzrTestAltM=6000", "-AzrTestNuke=1", "-AzrTestNukeKm=28", "-AzrTestNukeDeg=-8", "-AzrTestEye", "-AzrNoHud", "-AzrTestStep=0.5", "-AzrHoldTime", "-UseFixedTimeStep", "-FPS=5"]      # 鏡頭同核爆組的驗收機位（離爆心 28 公里、高 6,000 公尺）
+NUKE_AT = 8      # 第幾秒引爆。重飛後的黑幕要等海面反射換完才亮（87c2ceaf，至少 25 格，每秒 5 張就是 5 秒多）；以前第 1 秒就引爆，閃光全被黑幕蓋住，拍不到。只改什麼時候引爆，判定照舊
+NUKE = ["-AzrUnfocused", "-AzrStickTest", "-AzrTestStraight", "-AzrBattle", "-AzrGod", "-AzrSeed=5", "-AzrTestAltM=6000", "-AzrTestNuke=%d" % NUKE_AT, "-AzrTestNukeKm=28", "-AzrTestNukeDeg=-8", "-AzrTestEye", "-AzrNoHud", "-AzrTestStep=0.5", "-AzrHoldTime", "-UseFixedTimeStep", "-FPS=5"]      # 鏡頭同核爆組的驗收機位（離爆心 28 公里、高 6,000 公尺）
 FPS = 5
 def white(folder, exe):
-    out = subprocess.run([*exe, folder], capture_output=True, timeout=600, check=True).stdout.decode("utf-8", "replace"); fr = []
+    """回（引爆後每張 [幾秒, 死白幾成]、引爆前 1 秒最暗那張的平均亮度；沒拍到就 None）"""
+    out = subprocess.run([*exe, folder], capture_output=True, timeout=600, check=True).stdout.decode("utf-8", "replace"); fr, lit = [], []
     for l in out.splitlines():
-        n, v = l.rsplit("\t", 1); m = re.search(r"jet_([\d.]+)\.png$", n)
-        if m and float(m.group(1)) >= 1: fr.append([round(float(m.group(1)) - 1, 2), float(v)])      # 第 1 秒引爆
-    return fr
+        n, u, v = l.rsplit("\t", 2); m = re.search(r"jet_([\d.]+)\.png$", n)
+        if not m: continue
+        s = round(float(m.group(1)) - NUKE_AT, 2)
+        if s >= 0: fr.append([s, float(v)])
+        elif s >= -1.01: lit.append(float(u))
+    return fr, min(lit) if lit else None
 def nuke(open_game, man_path, root, tmp, exe, say=print, beat=2.0, stuck=STUCK, longest=LONGEST):
     r = base("nuke", man_path, root); r["runs"] = {}
     if r.get("error"): return r
     try:
-        shutil.rmtree(tmp, ignore_errors=True); out = {t: os.path.join(tmp, t) for t in ("warm", *TIMES)}; [os.makedirs(d) for d in out.values()]; cmd = os.path.join(tmp, "go.txt"); secs = LIMITS["nuke_until_sec"] + 3
-        open(cmd, "w", encoding="utf-8").write("\n".join(["run 12 %d 3 %s eye" % (FPS, out["warm"])] + ["run %g %d %d %s eye" % (h, FPS, secs, out[t]) for t, h in TIMES.items()] + ["quit"]))      # 第一顆會放錯地方，先放一顆不算的
+        shutil.rmtree(tmp, ignore_errors=True); out = {t: os.path.join(tmp, t) for t in ("warm", *TIMES)}; [os.makedirs(d) for d in out.values()]; cmd = os.path.join(tmp, "go.txt"); secs = LIMITS["nuke_until_sec"] + NUKE_AT + 2
+        open(cmd, "w", encoding="utf-8").write("\n".join(["run 12 %d %d %s eye" % (FPS, NUKE_AT + 2, out["warm"])] + ["run %g %d %d %s eye" % (h, FPS, secs, out[t]) for t, h in TIMES.items()] + ["quit"]))      # 第一顆會放錯地方，先放一顆不算的
         g = open_game(*NUKE, sky(tmp), "-AzrTestCmd=" + cmd, "-AzrTestShots=" + out["warm"], "-AzrTestShotFps=%d" % FPS, "-AzrTestSecs=1"); t0 = seen = time.time(); was = -1
         while g.alive():
             time.sleep(beat); n = sum(len(os.listdir(d)) for d in out.values()); t = time.time()
@@ -370,7 +377,7 @@ def nuke(open_game, man_path, root, tmp, exe, say=print, beat=2.0, stuck=STUCK, 
             if t - seen > stuck: r["error"] = "%d 秒沒有新的圖，遊戲卡死了，沒有強關" % stuck; break
             if t - t0 > longest: r["error"] = "超過 %d 秒還沒拍完" % longest; g.close(); break
         r["exit_code"] = g.code()
-        for t, h in TIMES.items(): r["runs"][t] = {"hour": h, "frames": white(out[t], exe)}; say("%s：%d 張" % (ZH[t], len(r["runs"][t]["frames"])))
+        for t, h in TIMES.items(): fr, lit = white(out[t], exe); r["runs"][t] = {"hour": h, "frames": fr, "lit": lit}; say("%s：%d 張" % (ZH[t], len(r["runs"][t]["frames"])))
     except (Exception, SystemExit) as e: r["error"] = "%s: %s" % (type(e).__name__, e)
     r["ended"] = now(); return r
 
@@ -383,7 +390,7 @@ if "-AzrBattle" in sys.argv and how!="heat":
     for l in open(t,encoding="utf-8"):
         p=l.split()
         for i in range(23 if p[0]=="run" else 0): open(os.path.join(p[4],"%d.png"%i),"w")
-    d.update(skies=3,stage="fly",clean_exit=True); time.sleep(.2); open(f,"w").write(json.dumps(d)); sys.exit(7 if how=="boom" else 0)
+    d.update(skies=19,stage="fly",clean_exit=True); time.sleep(.2); open(f,"w").write(json.dumps(d)); sys.exit(7 if how=="boom" else 0)
 w=lambda **k:(d.update(k),open(f+".t","w").write(json.dumps(d)),os.replace(f+".t",f),time.sleep(.12))
 w()
 if how=="twice" and os.path.exists(os.path.join(cache,"new.nvph")): sys.exit(3)
@@ -403,7 +410,7 @@ def test():
     globals()["machine"] = lambda: "ROG"; lost, n = [], [0]; full = dict(LIMITS, shaders_most=1000, compile_sec=120, slowest_sec=5, frame_p99_ms=33.4)
     def expect(name, why, want):
         n[0] += 1; ok = (not why) if want is None else any(want in x for x in why); print("  %s：%s%s" % ("擋住" if why else "放行", name, "" if ok else "　←不對 %s" % why)); ok or lost.append(name)
-    good = {"format": "AzrGate1", "kind": "first", "manifest_sha256": "a" * 64, "same_files": True, "exit_code": 0, "fresh": {"new_bytes": 9000, "new_name": True}, "pc": "ROG", "size": {"bytes": 1.5e9, "download": 1.3e9}, "to_fly_sec": 80, "vram_mb": 6000, "others": [], "second": {"to_fly_sec": 20, "exit_code": 0, "vram_mb": 6000, "game": {"skies": 2, "late_shaders": 0, "peak_commit_mb": 9000, "view": "2560x1600", "scale_pct": 67.5}}, "scene": {"vram_mb": 6100, "exit_code": 0, "hours": list(HOURS), "game": {"skies": 3, "late_shaders": 0, "peak_commit_mb": 12000, "view": "2560x1600", "scale_pct": 67.5}}, "version": "9", "game": {"skies": 2, "list_missing": 0, "late_shaders": 0, "frame_p99_ms": 20, "frame_max_ms": 40, "slowest_sec": 4, "peak_commit_mb": 9000, "fps": 60, "view": "2560x1600", "scale_pct": 67.5, "compile_mem_mb": 3900, "shaders_most": 900, "compile_sec": 80, "fly_sec": 66, "clean_exit": True}}
+    good = {"format": "AzrGate1", "kind": "first", "manifest_sha256": "a" * 64, "same_files": True, "exit_code": 0, "fresh": {"new_bytes": 9000, "new_name": True}, "pc": "ROG", "size": {"bytes": 1.5e9, "download": 1.3e9}, "to_fly_sec": 80, "vram_mb": 6000, "others": [], "second": {"to_fly_sec": 20, "exit_code": 0, "vram_mb": 6000, "game": {"skies": 2, "late_shaders": 0, "peak_commit_mb": 9000, "view": "2560x1600", "scale_pct": 67.5}}, "scene": {"vram_mb": 6100, "exit_code": 0, "hours": list(HOURS), "game": {"skies": 19, "late_shaders": 0, "peak_commit_mb": 12000, "view": "2560x1600", "scale_pct": 67.5}}, "version": "9", "game": {"skies": 2, "list_missing": 0, "late_shaders": 0, "frame_p99_ms": 20, "frame_max_ms": 40, "slowest_sec": 4, "peak_commit_mb": 9000, "fps": 60, "view": "2560x1600", "scale_pct": 67.5, "compile_mem_mb": 3900, "shaders_most": 900, "compile_sec": 80, "fly_sec": 66, "clean_exit": True}}
     def but(d, **k):
         d = json.loads(json.dumps(d))
         for a, v in k.items():
@@ -422,18 +429,19 @@ def test():
     expect("張數上限沒填", judge(good, "first", "p", dict(full, fps=None)), "還沒訂"); len(undecided(good)) == 4 and not undecided(good, full) or lost.append("未定的沒列出來")
     expect("名單少 3 個", J(but(good, game__list_missing=3)), "名單"); expect("名單沒數到", J(but(good, game__list_missing=-1)), "沒有數到"); expect("飛行時漏編", J(but(good, game__late_shaders=2)), "起飛後還在編"); expect("核爆時才漏編", J(but(good, scene__game__late_shaders=1)), "起飛後還在編"); expect("漏編沒數到", J(but(good, game__late_shaders=None)), "漏編")
     expect("Windows 計數器說 6 GB，遊戲自己說 6.2 GB", J(but(good, game__vram_mb=6349)), "顯示記憶體最高")
-    expect("換時刻沒換天空", J(but(good, scene__game__skies=1)), "天空不對")
+    expect("換時刻沒換天空", J(but(good, scene__game__skies=1)), "天空不對"); expect("日落飛的還是舊雲海", J(but(good, scene__game__skies=3)), "天空不對")
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "first.json"); bad1 = dict(good, error="卡死了"); json.dump(bad1, open(p, "w")); a = failed(p, "first", "a" * 64); json.dump(dict(good, failed_before=a), open(p, "w")); b = failed(p, "first", "a" * 64)
         a == b == ["卡死了"] and "卡死了" in undecided(dict(good, failed_before=b), full)[0] and failed(p, "first", "q") == [] and failed(p + "x", "first", "p") == [] or lost.append("重跑過了，之前卡死的那次要留著")
-    expect("44 張", J(but(good, game__fps=44)), "不到"); expect("裝好 1.7 GB", J(but(good, size__bytes=1.7e9)), "裝好"); expect("沒寫是哪台電腦", J(but(good, pc=None)), "哪台電腦"); "還差 12" in line(but(good, game__fps=48)) and "2560×1600" in line(good) and "材質" in line(good) or lost.append("那一行少寫")
+    expect("44 張", J(but(good, game__fps=44)), "不到"); expect("裝好 3.0 GB", J(but(good, size__bytes=3.0e9)), "裝好"); expect("下載 2.7 GB", J(but(good, size__download=2.7e9)), "下載"); expect("沒寫是哪台電腦", J(but(good, pc=None)), "哪台電腦"); "還差 12" in line(but(good, game__fps=48)) and "2560×1600" in line(good) and "材質" in line(good) or lost.append("那一行少寫")
     expect("裝好上限沒填", J(good, lim=dict(full, install_mb=None)), "還沒訂")
     expect("結束碼不是 0", J(but(good, exit_code=3)), "正常離開"); expect("沒走到正常離開", J(but(good, game__clean_exit=False)), "正常離開"); expect("手寫一個 ok 就想過", J({"format": "AzrGate1", "kind": "first", "ok": True}), "別包"); expect("跑到一半逾時", J(but(good, error="超過 3600 秒")), "停了")
-    film = [[i / 5, 1.0 if i < 8 else .005] for i in range(0, 741)]; nk = {"format": "AzrGate1", "kind": "nuke", "manifest_sha256": "a" * 64, "same_files": True, "exit_code": 0, "runs": {t: {"hour": h, "frames": film} for t, h in TIMES.items()}}
+    film = [[i / 5, 1.0 if i < 8 else .005] for i in range(0, 741)]; nk = {"format": "AzrGate1", "kind": "nuke", "manifest_sha256": "a" * 64, "same_files": True, "exit_code": 0, "runs": {t: {"hour": h, "frames": film, "lit": 40.0} for t, h in TIMES.items()}}
     if [x for x in prove(good, "first", "a" * 64) + prove(nk, "nuke", "a" * 64)]: lost.append("改壞的紀錄沒擋住")
     real, globals()["judge"] = judge, lambda *a: []; dull = len(prove(good, "first", "a" * 64)); globals()["judge"] = real; dull == len(WRECK["first"]) or lost.append("判定壞掉時，改壞的紀錄要報出來")
     N = lambda rec: J(rec, "nuke"); expect("三個時刻都正常", N(nk), None)
     expect("夜裡引爆 12 秒後整片死白（0.60.4 那種）", N(but(nk, runs__night__frames=[[s, 1.0 if s > 12 else w] for s, w in film])), "夜裡：引爆"); expect("只有一格突然全白", N(but(nk, runs__noon__frames=[[s, .9 if abs(s - 19.6) < .01 else w] for s, w in film])), "白天：引爆"); expect("閃光退得太慢，4 秒還白", N(but(nk, runs__dusk__frames=[[s, 1.0 if s < 4 else w] for s, w in film])), "日落：引爆")
+    expect("引爆前還是黑幕", N(but(nk, runs__night__lit=0.0)), "檢查無效"); expect("沒記引爆前亮不亮", N(but(nk, runs__night__lit=None)), "檢查無效")
     expect("少拍夜裡", N(but(nk, runs__night=None)), "夜裡：沒有拍"); expect("只交幾張停格", N(but(nk, runs__noon__frames=[[1, 1.0], [32, 0], [60, 0], [146, 0]])), "漏拍"); expect("只拍到 60 秒", N(but(nk, runs__noon__frames=film[:301])), "還沒退完"); expect("核彈沒爆", N(but(nk, runs__noon__frames=[[s, 0] for s, _ in film])), "沒看到閃光"); expect("夜裡其實拍的是白天", N(but(nk, runs__night__hour=12.0)), "夜裡：沒有拍"); expect("有圖壞掉", N(but(nk, runs__noon__frames=film + [[148.2, -1]])), "讀不到")
     expect("最慢 1% 33.5 毫秒，協調者的線還沒訂", judge(but(good, game__frame_p99_ms=33.5), "first", "a" * 64, dict(full, frame_p99_ms=None)), "最慢 1%"); expect("最慢 1% 33 毫秒", judge(but(good, game__frame_p99_ms=33), "first", "a" * 64, dict(full, frame_p99_ms=None)), None); any("最慢" in x for x in undecided(but(good, game__frame_p99_ms=33))) or lost.append("最慢 1% 沒超過也要列給協調者")
     "最高 81 度，供電煞車 1 次" in warm_line({"smi": [[1, 80, 5, 9], [2, 81, 9, 9]]}) and "不能說掉幀修好" in warm_line({}) and "沒量到" in warm_line({"smi": [[1, None, None, 9]]}) or lost.append("溫度那一行寫錯")
@@ -477,9 +485,12 @@ def test():
         open(real, "ab").write(b"!"); expect("開的那份和要上線的差一個位元組", judge(first(cannot, man, root, os.path.join(tmp, "t"), say=lambda s: 0, dirs=[cache]), "first", man_sha(man), full), "同一包")
     # 真的入口：r2_ue.py check --go，雲端那頭換成假的。沒過就不可以寫到線上清單
     sys.path.insert(0, HERE); import contextlib, io, r2_ue
-    text = json.dumps({"version": "1", "files": [{"path": "a", "parts": [{"url": "parts/x.bin", "size": 3}]}], "setup": {"url": "parts/s.bin", "size": 4}}); before = json.dumps({"version": "0", "bytes": 1.5e9, "download": 1.3e9}); pack = hashlib.sha256(text.encode()).hexdigest(); ok1, ok2 = but(good, manifest_sha256=pack, to_fly_sec=75), but(nk, manifest_sha256=pack)
-    for name, a, b, want in (("兩份紀錄都過", ok1, ok2, True), ("沒有開過的紀錄", None, ok2, False), ("沒有核爆紀錄", ok1, None, False), ("開過的是別包", good, ok2, False), ("著色器上限未定，沒給協調者看", ok1, ok2, False), ("著色器上限未定，協調者看過", ok1, ok2, True), ("比上一包慢兩成，沒說原因", but(ok1, to_fly_sec=88), ok2, False), ("比上一包慢兩成，說了原因", but(ok1, to_fly_sec=88), ok2, True), ("掉幀沒過，協調者看過", ok1, ok2, True), ("掉幀沒過，沒給協調者看", ok1, ok2, False), ("掉幀沒過，卻說修好", ok1, ok2, False), ("掉幀過了", ok1, ok2, True), ("R2 滿了", ok1, ok2, False), ("核爆夜裡死白", ok1, but(ok2, runs__night__frames=[[s, 1.0] for s, _ in film]), False)):
-        shop = {r2_ue.NEXT: json.dumps({"manifest": text, "parts": {"parts/x.bin": [3, "e"], "parts/s.bin": [4, "e"]}}).encode(), r2_ue.LIVE: before.encode()}; shop[key("first", hashlib.sha256(before.encode()).hexdigest())] = json.dumps(but(good, to_fly_sec=70)).encode(); shop.update({key(k, pack): json.dumps(v).encode() for k, v in (("first", a), ("nuke", b), ("heat", but(ht, manifest_sha256=pack, **({"legs__level__game__frame_p99_ms": 63.5} if "掉幀沒過" in name else {})))) if v})
+    made = lambda v: json.dumps({"version": v, "files": [{"path": "版本.txt", "parts": [{"url": "parts/x.bin", "size": 3}]}], "setup": {"url": "parts/s.bin", "size": 4}}); before = json.dumps({"version": "0", "bytes": 1.5e9, "download": 1.3e9}); A1, A2 = but(good, manifest_sha256="這一包", to_fly_sec=75), but(nk, manifest_sha256="這一包")
+    head = r2_ue.seen.full("HEAD"); pic = os.path.join(tempfile.gettempdir(), "azr_seen_%d.png" % os.getpid()); open(pic, "wb").write(b"\x89PNG\r\n\x1a\n" + bytes(6000)); eye = {"what": "光束三圈", "message": "cmsg_" + "A" * 24, "shots": {pic: r2_ue.seen.sha(pic)}, "shot_commit": head, "commits": ["b85b14ad"], "shot_by": "Maker", "seen_by": "Eye", "verdict": "過", "note": "三圈分得開"}
+    for name, a, b, want in (("兩份紀錄都過", A1, A2, True), ("沒有開過的紀錄", None, A2, False), ("沒有核爆紀錄", A1, None, False), ("開過的是別包", good, A2, False), ("著色器上限未定，沒給協調者看", A1, A2, False), ("著色器上限未定，協調者看過", A1, A2, True), ("比上一包慢兩成，沒說原因", but(A1, to_fly_sec=88), A2, False), ("比上一包慢兩成，說了原因", but(A1, to_fly_sec=88), A2, True), ("掉幀沒過，協調者看過", A1, A2, True), ("掉幀沒過，沒給協調者看", A1, A2, False), ("掉幀沒過，卻說修好", A1, A2, False), ("掉幀過了", A1, A2, True), ("R2 滿了", A1, A2, False), ("核爆夜裡死白", A1, but(A2, runs__night__frames=[[s, 1.0] for s, _ in film]), False), ("看圖：0.61.3 沒有看圖紀錄", A1, A2, False), ("看圖：0.61.3 有一項退回", A1, A2, False), ("看圖：0.61.3 都有別人看過", A1, A2, True)):
+        text = made("0.61.3" if "看圖" in name else "0.61.2"); pack = hashlib.sha256(text.encode()).hexdigest(); a, b = [x and dict(x, manifest_sha256=pack if x["manifest_sha256"] == "這一包" else x["manifest_sha256"]) for x in (a, b)]
+        r2_ue.seen.load = lambda v: {"version": v, "items": [] if "沒有看圖" in name else [eye, dict(eye, verdict="退回", note="裂口黑")] if "退回" in name else [eye]}
+        shop = {"ue/parts/x.bin": ("版本\r\n程式 " + head).encode(), r2_ue.NEXT: json.dumps({"manifest": text, "parts": {"parts/x.bin": [3, "e"], "parts/s.bin": [4, "e"]}}).encode(), r2_ue.LIVE: before.encode()}; shop[key("first", hashlib.sha256(before.encode()).hexdigest())] = json.dumps(but(good, to_fly_sec=70)).encode(); shop.update({key(k, pack): json.dumps(v).encode() for k, v in (("first", a), ("nuke", b), ("heat", but(ht, manifest_sha256=pack, **({"legs__level__game__frame_p99_ms": 63.5} if "掉幀沒過" in name else {})))) if v})
         def call(path, data=None, method="GET", raw=False):
             k = r2_ue.urllib.parse.unquote(path.split("/objects/")[1]) if "/objects/" in path else ""
             if method == "PUT": shop[k] = data; return
@@ -495,7 +506,8 @@ def test():
             try: r2_ue.check(True, "空戰掉幀修好了" if "卻說修好" in name else "多了敵機" if "說了原因" in name else "", "" if "沒給協調者看" in name else "可以")
             except SystemExit as e: stop = str(e)
         LIMITS.update(keep); live = shop[r2_ue.LIVE] == text.encode(); expect("check --go：" + name, [] if live and not stop else ["沒上線" if not live and stop else "寫了線上卻又報錯"], None if want else "沒上線")
-    print("自我測試：%d 種，%s" % (n[0], "全部正確" if not lost else "不對的：" + "、".join(lost))); return 2 if lost else 0
+        if "看圖" in name and not want and "R37" not in out.getvalue(): lost.append(name + "：不是因為看圖擋的")
+    os.remove(pic); print("自我測試：%d 種，%s" % (n[0], "全部正確" if not lost else "不對的：" + "、".join(lost))); return 2 if lost else 0
 
 def main(a):
     if a == ["test"]: return test()

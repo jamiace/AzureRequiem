@@ -10,6 +10,7 @@
 #include "ScenePrivate.h"
 #include "SceneTextureParameters.h"
 #include "ShaderParameterStruct.h"
+#include "SystemTextures.h"
 
 #include <atomic>
 
@@ -59,6 +60,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAzrPlaneLightParams, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PlB)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PlD)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PlSun)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PlTg)
+	SHADER_PARAMETER(FVector2f, PlEase)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PlX)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PlY)
 	SHADER_PARAMETER_TEXTURE(TextureCube, PlEnv)
@@ -69,6 +72,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAzrPlaneLightParams, )
 	SHADER_PARAMETER_ARRAY(FVector4f, PlV, [16])
 	SHADER_PARAMETER_ARRAY(FVector4f, PlN, [3])
 	SHADER_PARAMETER_ARRAY(FVector4f, PlT, [3])
+	SHADER_PARAMETER_ARRAY(FVector4f, PlQ, [3])
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 #define AZR_PLANE_LIGHT(Name) class Name : public FGlobalShader { \
@@ -77,12 +81,14 @@ END_SHADER_PARAMETER_STRUCT()
 AZR_PLANE_LIGHT(FAzrPlaneStashPS)
 AZR_PLANE_LIGHT(FAzrPlaneLightPS)
 AZR_PLANE_LIGHT(FAzrPlaneJoinPS)
+AZR_PLANE_LIGHT(FAzrPlaneEasePS)
 IMPLEMENT_GLOBAL_SHADER(FAzrPlaneStashPS, "/Project/AzrWeather/AzrPlaneLight.usf", "StashPS", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FAzrPlaneLightPS, "/Project/AzrWeather/AzrPlaneLight.usf", "LightPS", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FAzrPlaneJoinPS, "/Project/AzrWeather/AzrPlaneLight.usf", "JoinPS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FAzrPlaneEasePS, "/Project/AzrWeather/AzrPlaneLight.usf", "EasePS", SF_Pixel);
 
-struct FAzrPlaneToneIn : FAzrPlaneToneInput { FTextureReferenceRHIRef EnvRef; };
-FAzrPlaneToneIn In;
+// 貼圖的引用自己放，不接在 FAzrPlaneToneInput 後面繼承：MSVC 會把它塞進那個結構尾端沒填的補位，抄結構時連補位一起抄，引用就變成堆疊裡的殘值，放掉時當機（0.61.2，導演的 Blade15，2027-01-02 01:05）
+FAzrPlaneToneInput& In = *new FAzrPlaneToneInput; FTextureReferenceRHIRef& InEnv = *new FTextureReferenceRHIRef;      // 不解構：主函式跑完才輪到全域變數收尾，那時顯示卡那邊早就關了，去減引用計數會當掉（ROG 12-31，結束碼 777003）
 uint32 Last = MAX_uint32;
 std::atomic<float> Sun[3];
 
@@ -99,15 +105,22 @@ bool PlaneRect(const FMatrix& ViewM, const FMatrix& Proj, const FIntRect& Full, 
 	return R.Width() > 0 && R.Height() > 0;
 }
 
+// 進出雲時機身映的天空漸漸換（AzrPlaneLight.usf 的 EasePS）：前一格的結果留著
+TAutoConsoleVariable<float> CVarEase(TEXT("azr.F14CloudEase"), .5f, TEXT("進出雲時，機身映的天空（晴空／四周的雲）用幾秒漸漸換過去；0＝照舊，一碰到雲就整架換【秒數是提案】"), ECVF_RenderThreadSafe);
+TRefCountPtr<IPooledRenderTarget>& EaseRT = *new TRefCountPtr<IPooledRenderTarget>;      // 不解構，原因同上面的 In（結束碼 777003）
+double EaseTime = -1e9;
+FVector EaseAt = FVector::ZeroVector;
+
 // 收走的東西只在同一格用
 struct FStash { FRDGTextureRef Color = nullptr, Base = nullptr; FIntRect R; const FSceneView* View = nullptr; uint32 Frame = MAX_uint32; } Stash;
-FRHITexture* EnvTex() { FRHITexture* const T = In.EnvRef.IsValid() ? In.EnvRef->GetReferencedTexture() : nullptr; return T ? T : GBlackTextureCube->TextureRHI.GetReference(); }
+FRHITexture* EnvTex() { FRHITexture* const T = InEnv.IsValid() ? InEnv->GetReferencedTexture() : nullptr; return T ? T : GBlackTextureCube->TextureRHI.GetReference(); }
 void PlaneLightParams(FAzrPlaneLightParams* X, const FSceneView& V, TRDGUniformBufferRef<FSceneTextureUniformParameters> S)
 {
 	X->View = V.ViewUniformBuffer; X->SceneTexturesStruct = S; X->PlColor = Stash.Color; X->PlBase = Stash.Base; X->PlEnv = EnvTex(); X->PlEnvSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	X->PlMin = Stash.R.Min; X->PlMax = Stash.R.Max; X->PlShow = In.Show; for (int32 I = 0; I < 16; I++) X->PlV[I] = In.V[I];
 	for (int32 I = 0; I < 2; I++) X->PlN[I] = FVector4f(FVector3f(In.Noz[I] + V.ViewMatrices.GetPreViewTranslation()), In.NozRad);
 	X->PlN[2] = FVector4f(FVector3f(In.NozAft), In.NozDeep);
+	X->PlQ[0] = FVector4f(FVector3f(In.BmAt + V.ViewMatrices.GetPreViewTranslation()), In.BmK); X->PlQ[1] = FVector4f(In.BmDir, In.BmLen); X->PlQ[2] = FVector4f(FVector3f(In.Center + V.ViewMatrices.GetPreViewTranslation()), 0.f);
 	X->PlT[0] = FVector4f(FVector3f(In.TunO + V.ViewMatrices.GetPreViewTranslation()), In.TunEye); X->PlT[1] = In.TunA; X->PlT[2] = In.TunB;
 }
 
@@ -134,7 +147,7 @@ public:
 		FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel); TShaderMapRef<FAzrPlaneStashPS> PS(Map); ClearUnusedGraphResources(PS, X); FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("PlaneStash %dx%d", R.Width(), R.Height()), PS, X, R);
 	}
 };
-TSharedPtr<FAzrPlaneLightExtension, ESPMode::ThreadSafe> GPlaneLight;
+TSharedPtr<FAzrPlaneLightExtension, ESPMode::ThreadSafe>& GPlaneLight = *new TSharedPtr<FAzrPlaneLightExtension, ESPMode::ThreadSafe>;
 
 void PlaneLight(FPostOpaqueRenderParameters& P, const FSceneView& V)
 {
@@ -142,13 +155,23 @@ void PlaneLight(FPostOpaqueRenderParameters& P, const FSceneView& V)
 	FRDGBuilder& GB = *P.GraphBuilder; RDG_EVENT_SCOPE_STAT(GB, AzrPlaneTone, "AzrPlaneLight"); FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 	const FIntPoint Q = FIntPoint::DivideAndRoundUp(Stash.R.Size(), 2); const FRDGTextureDesc D = FRDGTextureDesc::Create2D(Q, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_RenderTargetable);
 	FRDGTextureRef const Tx = GB.CreateTexture(D, TEXT("Azr.PlaneLightX")), Ty = GB.CreateTexture(D, TEXT("Azr.PlaneLightY"));
+	const float EaseSec = CVarEase.GetValueOnRenderThread(); FRDGTextureRef Tg = GSystemTextures.GetWhiteDummy(GB);
+	if (EaseSec > 0.f)
 	{
-		FAzrPlaneLightParams* X = GB.AllocParameters<FAzrPlaneLightParams>(); PlaneLightParams(X, V, P.SceneTexturesUniformParams); X->RenderTargets[0] = FRenderTargetBinding(Tx, ERenderTargetLoadAction::EClear); X->RenderTargets[1] = FRenderTargetBinding(Ty, ERenderTargetLoadAction::EClear);
+		// 剛開始、換位置（重飛、換關）、停很久：直接用現在的，不慢慢換
+		const double Now = V.Family->Time.GetWorldTimeSeconds(), Dt = Now - EaseTime; const bool bNew = !EaseRT || Dt < 0 || Dt > 1 || FVector::Dist(EaseAt, In.Center) > 2e5; EaseTime = Now; EaseAt = In.Center;
+		FRDGTextureRef const Old = EaseRT ? GB.RegisterExternalTexture(EaseRT) : Tg; Tg = GB.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_G32R32F, FClearValueBinding::White, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.PlaneCloudEase"));
+		FAzrPlaneLightParams* X = GB.AllocParameters<FAzrPlaneLightParams>(); PlaneLightParams(X, V, P.SceneTexturesUniformParams); X->PlTg = Old; X->PlEase = FVector2f(1.f, bNew ? 1.f : float(1 - FMath::Exp(-Dt / EaseSec))); X->RenderTargets[0] = FRenderTargetBinding(Tg, ERenderTargetLoadAction::ENoAction);
+		TShaderMapRef<FAzrPlaneEasePS> PS(Map); ClearUnusedGraphResources(PS, X); FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("PlaneCloudEase"), PS, X, FIntRect(0, 0, 1, 1)); GB.QueueTextureExtraction(Tg, &EaseRT);
+	}
+	const FVector2f Ease(EaseSec > 0.f ? 1.f : 0.f, 0.f);
+	{
+		FAzrPlaneLightParams* X = GB.AllocParameters<FAzrPlaneLightParams>(); PlaneLightParams(X, V, P.SceneTexturesUniformParams); X->PlTg = Tg; X->PlEase = Ease; X->RenderTargets[0] = FRenderTargetBinding(Tx, ERenderTargetLoadAction::EClear); X->RenderTargets[1] = FRenderTargetBinding(Ty, ERenderTargetLoadAction::EClear);
 		TShaderMapRef<FAzrPlaneLightPS> PS(Map); ClearUnusedGraphResources(PS, X); FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("PlaneLight 1/4 %dx%d", Q.X, Q.Y), PS, X, FIntRect(FIntPoint::ZeroValue, Q));
 	}
 	FRDGTextureRef const Sc = GB.CreateTexture(FRDGTextureDesc::Create2D(Stash.R.Size(), P.ColorTexture->Desc.Format, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.PlaneSun"));
 	FRHICopyTextureInfo C; C.SourcePosition = FIntVector(Stash.R.Min.X, Stash.R.Min.Y, 0); C.Size = FIntVector(Stash.R.Width(), Stash.R.Height(), 1); AddCopyTexturePass(GB, P.ColorTexture, Sc, C);
-	FAzrPlaneLightParams* X = GB.AllocParameters<FAzrPlaneLightParams>(); PlaneLightParams(X, V, P.SceneTexturesUniformParams); X->PlX = Tx; X->PlY = Ty; X->PlSun = Sc; X->RenderTargets[0] = FRenderTargetBinding(P.ColorTexture, ERenderTargetLoadAction::ELoad);
+	FAzrPlaneLightParams* X = GB.AllocParameters<FAzrPlaneLightParams>(); PlaneLightParams(X, V, P.SceneTexturesUniformParams); X->PlX = Tx; X->PlY = Ty; X->PlSun = Sc; X->PlTg = Tg; X->PlEase = Ease; X->RenderTargets[0] = FRenderTargetBinding(P.ColorTexture, ERenderTargetLoadAction::ELoad);
 	TShaderMapRef<FAzrPlaneJoinPS> PS(Map); ClearUnusedGraphResources(PS, X); FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("PlaneJoin"), PS, X, Stash.R, TStaticBlendState<CW_RGB>::GetRHI());
 }
 }  // namespace
@@ -189,5 +212,10 @@ void AzrSetPlaneTone(const FAzrPlaneToneInput& I)
 {
 	static bool bHooked = false;
 	if (!bHooked && (I.W > 0.f || I.bQuarter)) { bHooked = true; GetRendererModule().RegisterPostOpaqueRenderDelegate(FPostOpaqueRenderDelegate::CreateStatic(&AzrRenderPlaneTone)); }
-	if (bHooked) { FAzrPlaneToneIn J; static_cast<FAzrPlaneToneInput&>(J) = I; if (I.Env) J.EnvRef = I.Env->TextureReference.TextureReferenceRHI; ENQUEUE_RENDER_COMMAND(AzrPlaneToneIn)([I = MoveTemp(J)](FRHICommandListImmediate&) { In = I; }); }
+	if (bHooked) { FTextureReferenceRHIRef Ref(I.Env ? I.Env->TextureReference.TextureReferenceRHI.GetReference() : nullptr); ENQUEUE_RENDER_COMMAND(AzrPlaneToneIn)([I, Ref = MoveTemp(Ref)](FRHICommandListImmediate&) { In = I; InEnv = Ref; }); }
+}
+
+void AzrSetPlaneBeam(const FVector& AtCm, const FVector3f& Dir, float LenCm, float K)
+{
+	ENQUEUE_RENDER_COMMAND(AzrPlaneBeamIn)([=](FRHICommandListImmediate&) { In.BmAt = AtCm; In.BmDir = Dir; In.BmLen = LenCm; In.BmK = K * In.BmGain; });
 }

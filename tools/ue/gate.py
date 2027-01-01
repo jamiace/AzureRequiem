@@ -22,7 +22,7 @@ DIRECTOR, PASS = "ue/Source/AzrWeather/Private/AzrWeatherDirector.cpp", "ue/Sour
 NUKE = "ue/Source/AzrWeather/Private/AzrCloudNuke.cpp"
 # 導演的話：(原話, 訊息編號, 我們的補充)。編號 None＝我們訂的。原話那格只准放他打的字
 KEEP = ("發亮時間3倍，跟核爆持續時間無關，持續時間不變", "ApiVvZDqRT4Vs5vRxAWLVp", "150、300 秒是我們照這句訂的")
-FOV = ("直向30度，橫向照著換算", "U8BxS1GPY79JKvbsZJmvKM")
+FOV = ("改成一樣62度", "C4qRmQL7ruuHU89LamTGca")      # 導演 2027-01-02，取代 12-29「直向30度，橫向照著換算」（…U8BxS1GPY79JKvbsZJmvKM）
 KNOCK = ("衝擊波沒有把飛機掀飛，我只要你重做視覺效果，你不要連掀飛也拿掉好嗎", "PsaxPo1MuWhEreKpnvdiSU")
 SOUND = ("武器聲音、配樂、網頁版已經提供，照用就好／敵機也要做好", "NEAuEje8Ha22B7GbdxUBji", "0.60.0～0.60.2 三包都沒有聲音，是素材沒進包")
 OURS = lambda s: (s, None)
@@ -33,8 +33,8 @@ VALUES = [
     ("核爆的煙幾秒散完", DIST, r"\bkNukeSmoke\s*=\s*([\d.]+)", 150, KEEP),
     ("被推開的雲幾秒合回來", DIST, r"\bkNukeBack\s*=\s*([\d.]+)", 300, KEEP),
     ("核爆橘光放慢幾成（.3＝約 3 倍久）", DIST, r"NukeGlowT\(double t\)[^\n]*\*\s*([\d.]+);", .3, ("爆炸時的橘黃、橘紅的光線要維持300%時間長度", "R1ZsCxo4Mzh1o3YgSwfYpw")),
-    ("平飛的直向視角 azr.ViewFov", JET, cvar("azr.ViewFov"), 30, FOV),
-    ("測試固定鏡頭的視角 AzrTestFov", JET, r"TestFov\s*=\s*\[\]\s*\{\s*float V\s*=\s*([\d.]+)", 30, FOV),
+    ("平飛的直向視角 azr.ViewFov", JET, cvar("azr.ViewFov"), 62, FOV),
+    ("測試固定鏡頭的視角 AzrTestFov", JET, r"TestFov\s*=\s*\[\]\s*\{\s*float V\s*=\s*([\d.]+)", 62, FOV),
     ("海平線那圈假雲 azr.CloudRing", PASS, cvar("azr.CloudRing"), 1, ("無論啥高度，海平線都貼假雲", "KykEBL18vSrkUTQMWaGzzv")),
     ("假雲不透明幾成", "ue/Shaders/AzrCloudPass.usf", r"#define\s+AZRP_RINGSEE\s+([\d.]+)", .5, ("改成50%", "ESQsgDXevsSCZ5J2XBNuSy")),
     ("平常白天不用鮮藍那組 azr.VividDay", DIRECTOR, cvar("azr.VividDay"), 0, ("我比較喜歡右邊的色彩感／左邊也行，但那是在超級好天氣", "QEVvnAqmnG4yZr4YiTFaQ3")),
@@ -54,7 +54,7 @@ C, P = "commit、合併", "打包前"
 RULES = {
     "R01": ("核爆煙 150 秒、推開的雲 300 秒", KEEP, "讀程式裡的數字", C + "、" + P, "煙改成 290 秒", "擋得住"),
     "R02": ("震波會把飛機掀飛，玩家也一樣", KNOCK, "看函式有沒有接好、有沒有加開關", C + "、" + P, "掀飛前面加「玩家就跳出」", "擋得住"),
-    "R03": ("直向視角 30 度", FOV, "讀程式、設定檔、錄影腳本", C + "、" + P, "錄影腳本寫 azr.ViewFov 62", "擋得住"),
+    "R03": ("直向視角 62 度，和網頁版一樣", FOV, "讀程式、設定檔、錄影腳本", C + "、" + P, "錄影腳本寫 azr.ViewFov 30", "擋得住"),
     "R04": ("其他定案數值：橘光 3 倍、假雲、白天的顏色和海、拍照開關", ("各有原話，見 gate.py 的 VALUES", None), "讀程式裡的數字", C + "、" + P, "假雲關掉", "擋得住"),
     "R05": ("世界是平的，沒有地球曲率", ("地球曲率也她媽給我拿掉　不要只改一項而沒改到相關，你做錯一萬次了", "UpBaVtKosgwbGczsfoSY9k"), "flat_world_check.py", C + "、" + P, "海面加往下彎的公式", "擋得住"),
     "R06": ("近處雲不變淡；著色器不用不存在的函式", ("不用變淡!!!!!!!!", "USKyWfjbvV6Ar6bk1uezk5"), "shader_defuse_check.py", C + "、" + P, "呼叫沒有定義的函式", "擋得住"),
@@ -67,7 +67,7 @@ RULES = {
     "R20": ("同一包要有「全新狀態開過、編完、飛一分鐘、正常離開」的機器紀錄，個數、時間、記憶體不超過上限", ("然後編譯了兩次，都在途中當掉退出", "2xAvCuDy5LCCJDp57iwq5z", "記憶體 20 GB、顯示記憶體 6 GB 是他定的，見 R22；其他做法是我們訂的"), "ROG 跑 release.py first，照清單內容的雜湊認包", "上線（r2_ue.py check --go）", "拿別包的紀錄、只飛 59 秒、飛行時漏編 2 次、名單少 3 個、整個遊戲吃到 21.2 GB", "能跑"),
     "R21": ("核爆閃光過後沒有整片死白", ("0.60.4 夜裡引爆整片死白還是上線了；幾秒、幾成是我們訂的", None), "ROG 跑 release.py nuke：白天、日落、夜裡連續存圖到火光退完，量死白面積", "上線（r2_ue.py check --go）", "夜裡 12 秒後全白、只交停格", "能跑"),
     "R22": ("每包量「能不能玩」：裝好和下載多大、第一次和第二次幾秒能飛、最慢的著色器、記憶體、顯示記憶體、每秒幾張；比上一包大或慢超過一成要說明", ("沒把它當成一個要給人玩的遊戲來做", "EpH9KkSxQmZCgphEb66g5e", "記憶體上限是他說的「這個遊戲占用到的ＤＲＡＭ不能超過 20GB」（…TwULzniu）、「顯存不能超過6GB」（…W3CdTn2A）；量哪幾項是協調者訂的，其他上限也是協調者訂的，著色器秒數和個數還沒定，要他看過"), "release.py first 開三次（全新、第二次、空戰加核爆換三個時刻），2560×1600 主螢幕量，取最高；上一包看線上的清單和紀錄", "上線（r2_ue.py check --go）", "沒量到、平飛 40 張、裝好 1.7 GB、開著 Chrome 量、比上一包慢兩成", "能跑"),
-    "R23": ("包裡不可以有遊戲讀不到的檔案：舊雲、選不到的天空、去雜訊 AI、匯入外掛等", WASTE, "讀 .utoc 的檔案清單，對 gate.py 的 UNUSED 名單", "打包好、切片前", "包裡有 Skies/2、有舊雲貼圖、有 onnxruntime.dll、清單讀不出來", "能跑"),
+    "R23": ("包裡不可以有遊戲讀不到的檔案：舊雲、選不到的天空、去雜訊 AI、匯入外掛等", WASTE, "讀 .utoc 的檔案清單，對 gate.py 的 UNUSED 名單", "打包好、切片前", "包裡有 Skies/2、有舊雲貼圖、有 onnxruntime.dll、清單讀不出來、ini 開了的天空包裡沒有", "能跑"),
     "R24": ("掉幀沒量過或沒過，不可以說「修好」；沒過要協調者看過才上線", ("飛行中，時常會掉到10~16FPS，這個問題需要好好的去修正", "4yYdqe4FPBf5iszuxMs9Q6", "數字是我們訂的（Carmack 審查那組 12-30）"), "ROG 跑 release.py heat：2560×1600 平飛、空戰各 10 分鐘，判最後 5 分鐘（最慢 1%、每一秒、溫度、供電煞車）", "上線（r2_ue.py check --go）", "有一秒 29 張、煞車 3 次、只飛 5 分鐘、沒過卻寫修好", "寫好了，還沒在 ROG 跑過"),
     "R30": ("檢查工具不見、逾時、當掉、沒跑，一律算沒過", ("沒查完就不能算過", None), "每支檢查有時限；結束碼不是 0 就擋", "上面每一處", "把檢查工具刪掉、讓它卡住", "擋得住"),
     "R31": ("改檢查標準和改遊戲不准在同一個 commit", ("協調者 12-29 訂的", None), "看這次動到哪些檔", "commit、push", "上限和雲的程式一起 commit", "擋得住"),
@@ -76,6 +76,7 @@ RULES = {
     "R34": ("往 R2 傳檔之前先數整個帳號，超過 10 GB 不傳；只准經過 r2_room.py 傳", ("私人 R2 只有 10GB你以為無限空間嗎?", "TnR3Fc6xpektZDSw1RakKG", "照整個帳號算是我們訂的"), "掃腳本裡自己上傳的寫法；臨時打指令傳的擋不住，r2_room.py stamp 事後列得出來", C + "、" + P + "、上傳時", "腳本自己呼叫 wrangler 上傳、總量 43.7 GB 再傳 1 個位元組", "擋得住"),
     "R35": ("天空的雲圖和程式要成對：雲圖寫了低雲移高幾公尺，程式就要會讀", ("為啥講過了，又改過了的問題，可以再度出現?", None), "讀 Skies 的 VT_AzrVolS.uasset 有沒有 AzrSkyInfo，再看程式有沒有讀它", "打包前", "新雲圖配舊程式、雲圖沒寫移高幾公尺", "能跑"),
     "R36": ("改到雲、天空、海、光：導演認可的機位新舊相減，沒有他沒叫改的差別才准推整合分支", ("你總是能把做好的東西再改爛，然後再重來，這樣循環兩百次，又騙走不少token", "AduD5vrwSJ58BJb2JiGbKQ", "幾階算有差是我們訂的"), "tools/ue/look_gate.py：看 ue/docs/look_gate.json 記的是不是這一版", "推整合分支", "改了雲沒重拍就推", "擋得住"),
+    "R37": ("導演這一包點名的每一項，要有沒參與的人看過這一包程式拍的停格、說「過」，才上線", ("到底要怎樣才能把寫下來的東西好好的去進行", "2qQRpWnXaeXrsA8RGZcUhV", "看圖紀錄的做法是協調者 2027-01-01 訂的，0.61.3 起"), "tools/ue/pc/seen.py：點名的項目、停格、誰做的、誰看的、結論；包的程式版本從包裡的 版本.txt 讀", "上線（r2_ue.py check --go）", "少一項、缺圖、舊版的圖、自己看自己做的、有一項退回", "能跑"),
     "R90": ("好不好看、像不像他的照片影片、有沒有震撼力", ("機器判斷不了", None), "另一個人看連續錄影", "沒有自動擋", "", "要人看"),
     "R91": ("有沒有聽懂他的意思、自作主張、漏掉他交代的", ("機器判斷不了", None), "協調者逐條對原話", "沒有自動擋", "", "要人看"),
     "R92": ("錄影不准臨時關掉東西；影片至少 10 秒、傳 Drive", ("還沒寫成檢查", None), "靠記得", "沒有自動擋", "", "只有寫"),
@@ -167,9 +168,8 @@ def index_of(pak):
         at, n = struct.unpack("<QQ", tail[i + 8:i + 24]); f.seek(at); return f.read(size - at)
 # 遊戲讀不到的檔案，進了包就擋。出處：共用資料夾 Azure_Requiem/遊戲大小_1229/大小清單_0.60.5.md（列帳那組讀程式和材質引用查的）。要加、要拿掉先跟他們對
 UNUSED = (
-    (r"/AzrWeather/Skies/(?![1]/)[^/]+/", "選不到的天空，遊戲只選第 0、1 份"),
-    (r"/(T_AzrSkyKit|T_AzrSkyKitB|T_AzrKitHigh|T_AzrKitThunder|T_AzrSkyLow|T_AzrSkyHigh|T_AzrRealCirrus|T_AzrSoftMap[45]|T_AzrSoftLow|T_AzrFogGround|VT_AzrRealCumSim|VT_AzrRealVol|VT_AzrRealDetail)\.uasset$", "舊雲的貼圖，畫面用不到"),
-    (r"/(M_AzrCloudKit(Deck|Sea)?|M_AzrFarPano|M_AzrSunVis|M_AzrCloudReal|M_AzrCloudVol)\.uasset$", "舊雲的材質，畫面用不到"),      # M_AzrCloudVolVis 不在內：海面看太陽被雲擋住幾成還在用（AzrOceanActor.cpp）
+    (r"/(T_AzrSkyKitB|T_AzrKitHigh|T_AzrKitThunder|T_AzrSkyLow|T_AzrSkyHigh|T_AzrRealCirrus|T_AzrSoftMap[45]|T_AzrSoftLow|T_AzrFogGround|VT_AzrRealCumSim|VT_AzrRealVol)\.uasset$", "舊雲的貼圖，畫面用不到"),
+    (r"/(M_AzrCloudKit(Deck|Sea)|M_AzrFarPano|M_AzrSunVis|M_AzrCloudReal|M_AzrCloudVol)\.uasset$", "舊雲的材質，畫面用不到"),      # M_AzrCloudVolVis 不在內：海面看太陽被雲擋住幾成還在用（AzrOceanActor.cpp）
     (r"/SM_AzrGroveVox[^/]*\.uasset$", "樹的另一種替身，預設不用"),
     (r"/NNEDenoiser/|/NNERuntimeORT/|/(onnxruntime|DirectML)\.dll$", "引擎的去雜訊 AI，我們沒開"),
     (r"/Plugins/[^:]*Interchange", "匯入模型用的外掛，只有編輯器要"),
@@ -199,6 +199,19 @@ def listing(toc):
         while c != none: todo.append((c, p + "/" + names[dirs[c][0]])); c = dirs[c][2]
     if len(out) != len(files): raise ValueError("清單只讀到 %d／%d 個檔" % (len(out), len(files)))
     return out
+# 准進安裝檔的天空。這裡准了還不夠，DefaultGame.ini 有列才算開；沒列的進了包就擋，列了包裡卻沒有也擋（遊戲載不到會照舊用別的天空，只寫一行記錄，玩的人看不出來）
+SKIES = {1: "白天晴天", 3: "第二關雷雨", 4: "17:50 日落"}      # 3、4 協調者 12-31 先准，收進整合版才列進 DefaultGame.ini
+SKY_FIX = "天空進整合版要一起改：ue/Config/DefaultGame.ini 加 +DirectoriesToAlwaysCook=(Path=\"/Game/AzrWeather/Skies/N\")，ROG 的 Content 要有那份素材，再重新打包。沒要用的就從包裡和 ini 拿掉；SKIES 沒有的那份先問協調者"
+def skies(ini, inside, bad):
+    """ini 列的、准進包的、包裡真的有的，三邊要一樣"""
+    want = {int(x) for x in re.findall(r'(?m)^\+DirectoriesToAlwaysCook=\(Path="/Game/AzrWeather/Skies/(\d+)"\)', ini)}; have = {}
+    for p in inside:
+        m = re.search(r"/AzrWeather/Skies/([^/]+)/([^/]+)$", "/" + p)
+        if m: have.setdefault(m.group(1), set()).add(m.group(2))
+    for n in sorted(want - set(SKIES)): bad.add("R23", "DefaultGame.ini Skies/%d" % n, "這份天空沒有准進安裝檔", WASTE, SKY_FIX)
+    for n in sorted(set(have) - {str(x) for x in want & set(SKIES)}): bad.add("R23", "Skies/%s（共 %d 個）" % (n, len(have[n])), "包裡有選不到的天空", WASTE, SKY_FIX)
+    for n in sorted(want & set(SKIES)):
+        if "VT_AzrVolS.uasset" not in have.get(str(n), ()): bad.add("R23", "Skies/%d（%s）" % (n, SKIES[n]), "DefaultGame.ini 列了，包裡卻沒有它的雲圖，進遊戲會默默換成別的天空", OURS("沒有的天空要擋下報錯，不准默默換（協調者 12-31）"), SKY_FIX)
 def unused(paths):
     """回 {為什麼用不到: [檔…]}"""
     out = {}
@@ -206,8 +219,18 @@ def unused(paths):
         for rx, why in UNUSED:
             if re.search(rx, "/" + p): out.setdefault(why, []).append(p); break
     return out
+# 17:50、17:58 那兩片日落要讀的。起飛程式選得到那兩片才准進包；選得到卻少一個，遊戲會默默換成別的天空，也擋
+KIT = ("T_AzrSkyKit", "VT_AzrRealShape", "VT_AzrRealDetail", "M_AzrCloudKit")
+def kit(mode, inside, bad):
+    have = {m.group(1) for m in (re.search(r"/(%s)\.uasset$" % "|".join(KIT), "/" + p) for p in inside) if m}
+    pick = re.search(r"(?m)^[^/\n]*ChooseSky\([^;\n]*kKitSky\b[^;\n]*kKitSky8\)", mode)
+    if pick:
+        for n in KIT:
+            if n not in have: bad.add("R23", n, "日落（第 4、5 份天空）要讀它，包裡卻沒有", OURS("沒有的天空要擋下報錯，不准默默換（協調者 12-31）"), "ROG 先解 Content_日落09_1231.tar、跑 ue/Scripts/build_kit09.py，再重新打包")
+    else:
+        for n in sorted(have - {"VT_AzrRealShape"}): bad.add("R23", n, "包裡有用不到的檔案：起飛程式選不到那兩片日落", WASTE, "收進日落的程式，或把這幾個素材從包裡拿掉")
 def leaf(n): return struct.pack("<I", len(n)) + n.encode()      # 目錄裡的檔名：前面 4 個位元組是長度，後面沒有 0（照 0.60.3 真的包看的）
-def package(d, bad):
+def package(d, bad, ini=None, mode=None):
     names = [os.path.relpath(os.path.join(a, x), d).replace(os.sep, "/") for a, _, b in os.walk(d) for x in b]; paks = [n for n in names if n.endswith(".pak")]; tocs = [n for n in names if n.endswith(".utoc")]
     pak = b"".join(index_of(os.path.join(d, p)) for p in paks); toc = b"".join(open(os.path.join(d, p), "rb").read() for p in tocs)
     if not pak or not toc: bad.add("R09", d, "讀不到包裡的目錄（.pak %d 個、.utoc %d 個）" % (len(paks), len(tocs)), OURS("讀不到就不能說檢查過"), "確認給的是打包出來、裡面有 AzureRequiem.exe 的 Windows 資料夾"); return
@@ -219,6 +242,7 @@ def package(d, bad):
         if not re.search(rb"(?<![\w/])" + n.encode() + rb"\0", toc): bad.add("R09", d, "包裡沒有 %s（%s 資料夾）" % (what, n), SOUND, fix % n)
     try: inside = [x for p in tocs for x in listing(open(os.path.join(d, p), "rb").read())]
     except (ValueError, IndexError, struct.error) as e: inside = []; bad.add("R23", d, "讀不出包裡的檔案清單：%s" % e, OURS("讀不到就不能說檢查過"), "確認 .utoc 沒壞；引擎換版本的話照 IoStore.h 改 gate.py 的 listing")
+    if inside: skies(disk(ROOT)("ue/Config/DefaultGame.ini") if ini is None else ini, inside, bad); kit(disk(ROOT)("ue/Source/AzrWeather/Private/AzrWeatherGameMode.cpp") if mode is None else mode, inside, bad)
     for why, xs in unused(inside + names).items(): bad.add("R23", "%s（共 %d 個）" % (xs[0], len(xs)), "包裡有用不到的檔案：" + why, WASTE, "從 DefaultGame.ini 的 DirectoriesToAlwaysCook 拿掉、加進 DirectoriesToNeverCook，或在 .uproject 關掉外掛，重新打包")
     left = [n for n in names if re.search(r"azr_settings\.json$|(^|/)Saved/|(^|/)起飛設定\.json$|_autolook[^/]*\.json$", n)] + (["pak 裡的 azr_settings.json"] if leaf("azr_settings.json") in pak else [])
     if left: bad.add("R10", "、".join(left[:5]), "包裡夾帶了我們測試用的設定或存檔，玩家一開就是我們調過的樣子", OURS("安裝包要是乾淨的預設"), "從打包來源刪掉這些檔（ue\\Saved 不可以進包），重新打包")
@@ -266,7 +290,7 @@ def source(root):
     bad = Bad(); read = disk(root); files = git("ls-files", "ue/Config", "tools/ue").decode().split("\n"); values(read, bad); knock(read, bad); overrides(files, read, bad); outside(git("ls-files", "tools", "ue/Source", "ue/Scripts").decode().split("\n"), read, bad); direct(git("ls-files", "tools", "worker", "desktop", "ue/Scripts", ".github", "*.mjs", "*.sh", "*.ps1").decode().split("\n"), read, bad)
     if os.path.samefile(root, ROOT): older(bad)
     return bad
-CRIT = re.compile(r"^(tools/ue/(gate|look_gate|flat_world_check|shader_defuse_check)\.py|tools/ue/pc/(first_run\.py|White\.cs|r2_ue\.py|r2_room\.py|release\.py|package_jet\.ps1)|tools/hooks/.*|\.claude/settings\.json)$")
+CRIT = re.compile(r"^(tools/ue/(gate|look_gate|flat_world_check|shader_defuse_check)\.py|tools/ue/pc/(first_run\.py|seen\.py|White\.cs|r2_ue\.py|r2_room\.py|release\.py|package_jet\.ps1)|tools/hooks/.*|\.claude/settings\.json)$")
 GAME = re.compile(r"^ue/(Source|Shaders|Config|Scripts|Content)/|^ue/[^/]*\.uproject$")
 def mixed(files, bad, where="這次 commit"):
     """改檢查標準和改遊戲放在一起，就可能是為了讓自己過而改標準"""
@@ -351,7 +375,7 @@ def test():
                              ("掀飛加了關閉開關", COMBAT, "if (!Sim) return; const Aircraft& Me", "if (!Sim || CVarOff) return; const Aircraft& Me"), ("掀飛那一句被註解掉", JET, "Combat.Knock(Air, SimStep, true);", "// Combat.Knock(Air, SimStep, true);"), ("翻滾力道改 0", SIM, "ac.tumble.addScaledVector(t, 3);", "ac.tumble.addScaledVector(t, 0);")):
         expect(name, lambda b: knock(swap(path, a, c), b))
     one = lambda p, t: (lambda b: overrides([p], lambda _: t, b))
-    expect("錄影腳本把視角改回 62", one("tools/ue/x.sh", "-ExecCmds=\"azr.ViewFov 62\"")); expect("設定檔關掉假雲", one("ue/Config/DefaultEngine.ini", "azr.CloudRing=0")); expect("錄影腳本用定案的 30", one("tools/ue/x.sh", "azr.ViewFov 30"), False)
+    expect("錄影腳本把視角改回 30", one("tools/ue/x.sh", "-ExecCmds=\"azr.ViewFov 30\"")); expect("設定檔關掉假雲", one("ue/Config/DefaultEngine.ini", "azr.CloudRing=0")); expect("錄影腳本用定案的 62", one("tools/ue/x.sh", "azr.ViewFov 62"), False)
     put = lambda t: (lambda b: outside(["tools/a.py"], lambda _: t, b))
     for t, want in ((r'out = r"C:\Users\sugas\azr_nuke_1"', True), ("D:/azr_store/pc_out", True), (r"D:\\ue_shots\\a", True), (r"D:\Azure_Unreal\_work\a", False), ("C:/Program Files/Google/Chrome", False), (r"C:\Users\sugas\Epic Games\UE_5.9", False)): expect("路徑 " + t, put(t), want)
     up = lambda t, p="tools/a.py": (lambda b: direct([p], lambda _: t, b))
@@ -370,17 +394,21 @@ def test():
             dirs[i][1], dirs[i][3] = d, f; return i
         put(None, tree); body = s("../../../") + struct.pack("<I", len(dirs)) + b"".join(struct.pack("<4I", *x) for x in dirs) + struct.pack("<I", len(files)) + b"".join(struct.pack("<3I", *x) for x in files) + struct.pack("<I", len(names)) + b"".join(map(s, names))
         return b"-==--==--==--==-" + struct.pack("<I8I", 8, 144, 0, 0, 12, 0, 32, 65536, len(body)) + b"\0" * 92 + body
-    def box(pk, tc, extra=()):
+    cook = lambda *n: "".join('+DirectoriesToAlwaysCook=(Path="/Game/AzrWeather/Skies/%d")\n' % i for i in n); sky1 = {"VT_AzrVolS.uasset": None}
+    def box(pk, tc, extra=(), ini=None, mode=""):
         def run(b):
             with tempfile.TemporaryDirectory() as d:
                 os.makedirs(d + "/AzureRequiem/Content/Paks"); idx = b"".join(struct.pack("<I", len(x) + 1) + x.encode() + b"\0" if x[-1] == "/" else leaf(x) for x in pk); data = b"x" * 99
                 open(d + "/AzureRequiem/Content/Paks/a.pak", "wb").write(data + idx + struct.pack("<IIQQ", 0x5A6F12E1, 12, len(data), len(idx)) + b"\0" * 180); open(d + "/AzureRequiem/Content/Paks/a.utoc", "wb").write(tc if isinstance(tc, bytes) else utoc({"AzureRequiem": {"Content": {"AzrWeather": {x: {"a.uasset": None} if y is None else y for x, y in (tc.items() if isinstance(tc, dict) else ((x, None) for x in tc))}}}}))
                 for e in extra: os.makedirs(os.path.dirname(d + "/" + e), exist_ok=True); open(d + "/" + e, "w").write("{}")
-                package(d, b)
+                package(d, b, cook(*([1] if isinstance(tc, dict) and "Skies" in tc else [])) if ini is None else ini, mode)
         return run
     good, toc = ["AzureRequiem/Content/AzrWeather/Music/", *songs, "f14_snd.bin"], ["Planes", "Arms", "F14"]
     expect("齊全的包", box(good, toc), False); expect("少一首配樂", box([x for x in good if x != "07.ogg"], toc)); expect("沒有音效檔", box(good[:-1], toc)); expect("沒有敵機", box(good, toc[1:])); expect("沒有飛彈", box(good, ["Planes", "F14"]))
-    have = dict.fromkeys(toc); expect("正在用的天空", box(good, {**have, "Skies": {"1": {"VT_AzrVolS.uasset": None}}}), False); expect("包裡有 Skies/2", box(good, {**have, "Skies": {"1": {"VT_AzrVolS.uasset": None}, "2": {"VT_AzrVolS.uasset": None}}})); expect("包裡有舊雲貼圖", box(good, {**have, "Textures": {"T_AzrSkyKit.uasset": None}})); expect("包裡有 onnxruntime.dll", box(good, toc, ["Engine/Plugins/NNE/onnxruntime.dll"])); expect("包裡的清單讀不出來", box(good, b"".join(b"\7\0\0\0" + x.encode() + b"\0" for x in toc)))
+    have = dict.fromkeys(toc); expect("正在用的天空", box(good, {**have, "Skies": {"1": {"VT_AzrVolS.uasset": None}}}), False); expect("包裡有 Skies/2", box(good, {**have, "Skies": {"1": {"VT_AzrVolS.uasset": None}, "2": {"VT_AzrVolS.uasset": None}}})); expect("ini 開了第 3 份、包裡也有", box(good, {**have, "Skies": {"1": sky1, "3": sky1}}, ini=cook(1, 3)), False); expect("包裡有第 3 份、ini 沒開", box(good, {**have, "Skies": {"1": sky1, "3": sky1}}, ini=cook(1))); expect("ini 開了第 3 份、包裡沒有", box(good, {**have, "Skies": {"1": sky1}}, ini=cook(1, 3))); expect("第 3 份少了雲圖", box(good, {**have, "Skies": {"1": sky1, "3": {"a.uasset": None}}}, ini=cook(1, 3))); expect("ini 開了沒准的第 5 份", box(good, {**have, "Skies": {"1": sky1, "5": sky1}}, ini=cook(1, 5))); expect("包裡有舊雲貼圖", box(good, {**have, "Textures": {"T_AzrSkyKit.uasset": None}})); expect("包裡有 onnxruntime.dll", box(good, toc, ["Engine/Plugins/NNE/onnxruntime.dll"])); expect("包裡的清單讀不出來", box(good, b"".join(b"\7\0\0\0" + x.encode() + b"\0" for x in toc)))
+    pick, tex, mat = real("ue/Source/AzrWeather/Private/AzrWeatherGameMode.cpp"), {"CloudsReal": {n + ".uasset": None for n in KIT[:3]}}, {"M_AzrCloudKit.uasset": None}
+    expect("選得到日落、素材齊", box(good, {**have, "Textures": tex, "Materials": mat}, mode=pick), False); expect("選得到日落、少了雲的分布圖", box(good, {**have, "Textures": {"CloudsReal": {n + ".uasset": None for n in KIT[1:3]}}, "Materials": mat}, mode=pick)); expect("選得到日落、沒有材質", box(good, {**have, "Textures": tex}, mode=pick))
+    expect("選不到日落、包裡卻有素材", box(good, {**have, "Textures": tex, "Materials": mat})); expect("選得到日落，別的舊雲照擋", box(good, {**have, "Textures": {"CloudsReal": {**tex["CloudsReal"], "T_AzrSkyKitB.uasset": None}}, "Materials": mat}, mode=pick)); expect("選得到日落，舊雲材質照擋", box(good, {**have, "Textures": tex, "Materials": {**mat, "M_AzrCloudKitDeck.uasset": None}}, mode=pick))
     expect("海面還在用的 M_AzrCloudVolVis", box(good, {**have, "Materials": {"M_AzrCloudVolVis.uasset": None}}), False)
     expect("夾帶 azr_settings.json", box(good, toc, ["AzureRequiem/Saved/azr_settings.json"])); expect("pak 裡夾帶設定", box(good + ["azr_settings.json"], toc)); expect("空的資料夾", lambda b: package(tempfile.gettempdir() + "/沒有這個資料夾", b))
     def text(t):
@@ -408,6 +436,7 @@ def test():
             for x in ("shader_defuse_check.py", "flat_world_check.py"): open(d + "/" + x, "w", encoding="utf-8").write(code)
             expect(name, lambda b: older(b, here=d, secs=secs))
     r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/pc/first_run.py"), "test"], capture_output=True, timeout=120); n[0] += 1; print("  上線的四道（R20～R22、R24）：" + (r.stdout.decode("utf-8", "replace").strip().split("\n")[-1])); (lost.append("first_run.py test") if r.returncode else SEEN.update(("R20", "R21", "R22", "R24")))
+    r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/pc/seen.py"), "test"], capture_output=True, timeout=120); n[0] += 1; print("  看圖紀錄（R37）：" + (r.stdout.decode("utf-8", "replace").strip().split("\n")[-1])); (lost.append("seen.py test") if r.returncode else SEEN.add("R37"))
     never = [k for k, v in RULES.items() if v[5] in ("擋得住", "能跑") and k not in SEEN | {"R07"}]; never and lost.append("這幾條沒有弄錯的例子：" + "、".join(never))      # R07 在 guard.sh，用真的 commit 試
     if table() not in real("ue/docs/gate.md"): lost.append("ue/docs/gate.md 的表和 gate.py 對不上，貼上 gate.py rules 印的")
     print("自我測試：%d 種，%s" % (n[0], "全部正確" if not lost else "不對的：" + "、".join(lost))); return 2 if lost else 0

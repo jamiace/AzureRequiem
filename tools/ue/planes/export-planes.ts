@@ -2,6 +2,7 @@
  * 敵機、僚機的模型：跑網頁版自己的 buildAircraftModel()（舵面拆開、Su-57 的尾樑／鴨翼／空速管／噴嘴都照它處理），把結果寫成 planes.json＋planes.bin，給 make_planes.py。
  *   AZR_ASSETS=<放 su30.glb…、models.json 的資料夾> node tools/ue/run-ts.mjs tools/ue/planes/export-planes.ts <輸出資料夾>
  *   最後加 s2：只出第二關的無人機（uav.glb）和 RAVEN 1（sf37.glb），兩架都沒有可動部位；接著 make_planes.py 也加 --add，才不會蓋掉原本六種
+ *   最後加 F-22,F-35：只出這兩架（玩家開的，導演給的可動模型）；make_planes.py 也加 --add。這兩架的關節、轉軸、行程直接照 models.json 的 rig，角色寫進表裡，角度由遊戲照 aircraftRig.ts 算
  *   舵面的轉軸不是抄表：真的給一次操縱量，量它轉到哪裡（正角度的意思同 models.ts 的規則）
  */
 import * as fs from 'fs';
@@ -21,15 +22,19 @@ Object.assign(globalThis, { self: globalThis, window: globalThis, Image: FakeIma
   const { nozzlesFor } = await import('../../../src/render/Afterburner');
   const OUT = process.argv[2]; console.warn = process.env.AZR_DEBUG ? console.error : noop; const S2 = process.argv[3] === 's2'; const { UAV_DEF, RAVEN_DEF } = await import('../../../src/data/stingray');
   if (!S2) await preloadModels(); else { globalThis.fetch = async (u: any) => { const b = fs.readFileSync(process.env.AZR_ASSETS + '/' + String(u).split('/').pop()!.split('?')[0]); return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; }; await loadExtraModels(); if (extraModelState('uav') !== 'ok' || extraModelState('sf37') !== 'ok') throw new Error('uav.glb 或 sf37.glb 沒讀到'); }
+  const ONLY = S2 ? '' : process.argv[3] || '', META = (await import('../../../assets/models/models.json')).default as any;
   const out: any = {}, chunks: Buffer[] = []; let at = 0;
   const put = (a: Float32Array | Uint32Array) => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), o = at; chunks.push(b); at += b.length; return o; };
   const still = { ctlPitch: 0, ctlRoll: 0, ctlYaw: 0, sweep: 0, throttle: 0, abVis: 0, alpha: 0, speed: 200, airbrake: 0, pos: { x: 0, y: 1000, z: 0 } };
-  for (const id of S2 ? ['UAV', 'SF37'] : ['F/A-18', 'F-14', 'Su-30', 'Su-35', 'Su-47', 'Su-57']) {
+  for (const id of S2 ? ['UAV', 'SF37'] : ONLY ? ONLY.split(',') : ['F/A-18', 'F-14', 'Su-30', 'Su-35', 'Su-47', 'Su-57']) {
     const def = S2 ? (id === 'UAV' ? UAV_DEF : RAVEN_DEF) : (AIRCRAFT as any)[id] || Object.values(AIRCRAFT).find((d: any) => d.shortName === id || d.name === id);
     const m: any = buildAircraftModel(def); m.update(still, 1, 0); m.group.updateMatrixWorld(true);
     // 會動的節點：給操縱量時姿勢會變的
     const all: any[] = []; m.group.traverse((o: any) => all.push(o)); const q0 = all.map((o) => o.quaternion.clone()); const mv = new Map<any, any>();
-    for (const [k, s] of [['pitch', { ctlPitch: 1 }], ['push', { ctlPitch: -1 }], ['roll', { ctlRoll: 1 }], ['yaw', { ctlYaw: 1 }], ['sweep', { sweep: 1 }]] as any) {
+    const rig = META[def.gltf]?.rig?.parts && id !== 'F-14' ? new Map<string, any>(META[def.gltf].rig.parts.filter((p: any) => p.role !== 'fold').map((p: any) => [p.name, p])) : null;      // 主翼折疊遊戲裡用不到，併進機身
+    if (rig) for (const o of all) if (rig.has(o.name)) mv.set(o, {});
+    if (rig && [...mv.keys()].length !== rig.size) throw new Error(id + ' 的可動零件沒找齊');
+    if (!rig) for (const [k, s] of [['pitch', { ctlPitch: 1 }], ['push', { ctlPitch: -1 }], ['roll', { ctlRoll: 1 }], ['yaw', { ctlYaw: 1 }], ['sweep', { sweep: 1 }]] as any) {
       for (let i = 0; i < 3; i++) m.update({ ...still, ...s }, 1, 0);
       all.forEach((o, i) => { const d = q0[i].clone().invert().multiply(o.quaternion); if (d.w < 0) d.set(-d.x, -d.y, -d.z, -d.w); const a = 2 * Math.acos(Math.min(1, d.w)); if (a < 1e-3) return; const n = Math.sin(a / 2); if (!mv.has(o)) mv.set(o, {}); mv.get(o)[k] = { deg: a * 180 / Math.PI, axis: [d.x / n, d.y / n, d.z / n] }; });
       for (let i = 0; i < 3; i++) m.update(still, 1, 0);
@@ -41,7 +46,7 @@ Object.assign(globalThis, { self: globalThis, window: globalThis, Image: FakeIma
     const frame = (i: number) => i ? nodes[i].obj.matrixWorld : m.group.matrixWorld;
     for (const o of all) if (mv.has(o)) {
       const p = owner(o.parent), M = new THREE.Matrix4().copy(frame(p)).invert().multiply(o.matrixWorld), P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3(); M.decompose(P, Q, S);
-      if (Math.abs(S.x - 1) > 1e-6) throw new Error(id + ' ' + o.name + ' 有縮放'); idx.set(o, nodes.length); nodes.push({ name: o.name, parent: p, pos: P.toArray(), rest: Q.toArray(), move: mv.get(o), meshes: [], obj: o });
+      if (Math.abs(S.x - 1) > 1e-6) throw new Error(id + ' ' + o.name + ' 有縮放'); idx.set(o, nodes.length); nodes.push({ name: o.name, parent: p, pos: P.toArray(), rest: Q.toArray(), move: mv.get(o), rig: rig?.get(o.name) || null, meshes: [], obj: o });
     }
     for (const o of all) {
       if (!o.isMesh || o.userData.proxy || !(o.material as any).isMeshStandardMaterial) continue; let vis = true; for (let q = o; q; q = q.parent) vis = vis && q.visible; if (!vis) continue;

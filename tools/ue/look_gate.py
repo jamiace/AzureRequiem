@@ -28,8 +28,9 @@ SETS = [(1, 18, [cam("day_400", 400, 335, 17, 16.2, "平常白天 16:12，400 �
                  cam("day_10k", 10000, 335, -3, 16.35, "白天 16:21，10,000 呎平視，看遠雲")]),
         # 核爆要排最後：第一張就拍核爆，畫面上不會有蘑菇雲（12-31 拍到過）
         (0, 27, [cam("dusk_10k", 10000, 265, -3, 17.75, "日落 17:45，10,000 呎，看雲山和海平線"),
-                 cam("dusk_400", 400, 281, 14, 17.8333, "日落 17:50，400 呎", "ue_基準圖_導演認可/基準_日落09_1750_0400ft_r18.png", [-40250, 10790]),
-                 cam("nuke_20k", 19685, 265, -4, 17.75, "日落核爆 40 秒，20,000 呎", **{"azr.Nuke.HoldSec": 40})])]
+                 cam("nuke_20k", 19685, 265, -4, 17.75, "日落核爆 40 秒，20,000 呎", **{"azr.Nuke.HoldSec": 40})]),
+        # 導演 12-31 選的那片日落（第 4 份天空），遊戲裡 17:20～18:15 起飛用
+        (4, 27, [cam("dusk_400", 400, 281, 14, 17.8333, "日落 17:50，400 呎", "ue_基準圖_導演認可/基準_日落09_1750_0400ft_r18.png", [-40250, 10790])])]
 # 雲端專案要裝這幾份雲圖才准拍（sha256 前 12 碼）：12-31 高空雲圖裝成舊的，白天少一片碎雲，差點被當成底圖。要換素材先改這裡
 PACK = {"Skies/1/VT_AzrVolS": "fff13b804ad7", "Skies/1/VT_AzrVolSun": "4c580b049f5a", "Skies/1/T_AzrVolHi": "49f8534712d6", "Textures/CloudsReal/VT_AzrVolS": "ee68ebbe2f90", "Textures/CloudsReal/VT_AzrVolSun": "b15520132a84", "Textures/CloudsReal/T_AzrVolHi": "b72739c08f4e"}
 CAMS = {c[0]["name"]: c for s in SETS for c in s[2]}
@@ -83,9 +84,11 @@ def compare(old, new, ok={}, sheet=True):
 def shoot(out):
     look = re.search(r'FlightLook = TEXT\("([^"]+)"', open(os.path.join(ROOT, MODE), encoding="utf-8").read()).group(1); par = {k: float(v) for k, v in (x.split("=") for x in look.split(","))}      # 雲的參數直接抄遊戲現在用的
     subprocess.run(["rm", "-rf", OUT]); os.makedirs(OUT); subprocess.run(["chmod", "777", OUT])
+    # -AzrAlign：固定在同一格按下拍照。以前看著色器編多久，每次差 1～3 格，同一版拍兩次就差 0.3～0.5 階，常被擋；固定以後 0.61.0 和 0.61.1 同一格一個點都不差（01-01，1280×720）。
+    # 29：畫面抖動每 11 格一輪，掃 8～49 格，底圖 day_400 是在 18、29、40 那一格拍的；拍在別格，連 0.61.0 自己都過不了自己的底圖
     for sky, first, cams in SETS:
         j = "%s/%d.json" % (OUT, sky); json.dump({"settle_frames": 30, "settle_seconds": 0, "max_wait_seconds": 900, "res": [1280, 720], "exposure": "fixed", "shots": [dict(c[0], params={k: int(v) if v == int(v) else v for k, v in par.items()}) for c in cams]}, open(j, "w")); t = time.time()
-        subprocess.run(["su", "ue", "-c", "timeout -s KILL 3000 %s %s/ue/AzureRequiem.uproject %s %s -AzrSkySet=%d '-ini:Engine:[ConsoleVariables]:azr.CloudPass.SunFirst=%d,[ConsoleVariables]:azr.Isles=0,[ConsoleVariables]:azr.IsleTrees=0' -ResX=1280 -ResY=720 > %s/%d.log 2>&1" % (SHOOT, PROJ, j, OUT, sky, first, OUT, sky)])
+        subprocess.run(["su", "ue", "-c", "timeout -s KILL 3000 %s %s/ue/AzureRequiem.uproject %s %s -AzrAlign=8 -AzrAlignHold=29 -AzrSkySet=%d '-ini:Engine:[ConsoleVariables]:azr.CloudPass.SunFirst=%d,[ConsoleVariables]:azr.Isles=0,[ConsoleVariables]:azr.IsleTrees=0' -ResX=1280 -ResY=720 > %s/%d.log 2>&1" % (SHOOT, PROJ, j, OUT, sky, first, OUT, sky)])
         log = open("%s/%d.log" % (OUT, sky), encoding="utf-8", errors="replace").read(); print("第 %d 份天空拍了 %d 分鐘" % (sky, (time.time() - t) / 60), flush=True)
         for l in log.splitlines():
             if "錄影檢查沒過" in l or re.search(r"Azr\w+\.us[fh].*error", l): print("  " + l[:300])

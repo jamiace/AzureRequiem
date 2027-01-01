@@ -32,6 +32,8 @@ public:
 	const FString& Stuck() const { return Why; }
 	/** 開始玩以後每格叫一次：有新的著色器就寫進記錄；傳回這一格建了幾個 */
 	int32 Watch(double RealSeconds);
+	/** 讀取完成那一刻叫：讀取畫面後面建的不算玩的時候（換關時以前全部誤算成漏編，12-31 遊戲電腦） */
+	void Loaded();
 
 private:
 	enum class EStage : uint8 { Engine, Compute, Draw, Done };

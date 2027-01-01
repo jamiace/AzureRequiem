@@ -54,7 +54,7 @@ bool AzrP_MapPt(float3 m);
 #define AZRH_OCC(m) (!AzrMapUse || AzrP_MapPt(m))
 #endif
 #define AZRV_LOOP [loop]
-#if defined(AZR_DISTURB) && (AZR_DISTURB == 1 || AZR_DISTURB == 3)
+#if (defined(AZR_DISTURB) && (AZR_DISTURB == 1 || AZR_DISTURB == 3)) || AZRP_BEAMGEN
 int BeamN;      // ANZU 的光束打穿雲（AzrCloudBeam.ush），5 組數字、最多 12 個洞
 float4 BeamA[12];
 float4 BeamB[12];
@@ -62,9 +62,21 @@ float4 BeamC[12];
 float4 BeamD[12];
 float4 BeamE[12];
 #define AZRB_BUF
+float4 BeamOpt;      // 省法的測試開關：x＝沒被推動的地方不縮步、y＝缺口的壁朝哪直接算（azr.CloudBeam.Still、Wall）、z＝測速用，關掉哪幾種（azr.CloudBeam.Off，位元，0＝全開）
+#define AZRB_ON(b) ((uint(BeamOpt.z) & (b)) == 0u)
+Texture3D<float4> BeamLit;      // xy＝裂開以後每格收到多少光（AzrBm_Lit）、z＝周圍多遠以內沒有雲（AzrBm_Clear）、w＝連原本的雲也沒有（AzrP_BeamHit）
+Texture3D<float2> TearTex;      // 切口撕開的樣子，先算好的
+Texture3D<float4> BeamTex;      // 一發一塊網格（BeamCS）：推開多遠、在缺口裡多深、圓柱的光
+SamplerState BeamSmp;
+// 所有缺口合成的一張大網格，跟著鏡頭走（BeamMergeCS）。雲每走一步只讀 BeamWide 一次，幾道溝都一樣快
+Texture3D<float2> BeamWide;      // x＝推開後離雲面多遠（同 VolS 的寫法）、y＝在缺口裡多深（× 1280 − 900；0＝沒被推到，照原本的雲讀）
+Texture3D<float4> BeamMove;      // xyz＝要移動多少才是推開以前的位置、w＝濃度乘幾倍
+SamplerState BeamWrap;
+float4 BeamWin;      // xy＝網格中心（雲的座標，m）、z＝往四周多遠以內有效（0＝沒有）
 #endif
 #include "/Project/AzrWeather/AzrCloudVolSun.ush"
 #include "/Project/AzrWeather/AzrFlatSky.ush"
+#include "/Project/AzrWeather/AzrNight.ush"
 #if !AZRP_AUX
 // 從鏡頭到 rel（引擎座標，cm）的空氣。讀引擎那張跟著鏡頭轉的空氣表（64 × 64 格，視角 30 度時一格約半度）。
 //   那張表是照一顆球算的，視線一碰到球面就突然變暗：3,200 m 高、太陽在海平線下 1.6 度，朝太陽、海平線下 1.8 度的地方，上下差兩成。格子太粗接不住這個落差，它落在格子的哪裡跟著鏡頭上下動，
@@ -88,6 +100,19 @@ float4 AzrP_AirVol(float3 cam, float3 rel, float CamZM)
 	const float4 j = lerp(AzrP_AirRead(cam, float3(a * cos(d), len * sin(d))), AzrP_AirRead(cam, float3(a * cos(u), len * sin(u))), smoothstep(-AZRP_AIRJUMP, AZRP_AIRJUMP, x));
 	[branch] if (k >= 1.0) return j; return lerp(AzrP_AirRead(cam, rel), j, k);
 }
+// 大氣那張天空圖，a＝去大氣裡查的方向
+float3 AzrP_SkyLut(float3 a)
+{
+	const float3x3 M = GetSkyViewLutReferential(ResolvedView.SkyViewLutReferential); const float3 q = mul(M, a); float2 uv;
+	SkyViewLutParamsToUv(false, q.z, q, ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.w * CM_TO_SKY_UNIT, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyViewLutSizeAndInvSize, uv);
+	return Texture2DSampleLevel(View.SkyViewLutTexture, View.SkyViewLutTextureSampler, uv, 0.0).rgb * ResolvedView.SkyAtmosphereSkyLuminanceFactor.rgb * ResolvedView.OneOverPreExposure;
+}
+// 白天海平線的天空改查高 5 度的（AzrFlatSky_Day）以後，雲前面那段遠空氣也要照同一個比例換顏色，不然雲底和海之間還剩一條米黃（08:32、2,300 ft）。40 km 內不動，220 km 起全換：再近就換，10,000 ft 下面的海會變太藍【提案】
+float3 AzrP_DayAir(float3 dir, float t, float CamZM)
+{
+	const float k = AzrFlatSky_Day() * smoothstep(40000.0, 220000.0, t); [branch] if (k <= 0.0) return 1.0;
+	const float3 a = AzrFlatSky_Dir(dir, CamZM), q = AzrFlatSky_Raw(dir, CamZM); return lerp(1.0, clamp(AzrP_SkyLut(a) / max(AzrP_SkyLut(q), 1e-6), 0.5, 1.5), k);
+}
 // 同 AzrVol_Den，三次貼圖換成一次
 float AzrP_DenAt(float3 u, float pix)
 {
@@ -103,6 +128,14 @@ Texture3D Shape;
 SamplerState Smp;
 float AzrP_Up(float3 m, float pix)
 {
+#if AZR_DISTURB == 3
+	// 只有光束：是不是雲底照這塊雲推開以前的樣子看，讀兩次雲形就好。現場重問上下兩點的話，每個取樣多讀 8 張圖，是光束那幾秒變慢的大宗
+	[branch] if (AzrDisN > 0 && AzrVolT <= 0.0)
+	{
+		float3 b = AzrVol_Q(m); b.z = clamp(b.z, AZRV_Z0 + 30.0, AZRV_Z0 + AZRV_H - 30.0); const float3 u = AzrVol_Uvw0(b), h = float3(0.0, 0.0, 30.0 / AZRV_H); const float l = max(log2(max(pix, 1.0) / AZRV_VOX), 0.0);
+		return smoothstep(0.35, 0.85, (AZRV_S(u + h, l) - AZRV_S(u - h, l)) * (640.0 / 60.0));
+	}
+#endif
 	if (AzrDisN > 0 || AzrVolT > 0.0 || m.z < AZRV_Z0 + 30.0 || m.z > AZRV_Z0 + AZRV_H - 30.0)
 	{ float e = 0.0; [loop] for (int k = 0; k < 2; k++) { const float w = k == 0 ? 1.0 : -1.0; e += w * AzrVol_Dist(m + float3(0.0, 0.0, 30.0 * w), pix, VolS, VolV, Shape, Smp); } return smoothstep(0.35, 0.85, e / 60.0); }
 	float3 u = AzrVol_Uvw(m), h = float3(0.0, 0.0, 30.0 / AZRV_H); float l = max(log2(max(pix, 1.0) / AZRV_VOX), 0.0);
@@ -128,6 +161,16 @@ float LampSee;       // 燈照出來的光超過天光幾成，厚雲後面才�
 void AzrP_SetLamps() { AzrDisLampN = LampN; UNROLL for (int i = 0; i < 4; i++) { AzrDisLampAt[i] = LampAt[i]; AzrDisLamp[i] = Lamp[i].rgb; } }
 #endif
 // 核彈：沒有事件時用 AZR_DISTURB 0 的那一份著色器，讀雲的地方和加這個功能以前一字不差，不多花時間（AzrCloudDisturb.ush）
+// 視線碰得到事件的那一段往外多留幾公尺。核彈：一步最多跨多遠。只有光束：跨步在門口停一下（AZRP_DISDOOR），只要留往太陽取樣的長度；留 1,500 m 的話，網格外面一圈雲和整層中層雲都走慢的那條路
+#if AZR_DISTURB == 3
+#define AZRP_DISPAD 300.0
+#define AZRD_BEAMONLY true
+#define AZRP_DISDOOR(X) X
+#else
+#define AZRP_DISPAD 1500.0
+#define AZRD_BEAMONLY false
+#define AZRP_DISDOOR(X)
+#endif
 #if AZR_DISTURB
 float4 DisA0;
 float4 DisB0;
@@ -140,7 +183,11 @@ static int AzrPDisAll = 0;      // 真的有幾顆。AzrDisN 在碰不到事件�
 #if AZRD_BEAM
 #define AZRP_BEAMSET AzrBmN = BeamN;
 #define AZRP_BM(X) X      // 只有光束那一份才有的字
-#define AZRP_BEAMPICK AzrBm_Pick(CamM, d, 1500.0);      // 這條視線碰不到的洞，一步都不用問
+#if AZR_DISTURB == 3
+#define AZRP_BEAMPICK AzrBm_Pick(CamM, d, AZRP_DISPAD); if (AzrBmMask == 0u) { AzrDisN = 0; AzrPDisAll = 0; }      // 這條視線碰不到的洞，一步都不用問；一個都碰不到就跟沒開砲一樣
+#else
+#define AZRP_BEAMPICK AzrBm_Pick(CamM, d, AZRP_DISPAD);
+#endif
 #else
 #define AZRP_BEAMPICK
 #define AZRP_BEAMSET
@@ -173,6 +220,119 @@ void AzrP_Events()
 	AzrVolT = FlowT;
 #endif
 }
+
+#if AZRP_BEAMGEN
+#include "/Project/AzrWeather/AzrCloudBeam.ush"
+// 震盪束的網格：光束亮著時每格算一次（ANZU 邊飛邊射，光束跟著平移），熄了就不再算
+RWTexture3D<float4> OutBeam;
+RWTexture3D<float4> OutLit;
+// 推開後的雲離這裡多遠（m，正＝外面這麼遠以內沒有雲）。a＝光束的座標（沿光束、橫的兩個方向），K＝缺口現在開幾成
+float AzrP_BeamGap(float3 a, float4 A, float4 B, float4 C, float4 D, float4 E, float K)
+{
+	const float3 h = AzrBm_Cell(a.x, a.y, a.z, D.y, B.w, float2(E.z, C.z)); const float R = AzrBm_Open(a.x), hole = h.z - R * (1.0 - K), still = -h.z - (AZRB_REACH - 1.0) * R; if (hole > 0.0) return hole;      // 缺口裡：離壁多遠
+	const float3 p = A.xyz + B.xyz * a.x + E.xyz * (a.y + h.x * K) + C.xyz * (a.z + h.y * K); const float s = -AzrVol_Raw(AzrVol_Keep(p), 0.0, VolS, VolV, Shape, Smp); if (s <= 0.0) return 0.0;
+	// 被推動的雲，位置每走 1 m 在原來的雲裡最多走 1.75 m；沒被推到的照原樣
+	const float x = max(still, 0.0); return s <= x ? s : x + (s - x) / 1.75;
+}
+// ---- 合成：同 AzrBm_Read、AzrBm_Add，只是先算好存起來。繞圈使用（AZRB_WIDE 一圈），鏡頭往前只補新進來的那幾排
+RWTexture3D<float2> OutWide;
+RWTexture3D<float4> OutMove;
+int4 MergeAt;      // xy＝這次的中心在第幾格（8 的倍數）、zw＝上次的
+uint MergeMask;      // 哪幾發變了；最高位＝全部重算
+bool AzrP_MergeNear(float3 m, int k, float pad)
+{
+	const float3 v = m - BeamA[k].xyz; const float s = dot(v, BeamB[k].xyz), z = dot(v, BeamC[k].xyz); float y = dot(v, BeamE[k].xyz); y -= clamp(y, -0.5 * BeamD[k].y, 0.5 * BeamD[k].y);
+	return s > -1000.0 - pad && s < BeamB[k].w + 1000.0 + pad && length(float2(y, z)) < AZRB_DEEP * (AZRB_REACH * max(AzrBm_Open(s - pad), AzrBm_Open(s + pad)) + 80.0) + pad;
+}
+float4 AzrP_Merge(float3 m, uint mask, out float gain)      // xyz＝移動多少、w＝離缺口多深
+{
+	float3 d = 0.0; float hole = -1e5; gain = 1.0;
+	[loop] for (uint bits = mask; bits != 0u; bits &= bits - 1u)
+	{
+		const int k = firstbitlow(bits); const float4 A = BeamA[k], B = BeamB[k], C = BeamC[k], D = BeamD[k], E = BeamE[k]; const float3 v = m - A.xyz; const float s = dot(v, B.xyz), y = dot(v, E.xyz), z = dot(v, C.xyz);
+		if (s <= -1000.0 || s >= B.w + 1000.0 || abs(y) >= 0.5 * D.y + AZRB_HALF || abs(z) >= AZRB_HALF) continue;
+		const float3 o = AzrBm_Cell(s, y, z, D.y, B.w, float2(E.z, C.z)); const float R = AzrBm_Open(s), on = A.w * D.x; if (-o.z > (AZRB_REACH - 1.0) * R + 80.0) continue;
+		const float h = o.z - (R - lerp(AzrBm_Rho(s), R, A.w) * D.x); hole = max(hole, h); d += (E.xyz * o.x + C.xyz * o.y) * on;
+		gain = min(gain * (1.0 + 0.3 * on * smoothstep(-500.0, 0.0, h) * smoothstep(300.0, 1800.0, s)), 2.4);
+	}
+	return float4(d, hole);
+}
+[numthreads(8, 8, 8)]
+void BeamMergeCS(uint3 Id : SV_DispatchThreadID, uint3 Gid : SV_GroupID)
+{
+	const float3 cell = float3(AZRB_WIDE / 512.0, AZRB_WIDE / 512.0, AZRV_H / 64.0); const int2 g = int2(Gid.xy) * 8;
+	const int2 lap = int2(floor(float2(MergeAt.xy - g + 256) / 512.0)) * 512, was = int2(floor(float2(MergeAt.zw - g + 256) / 512.0)) * 512;
+	const float3 mid = float3(float2(g + lap) + 4.0, float(Gid.z) * 8.0 + 4.0) * cell + float3(AZRB_WIDE0, AZRV_Z0);
+	uint near = 0u; [loop] for (int k = 0; k < BeamN; k++) if (AzrP_MergeNear(mid, k, 520.0)) near |= 1u << uint(k);      // 520＝一組格子的半徑 375 m 再多留一格
+	if ((MergeMask >> 31) == 0u && all(lap == was) && (near & MergeMask) == 0u) return;
+	AzrVolUp = LookUp; const float3 at = float3(float2(int2(Id.xy) + lap), float(Id.z)) * cell + float3(AZRB_WIDE0, AZRV_Z0), m = at + 0.5 * cell;
+	if (near == 0u) { OutWide[Id] = float2(saturate((AzrVol_Raw(m, 0.0, VolS, VolV, Shape, Smp) + AZRV_OUT) / 640.0), 0.0); if (all((Id & 1u) == 0u)) OutMove[Id >> 1] = float4(0.0, 0.0, 0.0, 1.0); return; }
+	float gain;
+	const float4 o = AzrP_Merge(m, near, gain); float s = AzrVol_Raw(AzrVol_Keep(m + o.xyz), 0.0, VolS, VolV, Shape, Smp);
+	if (o.w > -9e4 && s < -60.0) s = -60.0 + (s + 60.0) / 1.75;      // 位置每走 1 m，在原來的雲裡最多走 1.75 m：先折好，走步時就不用再除
+	OutWide[Id] = float2(saturate((s + AZRV_OUT) / 640.0), o.w > -9e4 ? clamp((o.w + 900.0) / 1280.0, 0.01, 1.0) : 0.0);
+	[branch] if (all((Id & 1u) == 0u)) { const float4 h = AzrP_Merge(at + cell, near, gain); OutMove[Id >> 1] = float4(h.xyz, gain); }
+}
+int BeamTurn;      // 0～3＝這一格畫面輪到哪四分之一；-1＝全部算（剛開砲、缺口在補）
+int BeamK;      // 第幾發；加 100＝不算中間的雲；1000＝算切口撕開的樣子
+[numthreads(4, 4, 4)]
+void BeamCS(uint3 Id : SV_DispatchThreadID)
+{
+	[branch] if (BeamK >= 1000) { OutBeam[Id] = float4(AzrVol_Tear((float3(Id) + 0.5) / 192.0, VolS, VolV, Shape, Smp), 0.0, 0.0); return; }
+	const int K = BeamK % 100;
+	const float4 A = BeamA[K], B = BeamB[K], C = BeamC[K], D = BeamD[K], E = BeamE[K]; const float2 up = float2(E.z, C.z);
+	const float3 u = (float3(Id) + 0.5) / float3(192.0, 48.0, 48.0); const float s = u.x * (B.w + 2000.0) - 1000.0, y = (2.0 * u.y - 1.0) * (0.5 * D.y + AZRB_HALF), z = (2.0 * u.z - 1.0) * AZRB_HALF; const float3 g = AzrBm_Cell(s, y, z, D.y, B.w, up);
+	// 有限長的發光圓柱：照到的光和離軸心多遠成反比、乘上看得到它多長（兩端的夾角）。表面＝1
+	const float rho = max(AzrBm_Rho(clamp(s, 0.0, B.w)), 1.0), ny = y - D.z, r = max(length(float2(ny, z)), 1.0), face = max(r, rho); float e = rho / face * (atan((B.w - s) / face) + atan(s / face)) / PI;
+	// 中間的雲：從光束表面走到這一格，照推開以後的樣子讀 8 點。雲裡的光會散開，不是直直被擋掉，所以只算兩成的厚度【提案】
+	float tau = 0.0; const float len = max(r - rho, 0.0);
+	[branch] if (BeamK < 100) [loop] for (int i = 0; i < 8; i++)
+	{
+		const float q = lerp(rho, r, (float(i) + 0.5) / 8.0) / r, py = D.z + ny * q, pz = z * q; const float3 h = AzrBm_Cell(s, py, pz, D.y, B.w, up); if (h.z > 0.0) continue;
+		const float3 m = A.xyz + B.xyz * s + E.xyz * (py + h.x) + C.xyz * (pz + h.y); if (m.z < AZRV_Z0 || m.z > AZRV_Z0 + AZRV_H) continue;
+		tau += smoothstep(-60.0, 60.0, AzrVol_Raw(m, 1.0, VolS, VolV, Shape, Smp)) * len / 8.0;
+	}
+	e *= exp(-0.2 * AZRV_EXT * 0.6 * tau) * (1.0 - smoothstep(0.7, 1.0, max(abs(z) / AZRB_HALF, abs(y) / (0.5 * D.y + AZRB_HALF))));
+	OutBeam[uint3(Id.xy, Id.z + uint(C.w) * 48u)] = float4(g, max(e, 0.0));
+	if (BeamTurn >= 0 && int(Id.z & 3) != BeamTurn) return;      // 光束跟著 ANZU 平移時，下面兩樣每格只重算四分之一（一格平移約 4 m，格子有 71 m）
+	// 裂開以後這一格收到多少光：只算壁和底附近。一、從推開以前的位置往上找到原本的雲海表面，光照那裡查；二、往上六個方向照裂開以後的雲走 1.9 公里，看得到幾成天空
+	float2 l = float2(0.0, 1.0);
+	[branch] if (BeamK < 100 && g.z > -750.0 && g.z < 250.0)
+	{
+		const float3 p = A.xyz + B.xyz * s + E.xyz * (y + g.x) + C.xyz * (z + g.y); float top = clamp(p.z, AZRV_Z0 + 10.0, AZRV_Z0 + AZRV_H - 40.0); const float z0 = top;
+		[loop] for (int n = 0; n < 8; n++) top = min(top + max(AzrVol_Raw(float3(p.xy, top), 1.0, VolS, VolV, Shape, Smp) + 20.0, 0.0), AZRV_Z0 + AZRV_H - 40.0);
+		const float3 at = A.xyz + B.xyz * s + E.xyz * y + C.xyz * z; float see = 0.0;
+		[loop] for (int k = 0; k < 6; k++)
+		{
+			const float3 dir = k == 0 ? float3(0.0, 0.0, 1.0) : float3(0.77 * cos(1.2566 * k), 0.77 * sin(1.2566 * k), 0.64); float t = 90.0, st = 90.0, od = 0.0;      // 第一段跳過：那是雲面自己
+			[loop] for (int i = 0; i < 6; i++)
+			{
+				st = 90.0 * pow(1.45, float(i)); const float3 w = at + dir * (t + 0.5 * st), v = w - A.xyz; t += st; const float ly = dot(v, E.xyz), lz = dot(v, C.xyz); const float3 h = AzrBm_Cell(dot(v, B.xyz), ly, lz, D.y, B.w, up); if (h.z > 0.0) continue;
+				const float3 m = w + E.xyz * h.x + C.xyz * h.y; if (m.z > AZRV_Z0 && m.z < AZRV_Z0 + AZRV_H) od += smoothstep(-60.0, 60.0, AzrVol_Raw(m, 1.0, VolS, VolV, Shape, Smp)) * st;
+			}
+			see += exp(-0.2 * AZRV_EXT * 0.6 * od) / 6.0;
+		}
+		see /= 1.0 - 0.8 * (1.0 - see);      // 雲幾乎不吸光，照進溝裡的光在兩壁之間彈來彈去：只看得到兩成天空的地方，還有五成六亮【提案】
+		l = float2((top - z0) / AZRV_H, see);      // 越深、兩側的壁擋掉越多天空，就越暗；光束亮著時另外加圓柱的光
+	}
+	// 推開後的雲整個先算進網格：這一格周圍多遠以內是空的。畫面的雲在這裡面一步跨完，不用一步一步問「推到哪、原來那裡有沒有雲」
+	float gap = 0.0, both = 0.0;      // both＝推開後的雲和原本的雲都不在
+	[branch] if (BeamK < 100 && A.w > 0.99)
+	{
+		const float3 a = float3(s, y, z); gap = AzrP_BeamGap(a, A, B, C, D, E, D.x); const float3 at = A.xyz + B.xyz * s + E.xyz * y + C.xyz * z; both = min(gap, max(-AzrVol_Raw(AzrVol_Keep(at), 0.0, VolS, VolV, Shape, Smp), 0.0));
+		// 雲形圖最遠只記 384 m。夠空的格子再往四周 12 個方向看一圈：那 12 顆球和中間這顆合起來蓋得住的最大一顆
+		[branch] if (gap > 180.0)
+		{
+			const float r = min(gap, 380.0); float m = 1e5, m2 = 1e5;
+			[loop] for (int k = 0; k < 12; k++) { const float w = k & 1 ? 0.5257 : -0.5257, v = k & 2 ? 0.8507 : -0.8507; const float3 n = k < 4 ? float3(w, v, 0.0) : k < 8 ? float3(0.0, w, v) : float3(v, 0.0, w); const float g1 = AzrP_BeamGap(a + n * r, A, B, C, D, E, D.x); m = min(m, g1); if (both > 180.0) m2 = min(m2, min(g1, max(-AzrVol_Raw(AzrVol_Keep(at + (B.xyz * n.x + E.xyz * n.y + C.xyz * n.z) * r), 0.0, VolS, VolV, Shape, Smp), 0.0))); }
+			// 球心隔 r、最空的夾角 37.4 度（餘弦 .794）：蓋得住的半徑 q 滿足 q² − 2·.794·r·q + r² ＝ m²
+			const float e = m * m - r * r * (1.0 - 0.794 * 0.794); if (e > 0.0) gap = max(gap, 0.794 * r + sqrt(e)); const float e2 = m2 * m2 - r * r * (1.0 - 0.794 * 0.794); if (both >= r - 1.0 && m2 < 9e4 && e2 > 0.0) both = max(both, 0.794 * r + sqrt(e2));
+		}
+	}
+	if (A.z + B.z * s + E.z * y + C.z * z > 4200.0) both = 0.0;      // 上層雲也會被推，碰得到那麼高的視線一律用光束那一份
+	OutLit[uint3(Id.xy, Id.z + uint(C.w) * 48u)] = float4(l, gap / 800.0, both / 800.0);
+}
+#endif
 
 #if AZRP_FLOWGEN
 RWTexture3D<float4> OutFlow;
@@ -257,11 +417,17 @@ float2 AzrP_FromUv(float2 u) { float2 q = u * AZRV_L; return float2(q.x * -0.907
 #if !AZRP_AUX
 static float AzrPDetail = 1.0;      // 0＝不加小鼓包（只給量速度用）
 #if AZR_DISTURB
-#define AZRP_FORGET AzrDisKeep = AzrDis_None();      // 上一點的答案不留到下一圈：編譯器不必一路帶著那二十幾個數字
+#if AZR_DISTURB == 3
+#define AZRP_BMKEEP(Q) if (AzrDisN > 0) { AZRD_KEEPPUT(AzrDis_FindLast(Q)) }      // 大網格跨步時只問離雲面多遠，真的在雲裡才問從哪裡搬來
+#else
+#define AZRP_BMKEEP(Q)
+#endif
+#define AZRP_FORGET AZRD_KEEPPUT(AzrDis_None())      // 上一點的答案不留到下一圈：編譯器不必一路帶著那二十幾個數字
 #define AZRP_HERE(B) AzrDisHere = B;      // B＝true：接下來問的都是剛剛 AzrVol_Dist 問的那條直線上（見 AzrDis_Sum）
 #else
 #define AZRP_HERE(B)
 #define AZRP_FORGET
+#define AZRP_BMKEEP(Q)
 #endif
 #if AZR_DISTURB
 float3 AzrP_LowUvw(float3 m) { if (AzrDisN > 0) AzrDis_Low(m); AZRP_HERE(true) const float3 u = AzrVol_Uvw(m); AZRP_HERE(false) return u; }      // 低雲裡的一點，同 AzrVol_Uvw
@@ -300,7 +466,7 @@ float2 AzrP_FineP(float3 m, float s, float pix)
 float AzrP_LightExt(float3 m, float3 L, float run, float pix)
 {
 	int n = run > 150.0 ? 4 : 1; float e = 0.0;
-	[loop] for (int k = 0; k < n; k++) { AZRP_FORGET float3 q = m + L * (run * ((float(k) + 0.5) / float(n) - 0.5)); float s = AzrVol_Dist(q, pix, P_VOL); if (s < (AzrVolRedoneOn < 0.0 ? -60.0 - AZRP_OLDUP : -60.0)) continue; AZRP_HERE(true) float2 f = AzrP_FineP(q, s, pix); e += AzrVol_Ext(f.x, pix, q.z, AZRV_DEN(q, pix), f.y); AZRP_HERE(false) }
+	[loop] for (int k = 0; k < n; k++) { AZRP_FORGET float3 q = m + L * (run * ((float(k) + 0.5) / float(n) - 0.5)); float s = AzrVol_Dist(q, pix, P_VOL); if (s < (AzrVolRedoneOn < 0.0 ? -60.0 - AZRP_OLDUP : -60.0)) continue; AZRP_BMKEEP(q) AZRP_HERE(true) float2 f = AzrP_FineP(q, s, pix); e += AzrVol_Ext(f.x, pix, q.z, AZRV_DEN(q, pix), f.y); AZRP_HERE(false) }
 	return e / float(n);
 }
 #endif
@@ -577,15 +743,16 @@ float4 AzrP_BackOne(Texture2D Tex, Texture2D Soft, Texture2D<float> Dist, float4
 	const float k = AzrP_RingKeep(t); float T = lerp(o1.a, 1.0, 1.0 - smoothstep(0.0, 0.25 * AZRP_RINGB, u.y * AZRP_RINGH - AZRP_RINGR));      // 最上面漸漸收掉，高的雲塔不會被切平
 	const float3 c1 = lerp(s1.rgb / max(1.0 - s1.a, 1e-3), o1.rgb / max(1.0 - o1.a, 1e-3), k * saturate((1.0 - o1.a) * 20.0));
 	T *= 1.0 - AzrP_RingUnder(AZRP_LOOKZ, ResolvedView.AtmosphereLightDirection[0].z, d.z) * saturate((1.0 - s1.a) * 5.0);      // 那個方位遠處本來就沒有雲的，不補
+	// 從雲上面看：這排雲的底邊剛好落在海平線上，整排像用尺切平。最下面 .15～.45 度慢慢化進後面的遠霧；高的雲包底下化得少、矮的化得多，底邊才會高高低低。上半截不動，低空照舊；4,200 m 以上收掉，那裡底下是一片雲霧，化掉反而多一條暗線【提案】
+	[branch] if (d.z < 0.008 && RedoneOn >= 0.0 && AZRP_LOOKZ > 1800.0)
+	{
+		const float up = 0.5 * (Tex.SampleLevel(RingSmp, AzrP_BackUv(float3(d.xy, 0.0060), o), 0.0).a + Tex.SampleLevel(RingSmp, AzrP_BackUv(float3(d.xy, 0.0095), o), 0.0).a);
+		T = lerp(1.0, T, lerp(1.0, smoothstep(0.0, lerp(0.0026, 0.0080, up), d.z), smoothstep(1800.0, 2600.0, AZRP_LOOKZ) * (1.0 - smoothstep(4200.0, 5500.0, AZRP_LOOKZ))));
+	}
 	T = lerp(T, 1.0, RedoneOn < 0.0 ? smoothstep(1250.0, 1500.0, CamM.z) : 1.0 - AZRP_RINGSEE); return float4((1.0 - T) * c1, T);      // 舊陰雨天：在雲底下時這幾列就是遠處的雲腹，全留；飛到雲上面，當時海平線以上沒有雲，不貼
 }
 // 這個方向的天色（沒有太陽盤），遠雲化淡時換成它。寫法同 ComposePS 的 AzrP_Horizon，這裡還沒乘曝光
-float3 AzrP_HazeSky(float3 dir)
-{
-	const float3x3 M = GetSkyViewLutReferential(ResolvedView.SkyViewLutReferential); const float3 q = mul(M, AzrFlatSky_Dir(dir, CamM.z)); float2 uv;
-	SkyViewLutParamsToUv(false, q.z, q, ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.w * CM_TO_SKY_UNIT, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyViewLutSizeAndInvSize, uv);
-	return Texture2DSampleLevel(View.SkyViewLutTexture, View.SkyViewLutTextureSampler, uv, 0.0).rgb * ResolvedView.SkyAtmosphereSkyLuminanceFactor.rgb * ResolvedView.OneOverPreExposure + AZR_FLATSKY_FLOOR;
-}
+float3 AzrP_HazeSky(float3 dir) { return AzrP_SkyLut(AzrFlatSky_Dir(dir, CamM.z)) + AZR_FLATSKY_FLOOR; }
 #endif
 uint Stride;            // 1＝每格每個像素都算；2＝每格算四分之一的像素，其餘由 ReconCS 照雲的移動沿用上一格
 uint2 Offset;
@@ -677,6 +844,9 @@ float AzrP_Tail(float3 q, float2 rel)
 float AzrP_SunTau(float3 m, float2 rel, float3 L, bool bCached, bool coarse, float ph)
 {
 	float D = AzrP_SunLen(L), e = 0.0, end = 0.0, N = 48.0, R = D; uint n = 48; float save = AzrVolPlane; AzrVolPlane = 0.0; AZRP_DISALL(!bCached)
+#if AZRD_BEAM
+	const int SunWas = AzrDisN; if (!AZRB_ON(16u)) AzrDisN = 0;
+#endif
 	if (bCached) { n = uint(clamp(ceil(48.0 * sqrt(AZRP_NEAR / D)), 3.0, 48.0)); if (n > 8) { n = 8; N = 8.0; R = AZRP_NEAR; } if (coarse && n > 5) { n = 5; N = 5.0; R = AZRP_NEAR; } }
 #if AZR_DISTURB
 	// 往光源這一路碰不到洞：照平常算
@@ -695,6 +865,9 @@ float AzrP_SunTau(float3 m, float2 rel, float3 L, bool bCached, bool coarse, flo
 		if (bCached && e > deep) break;
 	}
 	if (bCached && !bFirst) { float3 q = m + L * end; e += AzrP_Tail(q, rel); }
+#if AZRD_BEAM
+	AzrDisN = SunWas;
+#endif
 	AzrVolPlane = save; AZRP_DISBACK return e;
 }
 // 中層雲自己擋自己。原本 48 點分在整條光線上，落在這一層裡的約 27 點（正午）；這裡 16 點全放在走出這一層以前
@@ -744,12 +917,21 @@ static const float AZRP_SEE0 = 0.08;      // 煙透過不到這麼多，後面�
 #if AZR_DISTURB
 // 雲環把這個位置的雲抬高幾公尺（同低雲、同網頁版：最多 850 m）
 float AzrP_Lift(float3 m) { return AzrDis_Lift(m); }
+#if AZR_DISTURB == 3
+#define AZRP_LIFT2
+#else
+#define AZRP_LIFT2 hiA = AzrP_Lift(m); hiB = AzrP_Lift(AzrP_At(d, t + seg));
+#endif
 // 上層雲的一段（走到 q、往回 len 公尺），算上抬高：把這一段往下移再去問原來的雲。兩頭各移各的，段和段才接得起來。up0＝段頭抬多少
 AzrHiSeg AzrP_HiSeg(float3 q, float3 d, float te, float pix, float len, float up0, out float3 qs)
 {
+#if AZR_DISTURB == 3
+	qs = q; return AzrHi_Seg(q, d, te, pix, len, len, P_HI);      // 光束不抬高上層雲：只留一份程式
+#else
 	qs = q; if (AzrDisN == 0) return AzrHi_Seg(q, d, te, pix, len, len, P_HI);
 	const float up = AzrP_Lift(q), lean = (up - up0) / max(len, 0.01); qs.z = q.z - up;
 	AzrHiTilt = lean; const AzrHiSeg a = AzrHi_Seg(qs, float3(d.xy, d.z - lean), te, pix, len, len, P_HI); AzrHiTilt = 0.0; return a;
+#endif
 }
 #endif
 
@@ -772,23 +954,23 @@ float3 AzrP_Facing(float3 q)
 	float3 w = q; float s = 0.0; bool bTab = FaceOn > 0.5;
 #if AZR_DISTURB
 	// 原來的雲：照平常讀。被推開的雲：讀推開以前那一點，再換回現在的方向（往外的方向壓窄，雲面更陡；沿著圈的方向拉長，更平）。正在往裡削的洞邊、震波剛掃過的那一圈才現場算
-	float2 out2 = 0.0; float c = 0.0, e = 0.0;
+	float2 out2 = 0.0; float c = 0.0, e = 0.0; AZRP_BM(float cutD = 1e5;)
 	if (AzrDisN > 0)
 	{
-		const AzrDisPt o = AzrDis_Tilt(AzrDisKeep, q.z);
+		const AzrDisPt o = AzrDis_Tilt(AZRD_KEEPGET, q.z);
 		if (o.rest > 0.0)
 		{
 			const float l = length(o.d.xy); if (o.cut > 0.0 || o.cut < -15.0 || AzrDisN > 1 || AzrVolT > 0.0) bTab = false;
 #if AZRD_BEAM
-			else if (o.hole > -1e5) bTab = false;      // 光束往四面推，不是從爆心往外：現場算
+			else if (o.hole > -300.0) { if (BeamOpt.y > 0.5) cutD = max(-o.hole - 60.0, 0.0); else bTab = false; }      // 光束往四面推：切口附近（六點碰得到的距離）才現場算，再外面只是整塊搬開一點，照搬開以前的朝向
 #endif
-			else if (l > 1.0) { const float2 v = q.xy - AzrDisA[0].xy; const float r = max(length(v), 1.0); out2 = v / r; c = o.c; e = l / r; }
+			else if (!AZRD_BEAMONLY && l > 1.0) { const float2 v = q.xy - AzrDisA[0].xy; const float r = max(length(v), 1.0); out2 = v / r; c = o.c; e = l / r; }
 			w = AzrVol_Keep(q + o.d);
 		}
 	}
 #endif
 #if AZR_DISTURB
-	[branch] if (!bTab) { const AzrDisPt o = AzrDisKeep; AZRP_HERE(false) const float3 v = AzrVolSun_Facing(q, SunDir, P_VOL); AzrDisKeep = o; AZRP_HERE(true) return v; }      // 六點不在同一條直線上
+	[branch] if (!bTab) { const AzrDisPt o = AZRD_KEEPGET; AZRP_HERE(false) const float3 v = AzrVolSun_Facing(q, SunDir, P_VOL); AZRD_KEEPPUT(o) AZRP_HERE(true) return v; }      // 六點不在同一條直線上
 #else
 	[branch] if (!bTab) return AzrVolSun_Facing(q, SunDir, P_VOL);
 #endif
@@ -799,7 +981,9 @@ float3 AzrP_Facing(float3 q)
 #if AZR_DISTURB
 	if (e > 0.0) { const float2 a = float2(-out2.y, out2.x); const float len = length(F.xyz); F.xy += c * dot(F.xy, out2) * out2 - e * dot(F.xy, a) * a; F.xyz *= len / max(length(F.xyz), 1e-4); }
 #endif
-	const float n = 1.0 - smoothstep(0.0, 110.0, F.w * 256.0 + s), f = dot(F.xyz, SunDir);
+	float deep = F.w * 256.0 + s;
+	AZRP_BM(if (cutD < 1e4) { F.xyz = lerp(F.xyz, AzrBm_Wall(q), smoothstep(-170.0, 170.0, deep - cutD)); deep = min(deep, cutD); })      // 缺口的壁：朝光束軸心，和原來的雲面照深淺混（Carmack 審查 1/1）
+	const float n = 1.0 - smoothstep(0.0, 110.0, deep), f = dot(F.xyz, SunDir);
 	return float3(0.40 + (saturate(f) - 0.40) * n, n, f);
 }
 float AzrP_Through(float3 q)
@@ -813,17 +997,31 @@ float AzrP_Through(float3 q)
 #define AZRP_OLDTOP 0.85      // 以前的陰雨天的雲頂：天光、陽光一起乘幾倍（明暗比例不變）。0.5 太灰（12-31 量：20,000 ft、雲頂上兩處，四種倍率；.85 三處最亮一成 195～227、沒有爆白，起伏沒少）【提案】
 static float3 AzrPMs = 0.0;      // AzrP_LitAt 剛剛那一點，天光裡屬於「陽光在雲裡彈過兩次以上」的那份；只有以前的陰雨天會設
 static float AzrPNear = 1.0;      // AzrP_LitAt 剛剛那一點離雲面多近（0～1），火光刻小鼓包用
+AZRP_BM(static float AzrBmBare = 0.0;)      // AzrP_LitAt 剛剛那一點，是不是光束切開才露出來、又從上面看得到的雲面（0～1）
+// 有幾成照原樣（以前的陰雨天的雲底）。存的那份是從雲底下往上看的深淺，很暗；光束把雲海切開，從上面看到的溝底正好是這一層，照它打光整條溝就是黑的（1/1 遊戲裡拍到 47～81，開砲前 137），所以露出來的雲面改照雲頂的光
+float AzrP_AsisAt(float z) { return AzrVol_Asis(z) * (1.0 - smoothstep(2600.0, 5000.0, CamM.z)) AZRP_BM(* (1.0 - AzrBmBare)); }
 AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel, float3 d, float th)
 {
-	const float3 fc = AzrP_Facing(q); AzrPNear = fc.y; AzrVolSunPt o = AzrVolSun_At(q, pl, pit, Six, fc.xy, SunDir.z, VolG0, VolG1, Smp);
+	const float3 fc = AzrP_Facing(q); AzrPNear = fc.y;
+#if AZRD_BEAM
+	// 缺口的壁和底是新露出來的雲面。預先算好的光記的是還沒裂開的雲海，那裡原本埋在雲裡，照原處查就是黑的（導演 1/1 19:15、20:39）。裂開以後每格收到多少光，開砲時跟推雲一起算進網格，這裡只讀
+	AzrBmSunUp = 0.0; AzrBmBare = 0.0; float lit = 1.0;
+	if (AzrDisN > 0)
+	{
+		const float hole = AzrDis_Sum(q).hole, w = AZRB_ON(64u) ? AZRB_SHOW(hole) : 0.0;
+		[branch] if (w > 0.0) { const float2 g = AzrBm_Lit(q); AzrBmSunUp = w * g.x; lit = lerp(1.0, g.y, max(smoothstep(-300.0, -30.0, hole), w * saturate(g.x * AZRV_H / 80.0))); AzrBmBare = w * smoothstep(0.0, 300.0, CamM.z - q.z); }
+	}
+#endif
+	AzrVolSunPt o = AzrVolSun_At(q, pl, pit, Six, fc.xy, SunDir.z, VolG0, VolG1, Smp);
 #if AZR_DISTURB
 	if (AzrDisN > 0) o.Sky *= 1.0 + saturate(AzrDis_Sum(q).c) * AzrVolSun_Detail(pit, fc.y);      // 被推開的雲凹凸變寬，背光面只剩天光，看起來一整片平：壓扁幾成，小鼓包的明暗就加深幾成（最多 ±2 成）【提案】
 #endif
 	// 舊陰雨天照原樣：當時雲底一團團的深淺是算在雲的顏色裡（AzrSkyKit.ush 的 Emissive、AlbedoRGB），不是光照出來的。每一格的那兩個數用原式算好存著：VolV 的 a＝天光那份、VolG1 的 b＝陽光的反照率（都是開根號；kit_look.py）
-	const float asis = AzrVol_Asis(q.z); float kit = 1.0, inCloud = 0.0; float3 oldSky = 0.0;
+	// 當時存的明暗是從雲底下往上看的深淺。人在雲上面時，凹下去看得到的低層改照上面雲頂的光，不然雲底的彎曲紋路會印在雲頂上，變成一瓣一瓣中間夾暗溝（20,000 呎往下看）。貼近雲頂時照舊（2,600 m 以下），太早收會把近處的凹凸洗平（12-31 雲端 1,700 m）【提案】
+	const float asis = AzrP_AsisAt(q.z); float kit = 1.0, inCloud = 0.0; float3 oldSky = 0.0;
 	[branch] if (asis > 0.0)
 	{
-		const float3 u = AzrVol_Uvw(q); const float a = VolV.SampleLevel(Smp, u, max(log2(pl / (2.0 * AZRV_VOX)), 0.0)).a, b = VolG1.SampleLevel(Smp, u, 0.0).b; kit = b * b;
+		const float3 u = AzrVol_Uvw(q) AZRP_BM(+ float3(0.0, 0.0, AzrBmSunUp)); const float a = VolV.SampleLevel(Smp, u, max(log2(pl / (2.0 * AZRV_VOX)), 0.0)).a, b = VolG1.SampleLevel(Smp, u, 0.0).b; kit = b * b;
 		// 細紋理：雲底一張平面圖（kit_look2d.py，存在這份天空用不到的 VolHi；已經是照眼睛看進去累積好的）。所以一條視線從頭到尾都讀「雲面往裡 35 m」那一點，每一步各讀各的會再抹一次，紋路被拉長（離線對當時的算式：相關 .51 → .61、對比 .63 → .82）
 		const float camIn = smoothstep(-30.0, 60.0, AzrVol_Dist(CamM, pl, P_VOL)); inCloud = camIn;      // 人在雲裡幾成。AzrVol_Dist 會改 AzrDisV 那幾個值，所以一定要排在算 q 的 s0 之前
 		const float s0 = AzrVol_Dist(q, pl, P_VOL), sf = AzrP_FineP(q, s0, pl).x, dm = pl / AzrVolK; const float3 qs = q + d * max(clamp(35.0 - sf, -200.0, 200.0) / max(abs(d.z), 0.12), -dm);
@@ -836,12 +1034,13 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 		// 天光的顏色照當時的算式量的（kit_render 跑 AzrKit_Media，雷雨 14:30）：雲底幾乎是灰的
 		oldSky = dot(KitSky, float3(0.2126, 0.7152, 0.0722)) * float3(0.958, 1.005, 1.077) * (lerp(av, h * h * AzrP_OldUp(AzrVol_Q(q), pl), mapk) * AZRP_KITMAX / AZR_SL_ALBEDO);
 	}
-	if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0); [branch] if (asis < 1.0 || (inCloud > 0.0 && q.z > 1060.0)) o.Sky += AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc)); }
+	if (SunVol.z > 0.0) { o.Alb = min(SunVol.z / SunVol.w, 1.0); [branch] if (asis < 1.0 || (inCloud > 0.0 && q.z > 1060.0)) o.Sky += AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q) AZRP_BM(+ float3(0.0, 0.0, AzrBmSunUp)), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc)); }
 	if (AzrVolRedoneOn < 0.0)
 	{
-		if (SunVol.z > 0.0 && asis < 1.0) AzrPMs = (1.0 - asis) * AZRP_OLDTOP * (AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc))); else AzrPMs = 0.0;
+		if (SunVol.z > 0.0 && asis < 1.0) AzrPMs = (1.0 - asis) * AZRP_OLDTOP * (AzrVolSun_Illum(Rel) * (SunVol.z * th / AZR_SL_ALBEDO * AzrVolSun_Baked(AzrVolSun_Vol(AzrVol_Uvw(q) AZRP_BM(+ float3(0.0, 0.0, AzrBmSunUp)), SunVol, VolSun, Smp), d, AzrVolSun_Detail(pit, fc.y)) * AzrVolSun_Side(fc))); else AzrPMs = 0.0;
 		o.Sky *= AZRP_OLDTOP; o.Alb *= AZRP_OLDTOP;
 	}
+	AZRP_BM(o.Sky *= lit; AzrPMs *= lit;)
 	// 人在雲裡、快到交接的高度：雲底那份光往上越來越亮，比上面雲頂那份還亮四成，畫面一秒內 83 → 156 再掉回 110。所以在雲裡時不准比上面那份亮。從下面看雲底時 inCloud＝0，一點都不變
 	if (asis > 0.0) { oldSky = lerp(oldSky, min(oldSky, o.Sky), inCloud * smoothstep(1060.0, 1110.0, q.z)); o.Sky = lerp(o.Sky, oldSky, asis); o.Alb = lerp(o.Alb, kit, asis); }
 	return o;
@@ -893,7 +1092,7 @@ float4 AzrP_Finish(AzrPAcc A, float hz, float Stop, float tMax, float3 cam, floa
 			ResolvedView.SkyAtmosphereAerialPerspectiveStartDepthKm, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKm, ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKmInv,
 			ResolvedView.OneOverPreExposure, 1.0 / 0.00001);
 #else
-		float3 rel = dir * (lerp(tAP, AzrP_RingAir(AZRP_LOOKZ, ResolvedView.AtmosphereLightDirection[0].z, tAP, d.z), RingW) * 100.0); const float4 ap = AzrP_AirVol(cam, rel, CamM.z);
+		float3 rel = dir * (lerp(tAP, AzrP_RingAir(AZRP_LOOKZ, ResolvedView.AtmosphereLightDirection[0].z, tAP, d.z), RingW) * 100.0); float4 ap = AzrP_AirVol(cam, rel, CamM.z); ap.rgb *= AzrP_DayAir(dir, length(rel) * 0.01, CamM.z);
 #endif
 #if AZRP_CUBE
 		Lum = ap.rgb * ((1.0 - T) * hz) + ap.a * Lum;
@@ -910,6 +1109,41 @@ float4 AzrP_Finish(AzrPAcc A, float hz, float Stop, float tMax, float3 cam, floa
 	// 壞數值（算出無限大或不是數字）當成沒有雲，不然 TSR 會把一個壞點一格格擴成黑塊（網頁版踩過）
 	const float4 Res = float4(Lum, T); return any((asuint(Res) & 0x7f800000) == 0x7f800000) ? float4(0.0, 0.0, 0.0, 1.0) : Res;
 }
+#define AZRP_SPLIT (!AZRP_CUBE && !AZRP_RING && !AZRP_STATS && !AZRP_KIT && (AZR_DISTURB == 0 || AZR_DISTURB == 3))
+#if AZRP_SPLIT
+float BeamSkip;      // 1＝方塊裡一路都空的視線也算沒碰到（azr.CloudBeam.Split 2）
+int BeamSplit;      // 0＝不分；1＝這一趟只畫碰不到光束的洞的點；2＝只畫碰得到的
+#ifndef AZRB_BUF
+int BeamN;
+float4 BeamA[12];
+float4 BeamB[12];
+float4 BeamC[12];
+float4 BeamD[12];
+float4 BeamE[12];
+Texture3D<float4> BeamLit;
+SamplerState BeamSmp;
+#endif
+// 這條視線碰不碰得到任何一發的網格方塊（同 AzrBm_Span，四周各蓋 1,700 m、頭尾 1,000 m，再多留往太陽取樣的 300 m）
+// 進了方塊再順著走：網格記著「原本的雲和推開後的雲都離多遠」，一路都是空的就等於沒碰到（人在缺口旁邊往上看、往遠處看都是這樣）。疊到兩發、走 24 步還沒出去的當作碰到
+bool AzrP_BeamHit(float3 o, float3 d, float tMax)
+{
+	float in0 = 0.0, in1 = -1.0; int at = 0;
+	[loop] for (int k = 0; k < BeamN; k++)
+	{
+		const float3 v = o - BeamA[k].xyz, p = float3(dot(v, BeamB[k].xyz), dot(v, BeamE[k].xyz), dot(v, BeamC[k].xyz)); float3 e = float3(dot(d, BeamB[k].xyz), dot(d, BeamE[k].xyz), dot(d, BeamC[k].xyz)); e = select(abs(e) > 1e-5, e, 1e-5);
+		const float3 lo = float3(-1300.0, -2000.0 - 0.5 * BeamD[k].y, -2000.0), hi = float3(BeamB[k].w + 1300.0, -lo.yz), a = (lo - p) / e, b = (hi - p) / e, n = min(a, b), f = max(a, b);
+		const float t0 = max(max(n.x, n.y), max(n.z, 0.0)), t1 = min(min(f.x, tMax), min(f.y, f.z)); if (t0 >= t1) continue; if (in1 > 0.0 || BeamA[k].w < 0.995) return true; in0 = t0; in1 = t1; at = k;
+	}
+	if (in1 <= 0.0) return false; if (BeamSkip < 0.5) return true;
+	[loop] for (int i = 0; i < 24; i++)
+	{
+		const float3 v = o + d * in0 - BeamA[at].xyz, u = saturate(float3((dot(v, BeamB[at].xyz) + 1000.0) / (BeamB[at].w + 2000.0), 0.5 + 0.5 * dot(v, BeamE[at].xyz) / (0.5 * BeamD[at].y + 1700.0), 0.5 + 0.5 * dot(v, BeamC[at].xyz) / 1700.0));
+		const float g = BeamLit.SampleLevel(BeamSmp, float3(u.xy, (BeamC[at].w + clamp(u.z, 0.5 / 48.0, 1.0 - 0.5 / 48.0)) / 12.0), 0.0).w * 800.0 - 70.0; if (g < 110.0) return true;      // 110：小鼓包往外長、雲面外的薄水氣
+		in0 += max(g - 90.0, 60.0); if (in0 >= in1) return false;
+	}
+	return true;
+}
+#endif
 [numthreads(8, 8, 1)]
 void CloudCS(uint2 Id : SV_DispatchThreadID)
 {
@@ -957,6 +1191,10 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	if ((!bRing || RingW < 0.999) && d.z >= 0.0) d.z = max(d.z, FarNight * max(1500.0 + LookUp - CamM.z, 0.0) * 3.0e-6);
 #endif
 
+#if AZRP_SPLIT
+	// 有光束的洞時分兩趟畫：碰不到洞的點用沒有光束的那一份著色器，碰得到的才用有光束的。兩趟判斷的式子一字不差，一點只會有一趟畫
+	[branch] if (BeamSplit > 0 && AzrP_BeamHit(CamM, d, tMax) != (BeamSplit == 2)) return;
+#endif
 	{ UNROLL for (int i = 0; i < 9; i++) AzrBand[i] = SkyBand[i].rgb; AzrBandK = SkyBand[0].w; }
 	{ UNROLL for (int i = 0; i < 6; i++) AzrLid[i] = SkyLid[i]; AzrIsle = IslePos; }
 	AzrSkySix Six; Six.Up = SkySix[0].rgb; Six.Down = SkySix[1].rgb; Six.Sun = SkySix[2].rgb; Six.Anti = SkySix[3].rgb; Six.Left = SkySix[4].rgb; Six.Right = SkySix[5].rgb; Six.AwayA = AwayA; Six.AwayB = AwayB.xy;
@@ -972,7 +1210,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	float ph0 = AzrP_Phase(dot(sd, l0)), ph1 = AzrP_Phase(dot(sd, l1));
 
 #if AZR_DISTURB
-	AZRP_BEAMPICK const float2 DisAt = AzrDis_Span(CamM, d, 1500.0);      // 這條視線哪一段碰得到核彈的洞。1,500 m＝一步最多跨多遠（跳空處 353 m、最遠那圈便宜的雲 1,200 m）
+	AZRP_BEAMPICK const float2 DisAt = AzrDis_Span(CamM, d, AZRP_DISPAD);      // 這條視線哪一段碰得到核彈的洞。1,500 m＝一步最多跨多遠（跳空處 353 m、最遠那圈便宜的雲 1,200 m）
 	const float HiUp = DisAt.x < DisAt.y && DisAt.y > 0.0 ? min(850.0, 0.075 * DisB0.z) + (AzrPDisAll > 1 ? min(850.0, 0.075 * DisB1.z) : 0.0) : 0.0;      // 雲環最多把上層雲抬多高：碰得到洞的視線，上界跟著放寬
 #else
 	const float HiUp = 0.0;
@@ -994,7 +1232,9 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #if AZR_DISTURB
 	float disGrow = 1.0; AzrDisDir = normalize(d);
 #endif
-	AZRP_BM(float gBm = 0.0;) float gNear = 1e9; float t = AZRP_T0, gTau = 0.0, gT = 0.0, gPit = 0.0, gLen = 0.0, hiPhase = xi, gk = 1.0; bool bStart = true;      // gk＝薄的地方取樣間隔放寬幾倍（最多 2 倍）；一碰到濃的馬上收回來
+	// 中層雲第一段的起點每點隨機錯開，不然遠看會有一層層的切面。人在這層雲裡時，貼臉的薄雲會因此變成一片細顆粒（7,000 m，12-31 雲端開關比過）：上下 300 m 內漸漸只錯開三成【提案】
+	const float hiIn = smoothstep(-300.0, 0.0, CamM.z - AzrHi_Lo(HighOn)) * (1.0 - smoothstep(0.0, 300.0, CamM.z - AzrHi_Hi(HighOn)));
+	AZRP_BM(float gBm = 0.0;) float gNear = 1e9; float t = AZRP_T0, gTau = 0.0, gT = 0.0, gPit = 0.0, gLen = 0.0, hiPhase = lerp(xi, lerp(0.5, xi, 0.3), hiIn), gk = 1.0; bool bStart = true;      // gk＝薄的地方取樣間隔放寬幾倍（最多 2 倍）；一碰到濃的馬上收回來
 	// 雲的背後：前面的雲已經擋掉 98% 就不往後算，剩下 2% 用前面的顏色補滿（原本算到 99.5%）
 	// Core＞0：剩 Core 就停。朝太陽的方向留到四分之一以下才停，透亮的雲邊不會被當成不透明
 	//   視線經過火球、爆炸燈附近時漸漸退回半透明：火光比太陽亮很多，剩下的那 2% 也看得到
@@ -1056,7 +1296,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			if (inTop.x && !inBot.x) bandAt = 0; else if (HighOn > 0.5 && inTop.y && !inBot.y) bandAt = 1; else if (HighOn > 0.5 && inTop.z && !inBot.z) bandAt = 2;
 		}
 		const int band = bandAt; float tEnd = tNext;
-		tEnd = min(tEnd, tMax);
+		tEnd = min(tEnd, tMax); AZRP_DISDOOR(const bool bDoor = DisAt.x < DisAt.y && t < DisAt.x - 1.0; if (bDoor) tEnd = min(tEnd, DisAt.x);)
 #if !AZRP_CUBE && !AZRP_RING
 		const bool bPast = bTail && band < 2 && t >= tCut;
 #else
@@ -1084,10 +1324,10 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			// 雲環把上層雲抬高：這一段在「抬高以前」的哪一段高度。整段都在雲層外就直接跨過去（抬高的量每走 1 m 最多差 .85 m），放寬的那一截只在雲環附近才真的要走
 			float hiA = 0.0;
 			// 洞裡面、曬光的地方一定沒有上層雲：一次跨到邊上，不用每 96 m 問一次
-			[branch] if (AzrPDisAll > 0) { const float go = max(AzrDisN > 0 ? AzrDis_Hi(m.xy).far : 0.0, AzrDis_Clear(m.xy)); if (go > seg) { t = min(t + go, tEnd) + 0.02; continue; } }
+			[branch] if (!AZRD_BEAMONLY && AzrPDisAll > 0) { const float go = max(AzrDisN > 0 ? AzrDis_Hi(m.xy).far : 0.0, AzrDis_Clear(m.xy)); if (go > seg) { t = min(t + go, tEnd) + 0.02; continue; } }
 			[branch] if (HiUp > 0.0)
 			{
-				float hiB = 0.0; if (AzrDisN > 0) { hiA = AzrP_Lift(m); hiB = AzrP_Lift(AzrP_At(d, t + seg)); }
+				float hiB = 0.0; if (AzrDisN > 0) { AZRP_LIFT2 }
 				const float a = m.z - hiA, b = m.z + slope * seg - hiB; zLo = min(a, b); zHi = max(a, b);
 				const float gap = max(zLo - (band == 1 ? AzrHi_Hi(HighOn) : AZRH_CI1), (band == 1 ? AzrHi_Lo(HighOn) : AZRH_CI0) - zHi);
 				if (gap > 0.0)
@@ -1108,7 +1348,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 					// 這一段碰不到，後面多遠也一定碰不到：卷雲那兩層的高度沿路每走 1 m 最多變 AZRP_CI_SLOPE m，算得出來就一次走完，不再每段讀一次圖。
 					//   起點照原本的式子一段一段推（不是用乘的），停在哪裡跟逐段走一模一樣，畫面逐點相同。有核彈推開雲時不用（高度會被抬）
 #if AZR_DISTURB
-					[branch] if (CiJump > 0.5 && AzrPDisAll == 0)
+					[branch] if (CiJump > 0.5 && (AZRD_BEAMONLY || AzrPDisAll == 0))      // 光束只把上層雲往水平推，不抬高，照樣可以一次走完
 #else
 					[branch] if (CiJump > 0.5)
 #endif
@@ -1188,8 +1428,9 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #else
 		float s = sNear - 2.0 * abs(t - tNear);
 #endif
-		[branch] if (Regroup < 0.5 || s <= -lim) s = AzrVol_Dist(m, pix, P_VOL);
-		float skip = s > -lim ? -s - lim : AzrVol_Skip(s, lim); // 前面的雲擋掉六成以後步子漸漸放大，最多 4 倍：再往裡只剩一點點光看得到（離線八個角度：透光平均差千分之二以內，計算量少一到三成）【提案】。近處不放大，穿雲照原樣
+		AZRP_BM(AzrBmLoose = AZRB_ON(256u);) [branch] if (Regroup < 0.5 || s <= -lim) s = AzrVol_Dist(m, pix, P_VOL); AZRP_BM(AzrBmLoose = false;)
+		float skip = s > -lim ? -s - lim : AzrVol_Skip(s, lim);
+		 // 前面的雲擋掉六成以後步子漸漸放大，最多 4 倍：再往裡只剩一點點光看得到（離線八個角度：透光平均差千分之二以內，計算量少一到三成）【提案】。近處不放大，穿雲照原樣
 		const float farK = Core > 0.0 ? smoothstep(600.0, 1800.0, t) : 1.0;      // 省法只用在遠處：600 m 內照原本的步子，到 1.8 km 才全開。近處步子一大，雲邊就有粗顆粒（ROG 12-27 爬升第 153 格）【提案】
 		const float ds = max(3.0, 0.22 * (5.0 + soft)) * lerp(1.0, StepK, farK) * gk * (Core > 0.0 ? lerp(1.0, lerp(clamp(0.4 / max(A.T * exp(-gTau), 0.001), 1.0, 4.0), 1.0, glow), farK) : 1.0);
 		if (Plane > 0.0 && t < 160.0) skip = min(skip, AzrVol_Skip(s, 72.0));
@@ -1203,6 +1444,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		else if (skip > 0.0)
 		{
 			t += max(skip * 0.92, bT ? max(ds, 25.0 * smoothstep(150.0, 600.0, t)) : ds); gk = 1.0; bStart = true;
+			AZRP_DISDOOR(if (bDoor) t = min(t, DisAt.x);)
 			bFlush = gTau > 0.0 && !bT;      // 分層時走出雲面不打光，留到下一個門檻（擦著雲面飛的視線以前因此打很多次）
 		}
 		else
@@ -1210,7 +1452,11 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			// 雲面：[t, t + ds] 這一段取一點
 			float len = min(ds, tEnd - t), tq = t + (0.5 + ((bT ? frac(xi + 0.618034 * float(it)) : xi) - 0.5) * 0.98) * len; float3 q = AzrP_At(d, tq); float pq = tq * AzrVolK, sq = AzrVol_Dist(q, pq, P_VOL); GN[1]++; sNear = sq; tNear = tq;
 #if AZR_DISTURB
+#if AZR_DISTURB == 3
+			AZRP_BMKEEP(q) const float near = 1.6;      // 跨步時只知道離多遠；真的踩在雲面上才問從哪裡搬來
+#else
 			const float near = AzrDisV;
+#endif
 #endif
 			AZRP_HERE(true) float2 f = AzrP_FineP(q, sq, pq);
 #if AZR_DISTURB
@@ -1243,7 +1489,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			float3 e0 = E0 * GetAtmosphereTransmittance(pc, l0, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 			float3 e1 = 0.0; [branch] if (any(E1 > 0.0)) e1 = E1 * GetAtmosphereTransmittance(pc, l1, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 #if AZR_DISTURB
-			if (AzrDisN > 0) AzrDisKeep = AzrDis_FindAt(q, false);      // 這一點被推到哪：下面到往太陽取樣以前都用這一次的答案
+			if (AzrDisN > 0) { AZRD_KEEPPUT(AzrDis_FindAt(q, false)) }      // 這一點被推到哪：下面到往太陽取樣以前都用這一次的答案
 #endif
 			const float part = A.T * (1.0 - exp(-gTau)); const bool co = (Fast > 1.5 && (pl > 3.0 || A.T < 0.4)) || (bLay && part < 0.25); if (bLay && part < 0.06) AzrPDetail = 0.0;      // 只佔畫面不到 6% 的一層：往太陽取樣不刻小鼓包
 			float th = (HighOn > 0.5 ? AzrP_Through(q) : 1.0) * AzrVolSun_Limb(q.z, SunDir), ms = SunVol.z > 0.0 ? 0.0 : AwayB.z;
@@ -1255,7 +1501,8 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			if (DisFire.x > 0.0) { const float3 v = DisFireAt - q; if (max(DisFire.x, max(DisFire.y, DisFire.z)) * DisFireW * AZRD_FIRE_CD * (0.7 * 3.0 * AZRD_FIRE_GAIN) / (1.0 + dot(v, v) / 380000000.0) > 0.004 * max(o.Sky.x, max(o.Sky.y, o.Sky.z))) o.Sky += AzrVol_Fire(q, d, pl, P_VOL) * max(1.0 + AZRD_FIRE_RELIEF * AzrVolSun_Detail(pit, AzrPNear), 0.0); }      // 火光讀的是糊掉的雲形，小鼓包亮、凹處暗照天光、陽光同一條補上；不補的話，火光一蓋上去，近處的雲就變成一顆顆光滑的氣球（12-29 驗收）
 #if AZRD_BEAM
 			// 洞壁凹的地方照到的天空少、凸的多：背光那一面沒有太陽，只靠小起伏分不出明暗，看起來像一塊布（12-31 量過）
-			if (AzrDisN > 0) { o.Sky *= 1.0 - AZRB_AO * gBm / gTau; o.Sky += AzrBm_Light(q); }      // 光束自己照亮旁邊的雲
+			if (AzrDisN > 0) o.Sky *= 1.0 - AZRB_AO * gBm / gTau;
+			if (AzrPDisAll > 0 && AZRB_ON(4u)) o.Sky += AzrBm_Light(q);      // 光束自己照亮旁邊的雲
 #endif
 #endif
 #if AZRP_LAMPON
@@ -1265,7 +1512,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			AZRP_HERE(false)
 #endif
 			float alb = o.Alb * th, x0 = 0.0, x1 = 0.0, p0 = ph0, p1 = ph1;
-			AzrPAsis = AzrVol_Asis(q.z);
+			AzrPAsis = AzrP_AsisAt(q.z);
 			[branch] if (AzrPAsis > 0.0)      // 以前的陰雨天的雲底：陽光多亮、怎麼散照當時的雲材質
 			{
 				const float c0 = dot(sd, l0), c1 = dot(sd, l1); e0 *= lerp(1.0, OldK.rgb, AzrPAsis); ms = lerp(ms, OldK.w, AzrPAsis);
@@ -1305,7 +1552,12 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	{
 		// 圈接在真雲後面。比那格的雲還近的島、海擋在前面，就不疊
 		float ta, tb; float4 r = AzrP_RingOne(RingB, RingBS, RingBD, RingBO, d, tb); [branch] if (RingMix < 1.0) { r = lerp(AzrP_RingOne(RingA, RingAS, RingAD, RingAO, d, ta), r, RingMix); tb = lerp(ta, tb, RingMix); }
-		if (tb < tSee) { const float w = A.T * (1.0 - r.a), k = AzrP_FarHaze(tb, d.z); A.Lum += A.T * k * r.rgb / AZRP_STORE; 
+		// 貼在海平線的那層和這裡的遠雲誰在前面，照遠雲多遠慢慢換：120 km 以內遠雲在前，300 km 以外貼的那層在前。以前一律遠雲在前，幾百公里外化成天色的中層雲把整排鼓起的遠雲蓋掉（16:21、10,000 ft）；一到 500 km 就丟掉，又只露出最底一兩列、變成斷續的灰線（15:48、13,245 ft）。從雲上面看才換（2,000 m 上下漸入），低空照舊【提案】
+		float tk = tb; float4 rb = float4(0.0, 0.0, 0.0, 1.0);
+		[branch] if (d.z > 0.0) { rb = AzrP_BackOne(RingB, RingBS, RingBD, RingBO, d, tk); [branch] if (RingMix < 1.0) { rb = lerp(AzrP_BackOne(RingA, RingAS, RingAD, RingAO, d, ta), rb, RingMix); tk = lerp(ta, tk, RingMix); } if (tk >= tSee) rb = float4(0.0, 0.0, 0.0, 1.0); }
+		const float swp = d.z > 0.0 ? smoothstep(1800.0, 2600.0, AZRP_LOOKZ) * smoothstep(120000.0, 300000.0, tb) : 0.0, T0 = A.T, a1 = tb < tSee ? r.a : 1.0;
+		if (tb < tSee) { const float see = 1.0 - swp * (1.0 - rb.a), w = A.T * (1.0 - r.a) * see, bk = swp * saturate((1.0 - rb.a) * 2.0), k = AzrP_FarHaze(tb, d.z) * (1.0 - bk);      // bk＝排到貼的那層後面的部分：整條視線只照貼的那層的遠近算空氣，它自己遠得多，直接當成天色，不然白天偏藍、日落少一截橘
+			A.Lum += A.T * see * k * r.rgb / AZRP_STORE;
 #if AZR_DISTURB
 			// 圈是慢慢更新的，裡面不存火光：接上去的時候照離爆心多遠補。不補的話，54 km 內的雲金黃、以外的還是暗的，海平線下切出一條褐色暗帶，交界是硬邊加點紋（12-29 驗收、ROG 5 秒）
 			//   .6＝雲面自己擋掉的：.35 時雲端 17:45 第 2 秒外面還是比裡面暗一截【提案】；凹凸照圈雲自己的亮暗
@@ -1315,12 +1567,11 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 				A.Lum += (w * k * 0.6 * clamp(rel, 0.55, 1.6)) * AzrVol_FireK(AzrP_At(d, tb), d, 0, 0.0, P_VOL);
 			}
 #endif
-			hz = (hz * (1.0 - A.T) + k * w) / max(1.0 - A.T + w, 1e-6); A.WT += w * tb; A.WSum += w; A.T *= r.a; }
-		[branch] if (d.z > 0.0 && A.T >= Stop)
+			hz = (hz * (1.0 - A.T) + k * w) / max(1.0 - A.T + w, 1e-6); A.WT += w * lerp(tb, min(tb, tk), bk); A.WSum += w; A.T -= w; }
+		[branch] if (rb.a < 1.0 && (swp > 0.0 || A.T >= Stop))
 		{
-			// 貼在海平線的那層，放在遠雲後面
-			r = AzrP_BackOne(RingB, RingBS, RingBD, RingBO, d, tb); [branch] if (RingMix < 1.0) { r = lerp(AzrP_BackOne(RingA, RingAS, RingAD, RingAO, d, ta), r, RingMix); tb = lerp(ta, tb, RingMix); }
-			if (tb < tSee) { const float w = A.T * (1.0 - r.a), k = AzrP_FarHaze(tb, d.z) * AzrP_RingHighHaze(); A.Lum += A.T * k * r.rgb / AZRP_STORE; hz = (hz * (1.0 - A.T) + k * w) / max(1.0 - A.T + w, 1e-6); A.WT += w * tb; A.WSum += w; A.T *= r.a; }
+			const float see = 1.0 - (1.0 - swp) * (1.0 - a1), w = T0 * (1.0 - rb.a) * see, k = AzrP_FarHaze(tk, d.z) * AzrP_RingHighHaze();
+			A.Lum += T0 * see * k * rb.rgb / AZRP_STORE; hz = (hz * (1.0 - A.T) + k * w) / max(1.0 - A.T + w, 1e-6); A.WT += w * tk; A.WSum += w; A.T = T0 * a1 * rb.a;
 		}
 	}
 	[branch] if (RingW < 0.999)
@@ -1390,13 +1641,15 @@ float ResidOn;      // 1＝借上一格的點照隔壁算過的點補差（azr.C
 float HistFast;      // 1＝核彈的洞還在擴大（引爆後 45 秒內）：少沿用上一格。網頁版 VolumetricSky.ts 的 fastChange＝1：沒重算的像素新畫面佔 .16、容許和周圍差多少減半（varianceGamma 5 → 2.5）；0＝照平常
 // 蕈狀雲前面的雲也走同樣四步（FrontOn＝1）：附近沒有煙的地方兩份本來就一樣，直接拿整份雲這一步的結果，只有煙的四周才真的再算
 float FrontOn;
+float Soft;      // 1＝認可的那片日落雲：雲邊收軟一點（DotsCS）
 Texture2D<float2> SmokeTex;
 int2 SmokeMax;
 Texture2D BackTex;
 Texture2D<float> BackDist;
 // 海平線上下 3 列的遠雲：一列和下一列差很多（上面透得過去、下面幾乎不透，距離差一倍），沒輪到算的格不能跟上下列借，也不能把上一格的值夾在借來的範圍裡；直接沿用自己上一格的，最多 3 格就輪到重算。
 //   以前那兩列一下是自己的、一下是上面那列的，每 2 格換一次，差 20 階（12-31 雲端 400 ft 日落 17:50）【提案】
-bool AzrP_OwnRow(int2 p, float dn) { return dn > 30000.0 && abs(normalize(SvPositionToTranslatedWorld(float4(float2(p + ViewMin) + 0.5 + AaJit.xy, 0.5, 1.0)) - ResolvedView.TranslatedWorldCameraOrigin).z) < 6.0 * ResolvedView.ClipToView[1][1] * ResolvedView.ViewSizeAndInvSize.w; }
+//   蕈狀雲前面那一份（FrontOn）不走這條：煙剛升過來的地方前面沒有雲（dn＝1e9 也算「很遠」），沿用上一格就把煙後面的遠雲畫到煙前面，火球升過平視那幾列時排成黑虛線（12-31 遊戲電腦，日落 4.0～5.4 秒）
+bool AzrP_OwnRow(int2 p, float dn) { return FrontOn < 0.5 && dn > 30000.0 && abs(normalize(SvPositionToTranslatedWorld(float4(float2(p + ViewMin) + 0.5 + AaJit.xy, 0.5, 1.0)) - ResolvedView.TranslatedWorldCameraOrigin).z) < 6.0 * ResolvedView.ClipToView[1][1] * ResolvedView.ViewSizeAndInvSize.w; }
 bool AzrP_NoSmoke(int2 px)
 {
 	float n = 1e9; UNROLL for (int i = 0; i < 9; i++) n = min(n, SmokeTex.Load(int3(clamp((px + int2(i % 3, i / 3) * 8 - 8) >> 1, 0, SmokeMax), 0)).x); return n > 1e8;
@@ -1575,6 +1828,13 @@ void DotsCS(uint2 Id : SV_DispatchThreadID)
 {
 	const int2 px = int2(Id); if (any(px >= Size)) return; static const float W[3] = { -0.25, 0.5, -0.25 };
 	[branch] if (FrontOn > 0.5) { if (AzrP_NoSmoke(px)) { OutCloud[px] = BackTex.Load(int3(px, 0)); return; } }
+	// 認可的那片日落雲（azr.CloudKit）：雲邊比雲海銳利很多，金邊又亮，一點一點地算會變成亮刺和黑白交錯。改成 3×3 平均（1、2、1）：隔一點的交錯剛好歸零。引擎原本那份是縮小畫再補，也是這麼軟【提案】
+	[branch] if (Soft > 0.5)
+	{
+		const float zp = SceneDepth.Load(int3(px + ViewMin, 0)).r; float4 sum = 0.0; float ws = 0.0;
+		UNROLL for (int b = -1; b <= 1; b++) UNROLL for (int a = -1; a <= 1; a++) { const int2 q = clamp(px + int2(a, b), 0, Size - 1); const float z = SceneDepth.Load(int3(q + ViewMin, 0)).r; float w = (2.0 - abs(float(a))) * (2.0 - abs(float(b))) * (abs(z - zp) <= 0.3 * max(z, zp) + 1e-7 ? 1.0 : 0.0); const float4 t = CloudTex.Load(int3(q, 0)); w /= 1.0 + max(t.r, max(t.g, t.b)) * View.PreExposure / AZRP_STORE; sum += t * w; ws += w; }      // 亮的點少算一點，同抗鋸齒的做法，金邊才不會整排過曝
+		OutCloud[px] = sum / ws; return;
+	}
 	const float4 v = CloudTex.Load(int3(px, 0)); float4 c = 0.0, near0 = 1e30, near1 = -1e30, sum8 = 0.0; float dim8 = 1e30; float z0 = 1e9, z1 = 0.0;
 	UNROLL for (int y = -1; y <= 1; y++) UNROLL for (int x = -1; x <= 1; x++) { const int2 q = clamp(px + int2(x, y), 0, Size - 1); const float4 t = CloudTex.Load(int3(q, 0)); if (x != 0 || y != 0) { near0 = min(near0, t); near1 = max(near1, t); sum8 += 0.125 * t; if (t.a < 0.9) dim8 = min(dim8, t.g / (1.0 - t.a)); } c += t * (W[x + 1] * W[y + 1]); const float z = SceneDepth.Load(int3(q + ViewMin, 0)).r; z0 = min(z0, z); z1 = max(z1, z); }
 	c *= z1 - z0 <= 0.3 * z1 + 1e-7 ? 1.0 : 0.0;
@@ -1867,7 +2127,7 @@ float3 AzrP_AirShade(int2 px, float2 sv, float T, float tCloud, out float3 Bg)
 		const float K = lerp(UnderK.y, UnderK.x, pow(saturate(dot(AzrFlatSky_Dir(dir, CamZ), UnderL)), 7.0));
 		Bg = max(B, F) * (T * K * AZRP_NEARK(tEnd)); return F * ((1.0 - T) * K * AZRP_NEARK(min(tCloud, tEnd)));      // 雲前面的全扣，雲後面的只扣透得過去的那幾成
 	}
-	[loop] for (int i = 0; i < 14; i++)
+	[loop] for (int i = 0; i < 24; i++)
 	{
 		float a = float(i) / 14.0, b = float(i + 1) / 14.0, t0 = 300000.0 * a * a, t1 = min(300000.0 * b * b, tEnd), t = 0.5 * (t0 + t1); if (t0 >= tEnd) break;
 		float z = AzrP_AirZ(CamZ, dir.z, t); if (AzrP_AirOut(z, dir.z, t)) break;
@@ -1879,11 +2139,22 @@ float3 AzrP_AirShade(int2 px, float2 sv, float T, float tCloud, out float3 Bg)
 }
 // 海平線那一圈天空的亮度（這個方位）：和天空球 M_AzrNightSky 查同一張表、同一個方向，霧接到天空才沒有線。寫法同引擎 MaterialTemplate.ush 的 MaterialExpressionSkyAtmosphereViewLuminance。已乘曝光
 #define AZRP_LINE3 (6.0 * ResolvedView.ClipToView[1][1] * ResolvedView.ViewSizeAndInvSize.w)      // 3 列有多高（弧度）
-float3 AzrP_SkyAt(float3 dir)
+float KitSea;          // 認可的日落（第 4、5 份天空）沒有圈雲：遠海也要化進正上方看得到的雲。化進沒有雲的天，海平線下會多一條比雲亮的細線（12-31 17:50、400 ft 雲端）。別的天空是 0
+float3 KitNight;       // 認可的日落走以前的夜空球（AzrNight_UE_Sky）：太陽 20 度以下就開始把網頁的夜空蓋上去（17:50 三分之二、17:58 七成）。x＝幾成、y＝亮度倍率、z＝畫上去的餘暉少幾成（SkyNightLate）。別的天空是 0
+float3 AzrP_SkyRaw(float3 dir)
 {
 	float3x3 M = GetSkyViewLutReferential(ResolvedView.SkyViewLutReferential); float3 q = mul(M, AzrFlatSky_Dir(dir, CamZ)); float2 uv;
 	SkyViewLutParamsToUv(false, q.z, q, ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.w * CM_TO_SKY_UNIT, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyViewLutSizeAndInvSize, uv);
-	return Texture2DSampleLevel(View.SkyViewLutTexture, View.SkyViewLutTextureSampler, uv, 0.0).rgb * ResolvedView.SkyAtmosphereSkyLuminanceFactor.rgb + AZR_FLATSKY_FLOOR * View.PreExposure;
+	const float3 c = Texture2DSampleLevel(View.SkyViewLutTexture, View.SkyViewLutTextureSampler, uv, 0.0).rgb * ResolvedView.SkyAtmosphereSkyLuminanceFactor.rgb + AZR_FLATSKY_FLOOR * View.PreExposure;
+	[branch] if (KitNight.x <= 1.0e-4) return c;
+	const float4 g = AzrNight_Afterglow(dir, ResolvedView.AtmosphereLightDirection[0].xyz) * (1.0 - saturate(KitNight.z)); const float k = KitNight.y * View.PreExposure;      // 沒蓋到這一層，遠海化進去的天比畫面上的天亮，海平線就一條細亮線（12-31）。星星不算
+	return AzrNight_Compose(c, lerp(float3(0.045, 0.070, 0.115), float3(0.021, 0.043, 0.079), sqrt(max(dir.z, 0.0))), k, KitNight.x) * (1.0 - g.w) + g.rgb * k;
+}
+// 認可的日落：海平線上 .35 度以內一律拿 .35 度那裡的天（當年天空球的寫法，65caf44d build_weather_content.py 的「地平線以下取地平線的天空色」）。照新的算法一路暗到 0 度，海平線會多一條偏藍的暗帶
+float3 AzrP_SkyAt(float3 dir)
+{
+	[branch] if (KitSea > 0.0) dir = float3(dir.xy, max(dir.z, 0.006 + AzrFlatSky_Dip(CamZ) - 0.0009));
+	return AzrP_SkyRaw(dir);
 }
 float3 AzrP_Horizon(float3 dir) { return AzrP_SkyAt(float3(dir.xy, 0.0)); }
 Texture2D RingAS;       // 海平線那圈雲的平均樣子（上一份、這一份）
@@ -1959,7 +2230,8 @@ float4 AzrP_BelowEdge(float3 dir, float3 cam, float3 H, float Step, float4 Sea)
 		const float4 clip = mul(float4(cam + float3(g, e) * 1.0e7, 1.0), ResolvedView.TranslatedWorldToClip); if (clip.w <= 0.0) continue;
 		const float2 uv = clip.xy / clip.w * float2(0.5, -0.5) + 0.5; if (any(uv <= 0.0) || any(uv >= 1.0)) continue;
 		const float2 q = uv * Sz - AaJit; const float fr = frac(dot(q, ax) - 0.5), mix2 = 2.0 * (side > 0.5 ? fr : 1.0 - fr); const int2 p = int2(clamp(q + ax * (side - fr), 0.0, Sz - 1.0)); if (SceneDepth.Load(int3(p + ViewMin, 0)).r > 1.0e-6) continue;      // 100 km 內有東西擋住。右邊也要夾住：以前剛好落在最後半個像素時讀到畫面外，拿到全黑，整條直線暗兩成、每 8 格閃一次（12-30）
-		const float4 c = CloudTex.Load(int3(p, 0)); const float t1 = DistTex.Load(int3(p, 0)); const float w = t1 < 1.0e8 ? 1.0 - c.a : 0.0; all += mix2; const float mf = mix2 * (1.0 - AzrP_NearOf(c.a, t1));      // 擋在前面的近雲不算：雲山谷口那種地方，上面是天、下面全是近雲，拿近雲的顏色往上接會冒黑點（12-31）
+		// 飛機在動時，剛從天變成雲的那幾點，雲量已經有了、距離還寫著「沒有雲」：雲和後面的海會各加一次，海平線冒一條亮帶（01-01 雲端 20,000 ft，亮 30 階）。白天當成 1,000 km 外的雲算；太陽低時照舊
+		const float4 c = CloudTex.Load(int3(p, 0)); const float t0 = DistTex.Load(int3(p, 0)), t1 = t0 >= 1.0e8 && c.a < 0.999 && AzrFlatSky_Day() > 0.0 ? 1.0e6 : t0; const float w = t1 < 1.0e8 ? 1.0 - c.a : 0.0; all += mix2; const float mf = mix2 * (1.0 - AzrP_NearOf(c.a, t1));      // 擋在前面的近雲不算：雲山谷口那種地方，上面是天、下面全是近雲，拿近雲的顏色往上接會冒黑點（12-31）
 		const float3 k1 = lerp(AzrFlatSky_Veil(t1 * CloudVeil).xxx, AzrP_HighHaze(t1), up) * (1.0 - FarNight * (1.0 - smoothstep(1500.0, 4000.0, AZRP_LOOKZ)));
 		float3 bg = 0.0, f = 0.0; [branch] if (UnderK.x > 0.0) f = AzrP_AirShade(p, float2(p + ViewMin) + 0.5 + AaJit, c.a, t1 < 1.0e8 ? lerp(t1, AzrP_RingAir(AZRP_LOOKZ, SunZ, t1, e), RingV.x) : t1, bg);
 		sum += max(lerp(c.rgb * (View.PreExposure / AZRP_STORE), H * w, k1) + Sea.rgb * (1.0 - w) - (f + bg * Sea.a) * View.PreExposure, 0.0) * mf; n += mf;
@@ -1998,33 +2270,93 @@ float3 AzrP_BlastCloud(float3 dir, float tc)
 {
 	if (tc >= 1.0e8) return 0.0; const float3 v = dir * tc - BlastAt; return BlastRgb * (0.30 * smoothstep(18000.0, 32000.0, tc) * (dir.z > 0.0 ? 1.0 - smoothstep(60000.0, 105000.0, tc) : 1.0) / (1.0 + dot(v, v) / 3.8e8));
 }
-// ---- 雷雨那份天空頭上的灰雲：25,000 ft（7,620 m）起、300 m 厚的一整片（高度是導演 12-18 18:46 講網頁版第二關時定的），固定在世界裡。太陽和藍天都被它擋住，所以雲頂上面也是陰的。
+// ---- 雷雨那份天空頭上的灰雲：32,000 ft（9,754 m）起、300 m 厚的一整片（導演 12-31 21:52：「就把高層雲改到32000ft」；C++ 那邊的高度在 AzrCloudPass.h 的 AzrGreyZ0、AzrGreyZ1，要一起改），固定在世界裡。太陽和藍天都被它擋住，所以雲頂上面也是陰的。
 //   一片很厚的平板，照視線穿過多長直接算，不逐步走；每個像素讀兩次圖。厚薄圖＝導演說好的那支 ANZU 登場（12-30）頭上那層雲（tools/ue/cloud_vol/make_grey_lid.py），厚的地方暗、薄的地方亮，用同一條雙流近似
-#define AZRG_Z0 7620.0
-#define AZRG_Z1 7920.0
+#define AZRG_Z0 9754.0
+#define AZRG_Z1 10054.0
+#define AZRG_TOP 1.35      // 頂面平均是底面的幾倍亮【提案】
 float4 GreyLid;      // 這片雲的底有多亮（nits，導演程式照太陽算）；w＝有沒有
 float4 GreyLidK;     // x＝厚薄的比例 q、y＝頂面是底面的幾倍亮、z＝遠處那片灰是底面的幾成、w＝鏡頭在雲海上面幾成
 float2 GreyWind;     // 鏡頭在雲的座標（東、北，m，已扣掉風）
 Texture2D GreyTex;
 SamplerState GreySmp;
+// 飛到灰雲底下不遠（3,500 m 漸入、5,500 m 起，第二關多半在 6,096 m）：灰雲在海平線上 1 度就化完，照同一種灰會變成一條單色的平帶、上緣一條直線。那裡的霧越往上越亮，接到灰雲的亮度【提案】
+float AzrP_GreyNear() { return smoothstep(3500.0, 5500.0, CamZ) * (1.0 - smoothstep(AZRG_Z0 + 20.0, AZRG_Z1 - 20.0, CamZ)); }
+// 灰雲頂面的高低：頂到最低差 AZRG_BUMP；大的用同一張厚薄圖，小的再疊一份。只有鏡頭在灰雲上面才算【提案】
+#define AZRG_BUMP 140.0
+float2 AzrP_GreyUv(float2 p) { return float2(p.x * 0.9397 - p.y * 0.3420, p.y * 0.9397 + p.x * 0.3420) / 64000.0 + float2(0.13, 0.37); }
+float AzrP_GreyTop(float2 p, float fl)
+{
+	const float2 u = AzrP_GreyUv(p); const float lod = log2(max(fl, 31.0) * 2048.0 / 64000.0);
+	const float b = GreyTex.SampleLevel(GreySmp, u.yx * 5.1 + 0.37, max(log2(max(fl, 6.1) * 5.1 * 2048.0 / 64000.0), 0.0)).r - 0.68, e = fl < 40.0 ? (GreyTex.SampleLevel(GreySmp, u * 19.0 + 0.11 + 0.15 * b, max(log2(fl * 19.0 * 2048.0 / 64000.0), 0.0)).r - 0.68) * (1.0 - smoothstep(15.0, 40.0, fl)) : 0.0;
+	return AZRG_Z1 - AZRG_BUMP * (1.0 - saturate(0.5 + 1.1 * (GreyTex.SampleLevel(GreySmp, u, max(lod, 0.0)).r - 0.68) + 0.45 * b + 0.17 * e));      // 大的約 2～10 km、中的幾百公尺、小的一兩百公尺；小的遠了就收掉，才不會閃
+}
 // 傳回顏色（nits）、擋住幾成；t＝從多遠開始看到
 float4 AzrP_GreyLid(float3 dir, float far, out float t)
 {
 	const float iz = 1.0 / (abs(dir.z) < 1e-6 ? 1e-6 : dir.z), a = (AZRG_Z0 - CamZ) * iz, b = (AZRG_Z1 - CamZ) * iz; const float t0 = max(min(a, b), 0.0), t1 = min(max(a, b), far); t = t0;
 	if (t1 <= t0) return 0.0;
-	const float A = 1.0 - exp(-0.03 * (t1 - t0)), ts = min(t0 + 30.0, 0.5 * (t0 + t1)), z = CamZ + dir.z * ts; const float2 p = GreyWind + dir.yx * ts;      // 引擎 x＝北、y＝東
+	const float A = 1.0 - exp(-0.03 * (t1 - t0)); float ts = min(t0 + 30.0, 0.5 * (t0 + t1));
+	const bool bRel = CamZ > AZRG_Z1 && dir.z < -1.0e-4 && t0 < 40000.0;
+	[branch] if (bRel)
+	{
+		// 從最高的頂走到最低的谷，分 24 步找到雲面，再對半修 4 次；一步最多 150 m，斜看時走不完就停在那裡（遠處高低本來就看不出來）
+		const float pxk = 2.0 / (ResolvedView.ViewSizeAndInvSize.y * ResolvedView.ViewToClip[1][1]), dt = min(AZRG_BUMP / -dir.z / 24.0, max(150.0, t0 * 0.02)); float ta = t0, tb = t0;
+		[loop] for (int i = 0; i < 24; i++) { tb = ta + dt; if (CamZ + dir.z * tb < AzrP_GreyTop(GreyWind + dir.yx * tb, tb * pxk * 3.0)) break; ta = tb; }
+		[loop] for (int j = 0; j < 4; j++) { const float tm = 0.5 * (ta + tb); if (CamZ + dir.z * tm < AzrP_GreyTop(GreyWind + dir.yx * tm, tm * pxk * 3.0)) tb = tm; else ta = tm; }
+		ts = 0.5 * (ta + tb);
+	}
+	const float z = bRel ? AZRG_Z1 : CamZ + dir.z * ts; const float2 p = GreyWind + dir.yx * ts;      // 引擎 x＝北、y＝東
 	const float px = ts * 2.0 / (ResolvedView.ViewSizeAndInvSize.y * ResolvedView.ViewToClip[1][1]), fl = px * min(1.0 / max(abs(dir.z), 0.05), 8.0);
 	const float2 u = float2(p.x * 0.9397 - p.y * 0.3420, p.y * 0.9397 + p.x * 0.3420) / 64000.0 + float2(0.13, 0.37);
 	float m = GreyTex.SampleLevel(GreySmp, u, max(log2(fl * 2048.0 / 64000.0), 0.0)).r;
 	const float nr = 1.0 - smoothstep(12.0, 60.0, fl); [branch] if (nr > 0.0) m += nr * 0.35 * (GreyTex.SampleLevel(GreySmp, u.yx * 7.3 + 0.21, max(log2(fl * 7.3 * 2048.0 / 64000.0), 0.0)).r - 0.68);      // 圖一格 31 m，貼近時再疊一份小的，才不會糊成一片
+	m = lerp(m, 0.68, 0.8 * AzrP_GreyNear() * smoothstep(12000.0, 55000.0, ts));      // 貼近灰雲時，遠處的條紋先收淡
 	const float under = (1.0 + GreyLidK.x) / (1.0 + GreyLidK.x * max(m, 0.30) / 0.68);
-	return float4(GreyLid.rgb * lerp(under, GreyLidK.y, smoothstep(AZRG_Z0 + 60.0, AZRG_Z1 - 20.0, z)), A);
+	float3 c = GreyLid.rgb * under;
+	// 頂面：曬得到太陽，但曝光是照雲底下定的，照實算亮四倍會整片爆白、看不出是雲（12-31 遊戲電腦，灰雲上面）。這裡收到底面的一倍多，厚的地方亮、薄的地方暗，朝太陽的坡亮一點【提案】
+	const float hi = smoothstep(AZRG_Z0 + 60.0, AZRG_Z1 - 20.0, z);
+	[branch] if (hi > 0.0)
+	{
+		// 照高低算明暗：朝太陽的坡亮、背面和谷底暗；兩頭慢慢收住，不會變成一塊塊平的死灰
+		const float2 sd = SunDir.xy / max(length(SunDir.xy), 1e-3); const float h = AzrP_GreyTop(p, fl), k1 = max(fl * 2.0, 45.0), k2 = max(fl * 2.0, 420.0);
+		const float v = 0.55 * (h - AZRG_Z1 + 0.5 * AZRG_BUMP) / AZRG_BUMP + 0.4 * (h - AzrP_GreyTop(p + sd.yx * k1, fl)) / k1 + 1.6 * (h - AzrP_GreyTop(p + sd.yx * k2, fl)) / k2;
+		c = lerp(c, dot(GreyLid.rgb, float3(0.2126, 0.7152, 0.0722)) * float3(0.95, 1.0, 1.08) * (AZRG_TOP * (0.95 + 0.32 * tanh(v / 0.32))), hi);
+	}
+	return float4(c, A);
 }
-// 雲海頂和灰雲之間（1,300～7,620 m）的空氣：遠的雲、天慢慢化進同一片灰，12 公里開始、90 公里全灰（25～160 公里時，灰雲的條紋一路亮到海平線、跟下面的灰切成一條直線）【提案】。照視線在這段高度裡走了多遠算
+// 雲海頂和灰雲之間（1,300～9,754 m）的空氣：遠的雲、天慢慢化進同一片灰，12 公里開始、90 公里全灰（25～160 公里時，灰雲的條紋一路亮到海平線、跟下面的灰切成一條直線）【提案】。照視線在這段高度裡走了多遠算
 float AzrP_GreyFog(float dz, float t)
 {
 	const float iz = 1.0 / (abs(dz) < 1e-6 ? 1e-6 : dz), a = (1300.0 - CamZ) * iz, b = (AZRG_Z0 - CamZ) * iz;
 	return smoothstep(12000.0, 90000.0, max(min(max(a, b), t) - max(min(a, b), 0.0), 0.0));
+}
+// 近雲的輪廓那一列，顏色混到後面 60 km 外的亮雲，灰霧卻照近雲的距離算，少蓋的就成一圈細亮點（12-31 雲端 6,900 ft）：旁邊有遠很多的雲時照遠的算。只管霧，前後遮擋不動
+float AzrP_GreyEdge(int2 px, float tc)
+{
+	uint2 n; DistTex.GetDimensions(n.x, n.y); float hi = tc;
+	[branch] if (tc < 8000.0) return tc;      // 近的雲不用找
+	UNROLL for (int i = 0; i < 18; i++) { const int j = i % 9; const float d = DistTex.Load(int3(clamp(px + (int2(j % 3, j / 3) - 1) * (i < 9 ? 1 : 2), 0, int2(n) - 1), 0)); hi = d < 1.0e8 ? max(hi, d) : hi; }
+	return lerp(tc, hi, smoothstep(24000.0, 45000.0, hi) * smoothstep(1.03, 1.25, hi / tc));
+}
+// 灰雲上面的海平線：排一圈遠雲頂，不然是一條直線（導演 12-28：「無論啥高度，海平線都貼假雲」）。照方位固定在世界裡，高 0.1～1 度，底下化進天色【提案】。傳回已乘好不透明度的顏色、剩幾成
+float2 AzrP_FarHash(float k) { return frac(sin(float2(k * 12.9898 + 4.1, k * 78.233 + 1.7)) * 43758.5453); }
+float AzrP_FarPuff(float az, float n)      // 一圈 n 顆圓頂，大小、位置不一，取最高的
+{
+	const float c = az * n, i0 = floor(c); float e = 0.0;
+	UNROLL for (int k = -1; k <= 1; k++) { const float id = i0 + k, w = id - n * floor(id / n); const float2 h = AzrP_FarHash(w + n); const float x = (c - id - 0.5 - 0.7 * (h.x - 0.5)) / (0.55 + 0.55 * h.y); e = max(e, (0.25 + 0.75 * h.y) * sqrt(saturate(1.0 - x * x))); }
+	return e;
+}
+float3 AzrP_GreyBase(float3 H) { return lerp(dot(GreyLid.rgb, float3(0.2126, 0.7152, 0.0722)) * float3(0.95, 1.0, 1.08) * (AZRG_TOP * 0.97 * View.PreExposure), H, 0.40); }      // 雲面最遠的地方和這圈雲的底同一個顏色，才接得起來
+float4 AzrP_GreyFar(float3 dir, float3 H)
+{
+	const float az = frac(atan2(dir.y, dir.x) / (2.0 * PI)), px1 = AZRP_LINE3 / 3.0;
+	const float m1 = GreyTex.SampleLevel(GreySmp, float2(az * 4.0, 0.31), 2.0).r, big = AzrP_FarPuff(az, 61.0), mid = AzrP_FarPuff(az, 190.0), sml = AzrP_FarPuff(az, 540.0);
+	const float e = 0.0008 + lerp(0.25, 1.0, smoothstep(0.55, 0.80, m1)) * (0.0060 * big + 0.0055 * mid + 0.0028 * sml), a = 1.0 - smoothstep(-px1, px1, dir.z - e);
+	if (a <= 0.0) return float4(0.0, 0.0, 0.0, 1.0);
+	const float up = saturate(dir.z / max(e, 1e-4)), lit = smoothstep(0.35, 1.0, up) * (0.6 + 0.4 * mid);
+	const float3 B = AzrP_GreyBase(H), c = lerp(B * (0.93 + 0.07 * sml), lerp(B, H, 0.6) * 1.05, lit);      // 底下是雲面的灰，頂上曬到太陽、快化進天色
+	return float4(c * a, 1.0 - a);
 }
 float AirThin;      // 太陽低時，鏡頭和近處的島、海之間的空氣收薄成幾成（azr.AirLow；1＝不收）
 void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
@@ -2039,7 +2371,8 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	bool bSea; const float far = AzrP_End(px, SvPos.xy, normalize(SvPositionToTranslatedWorld(float4(SvPos.xy + AaJit, 0.5, 1.0)) - cam), bSea); const bool bFill = far >= 1.6e7 && length(relJ) < 1.6e9, bGap = bSea && length(relJ) >= 1.6e9;      // bFill＝該是天，畫面上卻畫到海：後面補上那裡的天色。bGap＝反過來，該是海、畫面上是天：那一點沒有海面上那層空氣可以換，海平線上下接色時也要算進去，不然雲的空隙裡多一條一列高的暗線、鏡頭上下動時會閃（12-30 雲端 30,000 ft 日落，差 12 階）
 	// 海平線上下 3 列：NoAaPS 不再挪，天空那幾成在這裡直接換成沒偏的那一點【提案】
 	const float3 dirU = normalize(SvPositionToTranslatedWorld(float4(SvPos.xy + AaJit, 0.5, 1.0)) - cam); const bool bLine3 = any(AaJit != 0.0) && abs(dirU.z) < AZRP_LINE3;
-	[branch] if (bLine3 && !bSea && !bFill && far >= 1.6e7 && Out.a > 0.001) Out.rgb += (AzrP_SkyAt(dirU) - AzrP_SkyAt(normalize(relJ))) * Out.a;
+	const float3 dirJ = normalize(relJ); const bool bLow = KitSea > 0.0 && dirU.z < 0.07;      // 0.07＝4 度，30,000 ft 時大氣那顆球的海平線在平視線下 3.1 度
+	[branch] if ((bLine3 || bLow) && !bSea && !bFill && far >= 1.6e7 && Out.a > 0.001) Out.rgb += (AzrP_SkyAt(bLine3 ? dirU : dirJ) - AzrP_SkyRaw(dirJ)) * Out.a;
 	const float2 sv = SvPos.xy + AaJit * (bSea || bFill || bLine3 ? 1.0 : 1.0 - Out.a); const float3 dir = normalize(SvPositionToTranslatedWorld(float4(sv, 0.5, 1.0)) - cam);
 	float3 shade = 0.0, bg = 0.0; [branch] if (UnderK.x > 0.0) { shade = AzrP_AirShade(px, sv, Out.a, tc < 1.0e8 ? lerp(tc, AzrP_RingAir(AZRP_LOOKZ, ResolvedView.AtmosphereLightDirection[0].z, tc, dir.z), RingV.x) : tc, bg) * View.PreExposure; bg *= View.PreExposure; [branch] if (!bSea && abs(dir.z) < 0.1 && far > 100000.0) bg = min(bg, AzrP_BgMost(AzrP_SkyAt(dir), Out.a)); }
 	// 遠霧：海、島和雲越遠越換成海平線的天空色，平的海和天空之間沒有線
@@ -2049,7 +2382,18 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 	[branch] if (RingV.x > 0.0 && tc < 1.0e8) kc = lerp(kc, AzrP_HighHaze(tc, veil) * night, smoothstep(1500.0, 3000.0, AZRP_LOOKZ) * RingV.x);
 	// 雲洞裡的海先和同樣遠的雲化一樣多、化進同一個天色，再照 kb 接到遠雲，才不會雲變暖了、洞裡還是紫的（12-27 第三版 17:50）。海只有一個透明度，用綠的那條；加上去的天色三色各自算，不然近處的海會變紅（第四版）
 	const float3 kh = RingV.x > 0.0 && far < 1.6e7 ? AzrP_HighHaze(far) * ((1.0 - FarNight) * smoothstep(1500.0, 3000.0, AZRP_LOOKZ) * smoothstep(0.05, 0.20, ResolvedView.AtmosphereLightDirection[0].z) * RingV.x) : 0.0;
-	const float w = RingV.x > 0.0 && far < 1.6e7 && (bSea || dir.z < 0.0) ? (1.0 - smoothstep(2500.0, 4000.0, AZRP_LOOKZ)) * RingV.x : 0.0; if (w > 0.0) kb = lerp(kb, AzrFlatSky_Veil(far * 1.6), w);      // 低空的遠海早一點化進正上方的雲：照原本 300 km，海平線下第 2～4 排還留一條比雲亮的淡色邊（12-27 白天 3,000 ft 雲端）。只照距離，整圈一樣高【提案】。海一律算：深度圖是偏過的鏡頭畫的，海平線剛好落在像素正中間時，那一排是海、視線卻在 0 度上，以前沒算到，整排暗 10 階、閃一格（12-30 雲端 500 ft 日落、鏡頭上下看）
+	const float seaUp = max(RingV.x, KitSea), w = seaUp > 0.0 && far < 1.6e7 && (bSea || dir.z < 0.0) ? (1.0 - smoothstep(2500.0, 4000.0, AZRP_LOOKZ)) * seaUp : 0.0; if (w > 0.0) kb = lerp(kb, AzrFlatSky_Veil(far * 1.6), w);      // 低空的遠海早一點化進正上方的雲：照原本 300 km，海平線下第 2～4 排還留一條比雲亮的淡色邊（12-27 白天 3,000 ft 雲端）。只照距離，整圈一樣高【提案】。海一律算：深度圖是偏過的鏡頭畫的，海平線剛好落在像素正中間時，那一排是海、視線卻在 0 度上，以前沒算到，整排暗 10 階、閃一格（12-30 雲端 500 ft 日落、鏡頭上下看）
+	// 認可的日落：海平平地一路鋪到海平線，最後那一點點（看下去 .18 度，到 .09 度化完；400 ft 就是 39～76 公里，同當年那張）才化進天。照看下去的角度算，每個高度在畫面上都貼著海平線。以前固定 30 公里就化，飛高了海的邊縮成一條弧、雲底在海平線上被切成一條直線（12-31 查證）。
+	//   30 公里就收是因為再遠的海疊上去的空氣比天還亮，海平線下多一條亮線：改成空氣再厚也不比同方位海平線的天亮（同島倒影那一段的做法）【提案】
+	const float ks = far < 1.6e7 && (bSea || dir.z < 0.0) ? KitSea : 0.0;      // 每個高度都一樣，不像圈雲那套到 4,000 m 就收掉
+	[branch] if (ks > 0.0)
+	{
+		kb = max(kb, ks * (1.0 - smoothstep(0.0016, 0.0031, max(CamZ, 30.0) / far)));
+		[branch] if (far > 10000.0) { const float4 ka = AzrP_AirRead(cam, dir * (far * 100.0)); const float3 kr = ka.rgb * View.PreExposure;
+			// 離太陽 15 度以外：海映的是高處較亮的天，再加滿同一份空氣就比貼著海平線的紫天亮一條（往上飛 1,000～3,000 ft 右側亮 12 階）。空氣只留三成五；1,200 m 以上漸漸不收【提案】
+			const float2 sd = ResolvedView.AtmosphereLightDirection[0].xy; const float side = (1.0 - smoothstep(0.86, 0.975, dot(normalize(dir.xy), sd / max(length(sd), 1e-4)))) * (1.0 - smoothstep(1200.0, 2500.0, CamZ));
+			Out.rgb += (min(kr, AzrP_Horizon(dir) * ((1.0 - ka.a) * lerp(1.0, 0.35, side))) - kr) * (Out.a * (1.0 - kb) * ks * smoothstep(10000.0, 25000.0, far)); }
+	}
 	[branch] if (w * RingV.w > 0.0 && far > 25000.0) kb += (1.0 - kb) * w * RingV.w * AzrP_SeaHaze(dir, far, cam);
 	[branch] if (max(max(kb, kc.b), kh.b) > 0.001)
 	{
@@ -2058,18 +2402,24 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 		{
 			// 最遠的海本來就會化進遠霧（kb，不另外加霧）。低空化進正上方看得到的雲，不化進雲後面的天：那比雲亮、偏黃，海平線下會多一條亮縫（導演 12-27 23:35）；4,000 m 以上照圈圖（那裡海平線上本來就是圈雲）【提案】
 			float4 up = 0.0; [branch] if (w > 0.0 && kb > 0.02) up = AzrP_Above(dir, cam, H);
-			const float q = w * up.a * smoothstep(0.02, 0.08, kb);
+			const float q = w * up.a * smoothstep(0.02, 0.08, kb) * (1.0 - KitSea * smoothstep(300.0, 900.0, CamZ));      // 認可的日落：飛高了就化進天，不拿正上方那一格的雲；不然鏡頭一斜，遠雲的顏色往海面拉出一條條直紋（12-31 17:58 往上飛 7,000 ft）
 			Out.rgb += lerp(AzrP_SeaFar(dir, cam, H), up.rgb, q) * (Out.a * kb); Out.a *= 1.0 - kb; bg *= 1.0 - kb * q;
 		}
 	}
 	[branch] if (GreyLid.w > 0.0)
 	{
-		float tl; const float4 g = AzrP_GreyLid(dir, far, tl); const float3 F = GreyLid.rgb * GreyLidK.z; const float fg = AzrP_GreyFog(dir.z, tl), cl = tc < 1.0e8 ? tc : far, fc = AzrP_GreyFog(dir.z, cl), fb = AzrP_GreyFog(dir.z, far); const float3 gc = lerp(g.rgb, F, fg) * View.PreExposure;
+		// 人在灰雲上面、往上看：下面那層雲海不可能露出來。遠雲圈在海平線上會剩一列一段一段的灰點，這裡換回天空
+		[branch] if (CamZ > AZRG_Z1 && dir.z >= 0.0) { Out = far >= 1.6e7 ? AzrP_GreyFar(dir, AzrP_Horizon(dir)) : far < 60000.0 ? float4(0.0, 0.0, 0.0, 1.0) : float4(AzrP_SkyAt(dir), 0.0); shade = 0.0; bg = 0.0; }      // 60 km 內的是飛機、飛彈：不能蓋掉（12-31 抬頭爬出雲頂時整架不見）
+		// 在灰雲上面往下看：這片雲比海遠的地方也要畫（海只畫到有限遠），不然海平線下露出一條灰帶。3～70 km 慢慢化進海平線的天色（鏡頭最多高出雲面一百多公尺，40 km 外全擠在三列裡，從那裡才開始化會切成一條硬線）【提案】
+		const bool bTop = CamZ > AZRG_Z0 && dir.z < 0.0 && far > 60000.0; float tl; float4 g = AzrP_GreyLid(dir, bTop ? 1.0e9 : far, tl);
+		[branch] if (bTop && CamZ > AZRG_Z1 && tl < 40000.0) { float t2; const float3 dy = float3(0.0, 0.0, AZRP_LINE3 / 9.0); g = (g + AzrP_GreyLid(dir + dy, 1.0e9, t2) + AzrP_GreyLid(dir - dy, 1.0e9, t2)) / 3.0; }      // 雲丘的稜線：一點上下算三次，才不會是一階一階的鋸齒
+		 const float3 F = GreyLid.rgb * lerp(GreyLidK.z, lerp(0.70, 0.96, smoothstep(-4.0, 2.2, dir.z * 90000.0 / max(AZRG_Z0 - CamZ, 600.0))), AzrP_GreyNear()); const float fg = AzrP_GreyFog(dir.z, tl), cl = tc < 1.0e8 ? tc : far, fc = AzrP_GreyFog(dir.z, tc < 1.0e8 ? AzrP_GreyEdge(px, tc) : far) * (1.0 - 0.32 * AzrP_GreyNear() * (1.0 - smoothstep(90000.0, 260000.0, cl))), ln = AzrP_GreyNear() * step(CamZ, AZRG_Z0) * smoothstep(40000.0, 65000.0, min(cl, far)) * (1.0 - smoothstep(0.7, 1.3, abs(dir.z) / AZRP_LINE3)), fb = AzrP_GreyFog(dir.z, far); float3 gc = lerp(g.rgb, F, fg) * View.PreExposure; [branch] if (bTop && CamZ > AZRG_Z1) gc = lerp(gc, AzrP_GreyBase(AzrP_Horizon(dir)), smoothstep(3000.0, 70000.0, tl));
 		Out.rgb = Out.rgb * (1.0 - fc) + F * (View.PreExposure * (1.0 - Out.a) * fc); shade *= 1.0 - fc;
 		// 雲海的洞：底下在下大雨，從上面看下去是一片灰濛濛的雨霧，不是黑的海。鏡頭在雲海下面時不加
 		const float mist = dir.z < 0.0 && far < 1.6e7 ? GreyLidK.w * (1.0 - exp(-max(far - max((1300.0 - CamZ) / dir.z, 0.0), 0.0) / 1500.0)) : 0.0; Out.rgb += GreyLid.rgb * (0.55 * View.PreExposure * Out.a * mist); Out.a *= 1.0 - mist; bg *= 1.0 - mist;
-		if (tl > cl) { Out.rgb += gc * (Out.a * g.a); Out.a *= 1.0 - g.a; } else { Out.rgb = Out.rgb * (1.0 - g.a) + gc * g.a; Out.a *= 1.0 - g.a; shade *= 1.0 - g.a; }      // 灰雲在低雲後面／前面
+		if (tl > cl && !bTop) { Out.rgb += gc * (Out.a * g.a); Out.a *= 1.0 - g.a; } else { Out.rgb = Out.rgb * (1.0 - g.a) + gc * g.a; Out.a *= 1.0 - g.a; shade *= 1.0 - g.a; }      // 灰雲在低雲後面／前面
 		bg *= 1.0 - g.a; Out.rgb += F * (View.PreExposure * Out.a * fb); Out.a *= 1.0 - fb; bg *= 1.0 - fb;
+		Out.rgb = lerp(Out.rgb, F * View.PreExposure, ln); Out.a *= 1.0 - ln; bg *= 1.0 - ln; shade *= 1.0 - ln;      // 海平線上下 3 列、40～65 km 起（只認 90 km 外時，六、七十公里的雲那幾列沒蓋到，海平線剩一段一段的暗線）：全是霧的顏色，不然會剩一條斷斷續續的暗線。鏡頭在灰雲裡面時不畫，不然滿眼白霧中橫著一條暗線
 	}
 	shade += bg;
 	// 太陽低時，鏡頭和近處的島、海之間的空氣收薄（azr.AirLow）：日落的霧要濃，天空、海平線才好看；同一份霧蓋在島上，島就亮成一片灰，影子也不黑。認可的日落 08、09 的島是暗的（12-27）
@@ -2087,13 +2437,19 @@ void ComposePS(float4 SvPos : SV_POSITION, out float4 Out : SV_Target0)
 		const float4 Au = AzrP_AirRead(cam, dir * (far * 100.0)), Aj = AzrP_AirRead(cam, relJ); const float r = clamp(max(Au.a, 0.02) / max(Aj.a, 0.02), 0.25, 4.0);
 		Out.rgb += (Au.rgb - Aj.rgb * r) * (Out.a * View.PreExposure); Out.a *= r;
 	}
+	// 白天：海和島前面那段遠空氣也照天空的比例換（AzrP_DayAir）。只換天空的話，10,000 ft 海平線下面的遠霧還是舊的米色，上下差 8 階、變成一條直線【提案】
+	[branch] if (far > 40000.0 && far < 1.6e7 && !bGap && Out.a > 0.001 && AzrFlatSky_Day() > 0.0) Out.rgb += AzrP_AirRead(cam, bSea ? dir * (far * 100.0) : relJ).rgb * (AzrP_DayAir(dir, far, CamZ) - 1.0) * (Out.a * View.PreExposure);
 	[branch] if (bFill) { Out.rgb += AzrP_SkyAt(dir) * Out.a; Out.a = 0.0; }
 	Out.rgb -= shade;      // 最後才扣：扣的是整條視線的空氣（雲、海、天空都一樣扣），先扣再換成霧，雲邊會少扣一圈，變成一條細亮線（12-27 3,000 ft 雲端 Unreal）
 	// 太陽低、從雲上面看：海平線上最後 .55 度漸漸換成下面那排遠雲現在的顏色，再往上回到貼的那層和天自己的顏色。不換的話，貼的那層是橘紅、下面的雲海是藍白，一條直線切開，像貼了一條帶子（12-28 13,000 和 30,000 ft ROG，上下差 30～52 階）。
 	//   貼的那層還是五成（導演 12-28 定的）；換的是這一條的底色。白天只差 4～14 階，不動【提案】
 	// 前面有近的雲（人在中層雲裡、雲塔擋在前面，nw＝佔幾成）時不換：厚的雲擋著，上下本來就連著
 	const float low = RingV.x > 0.0 && (far >= 1.6e7 || bGap) ? smoothstep(2000.0, 3500.0, AZRP_LOOKZ) * (1.0 - smoothstep(0.10, 0.25, ResolvedView.AtmosphereLightDirection[0].z)) * RingV.x : 0.0, nw = AzrP_NearOf(a0, tc);
-	const float seam = low * (1.0 - nw) * (1.0 - smoothstep(0.0, 0.0096, dir.z));
+	// 白天 4,500 m 以上：只換最下面 .3 度。遠雲的底邊在海平線上和下面的雲霧差 6～10 階，20,000 ft 看是一條直線；太陽低時照舊換 .55 度。陰雨那份天空 AzrFlatSky_Day 是 0，不會走到（這一步讀不到 RedoneOn，讀了是亂數，一格有一格沒有）【提案】
+	//   跨在海平線上的那一排，深度圖每格偏一點，一下是天、一下是海。只看 bGap 的話這一排一格換、一格不換，差 4～8 階在閃：照沒偏的視線，離海平線不到一排的海一律換（01-01 雲端 20,000、30,000 ft）
+	const bool bEdge = bSea && dir.z > -2.0 * ResolvedView.ClipToView[1][1] * ResolvedView.ViewSizeAndInvSize.w;
+	const float hiDay = RingV.x > 0.0 && (far >= 1.6e7 || bGap || bEdge) ? smoothstep(3500.0, 5000.0, AZRP_LOOKZ) * AzrFlatSky_Day() * RingV.x : 0.0;
+	const float seam = max(low * (1.0 - smoothstep(0.0, 0.0096, dir.z)), hiDay * (1.0 - smoothstep(0.0, 0.0055, dir.z))) * (1.0 - nw);
 	[branch] if (seam > 0.002)
 	{
 		// 太陽正下方左右 8 度只換四成（18 度外全換）：那裡貼著雲海的金光要留著

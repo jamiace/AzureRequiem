@@ -31,7 +31,7 @@ class FAzrOceanWaveCS : public FGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrOceanWaveCS, "/Project/AzrWeather/AzrOceanWave.usf", "WaveCS", SF_Compute);
 
-FTextureRHIRef GWaveTex[kAzrWaveNum];      // 只在繪圖執行緒
+FTextureRHIRef (&GWaveTex)[kAzrWaveNum] = *reinterpret_cast<FTextureRHIRef(*)[kAzrWaveNum]>(new FTextureRHIRef[kAzrWaveNum]);      // 只在繪圖執行緒
 float GWaveT = -1.f;
 std::atomic<const void*> GWaveDone{nullptr};      // 最後一次算好的是哪一組（第 0 張的資源）
 }  // namespace

@@ -92,7 +92,12 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 		else UE_LOG(LogAzrIsleShadow, Warning, TEXT("找不到 M_AzrIsleShadow（先用 AZR_GROUND_ONLY=ocean_v2 跑 build_ground_content.py）：月光下沒有雲影"));
 	}
 	const AAzrIslandActor* Isle = AAzrIslandActor::Find(GetWorld());
-	if (Isle && Isle->GetSerial() != IsleShSerial) { IsleSh.Reset(); IsleShTex.Reset(); bIsleShTried = false; IsleShSerial = Isle->GetSerial(); }      // 換關：島重建過
+	if (Isle && Isle->GetSerial() != IsleShSerial)      // 換關：島重建過
+	{
+		if (IsleShTex.Num() > 0) for (TObjectIterator<UMaterialInstanceDynamic> It; It; ++It) for (const FName N : {FName(TEXT("AzrIsA")), FName(TEXT("AzrIsB"))})      // 材質還抓著上一關的圖，那兩張（各 37.5 MB）就一直佔著顯示卡（12-31 遊戲電腦），換回空的
+			if (UTexture* T = nullptr, *D = nullptr; It->GetTextureParameterValue(FHashedMaterialParameterInfo(N), T) && IsleShTex.Contains(T) && It->GetTextureParameterDefaultValue(FHashedMaterialParameterInfo(N), D) && D) It->SetTextureParameterValue(N, D);
+		IsleSh.Reset(); IsleShTex.Reset(); bIsleShTried = false; IsleShSerial = Isle->GetSerial();
+	}
 	if (bWant && !IsleSh && !bIsleShTried)
 	{
 		if (!Isle || !Isle->HasActorBegunPlay()) return;      // 島還沒建好：下一格再看

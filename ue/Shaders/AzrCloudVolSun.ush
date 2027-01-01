@@ -67,7 +67,11 @@ AzrVolSunPt AzrVolSun_At(float3 m, float pix, float pit, AzrSkySix Six, float2 f
 {
 	AzrVolSunPt o; Six.Up = Six.Up + AzrLid3(0); Six.Sun = Six.Sun + AzrLid3(2); Six.Anti = Six.Anti + AzrLid3(3); Six.Left = Six.Left + AzrLid3(4); Six.Right = Six.Right + AzrLid3(5);
 	{ const float2 q = F2(m.x - AzrIsle.x, m.y - AzrIsle.y); Six.Down = Six.Down + AzrLid3(1) * (1.0 - smoothstep(0.7 * AzrIsle.z, AzrIsle.z + 1.5 * max(m.z, 1.0), sqrt(q.x * q.x + q.y * q.y))); }
-	float3 u = AzrVol_Uvw(m); float l = max(log2(max(pix, 1.0) / AZRS_VOX), 0.0); float4 a = AZRS_G0(u, l), b = AZRS_G1(u, l); float2 b2; b2.x = b.x; b2.y = b.y;
+	float3 u = AzrVol_Uvw(m);
+#if AZRD_BEAM
+	u.z += AzrBmSunUp;
+#endif
+	float l = max(log2(max(pix, 1.0) / AZRS_VOX), 0.0); float4 a = AZRS_G0(u, l), b = AZRS_G1(u, l); float2 b2; b2.x = b.x; b2.y = b.y;
 	const float day = smoothstep(0.14, 0.24, lz) * smoothstep(20.0, 200.0, Six.Up.y);
 	const float r = AZRS_RELIEF * (1.0 - 0.6 * day) * facing.y * (1.0 - 2.0 * smoothstep(-66.0, 66.0, pit)), k = 1.0 + r * (0.25 + 1.1 * facing.x), ks = 1.0 + r * max(0.25 + 1.1 * facing.x, lerp(1.4, 0.8, smoothstep(-0.02, 0.08, lz)));      // 天光從四面八方來，背太陽的那面一樣是鼓的亮、凹的暗；原本跟著太陽方向減到四分之一，太陽下山後大雲就平成一片
 	// 太陽 8～14 度以上：雲整體太亮，亮暗都擠在底片曲線的白端（中位 208，導演照片 134～191），大雲就平成一片白。陽光收 .68。天光原本收 .60，自己的雲繪製步驟改成不收：近處大雲的暗面會變成固定的暗灰（導演 12-27 01:28、01:29）。後一項：夜裡的光源是月亮，不收【提案】

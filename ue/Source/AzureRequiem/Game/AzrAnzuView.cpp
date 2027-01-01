@@ -3,6 +3,9 @@
 #include "Game/AzrAnzuView.h"
 
 #include "AzrBoom.h"
+#include "Game/AzrCombat.h"
+#include "Game/AzrFlightSound.h"
+#include "AzrF14.h"
 #include "AzrWeatherDirector.h"
 #include "Engine/World.h"
 #include "Sim/AzrTerrain.h"
@@ -39,13 +42,15 @@ void Jets(FX& X, const FVector& O, int32 Num, int32 Each, double Wide, double To
 		}
 	}
 }
-constexpr double SZ = STINGRAY_SIZE, FT = .3048, kWakeLen = 100000 * FT, kWakeStep = 120, kWakeY = 20000 * FT + 12;      // 尾流的高度：導演 12-18「anzu尾流，都在20000ft」
+constexpr double SZ = STINGRAY_SIZE, FT = .3048, kWakeLen = 100000 * FT, kWakeStep = 120;
 struct FBurnLook { double Scale, Cover, R; };
 const FBurnLook Variants[6] = {{.08, .55, 1.3}, {.14, .75, 1.7}, {.22, .9, 1.1}, {.05, .6, 2.2}, {.3, .45, 1.5}, {.11, .95, 2.6}};
 bool Hot(const BossPart& B) { return B.part == "engine" || B.part == "mainEngine" || B.part == "core"; }
 bool Engine(const BossPart& B) { return B.part == "engine" || B.part == "mainEngine"; }
 double Radius(const BossPart& B) { return B.def->collisionShape.radius; }
 double Land(const FVector& V) { return terrainHeight(V.Y, -V.X); }
+// 震盪束照在 ANZU 自己身上的光。kBeamPart：膠囊光多長（引擎上限 655，見 AzrAnzu.cpp）。kBeamGlow：光束每公尺幾燭光（還沒乘 AzrAnzu.cpp 的 .36）【提案】。玩家的機身不吃引擎的燈（陰雨天會被壓到看不見），在 AzrPlaneLight.usf 照整根光束直接算
+constexpr double kBeamPart = 650, kBeamGlow = 5e6 / ((200 - 91.44) * (200 - 91.44)) * 200 / 2;
 }
 
 void FAzrAnzuView::Init(UWorld* World, AAzrBoom* InBoom, UTextureRenderTargetCube* Env)
@@ -102,7 +107,7 @@ void FAzrAnzuView::Event(const SimEvent& E, Sim& Sim)
 	}
 	else if (T == "s2beam")
 	{
-		if (E.phase == "fire") { Shot.bOn = true; Shot.From = U(Sim.s2->beam.origin); Shot.Dir = U(Sim.s2->beam.dir); Shot.EndAt = -1; Shot.FireAt = Sim.time; } else if (E.phase == "end" && Shot.bOn && Shot.EndAt < 0) Shot.EndAt = Sim.time;
+		if (E.phase == "fire") { AAzrF14::EnvBurst = 1; Shot.bOn = true; Shot.From = U(Sim.s2->beam.origin); Shot.Dir = U(Sim.s2->beam.dir); Shot.EndAt = -1; Shot.FireAt = Sim.time; } else if (E.phase == "end" && Shot.bOn && Shot.EndAt < 0) Shot.EndAt = Sim.time;
 	}
 	else if (T == "s2beamHit" && E.target) Wave(U(E.target->pos()), 5, 70, 2.4, .5);
 	else if (T == "destroyed" && E.victim && E.victim->bossPart && E.pos)
@@ -189,17 +194,18 @@ void FAzrAnzuView::Engines(Sim& Sim, double Dt)
 	Charge += ((bOn ? .35 + .65 * K : 0) - Charge) * FMath::Min(1.0, Dt * 5); if (Charge < .01) Charge = 0; if (!bOn) return;
 	for (ChgAcc += Dt * (14 + 46 * K); ChgAcc >= 1; ChgAcc--)
 	{
-		const FVector O = At(U(Core->local)) + Rnd(16 * SZ, 0, .7 * 16 * SZ); const double Lf = R(.3, .6); X.Emit(azrw::fx::Fire, P(O), P(Vel + Rnd(3, 4, 14)), Lf, 10 + 22 * K, 18 + 34 * K, .55, .8, 1, .85, 0);
-		if (R01() < .6) { const double Ls = R(2.5, 4); X.Emit(azrw::fx::Smoke, P(O), P(Vel + Rnd(4, 6, 16)), Ls, 14 + 16 * K, 50 + 60 * K, .8, .9, 1, .5, 0, 1.5); }
+		const FVector O = At(U(Core->local)) + Rnd(16 * SZ, 0, .7 * 16 * SZ); const double Lf = R(.3, .6); X.Emit(azrw::fx::Fire, P(O), P(Vel + Rnd(3, 4, 14)), Lf, 10 + 22 * K, 18 + 34 * K, .74, .79, .85, .85, 0);
+		// 煙活不過開砲前 0.1 秒，最後 0.6 秒不再冒：以前活 2.5～4 秒，開砲後還留在砲口，疊在光束前面變成一團灰影（1/1 遊戲裡第 7 秒拍到）
+		if (const double Left = S.beam.dur - S.beam.t - .1; R01() < .6 && Left > .5) { const double Ls = FMath::Min(R(2.5, 4), Left * R(.7, 1)); X.Emit(azrw::fx::Smoke, P(O), P(Vel + Rnd(4, 6, 16)), Ls, 14 + 16 * K, 50 + 60 * K, .8, .9, 1, .5, 0, 1.5); }
 	}
 }
 
 void FAzrAnzuView::Beam(Sim& Sim, double Dt)
 {
 	L.Beam.K = L.Beam.Charge = 0; L.Lights.Reset(); StingrayDirector& S = *Sim.s2; const auto& B = STINGRAY().beam;
-	if (!Shot.bOn)      // 充能：出口的光球和它照在機身上的光。位置就是等一下射出來的地方
+	if (!Shot.bOn)      // 充能：出口的光球和它照在機身上的光。位置就是等一下射出來的地方。開火前 0.2 秒縮小熄掉再爆開：皇牌空戰 X 155.40、Zero 399.73（導演 1/1 12:09 要照別款遊戲做）
 	{
-		if (Charge <= 0 || !L.bShow || S.sinking) return; auto& Q = L.Beam; Q.Charge = Charge; Q.From = U(S.beam.origin); Q.Dir = U(S.beam.dir).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector); Q.Radius = B.radius; L.Lights.Add({Q.From, 2.5e6 * Charge * Charge, 4000}); return;
+		if (Charge <= 0 || !L.bShow || S.sinking) return; auto& Q = L.Beam; Q.Charge = Charge * FMath::SmoothStep(.04, .22, S.beam.dur - S.beam.t); Q.From = U(S.beam.origin); Q.Dir = U(S.beam.dir).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector); Q.Radius = B.radius; L.Lights.Add({Q.From, 2.5e6 * Q.Charge * Q.Charge, 4000}); return;
 	}
 	{ Vector3 O = W(Shot.From); const Vector3 Way = W(Shot.Dir); S.beamShift(O, Way); Shot.From = U(O); }      // 射出後方向固定，起點跟著機體平移
 	const double K = Shot.EndAt < 0 ? 1 : FMath::Max(0.0, 1 - (Sim.time - Shot.EndAt) / B.fadeSec), Age = Sim.time - Shot.FireAt; if (K <= 0) { Shot.bOn = false; return; }
@@ -218,8 +224,8 @@ void FAzrAnzuView::Beam(Sim& Sim, double Dt)
 				const double A = R(0, 2 * UE_DOUBLE_PI), Big = R(.35, 1) * R(.7, 1), C = R(Hit[7], .98), Out = R(10, 45); const FVector Dn(FMath::Cos(A), FMath::Sin(A), 0), At = O + Dn * (150 * FMath::Sqrt(R01())); const int32 Num = FMath::Clamp(int32(Hit[1] * (.4 + .6 * Big)), 1, 80);
 				for (int32 I = 0; I < Num; I++)
 				{
-					const double H = (I + R01()) / Num, Q1 = C * R(.93, 1.04), Side = .5 * Hit[3] * (1.2 - H);      // H＝在這一根的多高：越上面越細、越淡
-					X.Emit(azrw::fx::Smoke, P(At + FVector(R(-Side, Side), R(-Side, Side), 14 + 20 * H)), P(Dn * (Out * (.3 + H)) + FVector(R(-5, 5), R(-5, 5), Big * Hit[2] * (.12 + .88 * H))), R(.7, 1.15) * Hit[4] * (.6 + .4 * Big), Hit[3] * R(.3, .5), Hit[3] * R(.9, 1.6) * (1.25 - .5 * H), Q1 * .97, Q1, Q1 * 1.03, Hit[5] * R(.75, 1.1) * (1.1 - .5 * H), .15, -11);
+					const double H = (I + R01()) / Num, Q1 = C * R(.93, 1.04), Side = .7 * Hit[3] * (1.2 - H), Sz = FMath::Pow(R01(), 1.6), Thin = (1.15 - .75 * H) * (.45 + .55 * Sz);      // H＝在這一根的多高：越上面越細、越淡。Sz＝這一團多大：大小差到五倍、小的淡，不然收細時看起來是一堆一樣大的小白球（12-31 查證）
+					X.Emit(azrw::fx::Smoke, P(At + FVector(R(-Side, Side), R(-Side, Side), 14 + 20 * H)), P(Dn * (Out * (.3 + H)) + FVector(R(-16, 16), R(-16, 16), Big * Hit[2] * (.12 + .88 * H) * R(.8, 1.1))), R(.45, 1.15) * Hit[4] * (.6 + .4 * Big), Hit[3] * FMath::Lerp(.16, .75, Sz), Hit[3] * FMath::Lerp(.8, 2.4, Sz) * (1.25 - .4 * H), Q1 * .97, Q1, Q1 * 1.03, Hit[5] * R(.6, 1.1) * Thin, .15, -11);
 				}
 				// 水柱腳下貼著海散開的薄霧：很淡、快慢不一，不要繞成整齊的一圈（以前會在底邊排出一格一格的小齒）
 				for (int32 I = 0; I < int32(Hit[6]); I++) { const double To = R(0, 2 * UE_DOUBLE_PI), V = R(8, 95); const FVector Db(FMath::Cos(To), FMath::Sin(To), 0); X.Emit(azrw::fx::Smoke, P(At + Db * R(10, 120) + FVector(0, 0, R(25, 60))), P(Db * V), R(2.2, 4), R(60, 110), R(130, 230), .80, .85, .90, R(.07, .15), .5, 0); }
@@ -227,11 +233,13 @@ void FAzrAnzuView::Beam(Sim& Sim, double Dt)
 			}
 		}
 	}
-	// 光：發射口一盞，另外三盞放在光束上離最近三架飛機最近的地方，至少離機身 80 公尺
-	const double Surge = K * (1 + 1.2 * FMath::Exp(-Age * 6)); L.Lights.Add({Q.From + Q.Dir * (B.radius * 3), 5e6 * Surge, 8000});
-	struct FNear { FVector P; double D, T; }; TArray<FNear> Near; for (const Aircraft* A : Sim.aircraft) if (A->active() && !A->bossPart) { const FVector O = U(A->pos()); const double T = FMath::Clamp((O - Q.From) | Q.Dir, 0.0, B.range), D = FVector::Dist(O, Q.From + Q.Dir * T); if (D < 2500) Near.Add({O, D, T}); }
-	Near.Sort([](const FNear& X, const FNear& Y) { return X.D < Y.D; });
-	for (int32 I = 0; I < FMath::Min(3, Near.Num()); I++) { FVector O = Q.From + Q.Dir * Near[I].T; const FVector V = Near[I].P - O; if (V.Size() > B.radius) O += V.GetSafeNormal() * B.radius * K; const FVector Gap = O - Near[I].P; if (Gap.Size() < 80) O = Near[I].P + Gap.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector) * 80; L.Lights.Add({O, 5e6 * Surge, 3000}); }
+	// 光：照整根發光圓柱算，一開砲整根就亮。這盞是砲口那段，照 ANZU
+	//   亮度跟著看得到的粗細走：三條式子同 AzrShock.ush 的 AzrSk_Thin、AzrSk_Grow、AzrSk_Gone，那邊改這邊要跟著改
+	const double Past = B.fadeSec * (1 - K), Thin = .05 + .95 * FMath::Pow(1 - FMath::Clamp(Past / 1.15, 0.0, 1.0), 2.2), Grow = FMath::Lerp(.3, 1.0, FMath::SmoothStep(0.0, .12, Age)), Gone = 1 - FMath::SmoothStep(.9, 1.9, Past);
+	const double Lum = kBeamGlow * Thin * FMath::Max(Grow, 1.0) * Gone; if (Lum <= 0) return;
+	const double Fat = FMath::CeilToDouble(B.radius * .5 * Thin * Grow / 5) * 5;      // 半徑給一半：引擎對貼近的粗光源會算太亮（離中心 100 公尺多三成），一半時和真的圓柱差 5% 以內。5 公尺一階，不用每格重建燈【提案】
+	const auto Add = [&](double Mid, double Len, double Candela, double Range) { L.Lights.Add({Q.From + Q.Dir * Mid, Candela, Range, Q.Dir, Len, Fat}); };
+	Add(kBeamPart * .5756, kBeamPart, Lum * kBeamPart * (UE_DOUBLE_PI / 4), 1500);      // 砲口是圓弧，平均 π/4 粗、重心在 .5756。只照 1.5 公里：再遠的是玩家那盞在算
 }
 
 /** 現形、隱形：照 Sim 的隱形狀態，一片片打開或關上。登場演出從第 azr.AnzuRevealAt 秒開始、掃 azr.AnzuRevealSec 秒；打鬥中快一點。能不能鎖定、打不打得到照舊由 Sim 決定，這裡只管畫面 */
@@ -248,7 +256,7 @@ void FAzrAnzuView::Unveil(Sim& Sim, double Dt)
 /** CIWS 雷射。遠看至少有幾個畫素粗，不會斷成虛線；開火 .1 秒內變粗變亮，打完 .3 秒內變細收掉；砲口一顆亮點，打中的地方一小撮火星 */
 void FAzrAnzuView::Lasers(Sim& Sim, double Dt, const FVector& EyeM)
 {
-	StingrayDirector& S = *Sim.s2; const double T = Sim.time; FX& X = Boom->Sim; L.Lasers.Reset();
+	StingrayDirector& S = *Sim.s2; const double T = Sim.time; FX& X = Boom->Sim; L.Lasers.Reset(); if (FAzrCombat::CleanShot()) return;
 	// 粗細【提案】：離鏡頭最近的地方多遠就多粗，遠近看起來差不多；上下限照砲口的距離訂。另一頭在 9 公里外，不拿來算，不然朝自己射來的那道會粗到把鏡頭包住
 	const auto Wide = [&EyeM](const FVector& A, const FVector& B) { const double M = FVector::Dist(EyeM, A); return FMath::Max(2.6, FMath::Clamp(FVector::Dist(EyeM, FMath::ClosestPointOnSegment(EyeM, A, B)) * .038, M * .0070, M * .0140)); };
 	for (FAnzuLook::FLaser& Z : Shots) Z.K -= Dt / .3; Shots.RemoveAll([](const FAnzuLook::FLaser& Z) { return Z.K <= 0; });
@@ -388,7 +396,11 @@ void FAzrAnzuView::Draw(Sim& Sim, double Back, double Dt, const FVector& EyeM, d
 {
 	if (!Body.IsValid() || !Boom.IsValid()) return; if (!Sim.s2 || !Sim.s2->hull) { if (L.bShow || L.Wake.Num() || L.Beam.K > 0) Reset(); return; }
 	StingrayDirector& S = *Sim.s2; const double T = Sim.time; const int32 N = AAzrAnzu::Parts().Num(); if (L.Yaw.Num() != N) { L.Yaw.Init(0, N); L.Seen.Init(true, N); }
-	Vel = U(S.vel); Pos = U(S.pos) + Vel * Back; { const Quaternion& Q = S.quat; Rot = FQuat(Q.z, -Q.x, -Q.y, Q.w); }      // 四元數換軸：同 make_anzu.py
+	Vel = U(S.vel); Pos = U(S.pos) + Vel * Back; {
+		const Quaternion& Q = S.quat; const FQuat Now(Q.z, -Q.x, -Q.y, Q.w);      // 轉向和位置一樣畫在前後兩步之間，不然張數不是剛好 60 時轉彎會一頓一頓
+		if (T != RotT) { RotSpan = T - RotT; bool bNext = RotSpan > 0 && RotSpan < .2; RotWas = bNext ? RotNow : Now; RotNow = Now; RotT = T; if (!bNext) RotSpan = 1; }
+		Rot = FQuat::Slerp(RotWas, RotNow, FMath::Clamp(1 + Back / RotSpan, 0.0, 1.0));
+	}      // 四元數換軸：同 make_anzu.py
 	bool bShown = S.revealed || S.stage == "reveal" || S.stage == "search" || S.sinking; const double Since = S.crashT >= 0 ? T - S.crashT : -1, Gone = Since > BURN_SEC ? FMath::Min(1.0, (Since - BURN_SEC) / BURN_FADE) : 0; if (Gone >= 1) bShown = false;
 	L.bShow = bShown; L.Body = FTransform(Rot, Pos); L.Show = 1 - Gone; L.Time = T; const double Far = FVector::Dist(EyeM, Pos);
 	L.Cloak = S.sinking || S.stage == "end" || S.stage == "intro" ? 0 : (1 - FMath::Clamp((Far - 3000) / 4000, 0.0, 1.0));      // 3 公里（約 9,800 ft）內全強，7 公里外沒有
@@ -396,13 +408,13 @@ void FAzrAnzuView::Draw(Sim& Sim, double Back, double Dt, const FVector& EyeM, d
 	if (Dt > 0)
 	{
 		const bool bNear = Far < 30000; if (bShown) Turrets(Sim, Dt);
-		// 尾流：每 120 公尺記一點，頂點跟著兩翼尖的中點（機體中心後方 128 公尺）
+		// 尾流：每 120 公尺記一點，頂點跟著兩翼尖的中點（機體中心後方 128 公尺）。每一點留在 ANZU 飛過那裡的高度，不准寫死（導演 12-18 就罵過被釘在 20,000 ft，1/1 19:13 又說「尾流跟著anzu高度」）
 		const bool bTrail = !S.sinking && S.stage != "intro" && S.stage != "end" && S.hull->alive; const FVector Tip = At(FVector(-128.4, 0, 10.6)); const FVector2D Way = FVector2D(U(S.fwd)).GetSafeNormal(); auto& Wk = L.Wake;
 		if (Wk.IsEmpty() ? bTrail : (Wk.Num() < 2 || FVector2D::Distance(FVector2D(Tip), Wk[1].At) >= kWakeStep)) Wk.Insert(FAnzuLook::FWakePoint(), 0);
 		if (Wk.Num())
 		{
-			Wk[0].At = FVector2D(Tip); Wk[0].Dir = Way; Wk[0].K = bTrail ? 1 : 0; Wk[0].Age = 0; bool bAny = false;
-			for (int32 I = 0; I < Wk.Num(); I++) { if (I) { Wk[I].Age = Wk[I - 1].Age + FVector2D::Distance(Wk[I].At, Wk[I - 1].At); if (Wk[I].Age > kWakeLen) Wk.SetNum(I + 1); } Wk[I].Z = kWakeY + (Tip.Z - kWakeY) * FMath::Exp(-Wk[I].Age / 2500); bAny |= Wk[I].K > .01; }
+			Wk[0].At = FVector2D(Tip); Wk[0].Z = Tip.Z; Wk[0].Dir = Way; Wk[0].K = bTrail ? 1 : 0; Wk[0].Age = 0; bool bAny = false;
+			for (int32 I = 0; I < Wk.Num(); I++) { if (I) { Wk[I].Age = Wk[I - 1].Age + FVector2D::Distance(Wk[I].At, Wk[I - 1].At); if (Wk[I].Age > kWakeLen) Wk.SetNum(I + 1); } bAny |= Wk[I].K > .01; }
 			if (!bAny) Wk.Reset();
 		}
 		if (bNear) Trail(Sim, Dt); if (S.sinking) Sinking(Sim, Dt); if (S.sinking && CVarWater->GetInt() != 0) { Boom->Sim.flashI = FMath::Min(Boom->Sim.flashI, FMath::Min(FMath::Lerp(1.0e4, 2.5e5, FMath::Clamp((Pos.Z - 200) / 500, 0.0, 1.0)), .15 * FMath::Square(FMath::Max(30.0, Boom->Sim.flashP.z)))); Boom->Sim.flashS = FMath::Min3(Boom->Sim.flashS, .003, 6.7e-8 * FMath::Square(FMath::Max(30.0, Boom->Sim.flashP.z))); /* 海面的光是照雲那盞給的（AzrCloudNuke 的 SeaRgb），離海越近越亮，照高度平方收 */ } Boom->Sim.grow = S.sinking && CVarWater->GetInt() != 0 ? .3 : 0; Boom->Sim.sparkK = S.sinking && CVarWater->GetInt() != 0 ? (S.crashT >= 0 ? 0 : .12) : 1; Spots(Sim, Dt); Engines(Sim, Dt); Beam(Sim, Dt);

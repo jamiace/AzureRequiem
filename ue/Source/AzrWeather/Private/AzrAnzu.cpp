@@ -17,6 +17,7 @@ static TAutoConsoleVariable<float> CVarBounce(TEXT("azr.AnzuBounce"), .5f, TEXT(
 static TAutoConsoleVariable<int32> CVarVivid(TEXT("azr.AnzuVivid"), 1, TEXT("ANZU 機身上發光的顏色（六角格、修復、充能）不被天空的淡色調洗白：1＝補回來，0＝不補"));
 static TAutoConsoleVariable<float> CVarPaint(TEXT("azr.AnzuPaint"), 1.f, TEXT("ANZU 的塗裝深淺（1＝模型原本的淺灰白；小於 1 比較深，白雲上面比較看得清楚）"));
 static TAutoConsoleVariable<float> CVarVeilGlass(TEXT("azr.AnzuVeilGlass"), 1.f, TEXT("ANZU 隱身在空戰距離看起來像多深的玻璃（1＝預設，0＝只剩折射）"));
+static TAutoConsoleVariable<int32> CVarShockRings(TEXT("azr.ShockRings"), 1, TEXT("震盪束的三圈震波和出口強光：1＝畫（預設），0＝不畫（只給比對用）"));
 static TAutoConsoleVariable<float> CVarVeilLit(TEXT("azr.AnzuVeilLit"), 1.f, TEXT("ANZU 隱身在空戰距離的冷光輪廓、六角格多亮（1＝預設）"));
 
 namespace
@@ -83,9 +84,10 @@ bool AAzrAnzu::Build(UTextureRenderTargetCube* Env)
 	Add(0, FVector::ZeroVector, FQuat::Identity); int32 N = 0; for (const FPartInfo& P : Parts()) { const int32 M = GAnzuParts[N++].Mesh; PartMesh.Add(M < 0 ? -1 : Solid.Num()); if (P.Kind == TEXT("engine") || P.Kind == TEXT("mainEngine")) Engines.Add(N - 1); if (M >= 0) Add(M, P.Kind == TEXT("core") ? FVector::ZeroVector : P.Pos, P.Rest); }
 	const auto Lit = [&](int32 Mesh, int32 Kind) { UStaticMeshComponent* C = Piece(Mesh, RootComponent, true); C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true); C->SetMaterial(0, Glow(Kind)); C->TranslucencySortPriority = Kind; Shiny.Add(C); };
 	for (int32 I = kLaser; I < kFlame; I++) Lit(kAnzuBeam, 7); for (int32 I = 0; I < 8; I++) { Lit(kAnzuFlame, 5); Lit(kAnzuFlame, 6); }
-	for (int32 I = 0; I < 3; I++)      // 光束、充能的光球、射出時的震波
+	for (int32 I = 0; I < 2; I++)      // 光束（連三圈）、充能的光球
 	{
-		UStaticMeshComponent* C = Piece(kAnzuBeam, RootComponent, true); C->SetStaticMesh(Box); C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true); UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(ShockBase, this); M->SetScalarParameterValue(TEXT("Kind"), float(I)); C->SetMaterial(0, M); C->SetBoundsScale(1); Shock.Add(C); ShockMat.Add(M);
+		UStaticMeshComponent* C = Piece(kAnzuBeam, RootComponent, true); C->SetStaticMesh(Box); C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true); UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(ShockBase, this); M->SetScalarParameterValue(TEXT("Kind"), float(I)); C->SetMaterial(0, M); C->SetBoundsScale(1); C->TranslucencySortPriority = I - 9; Shock.Add(C);      // 負的：玩家的尾焰、白霧在它前面，後畫；ANZU 的雲頂尾流（-10）在它後面，先畫
+	 ShockMat.Add(M);
 	}
 	check(Shiny.Num() == kShiny && Engines.Num() == 8);
 	for (int32 I = 0; I < 8; I++)
@@ -95,8 +97,8 @@ bool AAzrAnzu::Build(UTextureRenderTargetCube* Env)
 	}
 	for (int32 I = 0; I < 4; I++)
 	{
-		UPointLightComponent* L = NewObject<UPointLightComponent>(this); L->SetupAttachment(RootComponent); L->SetUsingAbsoluteLocation(true); L->SetMobility(EComponentMobility::Movable); L->IntensityUnits = ELightUnits::Candelas; L->bUseInverseSquaredFalloff = true;
-		L->SetCastShadows(false); L->LightColor = FColor(0x5c, 0x9c, 0xff); L->SetVisibility(false); L->RegisterComponent(); Lamps.Add(L);
+		UPointLightComponent* L = NewObject<UPointLightComponent>(this); L->SetupAttachment(RootComponent); L->SetUsingAbsoluteLocation(true); L->SetUsingAbsoluteRotation(true); L->SetMobility(EComponentMobility::Movable); L->IntensityUnits = ELightUnits::Candelas; L->bUseInverseSquaredFalloff = true;
+		L->SetCastShadows(false); L->LightColor = FColor(0xf0, 0xf7, 0xff); L->SetVisibility(false); L->RegisterComponent(); Lamps.Add(L);
 	}
 	Wake = NewObject<UProceduralMeshComponent>(this); Wake->SetupAttachment(RootComponent); Wake->SetUsingAbsoluteLocation(true); Wake->SetUsingAbsoluteRotation(true); Wake->SetMobility(EComponentMobility::Movable); Wake->SetCollisionEnabled(ECollisionEnabled::NoCollision); Wake->SetCastShadow(false);
 	Wake->bVisibleInReflectionCaptures = false; Wake->bVisibleInRealTimeSkyCaptures = false; Wake->bAffectDistanceFieldLighting = false; Wake->TranslucencySortPriority = -10; Wake->RegisterComponent(); WakeMat = UMaterialInstanceDynamic::Create(Trail, this); if (Env) WakeMat->SetTextureParameterValue(TEXT("Env"), Env); Wake->SetMaterial(0, WakeMat);
@@ -119,8 +121,8 @@ void AAzrAnzu::DrawBeam(const FAnzuLook& L)
 		UMaterialInstanceDynamic* M = ShockMat[I]; Shine(Shock[I], M, B.From + B.Dir * ((From + To) / 2), Q, FVector(To - From, Half * 2, Half * 2), A); M->SetVectorParameterValue(TEXT("From"), Dir4(B.From * 100, I == 0 ? B.Sea : 0));
 	};
 	if (B.Charge > 0) Box(1, -B.Radius * 4.2, B.Radius * 4.2, B.Radius * 4.2, FVector4(B.Radius, 0, B.Charge, FMath::Fmod(L.Time, 600.0)));
-	if (B.K <= 0) return; Box(0, -B.Radius * 2, B.Sea > 0 ? FMath::Min(B.Length, B.Sea + B.Radius * 24) : B.Length, B.Radius * 20, FVector4(B.Radius, B.Length, B.K, B.Age));      // 20＝5 倍半徑的光暈 × 剛射出時的 3.95
-	if (B.Age < 5.8) Box(2, -B.Radius * 22, B.Radius * 22 + 4700, B.Radius * 22, FVector4(B.Radius, 0, 0, B.Age));      // 4700＝震波環最遠衝到哪、22＝強光和震波圈最大多寬
+	if (B.K <= 0) return; const bool Rings = B.Age < 3.8 && CVarShockRings.GetValueOnGameThread() != 0;      // 三圈、出口強光和光束在同一個方塊裡一起排遠近（AzrShock_Shot），不再另外疊一個
+	Box(0, -B.Radius * (Rings ? 22 : 2), B.Sea > 0 ? FMath::Min(B.Length, B.Sea + B.Radius * 24) : B.Length, B.Radius * 20, FVector4(B.Radius, Rings ? B.Length : -B.Length, B.K, B.Age));      // 20＝5 倍半徑的光暈 × 剛射出時的 3.95；強光最寬 19
 }
 
 /** 雲頂的 V 字尾流：沿航跡一條帶子，兩側各一點（CloudWake.update） */
@@ -189,7 +191,9 @@ void AAzrAnzu::Draw(const FAnzuLook& L, double White)
 	}
 	for (int32 I = 0; I < Lamps.Num(); I++)
 	{
-		const bool bOn = I < L.Lights.Num() && L.Lights[I].Candela > 1; Lamps[I]->SetVisibility(bOn); if (!bOn) continue; Lamps[I]->SetWorldLocation(L.Lights[I].At * 100); Lamps[I]->SetAttenuationRadius(float(L.Lights[I].Range * 100)); Lamps[I]->SetIntensity(float(L.Lights[I].Candela * White));
+		const bool bOn = I < L.Lights.Num() && L.Lights[I].Candela > 1; Lamps[I]->SetVisibility(bOn); if (!bOn) continue; const FAnzuLook::FLight& Z = L.Lights[I];
+		// 光束的每一段是引擎的膠囊光（光源沿元件自己的 Z 軸），漫射照線光源的解析解積分。長度不能超過 655 公尺：海、座艙罩讀的那份燈光資料把長度存成半精度（上限 65,504 公分），超過變無限大，海會算出壞點
+		Lamps[I]->SetWorldLocationAndRotation(Z.At * 100, FRotationMatrix::MakeFromZ(Z.Dir).ToQuat()); Lamps[I]->SetSourceLength(float(FMath::Min(Z.Len, 650.0) * 100)); Lamps[I]->SetSourceRadius(float(Z.R * 100)); Lamps[I]->SetAttenuationRadius(float(L.Lights[I].Range * 100)); Lamps[I]->SetIntensity(float(L.Lights[I].Candela * .36 * White));      // 近乎白、帶一點點淡藍（導演 1/1 14:16「照到飛機跟雲的藍光換成白光」、14:17「光線也這樣調整」）。.36：白光比原本的藍 #5c9cff 亮 2.8 倍，乘回去，照出來一樣亮
 	}
 	DrawWake(L);
 	TArray<FTransform> X[8]; TArray<FVector3f> Col[8]; for (const auto& B : L.Bits) if (B.Kind >= 0 && B.Kind < 8) { FTransform M = B.At; M.ScaleTranslation(100.0); X[B.Kind].Add(M); Col[B.Kind].Add(B.Colour); }
@@ -204,8 +208,8 @@ void AAzrAnzu::Draw(const FAnzuLook& L, double White)
 void AAzrAnzu::Warm(const FVector& EyeCm, const FVector& Ahead, double White)
 {
 	if (Solid.IsEmpty() || !FAzrPrewarm::Get().Drawing()) return;
-	const FVector O = EyeCm / 100 + Ahead * 2500 + FVector(0, GFrameCounter % 2 ? .2 : 0, 0); FAnzuLook L; L.bShow = true; L.Body = FTransform(FRotationMatrix::MakeFromX(Ahead).ToQuat(), O); L.Show = .5; L.Cloak = 1; L.Open = .5; L.Rush = 1; L.Heal = .5; L.Time = double(GFrameCounter) / 60; L.State = FVector4(.5, .5, .5, .5);
-	L.Spots.Add({FVector4f(0, 0, 0, 60), FVector4f(.1f, .8f, 3, 1)}); L.Flame.Init(1, 8); L.Beam.K = 1; L.Beam.Charge = .5; L.Beam.From = O; L.Beam.Dir = Ahead; L.Beam.Radius = 91; L.Beam.Length = 5000; L.Beam.Age = .6; L.Lasers.Add({O, O + Ahead * 500, 1}); for (int32 I = 0; I < 4; I++) L.Lights.Add({O - Ahead * (I ? 2400.0 : 1000.0), 2, I ? 3000.0 : 8000.0});
+	const FVector O = EyeCm / 100 + Ahead * 2500 + FVector(0, GFrameCounter % 4 < 2 ? .2 : 0, 0); FAnzuLook L; L.bShow = true; L.Body = FTransform(FRotationMatrix::MakeFromX(Ahead).ToQuat(), O); L.Show = .5; L.Cloak = 1; L.Open = .5; L.Rush = 1; L.Heal = .5; L.Time = double(GFrameCounter) / 60; L.State = FVector4(.5, .5, .5, .5);
+	L.Spots.Add({FVector4f(0, 0, 0, 60), FVector4f(.1f, .8f, 3, 1)}); L.Flame.Init(1, 8); L.Beam.K = 1; L.Beam.Charge = .5; L.Beam.From = O; L.Beam.Dir = Ahead; L.Beam.Radius = 91; L.Beam.Length = 5000; L.Beam.Age = .6; L.Lasers.Add({O, O + Ahead * 500, 1}); for (int32 I = 0; I < 4; I++) L.Lights.Add({O - Ahead * (I ? 2400.0 : 1000.0), 3, 8000, Ahead, 650, 45});
 	for (int32 I = 0; I < 8; I++) { L.Bits.Add({I, FTransform(FQuat::Identity, O + FVector(0, I * 10, 60), FVector(5)), FVector3f(.1f, .1f, .1f)}); }
 	for (int32 I = 0; I < 5; I++) L.Wake.Add({FVector2D(O) - FVector2D(Ahead) * (I * 120.0), FVector2D(Ahead).GetSafeNormal(), I * 120.0, 1, O.Z - 100}); Draw(L, White); FAzrPrewarm::Get().Mark(WarmAnzu);
 }

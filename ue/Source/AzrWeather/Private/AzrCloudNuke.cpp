@@ -1,6 +1,7 @@
 // 核彈推開固定立體雲、火光照亮雲：事件清單，每格算出現在的數值，交給雲的繪製步驟和所有讀雲的材質（MPC_AzrTrueSun）
 //   時間曲線在 Core/AzrCloudDisturb.h（數值照網頁版），著色器在 ue/Shaders/AzrCloudDisturb.ush，逐項對照在 tools/ue/cloud_disturb/README.md
 #include "AzrWeatherDirector.h"
+#include "AzrPlaneTone.h"
 #include "AzrCloudPass.h"
 #include "AzrNukePass.h"
 #include "Camera/PlayerCameraManager.h"
@@ -31,7 +32,7 @@ TAutoConsoleVariable<int32> CVarNukeSweep(TEXT("azr.Nuke.Sweep"), 1, TEXT("1＝�
 TAutoConsoleVariable<int32> CVarNukeEvap(TEXT("azr.Nuke.Evap"), 1, TEXT("1＝閃光把火球周圍約 4.8 公里的低雲當下蒸發，看得到整顆火球；0＝照舊，等震波到了才散【提案】"));
 TAutoConsoleVariable<float> CVarNukeFrom(TEXT("azr.Nuke.CloudFrom"), 0.f, TEXT("拍照核對用：新的核彈從引爆後第幾秒開始，只看某一段時不用從頭拍"));
 TAutoConsoleVariable<float> CVarNukeRate(TEXT("azr.Nuke.Rate"), 1.f, TEXT("拍照核對用：引爆 20 秒以後走快幾倍（整朵要 150 秒才散完，雲端拍一格約 5 秒）；1＝照真的時間"));
-TAutoConsoleVariable<float> CVarNukeFootCap(TEXT("azr.Nuke.FootCap"), 6e4f, TEXT("核爆的燈：爆心正下方海面的照度上限（乘上畫面全白的亮度）。再亮會存不下，整片海白一格（ROG 12-30，引爆後 .97 秒）。1e12＝不限（只給對照用）"));
+TAutoConsoleVariable<float> CVarNukeFootCap(TEXT("azr.Nuke.FootCap"), 6e4f, TEXT("核爆的燈：爆心正下方海面的照度上限（乘上畫面全白的亮度）。1e12＝不限（只給對照用）"));
 TAutoConsoleVariable<float> CVarHoldKm(TEXT("azr.Nuke.HoldKm"), 25.f, TEXT("上面那顆放在鏡頭前方幾公里"));
 
 TAutoConsoleVariable<float> CVarFlow(TEXT("azr.CloudFlow"), 0.f, TEXT("雲隨時間慢慢變形（依據見 tools/ue/cloud_flow/README.md）：1＝照真實時間、大於 1＝快幾倍；0＝關。導演還沒看過，預設關"));
@@ -64,7 +65,8 @@ FAutoConsoleCommandWithWorldAndArgs CmdNuke(TEXT("azr.Nuke"), TEXT("在鏡頭前
 namespace
 {
 TAutoConsoleVariable<int32> CVarBeam(TEXT("azr.CloudBeam"), 1, TEXT("1＝ANZU 的震盪束會把雲打穿、震開；0＝不推雲（並排比對用）"));
-TAutoConsoleVariable<float> CVarBeamGlow(TEXT("azr.CloudBeam.Glow"), 6.f, TEXT("震盪束照亮旁邊的雲多亮：洞邊的雲是畫面全白的幾倍【提案】"));
+TAutoConsoleVariable<float> CVarBeamGlow(TEXT("azr.CloudBeam.Glow"), 1.2f, TEXT("震盪束照亮旁邊的雲多亮：洞邊的雲是畫面全白的幾倍【提案】"));
+TAutoConsoleVariable<int32> CVarBeamRedo(TEXT("azr.CloudBeam.Redo"), 0, TEXT("調樣子用：1＝震盪束的網格每格都重算（改了 AzrCloudBeam.ush 的數字、重載著色器後才看得到）；0＝光束熄了就不再算"));
 TAutoConsoleVariable<float> CVarBeamHold(TEXT("azr.CloudBeam.HoldSec"), -1.f, TEXT("拍照核對用：0 以上＝震盪束打的洞停在開火後第幾秒；−1＝照時間走"));
 
 FAutoConsoleCommandWithWorldAndArgs CmdBeam(TEXT("azr.CloudBeam.Test"), TEXT("只打洞、沒有光束，核對方向用：azr.CloudBeam.Test 前方幾公里 離海面幾公尺 往右轉幾度 往上幾度 [起點每秒往右移幾公尺]；clear＝拿掉"),
@@ -83,13 +85,24 @@ void AAzrWeatherDirector::CloudBeam(const FVector& FromCm, const FVector& Dir, d
 	if (CloudBeams.IsEmpty() || !CloudBeams[0].bLive || (CloudBeams[0].Dir | D) < .99999)
 	{
 		if (CloudBeams.Num() >= kBeams) CloudBeams.Pop();      // 25 秒一發、留 5 分鐘，剛好 12 個：第 13 發打出來時最舊的那個已經補滿
-		FCloudBeam B; B.P0 = B.P1 = P; B.Dir = D; B.Len = LengthM; CloudBeams.Insert(B, 0);
+		FCloudBeam B; for (bool bUsed = true; bUsed; ) { bUsed = false; for (const FCloudBeam& Z : CloudBeams) if (Z.Slot == B.Slot) { bUsed = true; B.Slot++; break; } } B.P0 = B.P1 = P; B.Dir = D; B.Len = LengthM; CloudBeams.Insert(B, 0);
 		UE_LOG(LogAzrDisturb, Log, TEXT("震盪束打穿雲：起點 東 %.0f、北 %.0f、高 %.0f m，方向 %.3f %.3f %.3f"), FromCm.Y / 100.0, FromCm.X / 100.0, FromCm.Z / 100.0, D.X, D.Y, D.Z);
 	}
-	FCloudBeam& B = CloudBeams[0]; B.K = K; B.Miss = 0; if (K > .7) { B.P1 = P; B.Held = B.Age; }      // 光束還粗的時候一路掃過去、一路打穿；開始變細以後洞就停在原地【提案】
+	FCloudBeam& B = CloudBeams[0]; B.K = K; B.P = P; B.Miss = 0; if (K > .7) { B.P1 = P; B.Held = B.Age; }      // 光束還粗的時候一路掃過去、一路打穿；開始變細以後洞就停在原地【提案】
+	FVector At; FVector3f Go; float Len = 0.f; const double Lit = BeamNow(At, Go, Len); AzrSetPlaneBeam(At, Go, Len, float(Lit * DisplayWhite()));
+	// 雲也同一格送，不等下一格
+	UpdateCloudBeams(0.0); FAzrCloudPassInput In; In.BeamN = BeamN; In.bBeamFast = bBeamFast; In.BeamAge = float(B.Age);
+	for (int32 I = 0; I < BeamN; I++) { In.BeamA[I] = BeamA[I]; In.BeamB[I] = BeamB[I]; In.BeamC[I] = BeamC[I]; In.BeamD[I] = BeamD[I]; In.BeamE[I] = BeamE[I]; }
+	AzrSetCloudBeams(In);
 }
 
 void AAzrWeatherDirector::ClearCloudBeams() { CloudBeams.Reset(); BeamN = 0; }
+
+double AAzrWeatherDirector::BeamNow(FVector& AtCm, FVector3f& Dir, float& LenCm) const
+{
+	if (CloudBeams.IsEmpty() || !CloudBeams[0].bLive) return 0; const FCloudBeam& B = CloudBeams[0];
+	AtCm = FVector(B.P.Y + WindOffsetXM, B.P.X + WindOffsetYM, B.P.Z) * 100; Dir = FVector3f(B.Dir.Y, B.Dir.X, B.Dir.Z); LenCm = float(B.Len * 100); return BeamThin(B.K) * (1 + .8 * FMath::Exp(-4.0 * B.Age));
+}
 
 void AAzrWeatherDirector::UpdateCloudBeams(double Dt)
 {
@@ -98,9 +111,10 @@ void AAzrWeatherDirector::UpdateCloudBeams(double Dt)
 	for (FCloudBeam& B : CloudBeams)
 	{
 		if (Dt > 0.0) { B.Age += Dt; if (B.bLive && ++B.Miss > 2) { B.bLive = false; B.K = 0.0; } }
-		const double Age = Hold >= 0.f ? Hold : B.Age, P0[3] = {B.P0.X, B.P0.Y, B.P0.Z}, P1[3] = {B.P1.X, B.P1.Y, B.P1.Z}, D[3] = {B.Dir.X, B.Dir.Y, B.Dir.Z}; azrw::CloudBeam O;
-		if (BeamN >= kBeams || CVarBeam.GetValueOnGameThread() == 0 || !azrw::BeamHole(P0, P1, D, B.Len, Age, B.Held, Glow * B.K * (1.0 + 7.0 * FMath::Exp(-3.0 * B.Age)), O)) continue;
-		BeamA[BeamN] = FVector4f(O.a[0], O.a[1], O.a[2], O.a[3]); BeamB[BeamN] = FVector4f(O.b[0], O.b[1], O.b[2], O.b[3]); BeamC[BeamN] = FVector4f(O.c[0], O.c[1], O.c[2], O.c[3]); BeamD[BeamN] = FVector4f(O.d[0], O.d[1], O.d[2], O.d[3]); BeamE[BeamN] = FVector4f(O.e[0], O.e[1], 0, 0); BeamN++; bBeamFast |= Age - B.Held < 6.0;
+		const double Age = Hold >= 0.f ? Hold : B.Age, P0[3] = {B.P0.X, B.P0.Y, B.P0.Z}, P1[3] = {B.P1.X, B.P1.Y, B.P1.Z}, P2[3] = {B.P.X, B.P.Y, B.P.Z}, D[3] = {B.Dir.X, B.Dir.Y, B.Dir.Z}; azrw::CloudBeam O;
+		const double Light = Glow * BeamThin(B.K) * (1.0 + 1.2 * FMath::Exp(-4.0 * B.Age));      // 以前 6 倍、射出瞬間再 8 倍，光束斷了還亮著：雲一片死白（1/1 遊戲電腦）
+		if (BeamN >= kBeams || CVarBeam.GetValueOnGameThread() == 0 || !azrw::BeamCut(P0, P1, P2, D, B.Len, Age, Light, B.Slot, (B.bLive && (B.K > .7 || GFrameCounter % 4 == 0)) || Hold >= 0.f || CVarBeamRedo.GetValueOnGameThread() != 0, O)) continue;      // 光束變細以後缺口不再動，只剩照光跟著平移：四格算一次網格
+		const auto V = [](const float* F) { return FVector4f(F[0], F[1], F[2], F[3]); }; BeamA[BeamN] = V(O.a); BeamB[BeamN] = V(O.b); BeamC[BeamN] = V(O.c); BeamD[BeamN] = V(O.d); BeamE[BeamN] = V(O.e); BeamN++; bBeamFast |= Age - B.Held < 6.0;
 	}
 	CloudBeams.RemoveAll([](const FCloudBeam& B) { return !B.bLive && B.Age >= azrw::kBeamBack; });
 }
@@ -243,12 +257,29 @@ FLinearColor AAzrWeatherDirector::NukeDimNow() const
 	TArray<FString> V; CVarDim.GetValueOnGameThread().ParseIntoArray(V, TEXT(",")); if (V.Num() < 3 || !CloudNukes.Num()) return FLinearColor::White;
 	const float D[3] = {FCString::Atof(*V[0]), FCString::Atof(*V[1]), FCString::Atof(*V[2])};
 	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0); const FVector Eye = Cam ? Cam->GetCameraLocation() / 100.0 : FVector::ZeroVector;
-	double K = 0.0; for (const FCloudNuke& N : CloudNukes) K = FMath::Max(K, azrw::NukeDimK(N.Age, FVector::Dist(FVector(N.North, N.East, N.Alt), Eye)));
+	// 夜裡、日落引爆：天上還有火光時就把天光的藍還回去，橘光加藍，整片天、雲變粉紫（雲端 22:00 98 秒、17:45 90 秒）。改成等火光快退完才還，到 150 秒收完；白天照舊
+	static TAutoConsoleVariable<float> CVarNight(TEXT("azr.Nuke.NightBack"), 122.f, TEXT("夜裡、日落引爆，天空的黃橘褐從第幾秒開始還給原本的天色（150 秒還完）；0＝照舊（45～130 秒）【提案】"));
+	const double Night = CVarNight.GetValueOnGameThread() > 0.f ? 1.0 - azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg()))) : 0.0;
+	double K = 0.0;
+	for (const FCloudNuke& N : CloudNukes)
+	{
+		const double Far = FVector::Dist(FVector(N.North, N.East, N.Alt), Eye), Day0 = azrw::NukeDimK(N.Age, Far), From = FMath::Clamp(double(CVarNight.GetValueOnGameThread()), 1.0, 149.0);
+		K = FMath::Max(K, Night > 0.0 ? FMath::Lerp(Day0, azrw::NukeDimK(FMath::Min(N.Age, 45.0), Far) * (1.0 - FMath::SmoothStep(From, 150.0, N.Age)), Night) : Day0);
+	}
 	// 日落、夜裡不壓暗，只把天光的藍、紫收掉，天空才是黃橘褐的末日感（導演 12-29 18:39「我就是要天空偏黃偏橘偏褐的感覺，才有末日感」）【提案：三個數】
 	static const float Low[3] = {.90f, .60f, .28f}; const double Day = azrw::NukeDay(FMath::Sin(FMath::DegreesToRadians(SunElevationDeg())));
 	// 白天還光的時候藍的要最後才還：三色一起還，還到一半是橘光疊在藍天上，整張天和海變紫（雲端 12-30，引爆 75 秒後）。頭尾（全壓、不壓）和以前一樣【提案：三個次方】
 	const double Kd[3] = {FMath::Pow(K, 1.5), 1.0 - FMath::Pow(1.0 - K, 1.15), 1.0 - FMath::Pow(1.0 - K, 2.5)}; const auto M = [&](int32 C) { return float(1.0 + (D[C] - 1.0) * Kd[C] * Day + (Low[C] - 1.0) * K * (1.0 - Day)); };
 	return FLinearColor(M(0), M(1), M(2), float(1.0 - K));
+}
+
+FLinearColor AAzrWeatherDirector::NukeMoonNow() const
+{
+	static TAutoConsoleVariable<FString> CVarMoon(TEXT("azr.Nuke.MoonLight"), TEXT(".5,.4,.1"), TEXT("夜裡引爆時，月光的紅、綠、藍剩幾成；1,1,1＝不壓【提案】"));
+	const double K = 1.0 - NukeDimWas.A; if (K <= 0.0 || !CloudNukes.Num()) return FLinearColor::White;
+	TArray<FString> V; CVarMoon.GetValueOnGameThread().ParseIntoArray(V, TEXT(",")); if (V.Num() < 3) return FLinearColor::White;
+	const auto M = [&](int32 C) { return float(1.0 + (FMath::Clamp(FCString::Atod(*V[C]), .02, 1.0) - 1.0) * K); };
+	return FLinearColor(M(0), M(1), M(2));      // 三色一起還：藍的晚還，火光退完那幾秒整片會偏青綠（雲端 22:00，134 秒）
 }
 
 double AAzrWeatherDirector::NukeSea() const
@@ -300,8 +331,11 @@ void AAzrWeatherDirector::UpdateBlastLight(double Lit)
 	BlastPoint->SetWorldLocation(FVector(BlastAt.R, BlastAt.G, BlastAt.B) * 100.0);
 	BlastPoint->SetLightColor(Col, false);
 	if (BlastShadeMid) BlastShadeMid->SetVectorParameterValue(TEXT("AzrBlastAt"), BlastAt);
-	const double Foot = CVarNukeFootCap.GetValueOnGameThread() * FMath::Square(FMath::Max(double(BlastAt.B), 100.0));      // 爆心正下方的海面最多這麼亮【提案】：ROG 在引爆後 .97 秒整片海白一格，那一格正好是火球開始上升的前一格，正下方最亮；12-29 收閃光那次也是收這盞燈才好的。雲端拍不出那個白格，這是推測，要 ROG 開關各拍一次才算數
-	BlastPoint->SetIntensity(float(FMath::Min(5.0 * (FMath::Min(1.6e10 * Flash, 1.5e9) + 2e9 * Glow), Foot) * White));
+	const double Foot = CVarNukeFootCap.GetValueOnGameThread() * FMath::Square(FMath::Max(double(BlastAt.B), 100.0));      // 爆心正下方的海面最多這麼亮【提案】。原本拿它修「海面白一格」，那一格的原因是下面這個上限，不是它
+	// 引擎給海用的那份燈（LightGridInjection.cpp 的 PackLightColor）先把紅、綠、藍平方相加再開根號：顏色乘亮度（每平方公分）超過 1.84e19，平方就超過單精度上限變成無限大，整片海死白一格。
+	// 正午全白的亮度最高，閃光頭 .7 秒（被全白蓋住）和爆後 1.0 秒前後會超過（ROG 12-31：關掉燈就沒有）。島和飛機走另一條路，不會。收在 1.7e19：太陽 44 度以上、頭 1.4 秒才碰得到，1.0 秒那一格最多暗約一成半
+	const double Most = 1.7e19 / 1e4 / FMath::Sqrt(double(Col.R * Col.R + Col.G * Col.G + Col.B * Col.B));
+	BlastPoint->SetIntensity(float(FMath::Min(FMath::Min(5.0 * (FMath::Min(1.6e10 * Flash, 1.5e9) + 2e9 * Glow), Foot) * White, Most)));
 }
 
 // 火球、蕈狀雲、衝擊波：位置和引爆後幾秒交給 AzrNukePass 畫。煙受的光、遠方霧的顏色照網頁版，會隨太陽高度變暗

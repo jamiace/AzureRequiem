@@ -20,12 +20,12 @@ namespace
 const FColor CoreColor[] = {FColor(0x86, 0xff, 0xb4), FColor(0xff, 0xd8, 0x66), FColor(0xff, 0x4d, 0x5e), FColor(0xf2, 0xff, 0xf7), FColor(0xff, 0x6f, 0x86), FColor(0x55, 0xd4, 0xff), FColor(134, 255, 180), FColor(255, 255, 255), FColor(200, 255, 220), FColor(90, 255, 150), FColor(255, 70, 100), FColor(8, 40, 22),
 	FColor(2, 20, 11), FColor(70, 220, 130), FColor(110, 255, 170), FColor(120, 255, 170), FColor(255, 77, 94), FColor(120, 205, 255), FColor(255, 95, 105), FColor(160, 170, 175),
 	FColor(255, 66, 52), FColor(242, 255, 247), FColor(0, 0, 0), FColor(232, 185, 92), FColor(216, 38, 44), FColor(185, 190, 196), FColor(241, 230, 214), FColor(244, 241, 236), FColor(238, 240, 242), FColor(244, 246, 248), FColor(4, 8, 14),
-	FColor(70, 6, 10), FColor(170, 20, 28), FColor(0xff, 0x3a, 0x46), FColor(120, 20, 26), FColor(150, 255, 235), FColor(0xff, 0x50, 0x50), FColor(190, 255, 215), FColor(0xff, 0x2a, 0x3a), FColor(0x2a, 0xe6, 0xff), FColor(150, 0, 0), FColor(0xff, 0xcf, 0x4a)};      // 第三行是第二關：震盪束警告的底、鎖定那一下、亮格、熄掉的格、雷達漣漪、射擊軌道、干擾雪花、恢復時的紅青錯開、紅閃
+	FColor(70, 6, 10), FColor(170, 20, 28), FColor(0xff, 0x3a, 0x46), FColor(120, 20, 26), FColor(150, 255, 235), FColor(255, 34, 38), FColor(190, 255, 215), FColor(0xff, 0x2a, 0x3a), FColor(0x2a, 0xe6, 0xff), FColor(150, 0, 0), FColor(0xff, 0xcf, 0x4a)};      // 第三行是第二關：震盪束警告的底、鎖定那一下、亮格、熄掉的格、雷達漣漪、射擊軌道、干擾雪花、恢復時的紅青錯開、紅閃
 //      // 第二行：雷達底、島、島的線、格線、作戰區邊界、任務成功、失敗、墜落的僚機
 constexpr float CoreAlpha[] = {1, 1, 1, 1, 1, 1, .5f, .72f, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, .55f, 1, .82f, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 const FColor HaloColor[] = {FColor(50, 255, 140), FColor(255, 200, 60), FColor(255, 70, 100), FColor(190, 255, 225), FColor(255, 70, 100), FColor(70, 200, 255), FColor(50, 255, 140), FColor(255, 255, 255), FColor(50, 255, 140), FColor(50, 255, 140), FColor(255, 70, 100), FColor(8, 40, 22),
-	FColor(2, 20, 11), FColor(70, 220, 130), FColor(110, 255, 170), FColor(50, 255, 140), FColor(255, 77, 94), FColor(120, 205, 255), FColor(255, 95, 105), FColor(50, 255, 140), FColor(255, 255, 255), FColor(50, 255, 140), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(255, 200, 60)};
-constexpr float HaloAlpha[] = {.24f, .24f, .26f, .22f, .26f, .34f, .24f, .14f, .24f, .24f, .26f, 0, 0, 0, 0, .24f, 0, 0, 0, .24f, .55f, .24f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, .24f};
+	FColor(2, 20, 11), FColor(70, 220, 130), FColor(110, 255, 170), FColor(50, 255, 140), FColor(255, 77, 94), FColor(120, 205, 255), FColor(255, 95, 105), FColor(50, 255, 140), FColor(255, 255, 255), FColor(50, 255, 140), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(255, 40, 40), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(0, 0, 0), FColor(255, 200, 60)};
+constexpr float HaloAlpha[] = {.24f, .24f, .26f, .22f, .26f, .34f, .24f, .14f, .24f, .24f, .26f, 0, 0, 0, 0, .24f, 0, 0, 0, .24f, .55f, .24f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, .45f, 0, 0, 0, 0, .24f};
 static_assert(UE_ARRAY_COUNT(CoreColor) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(HaloColor) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(CoreAlpha) == int32(azr::HudColor::Count) && UE_ARRAY_COUNT(HaloAlpha) == int32(azr::HudColor::Count));
 constexpr float HaloWidth = 4.5f;      // 光暈比線寬多少
 TAutoConsoleVariable<float> CVarHudWide(TEXT("azr.HudGlowWide"), .24f, TEXT("字外面那層寬而淡的柔光多濃；0 只留貼著筆畫的光"));
@@ -306,6 +306,7 @@ int32 SAzrFlightHud::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlate
 {
 	SCOPE_CYCLE_COUNTER(STAT_AzrHudPaint);
 	const float K = float(G.GetLocalSize().Y / 1080.0); if (K <= 0) return Layer;
+	if (GlyphGlow.IsValid()) GlyphGlow->Step(bWarm ? 12.0 : .1);      // 讀取時一格做 12 毫秒；沒做完就起飛的話，一格一個字慢慢補
 	if (Danger > .002 || Flash > .002 || Hit > .002 || bWarm) PaintFeel(G, Out, Layer);
 	if (bWarm && List.Empty())      // 幾乎看不見地畫一次，字型貼圖就做好了
 	{

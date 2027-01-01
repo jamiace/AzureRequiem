@@ -76,7 +76,7 @@ class Game:
         self.full = full
         w = min(wide, r[2] - r[0]); h = w * 9 // 16; x, y = r[0], max(r[1], r[3] - h - 60); was = u.GetForegroundWindow(); self.t = time.time()
         si = subprocess.STARTUPINFO(); si.dwFlags = subprocess.STARTF_USESHOWWINDOW; self.exe = exe; si.wShowWindow = 4      # 4＝顯示但不啟用
-        self.p = subprocess.Popen([exe or os.path.join(root, "AzureRequiem.exe"), "-NotInstalled", *(["-nosound"] if quiet else []), *([] if full else ["-windowed", "-ResX=%d" % w, "-ResY=%d" % h, "-WinX=%d" % x, "-WinY=%d" % y]), *args], cwd=os.path.dirname(exe) if exe else root, startupinfo=si)
+        self.p = subprocess.Popen([exe or os.path.join(root, "AzureRequiem.exe"), "-NotInstalled", *(["-nosound"] if quiet else []), *([] if full else ["-windowed", "-ResX=%d" % w, "-ResY=%d" % h, "-WinX=%d" % x, "-WinY=%d" % y]), *args], cwd=os.path.dirname(exe) if exe else root, startupinfo=si, env={**os.environ, "UE-DisallowScreenSaverInhibitor": "1"})      # 引擎每 50 秒送一次假的滑鼠移動防休眠，會被 back() 當成導演回來；關掉它，看有沒有人的規則不變
         while not self.h:
             if self.p.poll() is not None and (exe or not self.pid): raise SystemExit("遊戲一開就不見了，結束碼 %s" % self.p.returncode)
             if time.time() - self.t > 90: raise SystemExit("90 秒沒有出現遊戲視窗，請看一下，我沒有強關")

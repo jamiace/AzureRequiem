@@ -29,7 +29,12 @@
 #include "HAL/PlatformProcess.h"
 #include "RenderTimer.h"
 #include "RHIGlobals.h"
+#include "Stats/Stats.h"
+#if STATS
+#include "Stats/StatsData.h"
+#endif
 #include "UnrealClient.h"
+#include "UnrealEngine.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -203,5 +208,42 @@ namespace
 		R.Last = FPlatformTime::Seconds(); R.LateAt = FMath::Max<int64>(0, IFileManager::Get().FileSize(*FRunRecord::LateFile())); if (!R.File.IsEmpty()) R.Save(); R.Play(false);
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(&R, &FRunRecord::Tick));
 		FCoreDelegates::OnEnginePreExit.AddLambda([] { R.bClean = true; R.Play(true); if (!R.File.IsEmpty()) R.Save(); });      // 按 X、選單離開都會走到這裡；當掉、被強制關掉不會
+	});
+
+#if STATS
+	// -AzrVramDump=MB（開發版）：自己的顯存第一次超過這麼多時，把引擎的資源清單和 D3D12 各池的數字寫進記錄；之後每再多 100 MB 寫一次，最多 6 次。查換關那一秒是誰
+	FDelayedAutoRegisterHelper GAzrVramDump(EDelayedRegisterRunPhase::EndOfEngineInit, []
+	{
+		static double Want = 0; if (GIsEditor || !FParse::Value(FCommandLine::Get(), TEXT("AzrVramDump="), Want) || Want <= 0) return;
+		static const auto Write = [](double Mb)
+		{
+			UE_LOG(LogTemp, Display, TEXT("[AzrVramDump] 第 %llu 格，自己的顯存 %.0f MB"), uint64(GFrameCounter), Mb);
+			TArray<FStatMessage> All; GetPermanentStats(All);
+			for (const FStatMessage& M : All) if (const FString G = M.NameAndInfo.GetGroupName().ToString(); M.NameAndInfo.GetFlag(EStatMetaFlags::IsMemory) && (G.Contains(TEXT("D3D12")) || G.Contains(TEXT("RHI")))) UE_LOG(LogTemp, Display, TEXT("[AzrVramDump] %s／%s = %.1f MB"), *G, *M.NameAndInfo.GetShortName().ToString(), M.GetValue_int64() / 1048576.0);
+			if (GEngine) GEngine->Exec(nullptr, TEXT("rhi.DumpResourceMemory 40 Transient=all"));
+		};
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
+		{
+			static int32 Left = 6; int64 Own = 0, Shared = 0; if (!Vram(Own, Shared) || Own / 1048576.0 < Want) return true;
+			Want = Own / 1048576.0 + 100; Write(Own / 1048576.0); return --Left > 0;
+		}));
+		IConsoleManager::Get().RegisterConsoleCommand(TEXT("azr.VramDump"), TEXT("現在就把顯存清單寫進記錄（開發版）"), FConsoleCommandDelegate::CreateLambda([] { int64 Own = 0, Shared = 0; Vram(Own, Shared); Write(Own / 1048576.0); }));
+	});
+#endif
+	// -AzrVramTrace=檔案：開遊戲起 120 秒，每 20 毫秒記一次自己的顯存（查讀取時衝高的那一下）。用另一個執行緒，主執行緒在載入、卡住時也照記。每秒寫一次檔
+	FDelayedAutoRegisterHelper GAzrVramTrace(EDelayedRegisterRunPhase::ObjectSystemReady, []
+	{
+		FString File; if (GIsEditor || IsRunningCommandlet() || !FParse::Value(FCommandLine::Get(), TEXT("AzrVramTrace="), File)) return;
+		Async(EAsyncExecution::Thread, [File]
+		{
+			FString S = TEXT("sec,frame,own_mb,shared_mb,view_w,view_h,screen_pct,history_pct\n"); double Saved = 0; const IConsoleVariable* Pct = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")); const IConsoleVariable* Hist = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TSR.History.ScreenPercentage"));
+			for (double T = 0; T < 120 && !IsEngineExitRequested(); FPlatformProcess::Sleep(.02f))
+			{
+				T = FPlatformTime::Seconds() - GStartTime; int64 Own = 0, Shared = 0; if (!GDynamicRHI || GRHIAdapterName.IsEmpty() || !Vram(Own, Shared)) continue;
+				S += FString::Printf(TEXT("%.2f,%llu,%.0f,%.0f,%d,%d,%.1f,%.1f\n"), T, uint64(GFrameCounter), Own / 1048576.0, Shared / 1048576.0, GSystemResolution.ResX, GSystemResolution.ResY, Pct ? Pct->GetFloat() : -1.f, Hist ? Hist->GetFloat() : -1.f);
+				if (T - Saved > 1) { Saved = T; FFileHelper::SaveStringToFile(S, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM); }
+			}
+			FFileHelper::SaveStringToFile(S, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		});
 	});
 }
