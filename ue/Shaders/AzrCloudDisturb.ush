@@ -55,6 +55,7 @@ void AzrDis_SetFire(float3 At, float3 Col) { AzrDisFireAt = At; AzrDisFire = Col
 struct AzrDisPt { float3 d; float cut; float gain; float3 j; float slip; float far; float rest; float2 roll; float c; float steep; float hump; float calm; float rise; float tall; float tallg; float3 pile; float pileR; float peak;
 #if AZRD_BEAM
 	float hole;      // 光束的洞：在洞裡面幾公尺（負的＝在洞外）
+	float still;      // 離被推動的範圍還有幾公尺（正＝這裡的雲完全沒動）
 	float hb;      // 洞邊挖多深的倍率（AzrBmE.x）
 #endif
 };      // d＝要移動多少才是推開以前的位置、cut＝雲面往裡削幾公尺、gain＝濃度乘幾倍、far＝離有雲的地方至少多遠（m，0＝不知道）、rest＝還剩幾成被推開；j、slip 見 AzrDis_Speed；roll＝這一點每高 1 m 要再往外倒多少（已經加進 d）；hump＝震波剛掃過、雲面鼓起幾公尺（已經算在 cut 裡）；steep 見 AzrDis_One；calm＝1：四周 AZRD_NEAR 公尺以內沒有削、沒有鼓起，位移幾乎是直線變化；rise＝往外每走 1 m，抬高（d.z）變幾公尺
@@ -103,7 +104,7 @@ static const float AZRD_HIGH = 5320.0;        // 這個高度以上算上層雲�
 float AzrDis_Hole(float s) { return 1.6 * s / (0.5 + 1.1 * s); }
 AzrDisPt AzrDis_None() { AzrDisPt o; o.d = F3(0.0, 0.0, 0.0); o.cut = 0.0; o.gain = 1.0; o.j = F3(0.0, 0.0, 0.0); o.slip = 0.0; o.far = 0.0; o.rest = 0.0; o.roll = F2(0.0, 0.0); o.c = 0.0; o.steep = 0.0; o.hump = 0.0; o.calm = 0.0; o.rise = 0.0; o.tall = 0.0; o.tallg = 0.0; o.pile = F3(0.0, 0.0, 0.0); o.pileR = 0.0; o.peak = 0.0;
 #if AZRD_BEAM
-	o.hole = -1e6; o.hb = 1.0;
+	o.hole = -1e6; o.still = 1e5; o.hb = 1.0;
 #endif
 	return o; }
 #if AZRD_BEAM
@@ -383,9 +384,17 @@ float AzrDis_Speed(AzrDisPt o) { return max((dot(AzrDisDir, AzrDisDir) > 0.5 ? l
 AZRV_STATIC float AzrDisV = 1.0;
 AZRV_STATIC float AzrDisFar = 0.0;
 AZRV_STATIC float AzrDisV0 = 1.0;      // 不算往裡削的深淺
+AZRV_STATIC float AzrDisStill = 0.0;      // 離光束推得動的範圍還有幾公尺：這一段沒被拉長，不必縮步（Carmack 審查 1/1）
 AZRV_STATIC float AzrDisRaw = 0.0;     // 還沒往裡削以前離雲面多遠：削只會讓雲更遠，所以照這個跨也安全
 // 從剛剛問的那一點，沿著 AzrDisDir 走多遠以內，離雲面都還在 lim 公尺以外（負的＝不能跨）。s＝AzrVol_Dist 傳回的
-float AzrVol_Skip(float s, float lim) { if (AzrDisN == 0) return -s - lim; return max(max((-s - lim) / AzrDisV, (-AzrDisRaw - lim) / AzrDisV0), AzrDisFar - lim); }
+float AzrVol_Skip(float s, float lim)
+{
+	if (AzrDisN == 0) return -s - lim; float o = max(max((-s - lim) / AzrDisV, (-AzrDisRaw - lim) / AzrDisV0), AzrDisFar - lim);
+#if defined(AZR_DISTURB) && AZR_DISTURB == 3 && defined(AZRB_BUF)
+	const float x = -AzrDisRaw - lim; if (BeamOpt.x > 0.5 && AzrDisStill > 0.0) o = max(o, x <= AzrDisStill ? x : AzrDisStill + (x - AzrDisStill) / AzrDisV0);
+#endif
+	return o;
+}
 // 沒有立體資料的雲（地平線的假雲、上層雲）用：這個位置還剩幾成雲（0～1）。式子同網頁版的雲影圖（linear.ts 的 uCsNk），網頁版只看最新一顆，這裡兩顆都看
 float AzrDis_Keep(float2 p)
 {
