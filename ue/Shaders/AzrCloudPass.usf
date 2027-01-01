@@ -1024,6 +1024,29 @@ float4 AzrP_Finish(AzrPAcc A, float hz, float Stop, float tMax, float3 cam, floa
 	// 壞數值（算出無限大或不是數字）當成沒有雲，不然 TSR 會把一個壞點一格格擴成黑塊（網頁版踩過）
 	const float4 Res = float4(Lum, T); return any((asuint(Res) & 0x7f800000) == 0x7f800000) ? float4(0.0, 0.0, 0.0, 1.0) : Res;
 }
+#define AZRP_SPLIT (!AZRP_CUBE && !AZRP_RING && !AZRP_STATS && !AZRP_KIT && (AZR_DISTURB == 0 || AZR_DISTURB == 3))
+#if AZRP_SPLIT
+int BeamSplit;      // 0＝不分；1＝這一趟只畫碰不到光束的洞的點；2＝只畫碰得到的
+#ifndef AZRB_BUF
+int BeamN;
+float4 BeamA[12];
+float4 BeamB[12];
+float4 BeamC[12];
+float4 BeamD[12];
+float4 BeamE[12];
+#endif
+// 這條視線碰不碰得到任何一發的網格方塊（同 AzrBm_Span，四周各蓋 1,700 m、頭尾 1,000 m，再多留往太陽取樣的 300 m）
+bool AzrP_BeamHit(float3 o, float3 d)
+{
+	[loop] for (int k = 0; k < BeamN; k++)
+	{
+		const float3 v = o - BeamA[k].xyz, p = float3(dot(v, BeamB[k].xyz), dot(v, BeamE[k].xyz), dot(v, BeamC[k].xyz)); float3 e = float3(dot(d, BeamB[k].xyz), dot(d, BeamE[k].xyz), dot(d, BeamC[k].xyz)); e = select(abs(e) > 1e-5, e, 1e-5);
+		const float3 lo = float3(-1300.0, -2000.0 - 0.5 * BeamD[k].y, -2000.0), hi = float3(BeamB[k].w + 1300.0, -lo.yz), a = (lo - p) / e, b = (hi - p) / e, n = min(a, b), f = max(a, b);
+		if (max(max(n.x, n.y), max(n.z, 0.0)) < min(f.x, min(f.y, f.z))) return true;
+	}
+	return false;
+}
+#endif
 [numthreads(8, 8, 1)]
 void CloudCS(uint2 Id : SV_DispatchThreadID)
 {
@@ -1071,6 +1094,10 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	if ((!bRing || RingW < 0.999) && d.z >= 0.0) d.z = max(d.z, FarNight * max(1500.0 + LookUp - CamM.z, 0.0) * 3.0e-6);
 #endif
 
+#if AZRP_SPLIT
+	// 有光束的洞時分兩趟畫：碰不到洞的點用沒有光束的那一份著色器，碰得到的才用有光束的。兩趟判斷的式子一字不差，一點只會有一趟畫
+	[branch] if (BeamSplit > 0 && AzrP_BeamHit(CamM, d) != (BeamSplit == 2)) return;
+#endif
 	{ UNROLL for (int i = 0; i < 9; i++) AzrBand[i] = SkyBand[i].rgb; AzrBandK = SkyBand[0].w; }
 	{ UNROLL for (int i = 0; i < 6; i++) AzrLid[i] = SkyLid[i]; AzrIsle = IslePos; }
 	AzrSkySix Six; Six.Up = SkySix[0].rgb; Six.Down = SkySix[1].rgb; Six.Sun = SkySix[2].rgb; Six.Anti = SkySix[3].rgb; Six.Left = SkySix[4].rgb; Six.Right = SkySix[5].rgb; Six.AwayA = AwayA; Six.AwayB = AwayB.xy;
