@@ -105,6 +105,14 @@ Texture3D Shape;
 SamplerState Smp;
 float AzrP_Up(float3 m, float pix)
 {
+#if AZR_DISTURB == 3
+	// 只有光束：是不是雲底照這塊雲推開以前的樣子看，讀兩次雲形就好。現場重問上下兩點的話，每個取樣多讀 8 張圖，是光束那幾秒變慢的大宗
+	[branch] if (AzrDisN > 0 && AzrVolT <= 0.0)
+	{
+		float3 b = AzrVol_Q(m); b.z = clamp(b.z, AZRV_Z0 + 30.0, AZRV_Z0 + AZRV_H - 30.0); const float3 u = AzrVol_Uvw0(b), h = float3(0.0, 0.0, 30.0 / AZRV_H); const float l = max(log2(max(pix, 1.0) / AZRV_VOX), 0.0);
+		return smoothstep(0.35, 0.85, (AZRV_S(u + h, l) - AZRV_S(u - h, l)) * (640.0 / 60.0));
+	}
+#endif
 	if (AzrDisN > 0 || AzrVolT > 0.0 || m.z < AZRV_Z0 + 30.0 || m.z > AZRV_Z0 + AZRV_H - 30.0)
 	{ float e = 0.0; [loop] for (int k = 0; k < 2; k++) { const float w = k == 0 ? 1.0 : -1.0; e += w * AzrVol_Dist(m + float3(0.0, 0.0, 30.0 * w), pix, VolS, VolV, Shape, Smp); } return smoothstep(0.35, 0.85, e / 60.0); }
 	float3 u = AzrVol_Uvw(m), h = float3(0.0, 0.0, 30.0 / AZRV_H); float l = max(log2(max(pix, 1.0) / AZRV_VOX), 0.0);
@@ -757,7 +765,7 @@ float3 AzrP_Facing(float3 q)
 		{
 			const float l = length(o.d.xy); if (o.cut > 0.0 || o.cut < -15.0 || AzrDisN > 1 || AzrVolT > 0.0) bTab = false;
 #if AZRD_BEAM
-			else if (o.hole > -1e5) bTab = false;      // 光束往四面推，不是從爆心往外：現場算
+			else if (dot(o.d, o.d) > 1.0 || o.hole > -400.0) bTab = false;      // 光束往四面推，不是從爆心往外：真的推到的地方才現場算
 #endif
 			else if (l > 1.0) { const float2 v = q.xy - AzrDisA[0].xy; const float r = max(length(v), 1.0); out2 = v / r; c = o.c; e = l / r; }
 			w = AzrVol_Keep(q + o.d);

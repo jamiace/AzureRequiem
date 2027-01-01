@@ -105,7 +105,7 @@ void AAzrWeatherDirector::UpdateCloudBeams(double Dt)
 		if (Dt > 0.0) { B.Age += Dt; if (B.bLive && ++B.Miss > 2) { B.bLive = false; B.K = 0.0; } }
 		const double Age = Hold >= 0.f ? Hold : B.Age, P0[3] = {B.P0.X, B.P0.Y, B.P0.Z}, P1[3] = {B.P1.X, B.P1.Y, B.P1.Z}, P2[3] = {B.P.X, B.P.Y, B.P.Z}, D[3] = {B.Dir.X, B.Dir.Y, B.Dir.Z}; azrw::CloudBeam O;
 		const double Light = Glow * BeamThin(B.K) * (1.0 + 1.2 * FMath::Exp(-4.0 * B.Age));      // 以前 6 倍、射出瞬間再 8 倍，光束斷了還亮著：雲一片死白（1/1 遊戲電腦）
-		if (BeamN >= kBeams || CVarBeam.GetValueOnGameThread() == 0 || !azrw::BeamCut(P0, P1, P2, D, B.Len, Age, Light, B.Slot, B.bLive || Hold >= 0.f || CVarBeamRedo.GetValueOnGameThread() != 0, O)) continue;
+		if (BeamN >= kBeams || CVarBeam.GetValueOnGameThread() == 0 || !azrw::BeamCut(P0, P1, P2, D, B.Len, Age, Light, B.Slot, (B.bLive && (B.K > .7 || GFrameCounter % 4 == 0)) || Hold >= 0.f || CVarBeamRedo.GetValueOnGameThread() != 0, O)) continue;      // 光束變細以後缺口不再動，只剩照光跟著平移：四格算一次網格
 		const auto V = [](const float* F) { return FVector4f(F[0], F[1], F[2], F[3]); }; BeamA[BeamN] = V(O.a); BeamB[BeamN] = V(O.b); BeamC[BeamN] = V(O.c); BeamD[BeamN] = V(O.d); BeamE[BeamN] = V(O.e); BeamN++; bBeamFast |= Age - B.Held < 6.0;
 	}
 	CloudBeams.RemoveAll([](const FCloudBeam& B) { return !B.bLive && B.Age >= azrw::kBeamBack; });
