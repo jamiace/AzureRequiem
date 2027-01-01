@@ -1,4 +1,4 @@
-// 震盪束離線預覽：直接跑 AzrShock.ush（HLSL 轉 GLSL，雲端瀏覽器畫），鏡頭離光束約 125 公尺。色調是近似的，定案前一定要進遊戲看
+// 震盪束離線預覽：直接跑 AzrShock.ush（HLSL 轉 GLSL，雲端瀏覽器畫），鏡頭離光束約 125 公尺。色調照 Unreal 的 ACES 近似（太亮的藍會洗白，1/1 跟遊戲電腦的影片對過），定案前一定要進遊戲看。底圖用遊戲雷雨天的停格
 // 用法：node shock_preview.mjs <AzrShock.ush> <輸出.png> [只看哪幾個鏡頭，逗號隔開] [晴天底圖.png]。改了畫法一定要全部鏡頭都看：只看晴天，漏掉雷雨天的扇形（1/1）
 import {createRequire} from 'module'; import fs from 'fs'; const {chromium}=createRequire('/')('playwright');
 const [,,src,out,pick='',back='']=process.argv; let s=fs.readFileSync(src,'utf8');
@@ -14,7 +14,8 @@ float sat(float x){return clamp(x,0.,1.);} vec2 sat(vec2 x){return clamp(x,0.,1.
 float ss_(float a,float b,float x){float t=clamp((x-(a))/((b)-(a)),0.,1.);return t*t*(3.-2.*t);}
 #define step(a,b) ((b)>=(a)?1.0:0.0)
 ${s}
-vec3 inv(vec3 c){c=pow(c/.80,vec3(2.2));return -log(max(1.-min(c,vec3(.97)),.02))/2.3;} vec3 tone(vec3 c){c=mix(c,vec3(dot(c,vec3(.3,.5,.2))),.10);return pow(1.-exp(-2.3*c),vec3(1./2.2))*.80;}
+vec3 inv(vec3 c){vec3 y=min(pow(c/.80,vec3(2.2)),vec3(.97));vec3 A=1.-.983729*y,B=.0245786-.432951*y,C=-.000090537-.238081*y;return (-B+sqrt(B*B-4.*A*C))/(2.*A)/1.05;}
+vec3 tone(vec3 c){c*=1.05;c=vec3(dot(c,vec3(.59719,.35458,.04823)),dot(c,vec3(.07600,.90834,.01566)),dot(c,vec3(.02840,.13383,.83777)));c=(c*(c+.0245786)-.000090537)/(c*(.983729*c+.432951)+.238081);c=vec3(dot(c,vec3(1.60475,-.53108,-.07367)),dot(c,vec3(-.10208,1.10813,-.00605)),dot(c,vec3(-.00327,-.07276,1.07602)));return pow(clamp(c,0.,1.),vec3(1./2.2))*.80;}
 void main(){ vec2 uv=gl_FragCoord.xy/Rz; float T=tan(radians(27.0)), as=Rz.y/Rz.x; vec2 n=(uv*2.-1.)*vec2(T,T*as), ap=(Apex*2.-1.)*vec2(T,T*as);
  // 鏡頭：讓砲口（原點）落在畫面 Apex 的位置
  vec3 f0=normalize(-Cam), up0=vec3(0,0,1), r0=normalize(cross(f0,up0)), u0=cross(r0,f0); vec3 a=normalize(vec3(ap,1.)); // 相機座標裡砲口的方向
