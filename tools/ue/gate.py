@@ -76,6 +76,7 @@ RULES = {
     "R34": ("往 R2 傳檔之前先數整個帳號，超過 10 GB 不傳；只准經過 r2_room.py 傳", ("私人 R2 只有 10GB你以為無限空間嗎?", "TnR3Fc6xpektZDSw1RakKG", "照整個帳號算是我們訂的"), "掃腳本裡自己上傳的寫法；臨時打指令傳的擋不住，r2_room.py stamp 事後列得出來", C + "、" + P + "、上傳時", "腳本自己呼叫 wrangler 上傳、總量 43.7 GB 再傳 1 個位元組", "擋得住"),
     "R35": ("天空的雲圖和程式要成對：雲圖寫了低雲移高幾公尺，程式就要會讀", ("為啥講過了，又改過了的問題，可以再度出現?", None), "讀 Skies 的 VT_AzrVolS.uasset 有沒有 AzrSkyInfo，再看程式有沒有讀它", "打包前", "新雲圖配舊程式、雲圖沒寫移高幾公尺", "能跑"),
     "R36": ("改到雲、天空、海、光：導演認可的機位新舊相減，沒有他沒叫改的差別才准推整合分支", ("你總是能把做好的東西再改爛，然後再重來，這樣循環兩百次，又騙走不少token", "AduD5vrwSJ58BJb2JiGbKQ", "幾階算有差是我們訂的"), "tools/ue/look_gate.py：看 ue/docs/look_gate.json 記的是不是這一版", "推整合分支", "改了雲沒重拍就推", "擋得住"),
+    "R37": ("導演這一包點名的每一項，要有沒參與的人看過這一包程式拍的停格、說「過」，才上線", ("到底要怎樣才能把寫下來的東西好好的去進行", "2qQRpWnXaeXrsA8RGZcUhV", "看圖紀錄的做法是協調者 2027-01-01 訂的，0.61.3 起"), "tools/ue/pc/seen.py：點名的項目、停格、誰做的、誰看的、結論；包的程式版本從包裡的 版本.txt 讀", "上線（r2_ue.py check --go）", "少一項、缺圖、舊版的圖、自己看自己做的、有一項退回", "能跑"),
     "R90": ("好不好看、像不像他的照片影片、有沒有震撼力", ("機器判斷不了", None), "另一個人看連續錄影", "沒有自動擋", "", "要人看"),
     "R91": ("有沒有聽懂他的意思、自作主張、漏掉他交代的", ("機器判斷不了", None), "協調者逐條對原話", "沒有自動擋", "", "要人看"),
     "R92": ("錄影不准臨時關掉東西；影片至少 10 秒、傳 Drive", ("還沒寫成檢查", None), "靠記得", "沒有自動擋", "", "只有寫"),
@@ -289,7 +290,7 @@ def source(root):
     bad = Bad(); read = disk(root); files = git("ls-files", "ue/Config", "tools/ue").decode().split("\n"); values(read, bad); knock(read, bad); overrides(files, read, bad); outside(git("ls-files", "tools", "ue/Source", "ue/Scripts").decode().split("\n"), read, bad); direct(git("ls-files", "tools", "worker", "desktop", "ue/Scripts", ".github", "*.mjs", "*.sh", "*.ps1").decode().split("\n"), read, bad)
     if os.path.samefile(root, ROOT): older(bad)
     return bad
-CRIT = re.compile(r"^(tools/ue/(gate|look_gate|flat_world_check|shader_defuse_check)\.py|tools/ue/pc/(first_run\.py|White\.cs|r2_ue\.py|r2_room\.py|release\.py|package_jet\.ps1)|tools/hooks/.*|\.claude/settings\.json)$")
+CRIT = re.compile(r"^(tools/ue/(gate|look_gate|flat_world_check|shader_defuse_check)\.py|tools/ue/pc/(first_run\.py|seen\.py|White\.cs|r2_ue\.py|r2_room\.py|release\.py|package_jet\.ps1)|tools/hooks/.*|\.claude/settings\.json)$")
 GAME = re.compile(r"^ue/(Source|Shaders|Config|Scripts|Content)/|^ue/[^/]*\.uproject$")
 def mixed(files, bad, where="這次 commit"):
     """改檢查標準和改遊戲放在一起，就可能是為了讓自己過而改標準"""
@@ -435,6 +436,7 @@ def test():
             for x in ("shader_defuse_check.py", "flat_world_check.py"): open(d + "/" + x, "w", encoding="utf-8").write(code)
             expect(name, lambda b: older(b, here=d, secs=secs))
     r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/pc/first_run.py"), "test"], capture_output=True, timeout=120); n[0] += 1; print("  上線的四道（R20～R22、R24）：" + (r.stdout.decode("utf-8", "replace").strip().split("\n")[-1])); (lost.append("first_run.py test") if r.returncode else SEEN.update(("R20", "R21", "R22", "R24")))
+    r = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(ROOT, "tools/ue/pc/seen.py"), "test"], capture_output=True, timeout=120); n[0] += 1; print("  看圖紀錄（R37）：" + (r.stdout.decode("utf-8", "replace").strip().split("\n")[-1])); (lost.append("seen.py test") if r.returncode else SEEN.add("R37"))
     never = [k for k, v in RULES.items() if v[5] in ("擋得住", "能跑") and k not in SEEN | {"R07"}]; never and lost.append("這幾條沒有弄錯的例子：" + "、".join(never))      # R07 在 guard.sh，用真的 commit 試
     if table() not in real("ue/docs/gate.md"): lost.append("ue/docs/gate.md 的表和 gate.py 對不上，貼上 gate.py rules 印的")
     print("自我測試：%d 種，%s" % (n[0], "全部正確" if not lost else "不對的：" + "、".join(lost))); return 2 if lost else 0
