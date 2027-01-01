@@ -30,23 +30,24 @@ inline void Look(azr::CameraOut& o, const Vector3& at, const Vector3& target, do
 /**
  * 一個鏡頭：都是「跟著帶頭那架平移」的座標（右、上、前，公尺），所以帶頭那架畫在哪裡，鏡頭就跟到哪裡，不會抖。
  *   at0→at1：鏡頭的位置；to0→to1：看哪裡；fov：直向視角；sx、sy：看的那一點落在畫面哪裡（−1～1，右和上是正，黑邊在 ±.6 以外）
+ *   bow、bowTo：中途往外彎多少（公尺，加在鏡頭、看的那一點；正中間最多），用來繞拍時中途靠近再拉開
  *   ease：0＝等速（飛機從停在空中的鏡頭旁邊衝過去，要等速才像），1＝起步和停下都慢。hand：手持的晃動（畫面高度的千分之幾）
  */
-struct Shot { double t0, t1; Vector3 at0, at1, to0, to1; double fov0, fov1, sx0, sy0, sx1, sy1, ease, hand; };
+struct Shot { double t0, t1; Vector3 at0, at1, to0, to1; double fov0, fov1, sx0, sy0, sx1, sy1, ease, hand; Vector3 bow = Vector3(0, 0, 0), bowTo = Vector3(0, 0, 0); };
 
 /** 登場三段的分鏡【提案】。長度、台詞、配樂的時間都是 Sim 定的（網頁版原樣），這裡只決定怎麼拍。最後一個鏡頭撐到演出結束，t1 之後慢慢滑，不會停死 */
 inline const std::vector<Shot>& Shots(const std::string& name)
 {
 	// 導演 2027-01-02（玩 0.61.3）：「lumen跟地獄犬的出場鏡頭，都pan的太快了」。改到每秒最多 3.6 度又被說「你一定要這麼極端啊?」。所以取中間：繞著飛機轉，飛機留在畫面裡、背景掃過去，主要的鏡頭每秒約 7～15 度、最快不超過 20 度，起停要緩，隊名出來時慢【協調者訂的】。用 tools/ue/cine/cine_speed.py 量
-	// 開場（10 秒，朝東飛、太陽在右前方）：從自機左側繞到左前方，背景的僚機掃過去 → 接著不切鏡，慢慢靠近，隊名在左下角出來，不蓋到飛機 → 隊名收掉後切到自機後面，追上去停進遊戲的追尾視角
+	// 開場（10 秒，朝東飛、太陽在右前方）：從自機左側繞到左前方，中途靠近到機身佔畫面寬六成，再拉開 → 接著不切鏡，慢慢靠近，隊名在左下角出來，不蓋到飛機 → 隊名收掉後切到自機後面，追上去停進遊戲的追尾視角
 	static const std::vector<Shot> Intro = {
-		{0, 5.7, {-45, 1, -7}, {-16, 7, 43}, {4, 0, -6}, {10, 0, -8}, 40, 34, .1, .1, .1, .27, 1, .6},
-		{5.7, 8.85, {-16, 7, 43}, {-12, 6, 35}, {10, 0, -8}, {9, 0, -7}, 34, 34, .1, .27, .1, .27, 1, .6},
+		{0, 5.7, {-43, 1, 7}, {-20, 7, 41}, {2, 0, -1}, {10, 0, -8}, 35, 34, .05, .1, .1, .27, .6, .6, {9, -.5, -8.5}, {-7.5, 1.7, 5}},
+		{5.7, 8.85, {-20, 7, 41}, {-14, 6, 34}, {10, 0, -8}, {9, 0, -7}, 34, 34, .1, .27, .1, .27, 1, .6},
 		{8.85, 10, {5, 8, -29}, {2, 6.8, -21}, {0, 1, 8}, {0, 2, 20}, 56, 62, 0, -.06, 0, -.1, 1, .4}};
 	// 地獄犬（約 19 秒，朝西飛、太陽在背後）：正面壓過來，越近越快、鏡頭往旁邊讓 → 從暴君左前方繞到座艙旁（5 秒開口）→ 繞過二號機後面，暴君從它後面露出來（二號機回話）→ 全隊和隊名
 	static const std::vector<Shot> Cerb = {
 		{0, 4.85, {-12, -58, 460}, {28, -17, 82}, {0, -6, -30}, {0, -3, -12}, 13, 26, 0, 0, .05, .1, .35, .6},
-		{4.85, 8.9, {-8, 2, 23.5}, {-17.2, 1.7, 10}, {0, .9, 2}, {0, 1, 2.5}, 31, 30, -.15, -.06, -.28, -.09, 1, .5},
+		{4.85, 8.9, {-8, 2, 23.5}, {-19.5, 1.9, 11.5}, {0, .9, 2}, {0, 1, 2.5}, 31, 32, -.15, -.06, -.2, -.07, 1, .5},
 		{8.9, 14.95, {-80, -3, -50}, {-46, 1.5, -86}, {-26, -3, -18}, {-18, -3, 0}, 36, 34, -.28, .07, 0, .09, 1, .5},
 		{14.95, 19.2, {-98, -22, 88}, {-74, -7, 104}, {0, -5, -30}, {0, -5, -30}, 28, 28, .03, .25, .05, .26, 1, .4}};
 	// 【固定，不准再改】導演 12-31 說好的就是這三個鏡頭（影片 第二關_ANZU登場_1230，提交 bce39620），連視角怎麼變都要一樣（Swell）
@@ -96,8 +97,8 @@ public:
 		int k = 0; while (k + 1 < int(list.size()) && t >= list[k].t1) k++; if (k != Now) { bCut = Now >= 0 && (/* 接著同一個位置拍的不算換鏡頭 */ list[k].at0.x != list[k - 1].at1.x || list[k].at0.z != list[k - 1].at1.z); Now = k; }
 		const Shot& s = list[k]; const double len = s.t1 - s.t0, x = (t - s.t0) / len; double u = x;
 		if (s.ease > 0) u = x < 1 ? x + (x * x * (3 - 2 * x) - x) * s.ease * .85 : 1 + (x - 1) * (1 - s.ease * .85);      // 兩頭留一點速度，超過 t1 也照同樣的速度接下去
-		const Vector3 lead(p.x + v.x * back, p.y + v.y * back, p.z + v.z * back); const auto put = [&](const Vector3& a, const Vector3& b) { const double r = L(a.x, b.x, u), h = L(a.y, b.y, u), g = L(a.z, b.z, u); return Vector3(lead.x + Rt.x * r + Fw.x * g, lead.y + h, lead.z + Rt.z * r + Fw.z * g); };
-		Vector3 at = put(s.at0, s.at1), to = put(s.to0, s.to1); at.y = std::max(at.y, azr::sim::terrainHeight(at.x, at.z) + 30);
+		const Vector3 lead(p.x + v.x * back, p.y + v.y * back, p.z + v.z * back); const double arc = u < 1 ? 4 * u * (1 - u) : 0; const auto put = [&](const Vector3& a, const Vector3& b, const Vector3& m) { const double r = L(a.x, b.x, u) + m.x * arc, h = L(a.y, b.y, u) + m.y * arc, g = L(a.z, b.z, u) + m.z * arc; return Vector3(lead.x + Rt.x * r + Fw.x * g, lead.y + h, lead.z + Rt.z * r + Fw.z * g); };
+		Vector3 at = put(s.at0, s.at1, s.bow), to = put(s.to0, s.to1, s.bowTo); at.y = std::max(at.y, azr::sim::terrainHeight(at.x, at.z) + 30);
 		const azr::CameraOut home = out; const bool bAnzu = Name == "anzu"; const double w = s.ease > 0 ? std::min(1., std::max(0., u)) : bAnzu ? Swell(s, lead, at) : 0; out.fovDeg = s.ease > 0 || bAnzu ? L(s.fov0, s.fov1, w) : Zoom(s, lead, at);
 		const auto sway = [&](double a) { return s.hand * .001 * (std::sin(t * 2.1 + a) + .6 * std::sin(t * 3.7 + a * 2.3) + .35 * std::sin(t * 6.1 + a * 4.1)) * 2; };      // 只看第幾秒，每次都一樣
 		Look(out, at, to, aspect, L(s.sx0, s.sx1, w) + sway(0), L(s.sy0, s.sy1, w) + sway(1.7));
