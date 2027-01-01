@@ -30,7 +30,7 @@ static const TCHAR* const WarmName = TEXT("後燃器、水氣、熱氣");
 
 bool FAzrF14Fx::Build(AActor* Owner, UTextureRenderTargetCube* Env)
 {
-	FAzrPrewarm::Get().Add(WarmName); if (!bOther) for (const WingTip& W : Tips) TipAt.Add({W.node, FVector3f(W.x, W.y, W.z)});
+	FAzrPrewarm::Get().Add(WarmName); if (!bOther && TipAt.IsEmpty()) for (const WingTip& W : Tips) TipAt.Add({W.node, FVector3f(W.x, W.y, W.z)});
 	UMaterialInterface *F = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrF14Flame.M_AzrF14Flame")), *M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrF14Mist.M_AzrF14Mist")), *H = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrF14Heat.M_AzrF14Heat"));
 	if (!F || !M || !H) return false;
 	Mesh = NewObject<UProceduralMeshComponent>(Owner); Mesh->SetupAttachment(Owner->GetRootComponent()); Mesh->SetUsingAbsoluteRotation(true); Mesh->SetUsingAbsoluteLocation(true); Mesh->SetMobility(EComponentMobility::Movable);
@@ -50,22 +50,23 @@ void FAzrF14Fx::Put(int32 Section, FBuf& B, const FVector& Org)
 void FAzrF14Fx::Flames(const PlaneState& S, double T, const FVector& Cam, double Night, FBuf& B)
 {
 	const double NozR = NozRad; const Burner A = BurnerAt(NozR, S.throttle, S.ab, S.pos.z, Night); if (!A.visible) return;
-	const FVector Ax = -Vec(S.fwd), Up = Vec(S.up), Rt = Vec(Cross(S.up, S.fwd)); constexpr double M = 100;      // 尾焰往機尾；北東上是左手系，上 × 前＝右
-	for (const FVector3f& NP : NozAt)
+	const FVector Rt = Vec(Cross(S.up, S.fwd)); constexpr double M = 100;      // 尾焰往機尾；北東上是左手系，上 × 前＝右
+	const auto Tall = [this](double Z) { return bFlat ? FMath::Lerp(.45, .85, FMath::SmoothStep(0.0, .45, Z)) : 1.0; }; const double Broad = bFlat ? 1.12 : 1;      // F-22：噴口扁，火焰往後漸漸變圓（網頁 Afterburner.ts）
+	for (int32 Nz = 0; Nz < NozAt.Num(); Nz++)
 	{
-		const FVector N0 = PointAt(S, 0, NP), To = Cam - N0; const double Dc = FMath::Max(To.Size(), 1.0), Va = (Ax | To) / Dc, Hw = 2.5 * NozR * A.wide * M; const FVector Fc = To / Dc;
+		FVector N0 = PointAt(S, 0, NozAt[Nz]), Ax = -Vec(S.fwd); if (Aim) Aim(S, Nz, N0, Ax); const FVector Up = (Vec(S.up) - Ax * (Ax | Vec(S.up))).GetSafeNormal(), To = Cam - N0; const double Dc = FMath::Max(To.Size(), 1.0), Va = (Ax | To) / Dc, Hw = 2.5 * NozR * A.wide * M; const FVector Fc = To / Dc;
 		int32 L0 = -1;
 		for (int32 K = 0; K <= 16; K++)      // 0 沿軸的長條：繞著尾焰的軸轉向鏡頭
 		{
-			const double Z = FMath::Pow(K / 16.0, 1.3); const FVector C = N0 + Ax * ((Z * A.len - .12) * M); FVector Sd = Ax ^ (Cam - C).GetSafeNormal(); Sd = Sd.SizeSquared() > 1e-8 ? Sd.GetUnsafeNormal() : Rt;
+			const double Z = FMath::Pow(K / 16.0, 1.3); const FVector C = N0 + Ax * ((Z * A.len - .12) * M); FVector Sd = Ax ^ (Cam - C).GetSafeNormal(); Sd = Sd.SizeSquared() > 1e-8 ? Sd.GetUnsafeNormal() : Rt; if (bFlat) Sd *= FMath::Sqrt(FMath::Square(Broad * (Sd | Rt)) + FMath::Square(Tall(Z) * (Sd | Up)));
 			const int32 L = B.Vert(C - Sd * Hw, Fc, Z, 0, 0, 0, Va, 0); B.Vert(C + Sd * Hw, Fc, Z, 1, 0, 0, Va, 0); if (L0 >= 0) B.Quad(L0, L0 + 1, L + 1, L); L0 = L;
 		}
 		const auto Disc = [&](const FVector& C, const FVector& X, const FVector& Y, double Part, double Lay, double Rz) { const int32 V = B.Vert(C - X - Y, Fc, 0, 0, Part, Lay, Va, Rz); B.Vert(C + X - Y, Fc, 1, 0, Part, Lay, Va, Rz); B.Vert(C + X + Y, Fc, 1, 1, Part, Lay, Va, Rz); B.Vert(C - X + Y, Fc, 0, 1, Part, Lay, Va, Rz); B.Quad(V, V + 1, V + 2, V + 3); };
 		const FVector Cr = (FVector::UpVector ^ Fc).GetSafeNormal(UE_SMALL_NUMBER, Rt), Cu = Fc ^ Cr;
 		if (Va > .62)      // 1 正後方：烘好的圓盤，加上噴口裡面和每一格激波鑽石（垂直於軸，斜看會錯開）
 		{
-			Disc(N0 + Ax * (.3 * NozR * M), Cr * Hw, Cu * Hw, 1, 0, 0); Disc(N0 + Ax * (.02 * NozR * M), Rt * (NozR * M), Up * (NozR * M), 1, 1, .02 * NozR);
-			for (int32 K = 0; K < 5; K++) { const double Z = (1 - FMath::Pow(kDiaStep, K + .5)) / (1 - kDiaStep) * A.diaSpace, R = NozR * 1.15 * FMath::Pow(kDiaSize, K) * M; Disc(N0 + Ax * (Z * M), Rt * R, Up * R, 1, 2 + K, Z); }
+			Disc(N0 + Ax * (.3 * NozR * M), Cr * Hw, Cu * Hw, 1, 0, 0); Disc(N0 + Ax * (.02 * NozR * M), Rt * (NozR * M * Broad), Up * (NozR * M * Tall(0)), 1, 1, .02 * NozR);
+			for (int32 K = 0; K < 5; K++) { const double Z = (1 - FMath::Pow(kDiaStep, K + .5)) / (1 - kDiaStep) * A.diaSpace, R = NozR * 1.15 * FMath::Pow(kDiaSize, K) * M; Disc(N0 + Ax * (Z * M), Rt * (R * Broad), Up * (R * Tall(Z / FMath::Max(A.len, .1))), 1, 2 + K, Z); }
 		}
 		if (A.halo > .002) Disc(N0 + Fc * FMath::Min(3 * M, Dc * .5), Cr * (A.haloR * M), Cu * (A.haloR * M), 2, 0, 0);      // 2 機尾光暈
 	}
@@ -78,10 +79,10 @@ void FAzrF14Fx::Flames(const PlaneState& S, double T, const FVector& Cam, double
 void FAzrF14Fx::Heat(const PlaneState& S, double T, const FVector& Cam, FBuf& B)
 {
 	const double Hot = FMath::Max(S.ab, S.highG > .5 ? 1.0 : 0.0); if (Hot <= .3) return;      // 網頁：後燃器開到三成以上、或 High-G，噴口後 40 m 的空氣才晃
-	constexpr double Wide = 2.4, Long = 40; const FVector Ax = -Vec(S.fwd);
-	for (const FVector3f& NP : NozAt)
+	constexpr double Wide = 2.4, Long = 40;
+	for (int32 Nz = 0; Nz < NozAt.Num(); Nz++)
 	{
-		const FVector N0 = PointAt(S, 0, NP); int32 L0 = -1;
+		FVector N0 = PointAt(S, 0, NozAt[Nz]), Ax = -Vec(S.fwd); if (Aim) Aim(S, Nz, N0, Ax); int32 L0 = -1;
 		for (int32 K = 0; K <= 20; K++)
 		{
 			const double Z = K / 20.0; const FVector C = N0 + Ax * (Z * Long * 100), To = Cam - C, Sd = (Ax ^ To).GetSafeNormal() * (Wide * 320), F = To.GetSafeNormal(); const double A = FMath::Min(.2 * Wide * .87 / FMath::Max(To.Size() / 100, 1.0), .006) * FMath::Min(1.0, Hot);
@@ -204,7 +205,7 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 	MistMat->SetScalarParameterValue(TEXT("Time"), WrapT(T));
 }
 
-FVector FAzrF14Fx::NozzleAt(const PlaneState& S, int32 I) const { return PointAt(S, 0, NozAt[I]); }
+FVector FAzrF14Fx::NozzleAt(const PlaneState& S, int32 I) const { FVector At = PointAt(S, 0, NozAt[I]), Ax; if (Aim) Aim(S, I, At, Ax); return At; }
 void FAzrF14Fx::Hide() { for (int32 I = 0; Mesh && I < 3; I++) { if (bHad[I]) Mesh->ClearMeshSection(I); bHad[I] = false; } BoomT = -1; }
 void FAzrF14Fx::SetTone(const azrw::ToneTable& T) { AzrSetTone(Flame, T); }
 

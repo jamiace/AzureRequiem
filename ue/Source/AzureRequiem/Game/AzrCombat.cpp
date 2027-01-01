@@ -50,7 +50,7 @@ static FAutoConsoleVariable CVarCrashCam(TEXT("azr.CrashCam"), 1, TEXT("ANZU 墜
 bool FAzrCombat::WebCrashCam() { return CVarCrashCam->GetInt() == 0; }
 void FAzrCombat::Init(UWorld* InWorld, AAzrBoom* InBoom, std::function<double(double, double)> GroundNE, azr::ChaseCamera* InCam, azr::RumbleMix* InShake, AAzrF14* Jet)
 {
-	World = InWorld; Boom = InBoom; Cam = InCam; Shake = InShake; InitSimData(); LoadStory();
+	World = InWorld; Boom = InBoom; Cam = InCam; Shake = InShake; InitSimData(); AircraftRegistry::unlockAll() = true;      /* 四架蘇愷也能選：網頁版要開「全機體解鎖」，這裡直接給（導演 1/2「把其他飛機都導入進來」） */ OwnJet = Jet; LoadStory();
 	TERRAIN().height = [Land = MoveTemp(GroundNE)](double X, double Z) { return Land(-Z, X); };      // 飛彈、標靶、鎖定被山擋住，都看畫出來的這座山
 	AAzrArms* A = World->SpawnActor<AAzrArms>(); if (A && !A->Build()) { UE_LOG(LogTemp, Warning, TEXT("找不到飛彈、標靶的模型（要先跑 build_arms.py），看不到彈體和靶，其他照常")); A->Destroy(); A = nullptr; } Arms = A;
 	AAzrPlanes* Q = World->SpawnActor<AAzrPlanes>(); if (Q && !Q->Build(Jet)) { UE_LOG(LogTemp, Warning, TEXT("找不到敵機的模型（要先跑 build_planes.py），空戰看不到飛機，其他照常")); Q->Destroy(); Q = nullptr; } Sky = Q;
@@ -78,8 +78,8 @@ void FAzrCombat::Reset(EAzrFight InMode)
 {
 	const bool bRange = InMode == EAzrFight::Range, bBattle = InMode == EAzrFight::Battle; Range.Reset(); if (Radio && !(bRange && Sim && Mode != InMode)) Radio->reset(); if (bRange && Sim && Mode != InMode) { if (Radio) Radio->setPaused(true); Saved = MoveTemp(Sim); SavedRadio = MoveTemp(Radio); SavedEnd = EndSeq; SavedTune = Tune; SavedMode = Mode; } else if (!bRange) { SavedRadio.Reset(); Saved.Reset(); } Radio.Reset(); Mode = InMode;
 	BeamHitAt = -1e9; SparkHits.Reset(); EndSeq = FEnd(); CineCam.Reset(); bTook = bRepair = bPage = bMoved = false; SupplyAt = -1; TuneFade = 0; Talker.stop(); if (Units.IsValid()) { if (Saved) Units->Stash(); else Units->Clear(); }      // 舊的 Sim 下面就要刪，先放手
-	// 空戰的名單就是網頁版預設的（data/default-roster.json）：三架僚機、每波的機種和人數都照它，只有自己換成 F-14。劇情照 mission-script.json
-	MissionRoster R = defaultRoster(); R.allies[0].aircraft = "F-14"; Rearm(R.allies[0]); if (!bBattle) { R.allies.resize(1); R.waves.clear(); } else if (int32 Few = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrWaves="), Few) && Few > 0 && Few < int32(R.waves.size())) R.waves.resize(Few);      // 測試用：只打前幾波
+	// 空戰的名單就是網頁版預設的（data/default-roster.json）：三架僚機、每波的機種和人數都照它，只有自己換成選的那架。劇情照 mission-script.json
+	MissionRoster R = defaultRoster(); R.allies[0].aircraft = TCHAR_TO_UTF8(*Plan.Aircraft); Rearm(R.allies[0]); if (!bBattle) { R.allies.resize(1); R.waves.clear(); } else if (int32 Few = 0; FParse::Value(FCommandLine::Get(), TEXT("AzrWaves="), Few) && Few > 0 && Few < int32(R.waves.size())) R.waves.resize(Few);      // 測試用：只打前幾波
 	 static const bool bNoStory = FParse::Param(FCommandLine::Get(), TEXT("AzrNoStory")); R.settings.story = bBattle && MissionStore::loaded() && !bNoStory && Plan.bStory; R.settings.groundDefenses = bBattle && Units.IsValid();      // -AzrNoStory：測試用。島上防空照網頁版空戰才有；缺模型就不放，不然會被看不見的東西打
 	 Plan.Into(R.settings); R.settings.freeFlight = !bBattle;
 	 if (bBattle && R.settings.mission == "D02") { const size_t Few = R.waves.size(); R.waves = mission2Waves(); if (Few < R.waves.size()) R.waves.resize(Few); R.settings.altitude = jsRound(20000 * .3048); }      // 第二關自己的兩波護航機和高度（網頁版 Screens.ts fixMission）
@@ -102,11 +102,16 @@ void FAzrCombat::Reset(EAzrFight InMode)
 }
 
 // 導演 12-28 定案的名單：機槍到核彈。後來加的 26 款（data/special-weapons.json）不放
-static const TArray<FString>& Choices(int32 Slot) { static const TArray<FString> Std = {TEXT("MSL"), TEXT("MSL_HS")}, Sp = {TEXT("4AAM"), TEXT("HVAA"), TEXT("QAAM"), TEXT("SAAM"), TEXT("EML"), TEXT("TLS"), TEXT("MPBM"), TEXT("NUKE"), FString()}; return Slot ? Sp : Std; }      // 順序同網頁版 F-14 的 specialWeaponSlots
-TArray<FString> FAzrCombat::Offer(int32 Slot) { TArray<FString> C = Choices(Slot); if (C.Remove(FString())) C.Insert(FString(), 0); return C; }
-FString FAzrCombat::Arm(const FString (&Names)[3], int32 Slot, int32 Dir)
+static TArray<FString> Choices(int32 Slot, const FString& Plane)      // 這架能帶的、順序照網頁版 aircraft.ts 的 standardMissiles、specialWeaponSlots
 {
-	const TArray<FString>& C = Choices(Slot); int32 I = C.IndexOfByKey(Names[Slot]); if (I == INDEX_NONE) return Slot == 1 ? TEXT("QAAM") : C[0]; if (!Dir) return C[I];
+	static const TArray<FString> Made = {TEXT("MSL"), TEXT("MSL_HS"), TEXT("4AAM"), TEXT("HVAA"), TEXT("QAAM"), TEXT("SAAM"), TEXT("EML"), TEXT("TLS"), TEXT("MPBM"), TEXT("NUKE")};
+	const AircraftDefinition& D = AircraftRegistry::get(TCHAR_TO_UTF8(*Plane)); TArray<FString> C; for (const std::string& Id : Slot ? D.specialWeaponSlots.allowed : D.standardMissiles.allowed) if (const FString N = UTF8_TO_TCHAR(Id.c_str()); Made.Contains(N)) C.Add(N);
+	if (Slot) C.Add(FString()); return C;
+}
+TArray<FString> FAzrCombat::Offer(int32 Slot, const FString& Plane) { TArray<FString> C = Choices(Slot, Plane); if (C.Remove(FString())) C.Insert(FString(), 0); return C; }
+FString FAzrCombat::Arm(const FString (&Names)[3], int32 Slot, int32 Dir, const FString& Plane)
+{
+	const TArray<FString> C = Choices(Slot, Plane); int32 I = C.IndexOfByKey(Names[Slot]); if (I == INDEX_NONE) { if (Slot == 1 && Names[2] != TEXT("QAAM")) return TEXT("QAAM"); for (const FString& N : C) if (!Slot || N != Names[3 - Slot]) return N; return C[0]; }      // 這架不能帶的（例如 Su-47 沒有 4AAM）：換成第一種另一格沒用到的 if (!Dir) return C[I];
 	do I = (I + Dir + C.Num()) % C.Num(); while (Slot && !C[I].IsEmpty() && C[I] == Names[3 - Slot]); return C[I];      // 兩格特殊兵裝不能一樣
 }
 void FAzrCombat::Rearm(UnitLoadout& L) const { const auto S = [](const FString& V) { return std::string(TCHAR_TO_UTF8(*V)); }; L.std = S(Load[0]); L.sp1 = S(Load[1]); L.sp2 = S(Load[2]);
@@ -466,7 +471,7 @@ bool FAzrCombat::TakeResupply(FResupply& Out)
 {
 	if (!Sim || !Sim->s2 || SupplyAt < 0 || bPage) return false; bPage = true;
 	const Aircraft& Me = *Sim->player; const auto S = [](const std::string& V) { return FString(UTF8_TO_TCHAR(V.c_str())); }; const auto& Q = Me.def->specialWeaponSlots; Out = FResupply();
-	Out.Slots = int32(Q.slots); Out.Sp1 = S(Me.loadout.sp1.value_or("")); Out.Sp2 = S(Me.loadout.sp2.value_or("")); Out.bAuto = Auto(); const TArray<FString> Made = Offer(1); for (const std::string& Id : Q.allowed) if (Made.Contains(S(Id))) Out.Allowed.Add(S(Id)); if (!Out.bAuto) return true;      // 網頁版那 26 款新特殊兵裝 Unreal 沒有，和出擊準備同一份清單
+	Out.Slots = int32(Q.slots); Out.Sp1 = S(Me.loadout.sp1.value_or("")); Out.Sp2 = S(Me.loadout.sp2.value_or("")); Out.bAuto = Auto(); const TArray<FString> Made = Offer(1, Plan.Aircraft); for (const std::string& Id : Q.allowed) if (Made.Contains(S(Id))) Out.Allowed.Add(S(Id)); if (!Out.bAuto) return true;      // 網頁版那 26 款新特殊兵裝 Unreal 沒有，和出擊準備同一份清單
 	const bool bBoss = Sim->s2->stage == "boss"; const auto Score = [bBoss](const FString& Id) { const auto* W = WEAPONS(TCHAR_TO_UTF8(*Id)); if (!W) return -1e9; if (bBoss && W->kind == "rail") return 100.; if (bBoss && W->kind == "laser") return 90.; return 25 + FMath::Min(30., W->damage / 15) + FMath::Min(20., W->lockRange / 1000) + W->ammo * .25; };
 	TArray<FString> Best = Out.Allowed.FilterByPredicate([&](const FString& Id) { return WEAPONS(TCHAR_TO_UTF8(*Id)) != nullptr; }); Best.StableSort([&](const FString& A, const FString& B) { return Score(A) > Score(B); });
 	Out.Sp1 = Out.Slots >= 1 && Best.Num() > 0 ? Best[0] : FString(); Out.Sp2 = Out.Slots >= 2 && Best.Num() > 1 ? Best[1] : FString();
@@ -518,7 +523,7 @@ void FAzrCombat::Events()
 		else if (T == "objective") { Hud.Objective(E.en, E.zh, Sim->time); UE_LOG(LogTemp, Display, TEXT("任務目標：%.1f 秒，%s"), Sim->time, UTF8_TO_TCHAR(E.zh.c_str())); }
 		else if (T == "cineClear") { if (Sound.IsValid()) Sound->Cut(); UE_LOG(LogTemp, Display, TEXT("演出開始：%.1f 秒"), Sim->time); }
 		else if (T == "gun") { if (E.owner == Me) { Cam->AddShake(.03); Shake->Pulse(.16, .04, .05, false, Now); } }
-		else if (T == "launch") { if (E.owner == Me) Shake->Pulse(.3, .3, .12, false, Now); }
+		else if (T == "launch") { if (E.owner == Me) { Shake->Pulse(.3, .3, .12, false, Now); if (OwnJet.IsValid()) OwnJet->Launched(); } }
 		else if (T == "gunHit") { if (Boom.IsValid()) Boom->Sim.HitSpark(P(*E.pos)); }
 		else if (T == "splash") { if (Boom.IsValid()) Boom->Sim.Splash(P(*E.pos)); }
 		else if (T == "rail") { if (Boom.IsValid() && E.dir) Boom->Sim.RailShot(P(*E.pos), P(*E.dir)); if (E.owner == Me) { Shake->Pulse(.055, .075, .16, false, Now); Cam->AddShake(.045); } }

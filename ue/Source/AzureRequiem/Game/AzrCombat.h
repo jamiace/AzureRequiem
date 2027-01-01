@@ -47,10 +47,11 @@ public:
 	void Reset(EAzrFight InMode);
 	/** 這一趟的關卡、難度、劇情開關；下一次 Reset 才生效 */
 	FAzrSortie Plan;
+	TWeakObjectPtr<AAzrF14> OwnJet;      // 自己那架：發射時 F-35 要開彈艙門
 	/** 這一格兵裝可以帶哪些；空字串＝不掛載，排第一個 */
-	static TArray<FString> Offer(int32 Slot);
+	static TArray<FString> Offer(int32 Slot, const FString& Plane);
 	/** 換標準飛彈（Slot 0）、特殊兵裝（1、2）：往前或往後一種，回傳新的名字；Dir 0：只檢查，認不得的換成預設。Names 是三格現在的名字 */
-	static FString Arm(const FString (&Names)[3], int32 Slot, int32 Dir);
+	static FString Arm(const FString (&Names)[3], int32 Slot, int32 Dir, const FString& Plane);
 	/** 帶這三種。空戰中下一次出擊才換，其他模式馬上換 */
 	void Carry(const FString (&Names)[3]);
 	/** 離開打靶場：回到進去之前那一場，彈藥、冷卻、敵機都還在 */

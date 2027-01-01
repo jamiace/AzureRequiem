@@ -3,6 +3,7 @@
 #include "AzrHudPaint.h"
 #include "../Sim/AzrS2State.h"
 #include "AzrStage3Hud.h"
+#include "AzrPlaneIcons.h"
 #include "../Sim/AzrHudRange.h"
 #include "../Sim/AzrTerrain.h"
 
@@ -57,7 +58,7 @@ void CombatHud::Weapons(Painter& p, sim::Aircraft& pl) {
 
   const double ix = p.v.w - 213 * k, iy = p.v.h - 125 * k; auto shape = [&](const std::vector<double>& s, double cx, double cy, double wx) { std::vector<double> o(s); for (size_t i = 0; i < o.size(); i += 2) { o[i] = cx + s[i] * k * wx; o[i + 1] = cy + s[i + 1] * k; } return o; };
   auto outline = [&](const std::vector<double>& s, HudColor c, double lw) { HudLine l; for (size_t i = 0; i < s.size(); i += 2) l.pts.push_back({s[i] + p.ox, s[i + 1] + p.oy}); l.close = true; l.col = c; l.width = std::max(1.0, lw * k); l.alpha = p.alpha; p.out.lines.push_back(std::move(l)); };
-  { const auto body = shape(F14Icon, ix, iy + 2 * k, 1); p.Area({body}, dc, dc == HudColor::Hud ? .28 : .3); outline(body, dc, 1.4); }      // 網頁的外框是 3.2 點縮到 .43 倍
+  { const auto body = shape(PlaneIcon(pl.def->id, F14Icon), ix, iy + 2 * k, 1); p.Area({body}, dc, dc == HudColor::Hud ? .28 : .3); outline(body, dc, 1.4); }      // 網頁的外框是 3.2 點縮到 .43 倍
   // 兵裝圖示：數量＝掛架數，裝填中由下往上填滿，裝好時亮一下
   sim::WeaponSlot* cur = ws.current(); if (!cur) return; const int nr = int(std::min<size_t>(cur->rails.size(), 8)), per = (nr + 1) / 2;
   for (int i = 0; i < nr; i++) {

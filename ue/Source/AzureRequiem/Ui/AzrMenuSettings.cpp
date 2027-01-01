@@ -74,7 +74,7 @@ bool FSettings::FromJson(const FString& Text)
 	for (const FFlag& F : Flags) O->TryGetBoolField(F.Key, this->*F.V); double V; for (const FNum& N : Nums) if (O->TryGetNumberField(N.Key, V)) this->*N.V = FMath::Clamp(V, N.Lo, N.Hi);
 	for (int32 I = 0; I < 3; I++) O->TryGetStringField(ArmKeys[I], arms[I]);      // 認不得的名字由 FAzrCombat::Arm 換掉
 	const auto Pick = [&](const TCHAR* Key, FString& To, std::initializer_list<const TCHAR*> Ok) { FString S; if (O->TryGetStringField(Key, S)) for (const TCHAR* K : Ok) if (S == K) To = S; };
-	Pick(TEXT("aircraft"), aircraft, {TEXT("F/A-18"), TEXT("F-22"), TEXT("F-35"), TEXT("F-14")}); Pick(TEXT("mission"), mission, {TEXT("D01"), TEXT("D02"), TEXT("D02S"), TEXT("D03M"), TEXT("D03")}); Pick(TEXT("difficulty"), difficulty, {TEXT("easy"), TEXT("normal"), TEXT("hard"), TEXT("ace")}); if (O->TryGetNumberField(TEXT("freeSky"), V)) freeSky = FMath::Clamp(int32(V), 0, 3);
+	Pick(TEXT("aircraft"), aircraft, {TEXT("F/A-18"), TEXT("F-22"), TEXT("F-35"), TEXT("F-14"), TEXT("Su-30"), TEXT("Su-35"), TEXT("Su-47"), TEXT("Su-57")}); Pick(TEXT("mission"), mission, {TEXT("D01"), TEXT("D02"), TEXT("D02S"), TEXT("D03M"), TEXT("D03")}); Pick(TEXT("difficulty"), difficulty, {TEXT("easy"), TEXT("normal"), TEXT("hard"), TEXT("ace")}); if (O->TryGetNumberField(TEXT("freeSky"), V)) freeSky = FMath::Clamp(int32(V), 0, 3);
 	const TSharedPtr<FJsonObject>* P;
 	if (O->TryGetObjectField(TEXT("gamepadBindings"), P))
 	{

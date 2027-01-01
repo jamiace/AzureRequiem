@@ -84,6 +84,7 @@ private:
 	int32 MenuSong = -1;      // 標題 7、出擊準備 6；-1＝不歸選單管
 	void LiftStart();
 	void ShowTakeoffNotes();
+	void TakePlane();      // 換成 Settings.aircraft 那一架
 	void StartLoad();
 	/** 把設定套到操作、手把、鏡頭、聲音、畫面 */
 	void ApplySettings();

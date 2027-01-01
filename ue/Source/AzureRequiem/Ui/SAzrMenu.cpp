@@ -248,7 +248,7 @@ void SAzrMenu::Settings(FPainter& P, TArray<FItem>& Items) const
 		}
 		P.Box(In, Y, Re - In, 1, Line, .55f); const FString Rt = bPad ? TEXT("手把按鍵還原預設") : TEXT("鍵盤按鍵還原預設"); Button(P, Items, TEXT("按鍵還原"), In, Y + 11, P.Width(Rt, 14, Semi) + 22, 34, Rt, 14, LookGhost, [this, bPad]() { if (bPad) Opt->gamepadBindings.Reset(); else Opt->keyBindings.Reset(); Host.Changed(); Say(bPad ? TEXT("手把按鍵已還原預設") : TEXT("鍵盤按鍵已還原預設")); }); Y += 55; Close(); break;
 	}
-	case ETab::Game: Open(TEXT("機體")); P.Text(TEXT("換機體在「出擊準備」第一步，現在能飛的只有 F-14。這一版還不能改遊戲參數。"), In, Y + 14, 13.5f, Regular, Muted); Y += 30; Close(); break;
+	case ETab::Game: Open(TEXT("機體")); P.Text(TEXT("換機體在「出擊準備」第一步，八架都能飛。這一版還不能改遊戲參數。"), In, Y + 14, 13.5f, Regular, Muted); Y += 30; Close(); break;
 	case ETab::Data:
 	{
 		const FString File = FPaths::Combine(FPlatformProcess::UserDir(), TEXT("AzureRequiem"), TEXT("azure-requiem-settings.json"));

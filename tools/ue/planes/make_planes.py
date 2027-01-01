@@ -2,19 +2,22 @@
 """敵機、僚機的模型 → Unreal 用的 <機種>.bin（AZF1）、一張合併的塗裝圖 T_Plane_<機種>.png，和關節表 AzrPlaneRig.inc。
 用法：python3 -I make_planes.py <export-planes.ts 的輸出> <放 glb 的資料夾> <輸出資料夾> <repo>/ue/Source/AzrWeather/Private/AzrPlaneRig.inc      （要 numpy、pillow；最後加 --add＝保留表裡其他機種的列）
 再跑 ue/Scripts/build_planes.py。網頁版一架十幾到三十種材質，這裡把貼圖併成一張：每個零件最多畫兩次（機身、玻璃）。純色的材質佔一小格。金屬感、粗糙度照網頁版 applySkin"""
-import io, json, struct, sys
+import io, json, os, struct, sys
 import numpy as np
 from PIL import Image
 
 SRC, GLB, OUT, INC = sys.argv[1:5]; J = json.load(open(SRC + "/planes.json")); B = open(SRC + "/planes.bin", "rb").read(); PAD = 8; inc = []; CUT = {}
 lin = lambda c: np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4); srgb = lambda c: np.where(c <= .0031308, c * 12.92, 1.055 * np.maximum(c, 1e-9) ** (1 / 2.4) - .055)
+ROLE = {r: 21 + i for i, r in enumerate(("stab", "flap", "ail", "lef", "rud", "nozzle", "petal", "bay"))}
 s64 = lambda s: s.encode()[:63].ljust(64, b"\0")
 
 
 def images(k):
     b = open("%s/%s.glb" % (GLB, k), "rb").read(); n = struct.unpack("<I", b[12:16])[0]; j = json.loads(b[20:20 + n]); bb = b[28 + n:]; r = {}
     def pic(t):
-        t = j["textures"][t["index"]]; v = j["bufferViews"][j["images"][t["source"] if "source" in t else t["extensions"]["EXT_texture_webp"]["source"]]["bufferView"]]; o = v.get("byteOffset", 0); return Image.open(io.BytesIO(bb[o:o + v["byteLength"]])).convert("RGBA")
+        t = j["textures"][t["index"]]; x = "%s/%s_%s.png" % (GLB, k, t.get("extensions", {}).get("KHR_texture_basisu", {}).get("source"))
+        if os.path.exists(x): return Image.open(x).convert("RGBA")      # ktx_to_png.mjs 解出來的原圖
+        v = j["bufferViews"][j["images"][t["source"] if "source" in t else t["extensions"]["EXT_texture_webp"]["source"]]["bufferView"]]; o = v.get("byteOffset", 0); return Image.open(io.BytesIO(bb[o:o + v["byteLength"]])).convert("RGBA")
     for m in j["materials"]:
         q = m.get("pbrMetallicRoughness", {}); f = np.array(q.get("baseColorFactor", [1, 1, 1, 1])[:3], "f8"); im = pic(q["baseColorTexture"]) if "baseColorTexture" in q else None; mr = None
         if im is not None:
@@ -98,9 +101,12 @@ for name, d in J.items():
         g = lambda k: 0.0 if k not in mv else mv[k]["deg"] * (1 if np.dot(mv[k]["axis"], ax) > 0 else -1)
         if not tvc:
             for k in mv: assert abs(abs(np.dot(mv[k]["axis"], ax)) - 1) < 1e-3, (name, n["name"], k)
-        assert abs(n["rest"][3]) > .99999 or n["name"].startswith("wing"), (name, n["name"], n["rest"])
+        rig = n.get("rig"); assert rig or abs(n["rest"][3]) > .99999 or n["name"].startswith("wing"), (name, n["name"], n["rest"])
+        if rig:      # 導演給的可動模型：轉軸、行程照模型，靜止姿勢不是正的。角色編號見 Core/AzrJetRig.h
+            q = n["rest"]; sub = {"upper": 1, "lower": 2}.get(rig.get("pos"), 0)
+            N.append('{"%s", %d, {%s}, {%s}, 0.f, 0.f, 0.f, 0.f, false, %d, {%s}, %d, %d, %d, %s, %s, %s}' % (n["name"], n["parent"], f(n["pos"]), f(rig["axis"]), len(n["meshes"]) > 0, ", ".join(num("%.7g" % (x + 0.0)) for x in (q[2], -q[0], -q[1], q[3])), ROLE[rig["role"]], rig["side"], sub, num("%g" % rig["min"]), num("%g" % rig["max"]), num("%g" % (rig.get("poses") or {}).get("brake", 0)))); continue
         N.append('{"%s", %d, {%s}, {%s}, %.2ff, %.2ff, %.2ff, %.2ff, %s, %d}' % (n["name"], n["parent"], f(n["pos"]), f(ax), g("pitch"), g("push"), g("roll"), g("yaw"), "true" if tvc else "false", len(n["meshes"]) > 0))
     inc.append('{"%s", "%s", {%s}, {%s}, {%s}, %s, %s, {%s}},' % (name, tag, ", ".join(N), ", ".join("{%d, {%s}}" % (t["node"], f(t["pos"])) for t in d["tips"]), ", ".join("{{%s}, %s}" % (f(z["pos"]), num("%.4g" % z["r"])) for z in d["noz"]), num("%.4g" % metal), num("%.4g" % rough), ", ".join(num("%.4g" % (m[3] if m[1] else 0)) for m in mats)))
     print(name, "圖", W, "×", H, "三角形", tri, "節點", len(body), "材質", mats, "金屬 %.3f 粗糙 %.3f" % (metal, rough))
 if "--add" in sys.argv: inc = [s for s in open(INC, encoding="utf8").read().splitlines()[1:] if s.split(",")[0] not in {x.split(",")[0] for x in inc}] + inc
-open(INC, "w", encoding="utf8").write("// 由 tools/ue/planes/make_planes.py 產生，不要手改。名稱、檔名、節點（名稱、上一層、位置、轉軸、拉桿／推桿／右滾／右偏航各轉幾度、是不是噴嘴、有沒有網格）、翼尖、噴口（位置、半徑）、金屬感、粗糙度、各材質（0＝機身，其他＝玻璃的不透明度）\n" + "\n".join(inc) + "\n")
+open(INC, "w", encoding="utf8").write("// 由 tools/ue/planes/make_planes.py 產生，不要手改。名稱、檔名、節點（名稱、上一層、位置、轉軸、拉桿／推桿／右滾／右偏航各轉幾度、是不是噴嘴、有沒有網格）、翼尖、噴口（位置、半徑）、金屬感、粗糙度、各材質（0＝機身，其他＝玻璃的不透明度）。F-22、F-35 的節點後面多：靜止姿勢、角色、左右、上下片、行程、減速板角度\n" + "\n".join(inc) + "\n")
