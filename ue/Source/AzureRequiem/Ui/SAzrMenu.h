@@ -22,6 +22,7 @@ struct FAzrMenuHost
 	TFunction<void(int32 Slot, int32 Dir)> Arm;      // 換標準飛彈（0）、特殊兵裝（1、2）
 	TFunction<void(bool bFree)> Go;      // 出擊準備頁按「出擊」或「自由飛行」；選了什麼在 FSettings
 	TFunction<void()> Carry;      // 換了兵裝：檢查名字
+	TFunction<void(bool bWin)> Next;      // 戰果報告按「繼續」
 	TFunction<void()> SupplyDone;      // 補給頁按「返回戰場」；選了什麼在 FAzrSupply
 	TFunction<TArray<FString>(int32 Slot)> Choices;      // 這一格可以帶哪些；空字串＝不掛載
 	azr::sim::Cheats* Cheats = nullptr; TFunction<void()> ApplyCheats;      // 作弊功能：現在的值，改了叫 ApplyCheats
@@ -34,13 +35,13 @@ struct FAzrMenuInfo
 	double Seconds = 0, Score = 0, Hour = 12, SecPerHour = 450; int32 Weather = 0; bool bAutoHour = true, bAutoWeather = false, bChangingWeather = false, bFullscreen = false, bFrozen = false, bRange = false, bBattle = false, bAutoFly = false; FString Gpu, Version, PadProblem;
 	FString Op;      // 暫停畫面的任務名稱
 	FString Arms[3];      // 現在帶的標準飛彈、特殊兵裝
-	double LoadPct = 0; FString LoadText = TEXT("正在載入 場景");      // 讀取畫面：0～100、下面那幾行字（用換行分開）
+	double LoadPct = 0; FString Stage; bool bBoot = true;      // 讀取畫面：0～100（只有剛開遊戲那次畫）、關名、是不是剛開遊戲
 	azr::ControlInput Input; double LookX = 0, LookY = 0; const std::vector<azr::StickState>* Sticks = nullptr;
 };
 /** 戰果報告要的數字，打完那一刻填 */
 struct FAzrDebrief
 {
-	FString Mission, Rank = TEXT("—"); bool bWin = false; double Score = 0, Time = 0, MslFired = 0, MslHits = 0, GunFired = 0, GunHits = 0, Damage = 0;
+	FString Mission, Rank = TEXT("—"); bool bWin = false, bNext = false; double Score = 0, Time = 0, MslFired = 0, MslHits = 0, GunFired = 0, GunHits = 0, Damage = 0;
 	struct FWing { FString Call, Pilot; bool bAlive = true; int32 Kills = 0; }; TArray<FWing> Wing;
 };
 /** 第二關飛出戰場的補給頁：可以選的特殊兵裝、有幾格、現在選的（空字串＝不掛載） */
@@ -67,6 +68,8 @@ public:
 	void KeyCaptured(const FString& Code);
 	/** 標題畫面停在選單那一步，不從 Press Any Key 開始 */
 	bool bTitleMenu = false;
+	/** 在戰果報告，或從戰果報告打開的暫停選單 */
+	bool bEnded = false;
 	FAzrMenuInfo Info; FAzrSupply Supplies;
 	void SupplyDone() { Host.SupplyDone(); }
 

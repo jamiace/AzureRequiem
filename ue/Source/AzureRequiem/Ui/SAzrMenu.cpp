@@ -10,6 +10,7 @@ void SAzrMenu::Show(EAzrPage P)
 	if (P == EAzrPage::Settings && Now != EAzrPage::PadTest && Now != EAzrPage::Credits && Now != EAzrPage::None && Now != EAzrPage::Settings) SettingsBack = Now;
 	if (P == EAzrPage::Credits) CreditsBack = Now == EAzrPage::Settings ? EAzrPage::Settings : EAzrPage::Title;
 	if (P == EAzrPage::Sortie || P == EAzrPage::Supply) SortieReset(); else if (Now == EAzrPage::Sortie && Face) Face->Art.Reset();      // 每次進來從第一步開始（同網頁版）；離開就放掉大圖
+	if (P == EAzrPage::Debrief) bEnded = true; else if (P != EAzrPage::Pause && P != EAzrPage::Settings && P != EAzrPage::PadTest && P != EAzrPage::Credits) bEnded = false;
 	Now = P; Focus.Reset(); Scroll = 0; PadCapture = KeyCapture = -1; Dragging.Reset(); bAtmosphere = false; Armed = -1; Say(FString()); Held = TEXT("x"); bOkWas = bBackWas = bAnyWas = true; Opened = FPlatformTime::Seconds(); Revealed = bTitleMenu ? Opened - 9 : -1;
 	SetVisibility(P == EAzrPage::None ? EVisibility::Collapsed : EVisibility::Visible);
 }
@@ -29,19 +30,16 @@ void SAzrMenu::Button(FPainter& P, TArray<FItem>& Items, const FString& Id, floa
 	if (Act) Items.Add({Id, R, [this, Act]() { Host.Click(); Act(); }, nullptr, nullptr, bPrimary});
 }
 
-// ================================================================= 讀取（網頁版 src/main.ts:530～545，樣式和動畫照抄）
+// ================================================================= 讀取：全黑，只有這一關的名稱（導演 2027-01-02 07:19「loading要有一個黑幕，顯示各關的名稱，而不是顯示現在讀取啥」）
 void SAzrMenu::Loading(FPainter& P) const
 {
-	const FColor Text(0xdf, 0xe9, 0xf2), Gold(0xf7, 0xc9, 0x48); TArray<FString> Rows; Info.LoadText.ParseIntoArray(Rows, TEXT("\n"));
-	if (const int32 Sec = int32(FPlatformTime::Seconds() - Opened); Info.LoadPct <= 0 && Rows.Num() == 1 && Sec > 0) Rows[0] += FString::Printf(TEXT("（%d 秒）"), Sec);      // 還在 0% 時進度條和光帶都不會動，用秒數讓人看得出沒有當掉【提案】
-	const float W = FMath::Min(420.f, Wide * .7f), X = (Wide - W) / 2, Msg = Rows.Num() * 24.f; float Y = (1080 - (51 + 14 + Msg + 14 + 6)) / 2;      // 標題行高 51、每行字 24、間隔 14、進度條 6，整疊上下置中
+	const FColor Text(0xdf, 0xe9, 0xf2), Gold(0xf7, 0xc9, 0x48);
 	// 先把別頁才有的畫法畫一次，再用整片底色蓋掉：戰果報告、暫停第一次打開時才建它們的著色器，那一格停 60～70 毫秒（遊戲電腦 01-01，三趟都在戰果報告打開那一刻）
 	P.Blur(Wide, 1080, 4); P.Lines({FVector2f(8, 8), FVector2f(40, 8), FVector2f(40, 40)}, Gold, 1, 2); P.Lines({FVector2f(8, 60), FVector2f(40, 90)}, Gold, 1, 7); P.Hollow(TEXT("A"), 60, 30, 34, Serif, 0, Gold, 1); P.Tri(100, 30, 10, 10, 1, Gold); P.Cells(120, 20, 40, 8, 6, 4, Gold, 1); P.Round(170, 20, 20, 20, 3, Gold, .5f, Text, 1, 1);
-	P.Box(0, 0, Wide, 1080, FColor(0x07, 0x0d, 0x14)); P.Text(TEXT("AZURE REQUIEM"), Wide / 2, Y + 25.5f, 34, Bold, Text, 1, 4.08f, 0); Y += 51 + 14;
-	for (const FString& R : Rows) { P.Text(R, Wide / 2, Y + 12, 16, Regular, Text, 1, 0, 0); Y += 24; } Y += 14;
-	const float F = W * float(FMath::Clamp(Info.LoadPct, 0.0, 100.0)) / 100; P.Round(X, Y, W, 6, 3, FColor(0x1c, 0x2b, 0x3a), 1, FColor(0x1c, 0x2b, 0x3a), 0, 0); if (F <= 0) return;
-	P.Clip(X, Y, F, 6); P.Round(X, Y, FMath::Min(FMath::Max(F + 3, 6.f), W), 6, 3, Gold, 1, Gold, 0, 0);
-	const float S = F * .25f, Sx = X + S * (-1 + 5 * float(FMath::Fmod(FPlatformTime::Seconds() - Opened, 1.1) / 1.1)); const FStop Shine[] = {{0, White, 0}, {.5f, White, .75f}, {1, White, 0}}; P.Gradient(Sx, Y, S, 6, Shine); P.Unclip();      // 流動的光帶：1.1 秒從左邊外面走到右邊外面
+	P.Box(0, 0, Wide, 1080, FColor(0, 0, 0)); P.Text(Info.bBoot ? FString(TEXT("AZURE REQUIEM")) : Info.Stage, Wide / 2, 540, 34, Bold, Text, 1, 4.08f, 0); if (!Info.bBoot) return;
+	// 開遊戲那一次要編著色器，第一次會很久：關名下面留一條沒有字的細條，光一直在走，看得出沒有當掉【提案】
+	const float W = FMath::Min(420.f, Wide * .7f), X = (Wide - W) / 2, Y = 600, F = W * float(FMath::Clamp(Info.LoadPct, 0.0, 100.0)) / 100, S = W * .25f, Sx = X + S * (-1 + 5 * float(FMath::Fmod(FPlatformTime::Seconds() - Opened, 1.6) / 1.6));
+	P.Box(X, Y, W, 2, FColor(0x1c, 0x2b, 0x3a)); P.Box(X, Y, F, 2, Gold); const FStop Shine[] = {{0, White, 0}, {.5f, White, .6f}, {1, White, 0}}; P.Clip(X, Y, W, 2); P.Gradient(Sx, Y, S, 2, Shine); P.Unclip();
 }
 
 // ================================================================= 標題
@@ -85,10 +83,10 @@ void SAzrMenu::Pause(FPainter& P, TArray<FItem>& Items) const
 	P.Blur(W, 1080, 4); const FStop Bg[] = {{0, Night, .94f}, {.34f, Night, .82f}, {.62f, Night, .45f}, {1, Night, .2f}}; P.Gradient(0, 0, W, 1080, Bg);
 	for (int32 Y = 0; Y < 1080 && P.Out; Y += 3) P.Box(0, Y, W, 1, FColor(120, 180, 255), .025f);      // 掃描線
 	P.Text(TEXT("MISSION PAUSED"), X, 105.9f, 12, Regular, Ac::Cyan, .85f, 5.4f); P.Silver(TEXT("PAUSE"), X, 120.6f, 104, 104, 14.56f); P.Silver(Info.Op.IsEmpty() ? FString(TEXT("FREE FLIGHT")) : Info.Op, X, 228.6f, 29, 20, 4.4f);
-	const int32 Sec = int32(Info.Seconds); P.Text(TEXT("TIME"), X, 289.2f, 10.5f, Regular, Ac::Dim, .6f, 3.675f); P.Text(FString::Printf(TEXT("%02d:%02d"), Sec / 60, Sec % 60), X, 312.8f, 20, Regular, Ac::Silver, 1, 1.6f); P.Text(TEXT("SCORE"), X + 79.3f, 289.2f, 10.5f, Regular, Ac::Dim, .6f, 3.675f); P.Text(FString::Printf(TEXT("%.0f"), Info.Score), X + 79.3f, 312.8f, 20, Regular, Ac::Silver, 1, 1.6f);
+	const int32 Sec = int32(bEnded ? Report.Time : Info.Seconds); P.Text(TEXT("TIME"), X, 289.2f, 10.5f, Regular, Ac::Dim, .6f, 3.675f); P.Text(FString::Printf(TEXT("%02d:%02d"), Sec / 60, Sec % 60), X, 312.8f, 20, Regular, Ac::Silver, 1, 1.6f); P.Text(TEXT("SCORE"), X + 79.3f, 289.2f, 10.5f, Regular, Ac::Dim, .6f, 3.675f); P.Text(FString::Printf(TEXT("%.0f"), bEnded ? Report.Score : Info.Score), X + 79.3f, 312.8f, 20, Regular, Ac::Silver, 1, 1.6f);
 	const FStop Ln[] = {{0, FColor(120, 190, 255), .7f}, {1, FColor(120, 190, 255), 0}}; P.Gradient(X, 344.8f, 554.9f, 1, Ln);
 
-	const FString Lab[] = {TEXT("繼續戰鬥"), TEXT("重新開始"), TEXT("返回編成"), TEXT("設定"), TEXT("結束任務")}; const TFunction<void()> Go[] = {Host.Resume, Host.Restart, Host.Sortie, [this]() { M->Show(EAzrPage::Settings); }, Host.ToTitle};
+	const FString Lab[] = {bEnded ? TEXT("繼續") : TEXT("繼續戰鬥"), TEXT("重新開始"), TEXT("返回編成"), TEXT("設定"), TEXT("結束任務")}; const TFunction<void()> Go[] = {bEnded ? TFunction<void()>([this]() { Host.Next(Report.bWin); }) : Host.Resume, bEnded ? Host.Again : Host.Restart, Host.Sortie, [this]() { M->Show(EAzrPage::Settings); }, Host.ToTitle};
 	bool bOther = FBox2f(FVector2f(X, 371.8f), FVector2f(X + 652.8f, 705.8f)).IsInside(Mouse); for (const FString& S1 : Lab) bOther |= Focus == S1;      // 游標不在這一欄時，第一項亮著
 	for (int32 I = 0; I < 5; I++)
 	{
@@ -103,7 +101,9 @@ void SAzrMenu::Pause(FPainter& P, TArray<FItem>& Items) const
 		P.Text(Lab[I], X + (bOn ? 52 : 44), Y + H / 2, 24, Semi, bOn && !bExit ? White : bExit ? FColor(255, 170, 160) : FColor(225, 236, 248), !Go[I] ? .82f * .45f : bOn && !bExit ? 1 : bExit ? .8f : .82f, 3.84f);
 		if (Go[I]) Items.Add({Lab[I], R, [this, F = Go[I]]() { Host.Click(); F(); }, nullptr, nullptr, I == 0});
 	}
-	P.Text(TEXT("↑↓ 選擇　Enter／× 確定　Esc／○ 返回戰鬥"), X, 1004.9f, 13, Regular, Ac::Dim, .6f, 1.82f); const FString Ver = Info.Version.IsEmpty() ? FString(TEXT("AZURE REQUIEM")) : TEXT("AZURE REQUIEM  v") + Info.Version; P.Text(Ver, W * .976f - (W - 1664.8f > 0 ? X0 : 0), 33.4f, 11, Regular, Ac::Dim, .4f, 3.3f, 1);
+	P.Text(bEnded ? TEXT("↑↓ 選擇　Enter／× 確定　Esc／○ 返回戰果報告") : TEXT("↑↓ 選擇　Enter／× 確定　Esc／○ 返回戰鬥"), X, 1004.9f, 13, Regular, Ac::Dim, .6f, 1.82f); const FString Ver = Info.Version.IsEmpty() ? FString(TEXT("AZURE REQUIEM")) : TEXT("AZURE REQUIEM  v") + Info.Version; P.Text(Ver, W * .976f - (W - 1664.8f > 0 ? X0 : 0), 33.4f, 11, Regular, Ac::Dim, .4f, 3.3f, 1);
+
+	if (bEnded) return;      // 打完了：右下的測試項目都是給飛行中用的
 
 	// 右下：測試與除錯
 	struct FTool { FString T; TFunction<void()> F; TFunction<void(int32)> Side; }; TArray<FTool> Tools;
@@ -445,8 +445,9 @@ void SAzrMenu::Debrief(FPainter& P, TArray<FItem>& Items) const
 		for (const FAzrDebrief::FWing& G : Report.Wing) { const FColor C = G.bAlive ? Good : Bad; const TCHAR* S = G.bAlive ? TEXT("RTB") : TEXT("LOST"); const float Gw = P.Width(S, 10, Mono, 1.6f) + 13; P.Box(X + 12, Ry - 8, Gw, 16, C, .08f); P.Frame(X + 12, Ry - 8, Gw, 16, 1, C); P.Text(S, X + 19, Ry, 10, Mono, C, 1, 1.6f); P.Text(G.Call + (G.Pilot.IsEmpty() ? FString() : TEXT(" ") + G.Pilot), X + 20 + Gw, Ry, 14, Mono, G.bAlive ? FColor(0xbf, 0xe8, 0xff) : FColor(0x6d, 0x7f, 0x90)); P.Text(FString::Printf(TEXT("%d KILLS"), G.Kills), X2, Ry, 14, Mono, FColor(0xdf, 0xf2, 0xff), 1, 0, 1); Ry += 25; }
 	}
 	// ---- 右下：再戰、返回編成、主選單
-	const float By = 1066; if (bReportOpen) { Btn(TEXT("db:again"), X, By - 92, Cw, 42, TEXT("以相同編隊再戰"), true, Host.Again, true); Btn(TEXT("db:prep"), X, By - 42, (Cw - 6) / 2, 42, TEXT("返回編成"), false, Host.Sortie); Btn(TEXT("db:menu"), X + (Cw + 6) / 2, By - 42, (Cw - 6) / 2, 42, TEXT("主選單"), false, Host.Menu); }
-	else { Btn(TEXT("db:again"), X, By - 138, Cw, 42, TEXT("以相同編隊再戰"), true, Host.Again, true); Btn(TEXT("db:prep"), X, By - 90, Cw, 42, TEXT("返回編成"), false, Host.Sortie); Btn(TEXT("db:menu"), X, By - 42, Cw, 42, TEXT("主選單"), false, Host.Menu); }
+	const float By = 1066; if (Report.bNext) Btn(TEXT("db:next"), X, By - (bReportOpen ? 142 : 186), Cw, 42, TEXT("繼續"), true, [this]() { Host.Next(true); }, true);      // 打贏而且還有下一關才有：網頁版沒有這顆【提案】
+	if (bReportOpen) { Btn(TEXT("db:again"), X, By - 92, Cw, 42, TEXT("以相同編隊再戰"), !Report.bNext, Host.Again, !Report.bNext); Btn(TEXT("db:prep"), X, By - 42, (Cw - 6) / 2, 42, TEXT("返回編成"), false, Host.Sortie); Btn(TEXT("db:menu"), X + (Cw + 6) / 2, By - 42, (Cw - 6) / 2, 42, TEXT("主選單"), false, Host.Menu); }
+	else { Btn(TEXT("db:again"), X, By - 138, Cw, 42, TEXT("以相同編隊再戰"), !Report.bNext, Host.Again, !Report.bNext); Btn(TEXT("db:prep"), X, By - 90, Cw, 42, TEXT("返回編成"), false, Host.Sortie); Btn(TEXT("db:menu"), X, By - 42, Cw, 42, TEXT("主選單"), false, Host.Menu); }
 }
 
 void SAzrMenu::Layout(FPainter& P, TArray<FItem>& Items) const { switch (Now) { case EAzrPage::Loading: Loading(P); break; case EAzrPage::Title: Title(P, Items); break; case EAzrPage::Pause: Pause(P, Items); break; case EAzrPage::Settings: Settings(P, Items); break; case EAzrPage::PadTest: PadTest(P, Items); break; case EAzrPage::Cheats: Cheats(P, Items); break; case EAzrPage::Credits: Credits(P, Items); break; case EAzrPage::Debrief: Debrief(P, Items); break; case EAzrPage::Sortie: Sortie(P, Items); break; case EAzrPage::Supply: Supply(P, Items); break; default: break; } }
@@ -492,7 +493,7 @@ void SAzrMenu::Confirm()
 }
 void SAzrMenu::Back()
 {
-	switch (Now) { case EAzrPage::Pause: Host.Resume(); break; case EAzrPage::Debrief: Host.Click(); Host.Menu(); break; case EAzrPage::Settings: Host.Click(); Show(SettingsBack); break; case EAzrPage::PadTest: Host.Click(); Show(EAzrPage::Settings); break; case EAzrPage::Cheats: Host.Click(); Show(EAzrPage::Pause); break; case EAzrPage::Credits: Host.Click(); Show(CreditsBack); break; case EAzrPage::Sortie: SortieBack(); break; case EAzrPage::Supply: if (bPick) SortieBack(); else { Host.Click(); Host.SupplyDone(); } break; default: break; }
+	switch (Now) { case EAzrPage::Pause: if (bEnded) { Host.Click(); Show(EAzrPage::Debrief); } else Host.Resume(); break; case EAzrPage::Debrief: Host.Click(); Host.Menu(); break; case EAzrPage::Settings: Host.Click(); Show(SettingsBack); break; case EAzrPage::PadTest: Host.Click(); Show(EAzrPage::Settings); break; case EAzrPage::Cheats: Host.Click(); Show(EAzrPage::Pause); break; case EAzrPage::Credits: Host.Click(); Show(CreditsBack); break; case EAzrPage::Sortie: SortieBack(); break; case EAzrPage::Supply: if (bPick) SortieBack(); else { Host.Click(); Host.SupplyDone(); } break; default: break; }
 }
 
 /** 選單用的方向。每根軸、每個方向鍵都要先看過它回到中間才算數；軸往同一邊超過 12 秒當成卡住（同 Input.ts menuDir） */
