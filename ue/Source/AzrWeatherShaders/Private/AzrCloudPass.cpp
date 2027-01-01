@@ -883,7 +883,7 @@ struct FState
 	FVector3f NewSun = FVector3f::ZeroVector, HoldSun = FVector3f::ZeroVector, GoalSun = FVector3f::ZeroVector;      // 導演程式這一格給的、沿用中的、正在算的
 	FVector4f NewAway = FVector4f(0, 0, 0, 0), HoldAway = FVector4f(0, 0, 0, 0);
 	// 海平線那圈雲：上一份、這一份、正在畫的
-	struct FRing { TRefCountPtr<IPooledRenderTarget> Hi; FVector4f HiRow = FVector4f(0, 0, 0, 0); FVector2f HiKm = FVector2f::ZeroVector; TRefCountPtr<IPooledRenderTarget> Tex, Dist, Soft; FVector At = FVector::ZeroVector; float Top = 0.f; } Ring[3];      // At＝中心（雲的座標：東、北、高，m）
+	struct FRing { TRefCountPtr<IPooledRenderTarget> Hi; FVector4f HiRow = FVector4f(0, 0, 0, 0); FVector2f HiKm = FVector2f::ZeroVector; TRefCountPtr<IPooledRenderTarget> Tex, Dist, Soft; FVector At = FVector::ZeroVector; float Top = 0.f; } Ring[2];      // 1＝正在用的、0＝上一份。混完（RingMix＝1）上一份就沒人讀了，新的直接畫在它上面，所以兩份就夠，不用第三份。At＝中心（雲的座標：東、北、高，m）
 	int32 RingStrip = -1;      // 正在畫的那份畫到第幾條；-1＝沒有在畫
 	float SkyOwe = 0.f, LightOwe = 0.f;      // 照秒數更新時欠了幾排，湊滿 8 排才送一次
 	float RingMix = 1.f, RingOwe = 0.f;
@@ -1299,9 +1299,9 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 	const FVector2f Km(FMath::Clamp(CVarRingKm.GetValueOnRenderThread(), 20.f, 150.f), CVarRingFarKm.GetValueOnRenderThread()); const FVector Cam(C.CamM);
 	if (Km != G.RingKm) { G.RingKm = Km; G.bRingFull = true; }
 	if (G.Glide > 0) G.bRingCatch = true;
-	FRDGTextureRef Tex[3], Dist[3], Soft[3], HiT = nullptr; const FVector2f HiKm = HiWant(C);
+	FRDGTextureRef Tex[2], Dist[2], Soft[2], HiT = nullptr; const FVector2f HiKm = HiWant(C);
 	if (HiKm != G.HiWas) { if (HiKm.X > 0.f) G.bRingAgain = true; G.HiWas = HiKm; }      // 剛打開、剛飛回中層雲底下：照平常一條一條換一份有它的
-	for (int32 I = 0; I < 3; I++)
+	for (int32 I = 0; I < 2; I++)
 	{
 		auto& R = G.Ring[I];
 		if (!R.Tex)
@@ -1321,7 +1321,7 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 	const float World = View.Family->Time.GetDeltaWorldTimeSeconds(), Dt = FMath::Clamp(World > 0.f ? World : View.Family->Time.GetDeltaRealTimeSeconds(), 0.f, .1f), Step = Dt / FMath::Max(CVarRingSec.GetValueOnRenderThread() * (G.bRingCatch ? .5f : 1.f), .2f);      // 在追的時候快一倍【提案】
 	// 一份從開始畫到換掉要好幾秒，爬升時鏡頭早就不在原地。所以畫在「用到一半時鏡頭會在的地方」，不多花時間；猜錯（突然轉彎）也不會比畫在原地差多少
 	const float Sec = FMath::Max(CVarRingSec.GetValueOnRenderThread(), .2f), Keep = FMath::Clamp(CVarRingKeep.GetValueOnRenderThread(), 0.f, 2500.f);
-	const bool bFull = G.bRingFull; const int32 Into = bFull ? 1 : 2; int32 From = 0, To = 0;
+	const bool bFull = G.bRingFull; const int32 Into = bFull ? 1 : 0; int32 From = 0, To = 0;
 	if (bFull) { To = Total; G.RingMix = 1.f; G.RingStrip = -1; G.RingOwe = 0.f; G.bRingFull = false; G.bRingReady = true; UE_LOG(LogTemp, Display, TEXT("[AzrCloudPass] 海平線那圈雲整份重畫：中心 %s m、交接 %.0f km"), *Cam.ToString(), Km.X); }
 	else
 	{
@@ -1400,16 +1400,17 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 			FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("RingSoft %d", I), CS, X, FComputeShaderUtils::GetGroupCount(FIntPoint(256, 164), 8));
 		}
 	}
-	if (!bFull && G.RingStrip >= 0) { G.RingStrip = To; if (To >= Total) { Swap(G.Ring[0], G.Ring[1]); Swap(G.Ring[1], G.Ring[2]); G.RingMix = G.bRingReady ? 0.f : 1.f; G.RingStrip = -1; G.bRingReady = true; } }      // 畫完：這一份變上一份，新的上場
+	if (!bFull && G.RingStrip >= 0) { G.RingStrip = To; if (To >= Total) { Swap(G.Ring[0], G.Ring[1]); G.RingMix = G.bRingReady ? 0.f : 1.f; G.RingStrip = -1; G.bRingReady = true; } }      // 畫完：這一份變上一份，新的上場
 }
 
 // 畫面那邊讀圈要的東西。沒開時給空圖、交接距離 0，CloudCS 整段跳過
 void FillRing(FRDGBuilder& GB, FAzrCloudCS::FParameters* X, const FVector3f& CamM, bool bOn)
 {
 	FRDGTextureRef const None = GSystemTextures.GetBlackDummy(GB); X->RingM = bOn ? RingShape(G.RingKm.X) : FVector4f(0, 0, 0, 0); X->RingMix = G.RingMix; X->RingW = bOn ? G.RingW : 0.f; X->RingSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Clamp, AM_Clamp>::GetRHI();
+	const FState::FRing& Was = G.Ring[G.RingMix < 1.f ? 0 : 1];      // 混完以後上一份可能正在重畫，不綁它
 	const auto Off = [&CamM](const FState::FRing& R) { return FVector4f(FVector3f(FVector(CamM) - R.At), R.Top); };
-	X->RingA = bOn ? GB.RegisterExternalTexture(G.Ring[0].Tex) : None; X->RingAD = bOn ? GB.RegisterExternalTexture(G.Ring[0].Dist) : None; X->RingAO = Off(G.Ring[0]);
-	X->RingAS = bOn ? GB.RegisterExternalTexture(G.Ring[0].Soft) : None; X->RingBS = bOn ? GB.RegisterExternalTexture(G.Ring[1].Soft) : None;
+	X->RingA = bOn ? GB.RegisterExternalTexture(Was.Tex) : None; X->RingAD = bOn ? GB.RegisterExternalTexture(Was.Dist) : None; X->RingAO = Off(Was);
+	X->RingAS = bOn ? GB.RegisterExternalTexture(Was.Soft) : None; X->RingBS = bOn ? GB.RegisterExternalTexture(G.Ring[1].Soft) : None;
 	X->RingB = bOn ? GB.RegisterExternalTexture(G.Ring[1].Tex) : None; X->RingBD = bOn ? GB.RegisterExternalTexture(G.Ring[1].Dist) : None; X->RingBO = Off(G.Ring[1]);
 	// 遠處的上層雲：兩份都有才用。5,200 m 起漸漸改回真的算，5,700 m 以上、有核彈時不用
 	const auto& A = G.Ring[0]; const auto& B = G.Ring[1]; const bool bMixed = G.RingMix >= 1.f, bHi = bOn && G.RingW > .999f && G.HiWas.X > 0.f && !G.In.bDisturb && B.Hi && B.HiKm == G.HiWas && (bMixed || (A.Hi && A.HiKm == G.HiWas)); const float W = bHi ? FMath::Clamp((5700.f - CamM.Z) / 500.f, 0.f, 1.f) : 0.f;
@@ -2113,7 +2114,7 @@ void Render(FPostOpaqueRenderParameters& P)
 	{
 		// 海、島最遠的地方化進「海平線上真正看得到的雲和天」，讀圈雲的平均樣子
 		FRDGTextureRef const None = GSystemTextures.GetBlackDummy(GB); X->RingSmp = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Clamp, AM_Clamp>::GetRHI();
-		X->RingAS = bRing ? GB.RegisterExternalTexture(G.Ring[0].Soft) : None; X->RingBS = bRing ? GB.RegisterExternalTexture(G.Ring[1].Soft) : None;
+		X->RingAS = bRing ? GB.RegisterExternalTexture(G.Ring[G.RingMix < 1.f ? 0 : 1].Soft) : None; X->RingBS = bRing ? GB.RegisterExternalTexture(G.Ring[1].Soft) : None;
 		X->RingV = FVector4f(bRing ? G.RingW : 0.f, G.RingMix, kRingStep * kRingH, G.In.bKit ? 0.f : FMath::Clamp(CVarRingSeaHaze.GetValueOnRenderThread(), 0.f, 1.f)); X->KitSea = G.In.bKit ? 1.f : 0.f; X->KitNight = G.In.bKit ? G.In.KitNight : FVector3f::ZeroVector; X->RingTop = FVector2f(G.Ring[0].Top, G.Ring[1].Top);
 	}
 	// 雲底下的空氣少掉的光：白天（太陽 8～15 度漸入）、鏡頭在雲底附近以下（1,100～1,450 m 漸出）才有；導演 12-26 說好的那幾格（1,505 m 四面、3,000 m 遠處）完全不受影響【提案】
