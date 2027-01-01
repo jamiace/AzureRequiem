@@ -292,14 +292,14 @@ bool AIController::demoFits(const std::string& id, const Aircraft& t) {
   if (t.ground || (id != "4AAM" && id != "HVAA")) return true;
   const double R = t.pos().distanceTo(ac->pos()), off = ac->weapons->angleTo(t);
   Vector3 v; v.subVectors(t.pos(), ac->pos()).normalize(); const double AA = jsm::acos(clamp(v.dot(t.state.fwd), -1, 1));
-  return R > 3000 && std::fabs(t.state.g) < 3 && off < 0.3 && AA <= 1.2 && losRate(t) < 0.12;
+  return R > 3000 && std::fabs(azr::FeelG(t.state.g)) < 3 && off < 0.3 && AA <= 1.2 && losRate(t) < 0.12;
 }
 /** 打得中嗎：在高命中率的距離與角度內才射，機砲的距離就用機砲 */
 bool AIController::demoShotOk(double R, double AA) {
   const Aircraft* t = ac->target; const WeaponSystem& ws = *ac->weapons;
   const double ATA = t ? ws.angleTo(*t) : 0;
   if (t && !t->ground && !t->bossPart) {
-    const double g = std::fabs(t->state.g); const std::string& id = ac->weapons->current()->def->id; const bool gunLeft = ws.gunAmmo > 0 || ws.infiniteGun;
+    const double g = std::fabs(azr::FeelG(t->state.g)); const std::string& id = ac->weapons->current()->def->id; const bool gunLeft = ws.gunAmmo > 0 || ws.infiniteGun;
     if (R < 1100 && gunLeft) return false;
     if (gunLeft && (t->def->id == "UAV" || t->callsign == "UAV") && R < 2000 && g < 5) return false;
     if (ATA > 0.35) return false;

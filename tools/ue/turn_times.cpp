@@ -44,8 +44,10 @@ static Out Run(const AircraftDef& Def, int kind, double kt, int r2, int l2, doub
 /** 導演 2027-01-02 給的範圍（秒）：筋斗（400～450 節進入）、滾轉、水平盤旋（後燃器持續）。平常拉到底落在筋斗的慢端，急轉再快 25% */
 //   corner、hold：他寫的特性換成的數字【提案】：拉得滿的最低速度（低速俐落的低）、後燃器一直轉想穩在幾節（能量保持好的高、掉速多的低）
 struct Want { const char* id; double loop[2], roll[2], turn[2], corner, hold; };
-static const Want W[] = { {"F-14", {22, 26}, {1.5, 3.6}, {24, 27}, 330, 265}, {"F/A-18", {18, 22}, {1.6, 2.2}, {19, 22}, 260, 265}, {"F-35", {19, 23}, {1.8, 2.4}, {21, 24}, 280, 280}, {"F-22", {13, 16}, {1.3, 1.6}, {14, 17}, 280, 320},
+//   2027-01-02 後來的要求蓋過這張：俯仰快 50%（筋斗、盤旋秒數除以 1.5）、滾轉降到 75%（秒數除以 .75），fit 時照這兩個換算
+static const Want Base[] = { {"F-14", {22, 26}, {1.5, 3.6}, {24, 27}, 330, 265}, {"F/A-18", {18, 22}, {1.6, 2.2}, {19, 22}, 260, 265}, {"F-35", {19, 23}, {1.8, 2.4}, {21, 24}, 280, 280}, {"F-22", {13, 16}, {1.3, 1.6}, {14, 17}, 280, 320},
 	{"Su-30", {16, 19}, {1.6, 2.0}, {16, 18}, 260, 300}, {"Su-35", {13, 16}, {1.3, 1.6}, {14, 16}, 290, 330}, {"Su-47", {16, 20}, {1.5, 1.9}, {16, 19}, 260, 255}, {"Su-57", {11, 14}, {1.2, 1.5}, {12, 15}, 300, 260} };
+static Want Now(const char* id) { const Want* b = Base; while (strcmp(id, b->id)) b++; Want w = *b; for (int k : {0, 1}) { w.loop[k] /= 1.5; w.turn[k] /= 1.5; w.roll[k] /= .75; } return w; }
 /** 筋斗（400、450 節 × 後燃器、油門一半）離目標多遠 */
 static double LoopErr(const AircraftDef& d, const Want& w)
 {
@@ -56,7 +58,7 @@ static double LoopErr(const AircraftDef& d, const Want& w)
 /** 湊平常幾 G、掉速、滾轉；印出來的數字填回 AzrFlightCore.cpp 的 TurnTable */
 static void Fit(int i)
 {
-	int n = 0; TurnSpec* t = TurnSpecs(n); const AircraftDef d = MakeAircraft(i); while (d.id != t->id) t++; const Want* w = W; while (d.id != w->id) w++; TurnSpec B = *t; double best = 1e9;
+	int n = 0; TurnSpec* t = TurnSpecs(n); const AircraftDef d = MakeAircraft(i); while (d.id != t->id) t++; const Want Ww = Now(t->id), *w = &Ww; TurnSpec B = *t; double best = 1e9;
 	for (double l = 4.5; l < 8.8; l += .1) for (double k = .0006; k < .02; k *= 1.1)
 	{
 		t->corner = w->corner; t->load = l; t->loss = k; double e = LoopErr(d, *w); if (e > best) continue;
