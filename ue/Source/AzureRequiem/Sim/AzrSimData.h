@@ -207,6 +207,8 @@ struct UnitLoadout {
 struct WaveDef { std::vector<UnitLoadout> units; };
 struct MissionSettings {
   double startDistanceKm = 12, altitude = 4000;
+  double takeoffAlt = 0;      // 玩家和隊友的起飛高度（公尺），0＝同 altitude。敵機不跟著走
+  std::vector<double> waveAlt;      // 第一波、第二波…各從多高進場（公尺），整波一樣高；沒列到的波和地獄犬照 altitude 加腳本的高度
   std::string weather = "clear", difficulty = "normal";
   double nextWaveRemain = 1, waveInterval = 150;
   std::string mission = "D01";            // 'D01' | 'D02' | 'D03'
