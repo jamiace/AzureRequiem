@@ -60,7 +60,7 @@ FAutoConsoleCommandWithWorldAndArgs CmdNuke(TEXT("azr.Nuke"), TEXT("在鏡頭前
 namespace
 {
 TAutoConsoleVariable<int32> CVarBeam(TEXT("azr.CloudBeam"), 1, TEXT("1＝ANZU 的震盪束會把雲打穿、震開；0＝不推雲（並排比對用）"));
-TAutoConsoleVariable<float> CVarBeamGlow(TEXT("azr.CloudBeam.Glow"), 6.f, TEXT("震盪束照亮旁邊的雲多亮：洞邊的雲是畫面全白的幾倍【提案】"));
+TAutoConsoleVariable<float> CVarBeamGlow(TEXT("azr.CloudBeam.Glow"), 1.2f, TEXT("震盪束照亮旁邊的雲多亮：洞邊的雲是畫面全白的幾倍【提案】"));
 TAutoConsoleVariable<int32> CVarBeamRedo(TEXT("azr.CloudBeam.Redo"), 0, TEXT("調樣子用：1＝震盪束的網格每格都重算（改了 AzrCloudBeam.ush 的數字、重載著色器後才看得到）；0＝光束熄了就不再算"));
 TAutoConsoleVariable<float> CVarBeamHold(TEXT("azr.CloudBeam.HoldSec"), -1.f, TEXT("拍照核對用：0 以上＝震盪束打的洞停在開火後第幾秒；−1＝照時間走"));
 
@@ -96,7 +96,8 @@ void AAzrWeatherDirector::UpdateCloudBeams(double Dt)
 	{
 		if (Dt > 0.0) { B.Age += Dt; if (B.bLive && ++B.Miss > 2) { B.bLive = false; B.K = 0.0; } }
 		const double Age = Hold >= 0.f ? Hold : B.Age, P0[3] = {B.P0.X, B.P0.Y, B.P0.Z}, P1[3] = {B.P1.X, B.P1.Y, B.P1.Z}, P2[3] = {B.P.X, B.P.Y, B.P.Z}, D[3] = {B.Dir.X, B.Dir.Y, B.Dir.Z}; azrw::CloudBeam O;
-		const double Light = Glow * B.K * FMath::Exp(-7.0 * (1.0 - B.K)) * (1.0 + 7.0 * FMath::Exp(-3.0 * B.Age));      // 跟著光束變粗變細、熄掉
+		const double Past = 8.0 * (1.0 - B.K), Thin = (.05 + .95 * FMath::Pow(1 - FMath::Clamp(Past / 1.15, 0.0, 1.0), 2.2)) * (1 - FMath::SmoothStep(.9, 1.9, Past));
+		const double Light = Glow * Thin * (1.0 + 1.2 * FMath::Exp(-4.0 * B.Age));      // 跟著看得到的光束變粗變細、一起熄掉（AzrShock.ush 的 AzrSk_Thin、AzrSk_Gone）。以前 6 倍、射出瞬間再 8 倍，光束斷了還亮著：雲一片死白（1/1 遊戲電腦）
 		if (BeamN >= kBeams || CVarBeam.GetValueOnGameThread() == 0 || !azrw::BeamCut(P0, P1, P2, D, B.Len, Age, Light, B.Slot, B.bLive || Hold >= 0.f || CVarBeamRedo.GetValueOnGameThread() != 0, O)) continue;
 		const auto V = [](const float* F) { return FVector4f(F[0], F[1], F[2], F[3]); }; BeamA[BeamN] = V(O.a); BeamB[BeamN] = V(O.b); BeamC[BeamN] = V(O.c); BeamD[BeamN] = V(O.d); BeamE[BeamN] = V(O.e); BeamN++; bBeamFast |= Age - B.Held < 6.0;
 	}

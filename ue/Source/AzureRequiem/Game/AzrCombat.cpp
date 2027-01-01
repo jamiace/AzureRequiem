@@ -219,7 +219,7 @@ void FAzrCombat::AnzuGraze(StingrayDirector& S)
 		UE_LOG(LogTemp, Display, TEXT("貼雲海：%.1f 秒就位，%.1f 秒後開砲"), Sim->time, ToFire);
 	}
 	if (S.beam.dirLocked && !S.beam.firing) { S.beam.aimPoint.set(Aim.x, S.beam.origin.y, Aim.z); S.beamLineTo(S.beam.aimPoint, S.beam.origin, S.beam.dir); S.beam.aimPoint.y = S.beam.origin.y; S.beamLineTo(S.beam.aimPoint, S.beam.origin, S.beam.dir); }
-	if (FMath::Fmod(Sim->time, .5) < 1 / 60.) { Vec Gap; Gap.subVectors(Sim->player->pos(), S.beam.origin); const double T = Gap.dot(S.beam.dir); Gap.addScaledVector(S.beam.dir, -T); UE_LOG(LogTemp, Display, TEXT("貼雲海：%.1f 秒，鎖定 %d 開火 %d，光束高 %.0f（斜 %.3f），玩家離光束 %.0f m、沿光束 %.0f m、高 %.0f；砲口 東 %.0f 北 %.0f 方向 %.3f %.3f"), Sim->time, int32(S.beam.dirLocked), int32(S.beam.firing), S.beam.origin.y, S.beam.dir.y, Gap.length(), T, Sim->player->pos().y, S.beam.origin.x, -S.beam.origin.z, S.beam.dir.x, -S.beam.dir.z); }
+	if (FMath::Fmod(Sim->time, .5) < 1 / 60.) { const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(World); const FVector2D Wind = Dir ? Dir->GetCloudWindOffsetM() : FVector2D::ZeroVector; Vec Gap; Gap.subVectors(Sim->player->pos(), S.beam.origin); const double T = Gap.dot(S.beam.dir); Gap.addScaledVector(S.beam.dir, -T); UE_LOG(LogTemp, Display, TEXT("貼雲海：%.1f 秒，鎖定 %d 開火 %d，光束高 %.0f（斜 %.3f），玩家離光束 %.0f m、沿光束 %.0f m、高 %.0f；砲口 東 %.0f 北 %.0f 方向 %.3f %.3f，風吹走 東 %.0f 北 %.0f"), Sim->time, int32(S.beam.dirLocked), int32(S.beam.firing), S.beam.origin.y, S.beam.dir.y, Gap.length(), T, Sim->player->pos().y, S.beam.origin.x, -S.beam.origin.z, S.beam.dir.x, -S.beam.dir.z, Wind.Y, Wind.X); }
 }
 void FAzrCombat::AnzuTest()
 {

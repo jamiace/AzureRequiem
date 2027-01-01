@@ -226,6 +226,7 @@ FVector AAzrF14::PointAt(const azrw::plane::PlaneState& S, int32 Node, const FVe
 	return FVector(S.pos.x, S.pos.y, S.pos.z) * 100.0 + FRotationMatrix::MakeFromXZ(FVector(S.fwd.x, S.fwd.y, S.fwd.z), FVector(S.up.x, S.up.y, S.up.z)).ToQuat().RotateVector(P);
 }
 
+int32 AAzrF14::EnvBurst = 0;
 // 上一格拍好的那一面抄進四周實景、重做模糊層，再拍下一面
 void AAzrF14::StepEnv(const FVector& At)
 {
@@ -236,6 +237,7 @@ void AAzrF14::StepEnv(const FVector& At)
 	const FVector Sun = Dir ? FRotator(Dir->GetSun().elevationDeg, Dir->GetSun().azimuthDeg, 0.0).Vector() : FVector::UpVector;
 	if (FVector::DistSquared(At, EnvAt) > FMath::Square(50000.0) || FVector::DotProduct(Sun, EnvSun) < 0.99996) { EnvWarm = bEnvWarmed ? FMath::Max(CVarF14EnvWarm.GetValueOnGameThread() - 24, 0) : 0; bEnvFresh = true; }      // 開場拍滿 60 格；之後換位置、換時間只要 24 格：重飛的黑幕只有 .9 秒，60 格拍不完，亮回來還有一兩秒每格多十幾毫秒【提案】
 	EnvAt = At; EnvSun = Sun;
+	if (EnvBurst > 0) { EnvBurst = 0; EnvWarm = FMath::Min(EnvWarm, FMath::Max(CVarF14EnvWarm.GetValueOnGameThread() - 2, 0)); }
 	const bool bAll = CVarF14EnvFaces.GetValueOnGameThread() <= 0 || EnvWarm < CVarF14EnvWarm.GetValueOnGameThread();
 	EnvWarm++;
 	EnvCap->bCaptureEveryFrame = bAll;

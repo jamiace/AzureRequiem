@@ -3,6 +3,7 @@
 #include "Game/AzrAnzuView.h"
 
 #include "AzrBoom.h"
+#include "AzrF14.h"
 #include "AzrWeatherDirector.h"
 #include "Engine/World.h"
 #include "Sim/AzrTerrain.h"
@@ -115,7 +116,7 @@ void FAzrAnzuView::Event(const SimEvent& E, Sim& Sim)
 	}
 	else if (T == "s2beam")
 	{
-		if (E.phase == "fire") { Shot.bOn = true; Shot.From = U(Sim.s2->beam.origin); Shot.Dir = U(Sim.s2->beam.dir); Shot.EndAt = -1; Shot.FireAt = Sim.time; } else if (E.phase == "end" && Shot.bOn && Shot.EndAt < 0) Shot.EndAt = Sim.time;
+		if (E.phase == "fire") { AAzrF14::EnvBurst = 1; Shot.bOn = true; Shot.From = U(Sim.s2->beam.origin); Shot.Dir = U(Sim.s2->beam.dir); Shot.EndAt = -1; Shot.FireAt = Sim.time; } else if (E.phase == "end" && Shot.bOn && Shot.EndAt < 0) Shot.EndAt = Sim.time;
 	}
 	else if (T == "s2beamHit" && E.target) Wave(U(E.target->pos()), 5, 70, 2.4, .5);
 	else if (T == "destroyed" && E.victim && E.victim->bossPart && E.pos)
