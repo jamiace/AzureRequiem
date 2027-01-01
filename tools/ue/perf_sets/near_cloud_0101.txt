@@ -1,0 +1,12 @@
+# 近的雲那 7.4 毫秒是「事情太多」還是「在等最長的那幾條視線」？17:12、28,000 呎往日落平飛，甲＋圈同時算當底
+# 四分之一＝事情變 2 倍、每點都算＝8 倍，只為了診斷，不是要改畫質：毫秒幾乎不變＝大半在等，改法是拆開或同時算；照倍數變＝真的算太多，改法是少算
+# 橫帶一條、整個雲同時算：畫的東西一樣，省得到就是候選。整個雲同時算要另外看低空海平線、穿雲、飛機輪廓（雲用的是另存的海面深度）
+# 看整格毫秒，不看分項；有煞車的格剔掉。每組 20 秒就夠，輪三輪，同一輪裡互相比
+skip 4
+rounds 3
+csv 1
+set 現在: azr.CloudPass.MidPts 5; azr.CloudPass.CiJump 1; azr.CloudPass.CiLite 1; r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice .5; azr.CloudRing.Async 1; azr.CloudPass.Tiles 4; azr.CloudPass.Async 0; azr.CloudPass.Sparse 1; azr.CloudPass.Stride 2; t.MaxFPS 0; r.ScreenPercentage 67.5; r.TSR.History.ScreenPercentage 135
+set 橫帶一條: azr.CloudPass.MidPts 5; azr.CloudPass.CiJump 1; azr.CloudPass.CiLite 1; r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice .5; azr.CloudRing.Async 1; azr.CloudPass.Tiles 1; azr.CloudPass.Async 0; azr.CloudPass.Sparse 1; azr.CloudPass.Stride 2; t.MaxFPS 0; r.ScreenPercentage 67.5; r.TSR.History.ScreenPercentage 135
+set 整個雲同時算: azr.CloudPass.MidPts 5; azr.CloudPass.CiJump 1; azr.CloudPass.CiLite 1; r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice .5; azr.CloudRing.Async 1; azr.CloudPass.Tiles 4; azr.CloudPass.Async 1; azr.CloudPass.Sparse 1; azr.CloudPass.Stride 2; t.MaxFPS 0; r.ScreenPercentage 67.5; r.TSR.History.ScreenPercentage 135
+set 四分之一: azr.CloudPass.MidPts 5; azr.CloudPass.CiJump 1; azr.CloudPass.CiLite 1; r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice .5; azr.CloudRing.Async 1; azr.CloudPass.Tiles 4; azr.CloudPass.Async 0; azr.CloudPass.Sparse 0; azr.CloudPass.Stride 2; t.MaxFPS 0; r.ScreenPercentage 67.5; r.TSR.History.ScreenPercentage 135
+set 每點都算: azr.CloudPass.MidPts 5; azr.CloudPass.CiJump 1; azr.CloudPass.CiLite 1; r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice .5; azr.CloudRing.Async 1; azr.CloudPass.Tiles 4; azr.CloudPass.Async 0; azr.CloudPass.Sparse 0; azr.CloudPass.Stride 1; t.MaxFPS 0; r.ScreenPercentage 67.5; r.TSR.History.ScreenPercentage 135
