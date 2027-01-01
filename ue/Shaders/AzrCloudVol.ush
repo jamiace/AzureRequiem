@@ -295,7 +295,11 @@ float2 AzrVol_Redone(float3 m)
 static const float AZRV_BALLFIX = 0.0;      // 日落成群小雲的圓球：1＝溝有深有淺（雲形組 280333a7）、0＝現在版。ROG 量過、導演點頭才改 1
 float2 AzrVol_FineP(float3 m, float s, float pix, AZRV_ARGS)
 {
-	float w = (1.0 - smoothstep(12.0, 45.0, pix)) * (1.0 - AzrVol_Asis(m.z)); if (w <= 0.0 || s < -55.0 || s > 170.0) return F2(s, 0.0);
+	float asis = AzrVol_Asis(m.z);
+#if defined(AZR_DISTURB) && AZR_DISTURB == 3 && !defined(AZR_CPP)
+	if (AzrDisN > 0 && asis > 0.0) asis *= 1.0 - AZRB_SHOW(AzrDis_Sum(m).hole);      // 雲底不刻小起伏，光束切開以後從上面看得到那一層，就是一片沒有紋理的斜面（1/1 遊戲裡 4～6 秒右下）
+#endif
+	float w = (1.0 - smoothstep(12.0, 45.0, pix)) * (1.0 - asis); if (w <= 0.0 || s < -55.0 || s > 170.0) return F2(s, 0.0);
 #if AZRD_BEAM
 	AzrBmFine = true;
 #endif

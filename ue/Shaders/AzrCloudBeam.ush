@@ -13,6 +13,7 @@ static const float AZRB_OPEN = 3.0;      // 雲被推開以後，缺口是光束
 static const float AZRB_REACH = 2.3;      // 推到缺口的幾倍遠為止
 static const float AZRB_CUT = 0.5;      // 光束表面到缺口之間，裡面幾成直接刪掉、不往外推【提案】
 float AzrBm_Rho(float s) { return 91.44 * 1.5 * (1.0 + 0.6 * smoothstep(0.0, 9000.0, s)) * sqrt(saturate((s + 40.0) / 500.0)); }
+#define AZRB_SHOW(HOLE) smoothstep(-600.0, -150.0, HOLE)      // 缺口外面多遠以內算「推開才露出來」的雲面：雲被推得到的地方都算，不只壁和溝底【提案】
 static const float AZRB_DEEP = 1.2;      // 光束底下推得比旁邊深幾倍：不加深的話只是一條淺溝。1.5 會把整層雲挖穿，從溝裡看到海，缺口上緣沿著平平的雲底切成一條直線（1/1 雲端 4 秒那格）【提案】
 // 缺口半徑。砲口前後至少 560 m：三圈最大約 450 m，炸開時把那裡的雲一起推開，才看得到整圈
 float AzrBm_Open(float s) { return max(max(AzrBm_Rho(s), 1.0) * AZRB_OPEN, 560.0 * (1.0 - smoothstep(900.0, 2400.0, s))); }

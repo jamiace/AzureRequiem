@@ -253,7 +253,7 @@ void BeamCS(uint3 Id : SV_DispatchThreadID)
 	if (BeamTurn >= 0 && int(Id.z & 3) != BeamTurn) return;      // 光束跟著 ANZU 平移時，下面兩樣每格只重算四分之一（一格平移約 4 m，格子有 71 m）
 	// 裂開以後這一格收到多少光：只算壁和底附近。一、從推開以前的位置往上找到原本的雲海表面，光照那裡查；二、往上六個方向照裂開以後的雲走 1.9 公里，看得到幾成天空
 	float2 l = float2(0.0, 1.0);
-	[branch] if (BeamK < 100 && g.z > -400.0 && g.z < 250.0)
+	[branch] if (BeamK < 100 && g.z > -750.0 && g.z < 250.0)
 	{
 		const float3 p = A.xyz + B.xyz * s + E.xyz * (y + g.x) + C.xyz * (z + g.y); float top = clamp(p.z, AZRV_Z0 + 10.0, AZRV_Z0 + AZRV_H - 40.0); const float z0 = top;
 		[loop] for (int n = 0; n < 8; n++) top = min(top + max(AzrVol_Raw(float3(p.xy, top), 1.0, VolS, VolV, Shape, Smp) + 20.0, 0.0), AZRV_Z0 + AZRV_H - 40.0);
@@ -268,6 +268,7 @@ void BeamCS(uint3 Id : SV_DispatchThreadID)
 			}
 			see += exp(-0.2 * AZRV_EXT * 0.6 * od) / 6.0;
 		}
+		see /= 1.0 - 0.8 * (1.0 - see);      // 雲幾乎不吸光，照進溝裡的光在兩壁之間彈來彈去：只看得到兩成天空的地方，還有五成六亮【提案】
 		l = float2((top - z0) / AZRV_H, see);      // 越深、兩側的壁擋掉越多天空，就越暗；光束亮著時另外加圓柱的光
 	}
 	// 推開後的雲整個先算進網格：這一格周圍多遠以內是空的。畫面的雲在這裡面一步跨完，不用一步一步問「推到哪、原來那裡有沒有雲」
@@ -948,8 +949,8 @@ AzrVolSunPt AzrP_LitAt(float3 q, float pl, float pit, AzrSkySix Six, float3 Rel,
 	AzrBmSunUp = 0.0; AzrBmBare = 0.0; float lit = 1.0;
 	if (AzrDisN > 0)
 	{
-		const float w = AZRB_ON(64u) ? smoothstep(-300.0, -30.0, AzrDis_Sum(q).hole) : 0.0;
-		[branch] if (w > 0.0) { const float2 g = AzrBm_Lit(q); AzrBmSunUp = w * g.x; lit = lerp(1.0, g.y, w); AzrBmBare = w * smoothstep(0.0, 300.0, CamM.z - q.z); }
+		const float hole = AzrDis_Sum(q).hole, w = AZRB_ON(64u) ? AZRB_SHOW(hole) : 0.0;
+		[branch] if (w > 0.0) { const float2 g = AzrBm_Lit(q); AzrBmSunUp = w * g.x; lit = lerp(1.0, g.y, max(smoothstep(-300.0, -30.0, hole), w * saturate(g.x * AZRV_H / 80.0))); AzrBmBare = w * smoothstep(0.0, 300.0, CamM.z - q.z); }
 	}
 #endif
 	AzrVolSunPt o = AzrVolSun_At(q, pl, pit, Six, fc.xy, SunDir.z, VolG0, VolG1, Smp);
