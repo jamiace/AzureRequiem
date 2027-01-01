@@ -262,11 +262,12 @@ void BeamMergeCS(uint3 Id : SV_DispatchThreadID, uint3 Gid : SV_GroupID)
 {
 	const float3 cell = float3(AZRB_WIDE / 512.0, AZRB_WIDE / 512.0, AZRV_H / 64.0); const int2 g = int2(Gid.xy) * 8;
 	const int2 lap = int2(floor(float2(MergeAt.xy - g + 256) / 512.0)) * 512, was = int2(floor(float2(MergeAt.zw - g + 256) / 512.0)) * 512;
-	const float3 mid = float3(float2(g + lap) + 4.0, float(Gid.z) * 8.0 + 4.0) * cell + float3(0.0, 0.0, AZRV_Z0);
+	const float3 mid = float3(float2(g + lap) + 4.0, float(Gid.z) * 8.0 + 4.0) * cell + float3(AZRB_WIDE0, AZRV_Z0);
 	uint near = 0u; [loop] for (int k = 0; k < BeamN; k++) if (AzrP_MergeNear(mid, k, 520.0)) near |= 1u << uint(k);      // 520＝一組格子的半徑 375 m 再多留一格
 	if ((MergeMask >> 31) == 0u && all(lap == was) && (near & MergeMask) == 0u) return;
-	if (near == 0u) { OutWide[Id] = 0.0; if (all((Id & 1u) == 0u)) OutMove[Id >> 1] = float4(0.0, 0.0, 0.0, 1.0); return; }
-	AzrVolUp = LookUp; const float3 at = float3(float2(int2(Id.xy) + lap), float(Id.z)) * cell + float3(0.0, 0.0, AZRV_Z0), m = at + 0.5 * cell; float gain;
+	AzrVolUp = LookUp; const float3 at = float3(float2(int2(Id.xy) + lap), float(Id.z)) * cell + float3(AZRB_WIDE0, AZRV_Z0), m = at + 0.5 * cell;
+	if (near == 0u) { OutWide[Id] = float2(saturate((AzrVol_Raw(m, 0.0, VolS, VolV, Shape, Smp) + AZRV_OUT) / 640.0), 0.0); if (all((Id & 1u) == 0u)) OutMove[Id >> 1] = float4(0.0, 0.0, 0.0, 1.0); return; }
+	float gain;
 	const float4 o = AzrP_Merge(m, near, gain); float s = AzrVol_Raw(AzrVol_Keep(m + o.xyz), 0.0, VolS, VolV, Shape, Smp);
 	if (o.w > -9e4 && s < -60.0) s = -60.0 + (s + 60.0) / 1.75;      // 位置每走 1 m，在原來的雲裡最多走 1.75 m：先折好，走步時就不用再除
 	OutWide[Id] = float2(saturate((s + AZRV_OUT) / 640.0), o.w > -9e4 ? clamp((o.w + 900.0) / 1280.0, 0.01, 1.0) : 0.0);
@@ -417,7 +418,7 @@ float2 AzrP_FromUv(float2 u) { float2 q = u * AZRV_L; return float2(q.x * -0.907
 static float AzrPDetail = 1.0;      // 0＝不加小鼓包（只給量速度用）
 #if AZR_DISTURB
 #if AZR_DISTURB == 3
-#define AZRP_BMKEEP(Q) if (AzrDisN > 0) { AZRD_KEEPPUT(AzrDis_FindAt(Q, false)) }      // 大網格跨步時只問離雲面多遠，真的在雲裡才問從哪裡搬來
+#define AZRP_BMKEEP(Q) if (AzrDisN > 0) { AZRD_KEEPPUT(AzrDis_FindLast(Q)) }      // 大網格跨步時只問離雲面多遠，真的在雲裡才問從哪裡搬來
 #else
 #define AZRP_BMKEEP(Q)
 #endif
@@ -1455,7 +1456,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #else
 		float s = sNear - 2.0 * abs(t - tNear);
 #endif
-		[branch] if (Regroup < 0.5 || s <= -lim) s = AzrVol_Dist(m, pix, P_VOL);
+		AZRP_BM(AzrBmLoose = AZRB_ON(256u);) [branch] if (Regroup < 0.5 || s <= -lim) s = AzrVol_Dist(m, pix, P_VOL); AZRP_BM(AzrBmLoose = false;)
 		float skip = s > -lim ? -s - lim : AzrVol_Skip(s, lim);
 		 // 前面的雲擋掉六成以後步子漸漸放大，最多 4 倍：再往裡只剩一點點光看得到（離線八個角度：透光平均差千分之二以內，計算量少一到三成）【提案】。近處不放大，穿雲照原樣
 		const float farK = Core > 0.0 ? smoothstep(600.0, 1800.0, t) : 1.0;      // 省法只用在遠處：600 m 內照原本的步子，到 1.8 km 才全開。近處步子一大，雲邊就有粗顆粒（ROG 12-27 爬升第 153 格）【提案】
@@ -1480,7 +1481,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			float len = min(ds, tEnd - t), tq = t + (0.5 + ((bT ? frac(xi + 0.618034 * float(it)) : xi) - 0.5) * 0.98) * len; float3 q = AzrP_At(d, tq); float pq = tq * AzrVolK, sq = AzrVol_Dist(q, pq, P_VOL); GN[1]++; sNear = sq; tNear = tq;
 #if AZR_DISTURB
 #if AZR_DISTURB == 3
-			if (AzrDisN > 0) { AZRD_KEEPPUT(AzrDis_FindAt(q, false)) } const float near = 1.6;      // 跨步時只知道離多遠；真的踩在雲面上才問從哪裡搬來
+			AZRP_BMKEEP(q) const float near = 1.6;      // 跨步時只知道離多遠；真的踩在雲面上才問從哪裡搬來
 #else
 			const float near = AzrDisV;
 #endif
