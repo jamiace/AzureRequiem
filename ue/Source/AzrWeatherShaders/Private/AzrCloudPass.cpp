@@ -695,6 +695,7 @@ class FAzrCloudComposePS : public FGlobalShader
 		SHADER_PARAMETER(float, RedoneOn)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RingAS)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RingBS)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AboveTex)
 		SHADER_PARAMETER_SAMPLER(SamplerState, RingSmp)
 		SHADER_PARAMETER(FVector4f, RingV)
 		SHADER_PARAMETER(float, KitSea)
@@ -850,6 +851,17 @@ class FAzrSeaSkyPS : public FGlobalShader
 IMPLEMENT_GLOBAL_SHADER(FAzrSeaSkyPS, "/Project/AzrWeather/AzrCloudPass.usf", "SeaSkyPS", SF_Pixel);
 
 IMPLEMENT_GLOBAL_SHADER(FAzrCloudComposePS, "/Project/AzrWeather/AzrCloudPass.usf", "ComposePS", SF_Pixel);
+// 每個方位、海平線正上方看得到的顏色，先算成一小條給遠海讀（AzrCloudPass.usf 的 AzrP_AboveRead）
+constexpr int32 kAboveN = 1024;
+class FAzrCloudAbovePS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FAzrCloudAbovePS);
+	using FParameters = FAzrCloudComposePS::FParameters;
+	SHADER_USE_PARAMETER_STRUCT(FAzrCloudAbovePS, FGlobalShader);
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { return Supported(P); }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FAzrCloudComposePS::ModifyCompilationEnvironment(P, E); }
+};
+IMPLEMENT_GLOBAL_SHADER(FAzrCloudAbovePS, "/Project/AzrWeather/AzrCloudPass.usf", "AbovePS", SF_Pixel);
 
 class FAzrCloudVelocityCS : public FGlobalShader
 {
@@ -1180,7 +1192,7 @@ void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& 
 	for (int32 Face = A; Face < B; Face++)
 	{
 		FAzrCloudComposePS::FParameters* Y = GB.AllocParameters<FAzrCloudComposePS::FParameters>();
-		Y->View = C.View; Y->CloudTex = Tex[Face]; Y->ViewMin = FIntPoint::ZeroValue; Y->AaJit = FVector2f::ZeroVector; Y->Cube = 1.f; Y->AirThin = 1.f; Y->BlastAt = Y->BlastRgb = FVector3f::ZeroVector; Y->BlastDust = 0.f; Y->DistTex = Y->SceneDepth = GSystemTextures.GetBlackDummy(GB); Y->CloudVeil = 1.f; Y->FarNight = 0.f; Y->RedoneOn = C.RedoneOn; Y->RingAS = Y->RingBS = Y->DistTex; Y->RingSmp = C.Smp; Y->RingV = FVector4f(0.f, 0.f, 0.f, 1.f); Y->RingTop = FVector2f::ZeroVector; Y->UnderK = FVector2f::ZeroVector; Y->UnderL = FVector3f(0.f, 0.f, 1.f); Y->UnderZ = FVector2f(0.f, 1.f); Y->CamZ = 0.f; Y->AirTex = GSystemTextures.GetVolumetricBlackDummy(GB); Y->AirSmp = C.Smp; Y->AirSize = FVector2f::ZeroVector; SetGrey(Y, C, false); Y->RenderTargets[0] = FRenderTargetBinding(Sky, ERenderTargetLoadAction::ELoad, 0, Face);
+		Y->View = C.View; Y->CloudTex = Tex[Face]; Y->ViewMin = FIntPoint::ZeroValue; Y->AaJit = FVector2f::ZeroVector; Y->Cube = 1.f; Y->AirThin = 1.f; Y->BlastAt = Y->BlastRgb = FVector3f::ZeroVector; Y->BlastDust = 0.f; Y->DistTex = Y->SceneDepth = GSystemTextures.GetBlackDummy(GB); Y->CloudVeil = 1.f; Y->FarNight = 0.f; Y->RedoneOn = C.RedoneOn; Y->RingAS = Y->RingBS = Y->AboveTex = Y->DistTex; Y->RingSmp = C.Smp; Y->RingV = FVector4f(0.f, 0.f, 0.f, 1.f); Y->RingTop = FVector2f::ZeroVector; Y->UnderK = FVector2f::ZeroVector; Y->UnderL = FVector3f(0.f, 0.f, 1.f); Y->UnderZ = FVector2f(0.f, 1.f); Y->CamZ = 0.f; Y->AirTex = GSystemTextures.GetVolumetricBlackDummy(GB); Y->AirSmp = C.Smp; Y->AirSize = FVector2f::ZeroVector; SetGrey(Y, C, false); Y->RenderTargets[0] = FRenderTargetBinding(Sky, ERenderTargetLoadAction::ELoad, 0, Face);
 		FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("SkyFace %d Compose", Face), TShaderMapRef<FAzrCloudComposePS>(Map), Y, FIntRect(0, 0, N, N), TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha>::GetRHI());
 	}
 }
@@ -2356,6 +2368,14 @@ void RenderOne(FPostOpaqueRenderParameters& P)
 		A->View = C.View; A->ViewMin = R.Min; A->UnderK = X->UnderK; A->UnderL = X->UnderL; A->UnderZ = X->UnderZ; A->UnderKeep = X->UnderKeep; A->CamZ = X->CamZ; A->LookUp = X->LookUp; A->CamM = C.CamM; A->OutAir = GB.CreateUAV(Air); A->AirDim = FUintVector3(D.X, D.Y, D.Z); A->AirView = FVector2f(Size);
 		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("AirCS"), TShaderMapRef<FAzrCloudAirCS>(Map), A, FComputeShaderUtils::GetGroupCount(FIntPoint(D.X, D.Y), 8));
 		X->AirTex = Air; X->AirSize = FVector2f(Size);
+	}
+	X->AboveTex = GSystemTextures.GetBlackDummy(GB);
+	if (const float LookZ = float(Cam.Z); FMath::Max(X->RingV.X, X->KitSea) > 0.f && LookZ < 4000.f + FMath::Abs(G.In.LookUp))      // 4,000 m 以上遠海改化進圈圖，不讀這一條
+	{
+		FAzrCloudComposePS::FParameters* A = GB.AllocParameters<FAzrCloudComposePS::FParameters>(); *A = *X;
+		FRDGTextureRef Strip = GB.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(kAboveN, 1), PF_FloatRGBA, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.CloudAbove"));
+		A->RenderTargets[0] = FRenderTargetBinding(Strip, ERenderTargetLoadAction::ENoAction);
+		FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("Above"), TShaderMapRef<FAzrCloudAbovePS>(Map), A, FIntRect(0, 0, kAboveN, 1)); X->AboveTex = Strip;
 	}
 	X->RenderTargets[0] = FRenderTargetBinding(P.ColorTexture, ERenderTargetLoadAction::ELoad);
 	FRHIBlendState* Blend = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha>::GetRHI();

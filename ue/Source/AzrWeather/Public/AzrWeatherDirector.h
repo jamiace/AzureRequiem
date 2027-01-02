@@ -265,7 +265,7 @@ private:
 	int32 ShadowLevelWas = -1;
 	/** 影子只剩飛機、船在用的關：關掉整套虛擬影子圖，改成一架一張小的（azr.PlaneOwnShadow）；關掉時還原 */
 	void UpdatePlaneOwnShadow();
-	bool bPlaneOwnOk = false, bPlaneOwn = false; int32 VirtualWas = 0; float SunReachWas = 0.f, MoonReachWas = 0.f;
+	bool bPlaneOwnOk = false, bPlaneOwn = false; int32 VirtualWas = 0; float OwnWas[5] = {}; float SunReachWas = 0.f, MoonReachWas = 0.f;
 	/** 山坡雲影圖：高過雲底的山坡，雲影畫成固定在島上的圖（azr.IsleCloudMap，AzrIsleCloudMap.cpp） */
 	void UpdateIsleCloudMap();
 	float IcOwe = 0.f;      // 山坡雲影圖欠幾塊（azr.SmallDrawPace）
