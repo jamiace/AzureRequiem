@@ -24,7 +24,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrIsleShadow, Log, All);
 
 namespace
 {
-TAutoConsoleVariable<int32> CVarOwn(TEXT("azr.PlaneOwnShadow"), 0, TEXT("（azr.IsleShadowMap 1 時才生效，第二、三關不用）島和樹都改查圖以後，引擎那套管到幾十公里的虛擬影子圖只剩飛機、船在用，每格約 1.1 毫秒。1＝整套關掉，改成引擎內建的一架飛機一張小影子圖；自機投在海上、地上的影子用算的（AzrPlaneShade.ush）。0＝照舊"));
+TAutoConsoleVariable<int32> CVarOwn(TEXT("azr.PlaneOwnShadow"), 1, TEXT("（azr.IsleShadowMap 1 時才生效，第二、三關不用）島和樹都改查圖以後，引擎那套管到幾十公里的虛擬影子圖只剩飛機、船在用，每格約 1.1 毫秒。1＝整套關掉，改成引擎內建的一架飛機一張小影子圖；自機投在海上、地上的影子用算的（AzrPlaneShade.ush）。0＝照舊"));
 TAutoConsoleVariable<int32> CVarIsleMap(TEXT("azr.IsleShadowMap"), 1, TEXT("（azr.TrueSun 1、azr.CloudVol 1 才生效）0＝島和樹的影子由引擎每格重畫；1＝改查算好的影子圖，島和樹不再投引擎的影子；2＝查圖，但島和樹照樣投（量時間、看近處細部用）"));
 TAutoConsoleVariable<int32> CVarNightSkip(TEXT("azr.NightShadowSkip"), 0, TEXT("（夜晚還沒並排過，先關）1＝太陽或月亮已經照不到海面和島時，不畫它的影子（畫面一樣）；0＝照畫"));
 TAutoConsoleVariable<int32> CVarNear(TEXT("azr.SunShadowNear"), 0, TEXT("（azr.IsleShadowMap 1 時才生效）引擎的影子圖管到第幾圈，只剩飛機要畫；17＝約 850～1,700 m【提案】、15＝那個的四分之一。更遠的機影用算的（AzrPlaneShade.ush）。0＝照舊管 80 km 以上"));
