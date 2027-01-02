@@ -233,7 +233,15 @@ def probe(open_game, root, tmp, watch, say=print, beat=1.0, stuck=STUCK, longest
     if not r.get("vram_mb"): no.append("Windows 計數器讀不到顯示記憶體")
     if (num(g, "vram_mb") or -1) <= 0: no.append("遊戲自己讀不到顯示記憶體")
     return no
-def claims(text): return re.search(r"(?<!沒)(?<!沒有)(?<!還沒)修好|(?<!沒)(?<!沒有)解決了", text or "") is not None and re.search(r"掉幀|掉張|張數|掉到|卡頓", text or "") is not None
+DENY = re.compile(r"(?<!不能)(?<!不得)(?<!不可)(?<!不可以)(?<!不會)(?<!不是)(?<!並非)(?<!誰說)(?:不說|不能說|不可以說|不准說|不要寫)(?:這包|這次|空戰|平飛|飛行中?|長時間|的|掉幀|掉張數?|張數|卡頓|問題|已經?|都|[「『“\"]){0,6}$")      # 協調者 2027-01-02 准的只有這幾種否定句。中間只認這幾個詞，逗號以後不算，認不得的照擋
+def claims(text):
+    """這段話有沒有說掉幀修好了。每個「修好」分開看；「不能說沒修好」是反過來再反過來，算有說"""
+    text = text or ""
+    if not re.search(r"掉幀|掉張|張數|掉到|卡頓", text): return False
+    for m in re.finditer("修好|解決了", text):
+        before = text[:m.start()]; no = re.search("(?:沒有?|尚未)$", before); said = bool(DENY.search(before[:no.start()] if no else before))
+        if bool(no) == said: return True
+    return False
 def heat(open_game, man_path, root, tmp, watch, say=print, others=lambda: None, beat=1.0, stuck=STUCK, longest=2400):
     """watch() 回一個有 rows、close() 的東西：每秒一列 [時刻, 溫度, 煞車累計, 瓦數]"""
     r = base("heat", man_path, root); r["legs"] = {}
@@ -454,6 +462,8 @@ def test():
     expect("掉幀：沒鎖 60", H(but(ht, legs__level__game__max_fps=0)), "作廢"); expect("掉幀：放大歷史不對", H(but(ht, legs__battle__game__history_pct=200)), "作廢"); expect("掉幀：1920×1080", H(but(ht, legs__battle__game__view="1920x1080")), "作廢"); expect("掉幀：漏編", H(but(ht, legs__battle__game__late_shaders=1)), "漏編"); expect("掉幀：顯存超過", H(but(ht, legs__battle__vram_mb=6200)), "顯示記憶體"); expect("掉幀：開著 Chrome", H(but(ht, others=["chrome.exe"])), "chrome"); expect("掉幀：當掉", H(but(ht, legs__battle__exit_code=3)), "正常離開")
     worst = but(ht, legs__battle__smi=step([750, 800, 850])); "沒修好" in heat_line(worst, "a" * 64) and "煞車 3 次" in heat_line(worst, "a" * 64) and "沒量到" in heat_line(None, "x") and "沒修好" not in heat_line(ht, "a" * 64) or lost.append("掉幀那一行寫錯")
     claims("空戰掉幀修好了") and claims("掉到 16 張的問題修好") and not claims("掉幀沒修好，還剩 3 次") and not claims("掉幀還沒修好") and not claims("選單修好了") or lost.append("「修好」認錯")
+    for s in ("長時間掉幀沒跑：准，寫『沒有跑』，不說掉幀修好", "掉幀不說修好", "掉幀不能說修好", "不能說掉幀修好了", "不可以說「修好」，掉幀還剩 3 次", "不要寫空戰掉幀已經修好", "掉幀不准說修好", "掉幀尚未修好"): expect("不是說修好：" + s, ["當成說修好"] if claims(s) else [], None)
+    for s in ("掉幀修好了", "不再掉幀，修好了", "不能說掉幀還在，修好了", "不得不說掉幀修好了", "不能說掉幀沒修好", "選單不能說修好，掉幀修好了", "掉幀沒跑，不說了，修好了", "掉張數解決了", "掉幀別說修好", "掉幀未修好"): expect("說了修好：" + s, ["R24"] if claims(s) else [], "R24")
     with tempfile.TemporaryDirectory() as tmp:      # 整段真的跑：假的遊戲程式、真的搬快取
         root, cache = os.path.join(tmp, "Windows"), os.path.join(tmp, "DXCache"); real = os.path.join(root, GAME_EXE); os.makedirs(os.path.dirname(real)); os.makedirs(cache); open(real, "wb").write(b"game" * 1000); fake = os.path.join(tmp, "fake.py"); open(fake, "w").write(FAKE)
         man = os.path.join(tmp, "manifest.json"); json.dump({"version": "0", "bytes": 4000, "download": 4000, "files": [{"path": GAME_EXE.replace(os.sep, "/"), "parts": [{"bytes": 4000, "sha256": hashlib.sha256(b"game" * 1000).hexdigest()}]}]}, open(man, "w"))
