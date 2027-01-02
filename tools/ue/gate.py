@@ -63,6 +63,8 @@ SAVE_OFF = {
     "azr.CloudPass.LightSwap": "只影響太陽、月亮換手那一格，還沒在遊戲裡看過換手",
     "azr.CloudPass.HideSea": "海材質那一半在合併時不見了，只開開關沒有用；最多省 .2 毫秒",
     "azr.CloudFxDirect": "專家還沒看過同格並排和 10 秒飛行",
+    "azr.CloudRing.Slow": "ROG 01-02 量 6 對 0：整格 .00±.08，沒省；拉長時間總份量一樣",
+    "azr.CloudRing.Calm": "少重畫幾次，連續飛的新舊畫面還沒看完，ROG 毫秒還沒量",
     "azr.CloudRing.Async": "ROG 01-02 鎖 60 空戰各一趟：高空雲 12＋CloudPass.Async 1 之上再開它，不到 60 的秒數 100→121，看不出好處",
 }
 # 雲以外的省法（2027-01-02 逐條查過）：檔案、開關、應該是多少。新加的開關分不出是不是省法，所以只管列在這裡的；加了新省法要自己補進來
@@ -78,7 +80,7 @@ REST_OFF = [(A + "Private/AzrF14.cpp", "azr.F14EnvPace", 0, "01-01 各飛一趟�
             (A + "Private/AzrWeatherDirector.cpp", "azr.LightRate", 1, "2＝環境光也隔點算，毫秒還沒量"),
             ("ue/Config/DefaultEngine.ini", "r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice", 2, ".5 雲端比過白天、黃昏看不出差，等 ROG 量毫秒")]
 # 預設 0 但不是省法：核對用、測速用、拍圖用，或是總開關
-SAVE_NOT = {"azr.CloudPass.ListLog", "azr.CloudBeam.Off", "azr.CloudPass", "azr.CloudPass.SunFirst", "azr.CloudPass.NukeTest", "azr.CloudPass.ShowSky", "azr.CloudPass.LightOnly", "azr.CloudPass.ExactLight", "azr.CloudPass.Stats", "azr.CloudRing.SeaHaze", "azr.CloudRing.Only"}
+SAVE_NOT = {"azr.Sweep", "azr.CloudPass.ListLog", "azr.CloudBeam.Off", "azr.CloudPass", "azr.CloudPass.SunFirst", "azr.CloudPass.NukeTest", "azr.CloudPass.ShowSky", "azr.CloudPass.LightOnly", "azr.CloudPass.ExactLight", "azr.CloudPass.Stats", "azr.CloudRing.SeaHaze", "azr.CloudRing.Only"}
 RULE = lambda name: "R03" if "視角" in name else "R01" if "幾秒" in name else "R04"
 CVARS = {m.group(0): v[3] for v in VALUES for m in [re.search(r"azr\.[A-Za-z.]+$", v[0])] if m}
 CVARS.update(SAVE_ON)
