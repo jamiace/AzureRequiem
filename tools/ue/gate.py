@@ -48,7 +48,7 @@ VALUES = [
 # 雲的省法。ON＝做好、量過有省、畫面看不出差：一定要開著。OFF＝做好但關著：每一項都要寫理由，打包時會列出來
 TRUST = ("我不相信你有好好照著做", "6C1sZWSq1vTmJiC7tyWujf", "省法做好、量過，預設卻一直是 0，是協調者 2027-01-02 查程式才發現的")
 SAVE_ON = {"azr.CloudPass.NukeSplit": 1, "azr.CloudPass.LampOnly": 1, "azr.CloudPass.MidPts": 5, "azr.CloudPass.Sparse": 1, "azr.CloudPass.Stride": 2, "azr.CloudPass.Core": .02, "azr.CloudPass.StepK": 1.5,
-           "azr.CloudPass.Regroup": 1, "azr.CloudPass.TauFirst": 1, "azr.CloudPass.HighTab": 1, "azr.CloudPass.MidTight": 1, "azr.CloudPass.MidShare": 1, "azr.CloudPass.MidCache": 1, "azr.CloudPass.MidMap": 1, "azr.CloudRing.Keep": 1500}
+           "azr.CloudPass.Regroup": 1, "azr.CloudPass.TauFirst": 1, "azr.CloudPass.HighTab": 1, "azr.CloudPass.MidTight": 1, "azr.CloudPass.MidShare": 1, "azr.CloudPass.MidCache": 1, "azr.CloudPass.MidMap": 1, "azr.CloudRing.Keep": 1500, "azr.CloudHiRing": 12}
 SAVE_OFF = {
     "azr.CloudPass.LampSee": "ROG 01-02 空戰 7 次，LampOnly 開著再加它看不出多省；鏡頭飛進燈的範圍裡時才可能有用，那種格還沒量",
     "azr.CloudPass.CiJump": "ROG 01-02 量過沒省：平飛 −.13±.18、空戰 −.08±.16 毫秒（負＝變慢）",
@@ -64,8 +64,7 @@ SAVE_OFF = {
     "azr.CloudPass.LightSwap": "只影響太陽、月亮換手那一格，還沒在遊戲裡看過換手",
     "azr.CloudPass.HideSea": "海材質那一半在合併時不見了，只開開關沒有用；最多省 .2 毫秒",
     "azr.CloudFxDirect": "專家還沒看過同格並排和 10 秒飛行",
-    "azr.CloudHiRing": "遠處的中層雲、卷雲存成貼圖（建議 25）：雲端停住並排和雜點一樣大，連續飛和 ROG 毫秒量過才開",
-    "azr.CloudRing.Async": "短飛省約 .75 毫秒、多約 7 瓦；5 分鐘長飛和遠雲比圖還沒過",
+    "azr.CloudRing.Async": "ROG 01-02 鎖 60 空戰各一趟：高空雲 12＋CloudPass.Async 1 之上再開它，不到 60 的秒數 100→121，看不出好處",
 }
 # 雲以外的省法（2027-01-02 逐條查過）：檔案、開關、應該是多少。新加的開關分不出是不是省法，所以只管列在這裡的；加了新省法要自己補進來
 A = "ue/Source/AzrWeather/"
