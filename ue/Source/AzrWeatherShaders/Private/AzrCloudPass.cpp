@@ -115,7 +115,7 @@ static TAutoConsoleVariable<float> CVarRingSeaHaze(TEXT("azr.CloudRing.SeaHaze")
 static TAutoConsoleVariable<float> CVarRingOnly(TEXT("azr.CloudRing.Only"), 0.f, TEXT("雲端拍單張用：整份重畫時只畫鏡頭左右各幾度；0＝整圈（遊戲裡一律 0）"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingSec(TEXT("azr.CloudRing.Sec"), 2.2f, TEXT("幾秒重畫完一整圈。太陽最快每分鐘 2.5 度，2.2 秒走不到 .1 度【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingKeep(TEXT("azr.CloudRing.Keep"), 1500.f, TEXT("圈圖畫好就存著當貼圖讀，鏡頭離開它的中心幾公尺（平的距離）才重畫。0＝舊做法，離開 200 m、太陽動 .02 度就重畫，飛行中等於每格都在畫。依據：舊做法換上場的那份，中心本來就可能在鏡頭前面 2,500 m（預測的上限），讀的時候照每一格存的距離修正方向；1,500 m 再加重畫那兩秒多飛的，仍在那個範圍附近【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<float> CVarHiRing(TEXT("azr.CloudHiRing"), 0.f, TEXT("中層雲幾公里外改讀存好的貼圖（建議 25），跟著海平線那圈一起畫、飛遠才重畫；0＝每格真的算。鏡頭在 5,700 m 以下、沒有核彈時才用"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarHiRing(TEXT("azr.CloudHiRing"), 12.f, TEXT("預設 12。中層雲幾公里外改讀存好的貼圖，跟著海平線那圈一起畫、飛遠才重畫；0＝每格真的算。鏡頭在 5,700 m 以下、沒有核彈時才用"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarHiRingCi(TEXT("azr.CloudHiRing.Ci"), 30.f, TEXT("卷雲幾公里外改讀存好的貼圖"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarHiRingFix(TEXT("azr.CloudHiRing.Fix"), 1, TEXT("1＝照每一點的雲真的多高換算，鏡頭離開存的位置雲才不會偏；0＝當整層雲一樣高（只給比對）"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarRingAhead(TEXT("azr.CloudRing.Ahead"), 1, TEXT("登場鏡頭切過去之前，先把那邊的遠雲畫好（遊戲提早幾秒就知道要切去哪裡）：1＝開；0＝切的那格才處理，高度差太多就整圈重畫，卡約 200 毫秒"), ECVF_RenderThreadSafe);
