@@ -5,6 +5,7 @@
 #include "RenderGraphUtils.h"
 #include "RenderTargetPool.h"
 #include "RHIGPUReadback.h"
+#include "SceneViewExtension.h"
 #include "ShaderParameterStruct.h"
 
 namespace
@@ -37,6 +38,34 @@ class FAzrEnvChangeCS : public FGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrEnvChangeCS, "/Project/AzrWeather/AzrEnvFace.usf", "ChangeCS", SF_Compute);
 }  // namespace
+
+static TAutoConsoleVariable<int32> CVarEnvSky(TEXT("azr.F14EnvSky"), 0, TEXT("拍機身反光的小圖時，引擎會照主畫面的大小另外算一套天空表：1＝那一次用小張的（一面只有 64×64，讀的時候還會抹開），主畫面不變；0＝和主畫面一樣大【提案】"));
+namespace
+{
+// 天空表多大由引擎的幾個開關決定，繪圖執行緒照收到的順序讀：輪到拍攝的畫面時換小的，輪到主畫面時換回來
+class FAzrEnvSkyExtension : public FSceneViewExtensionBase
+{
+	struct FDial { const TCHAR* Name; float Small; IConsoleVariable* Var = nullptr; float Was = 0.f; };
+	FDial Dials[4] = {{TEXT("r.SkyAtmosphere.FastSkyLUT.Width"), 96.f}, {TEXT("r.SkyAtmosphere.FastSkyLUT.Height"), 52.f}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.Width"), 16.f}, {TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.DepthResolution"), 32.f}}; bool bSmall = false;
+	void Turn(bool bTo)
+	{
+		if (bTo == bSmall) return; bSmall = bTo;
+		for (FDial& D : Dials)
+		{
+			if (!D.Var) D.Var = IConsoleManager::Get().FindConsoleVariable(D.Name); if (!D.Var) continue;
+			const EConsoleVariableFlags By = EConsoleVariableFlags(D.Var->GetFlags() & ECVF_SetByMask); if (bTo) D.Was = D.Var->GetFloat(); D.Var->Set(bTo ? FMath::Min(D.Was, D.Small) : D.Was, By);
+		}
+	}
+public:
+	FAzrEnvSkyExtension(const FAutoRegister& R) : FSceneViewExtensionBase(R) {}
+	virtual ~FAzrEnvSkyExtension() { if (!IsEngineExitRequested()) Turn(false); }
+	virtual void SetupViewFamily(FSceneViewFamily& F) override { Turn(CVarEnvSky.GetValueOnGameThread() > 0 && F.Views.Num() > 0 && F.Views[0] && F.Views[0]->bIsSceneCapture); }
+	virtual void SetupView(FSceneViewFamily&, FSceneView&) override {}
+	virtual void BeginRenderViewFamily(FSceneViewFamily&) override {}
+};
+TSharedPtr<FAzrEnvSkyExtension, ESPMode::ThreadSafe>& GEnvSky = *new TSharedPtr<FAzrEnvSkyExtension, ESPMode::ThreadSafe>;
+}
+void AzrEnvSkyReady() { if (!GEnvSky && CVarEnvSky.GetValueOnGameThread() > 0) GEnvSky = FSceneViewExtensions::NewExtension<FAzrEnvSkyExtension>(); }
 
 FAzrEnvHistory::FAzrEnvHistory() = default;
 FAzrEnvHistory::~FAzrEnvHistory() = default;
