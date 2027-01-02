@@ -8,8 +8,8 @@
  */
 namespace azrcpu
 {
-enum EPart { Pilot, Steps, FightDraw, Planes, JetFx, BoomStep, BoomBuild, BoomPut, HudList, HudPaint, Sky, Num };
-inline const TCHAR* Names() { return TEXT("飛機整格,模擬,空戰畫,敵機模型,自機特效,煙火走,煙火算,煙火交,介面列,介面畫,天空"); }
+enum EPart { Pilot, Steps, FightDraw, Planes, JetFx, BoomStep, BoomBuild, BoomPut, HudList, HudPaint, Sky, Boss, Units, Sound, Lines, World, View, Num };
+inline const TCHAR* Names() { return TEXT("飛機整格,模擬,空戰畫,敵機模型,自機特效,煙火走,煙火算,煙火交,介面列,介面畫,天空,大型機,地面單位,聲音,風線,世界整格,交給繪圖整格"); }
 struct FState { double Ms[Num] = {}; int32 Puffs = 0, Verts = 0; };
 AZRWEATHER_API FState& Get();
 struct FScope { const EPart P; const double T = FPlatformTime::Seconds(); explicit FScope(EPart In) : P(In) {} ~FScope() { Get().Ms[P] += (FPlatformTime::Seconds() - T) * 1000; } };
