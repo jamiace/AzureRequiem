@@ -21,7 +21,8 @@ COMBAT, DIST = "ue/Source/AzureRequiem/Game/AzrCombat.cpp", "ue/Source/AzrWeathe
 DIRECTOR, PASS = "ue/Source/AzrWeather/Private/AzrWeatherDirector.cpp", "ue/Source/AzrWeatherShaders/Private/AzrCloudPass.cpp"
 NUKE = "ue/Source/AzrWeather/Private/AzrCloudNuke.cpp"
 # 導演的話：(原話, 訊息編號, 我們的補充)。編號 None＝我們訂的。原話那格只准放他打的字
-KEEP = ("發亮時間3倍，跟核爆持續時間無關，持續時間不變", "ApiVvZDqRT4Vs5vRxAWLVp", "150、300 秒是我們照這句訂的")
+KEEP = ("發亮時間3倍，跟核爆持續時間無關，持續時間不變", "ApiVvZDqRT4Vs5vRxAWLVp", "150 秒是我們照這句訂的")
+WEBNUKE = ("除了半徑其他都照網頁，你的數值爛死了", "DSJVingWDspKenXBPH7tUX", "取代以前我們訂的 300 秒；63.8 秒是網頁版 NukeFX.ts 的 hole() 算出來的")      # 導演 2027-01-03 02:43
 FOV = ("改成一樣62度", "C4qRmQL7ruuHU89LamTGca")      # 導演 2027-01-02，取代 12-29「直向30度，橫向照著換算」（…U8BxS1GPY79JKvbsZJmvKM）
 KNOCK = ("衝擊波沒有把飛機掀飛，我只要你重做視覺效果，你不要連掀飛也拿掉好嗎", "PsaxPo1MuWhEreKpnvdiSU")
 SOUND = ("武器聲音、配樂、網頁版已經提供，照用就好／敵機也要做好", "NEAuEje8Ha22B7GbdxUBji", "0.60.0～0.60.2 三包都沒有聲音，是素材沒進包")
@@ -31,7 +32,7 @@ def cvar(name): return r'TEXT\("' + re.escape(name) + r'"\),\s*(-?[\d.]+)f?'
 # 已經定案的數值：叫什麼、檔案、怎麼找、應該是多少、導演的話
 VALUES = [
     ("核爆的煙幾秒散完", DIST, r"\bkNukeSmoke\s*=\s*([\d.]+)", 150, KEEP),
-    ("被推開的雲幾秒合回來", DIST, r"\bkNukeBack\s*=\s*([\d.]+)", 300, KEEP),
+    ("被推開的雲幾秒合回來", DIST, r"\bkNukeBack\s*=\s*([\d.]+)", 63.8, WEBNUKE),
     ("核爆橘光放慢幾成（.3＝約 3 倍久）", DIST, r"NukeGlowT\(double t\)[^\n]*\*\s*([\d.]+);", .3, ("爆炸時的橘黃、橘紅的光線要維持300%時間長度", "R1ZsCxo4Mzh1o3YgSwfYpw")),
     ("平飛的直向視角 azr.ViewFov", JET, cvar("azr.ViewFov"), 62, FOV),
     ("測試固定鏡頭的視角 AzrTestFov", JET, r"TestFov\s*=\s*\[\]\s*\{\s*float V\s*=\s*([\d.]+)", 62, FOV),
@@ -95,7 +96,7 @@ for _, d in REST_ON: CVARS.update(d)
 #   擋得住＝在真的入口故意弄錯，看過它擋；能跑＝檢查會跑、抓得到，但還沒在真的那台電腦、真的入口看它擋一次；要人看＝機器判斷不了；只有寫＝沒有檢查
 C, P = "commit、合併", "打包前"
 RULES = {
-    "R01": ("核爆煙 150 秒、推開的雲 300 秒", KEEP, "讀程式裡的數字", C + "、" + P, "煙改成 290 秒", "擋得住"),
+    "R01": ("核爆煙 150 秒、推開的雲 63.8 秒補完（同網頁版）", KEEP, "讀程式裡的數字", C + "、" + P, "煙改成 290 秒", "擋得住"),
     "R02": ("震波會把飛機掀飛，玩家也一樣", KNOCK, "看函式有沒有接好、有沒有加開關", C + "、" + P, "掀飛前面加「玩家就跳出」", "擋得住"),
     "R03": ("直向視角 62 度，和網頁版一樣", FOV, "讀程式、設定檔、錄影腳本", C + "、" + P, "錄影腳本寫 azr.ViewFov 30", "擋得住"),
     "R04": ("其他定案數值：橘光 3 倍、假雲、白天的顏色和海、拍照開關", ("各有原話，見 gate.py 的 VALUES", None), "讀程式裡的數字", C + "、" + P, "假雲關掉", "擋得住"),
