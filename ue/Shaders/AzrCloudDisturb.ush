@@ -145,16 +145,12 @@ float4 AzrDis_Field(float4 A, float4 B, float dx, float dy, float r)
 	const float2 e = AzrDis_Edge(dx / r, dy / r); const float3 k = AzrDis_Push(r, A.z * (1.0 + e.x), B.x);
 	return F4(k.x / r, k.y * e.y, k.x > 0.0 ? AZRD_GONE * B.w * (1.0 - smoothstep(AZRD_RIM0, AZRD_RIM1, 1.0 - k.x / r)) : 0.0, k.z);
 }
-// 低雲的一顆。A、B 見 AzrDisA、AzrDisB。AZRD_TAB＝查表版（azr.CloudPass.PushTab，比速度用）：上面那四個數先畫成一張圖（DisTabCS），這裡只讀一次
+// 低雲的一顆。A、B 見 AzrDisA、AzrDisB。
 AzrDisPt AzrDis_Low1(float4 A, float4 B, float2 p)
 {
 	AzrDisPt o = AzrDis_None(); if (A.z <= 1.0 || B.x <= 0.0) return o;
 	const float dx = p.x - A.x, dy = p.y - A.y, r = max(sqrt(dx * dx + dy * dy), 1.0); if (r >= A.w) return o;
-#ifdef AZRD_TAB
-	const float4 k = AZRD_TAB(F2(dx, dy) * (0.5 / A.w) + 0.5);
-#else
 	const float4 k = AzrDis_Field(A, B, dx, dy, r);
-#endif
 	if (k.x <= 0.0) return o;
 	const float ux = dx / r, uy = dy / r, rho = 1.0 - k.x;      // rho：沿著圈拉長幾倍的倒數。1−AZRD_PUSH＝洞邊；再往外一小段從碎到實，先碎、先薄才消失，不是一條硬線
 	o.rest = 1.0; o.d = F3(-dx * k.x, -dy * k.x, 0.0); o.tall = AzrDis_Tall(A.z) * k.y; o.gain = 1.0 + B.y * k.y; o.c = k.w;
