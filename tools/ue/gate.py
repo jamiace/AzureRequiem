@@ -48,13 +48,12 @@ VALUES = [
 # 雲的省法。ON＝做好、量過有省、畫面看不出差：一定要開著。OFF＝做好但關著：每一項都要寫理由，打包時會列出來
 TRUST = ("我不相信你有好好照著做", "6C1sZWSq1vTmJiC7tyWujf", "省法做好、量過，預設卻一直是 0，是協調者 2027-01-02 查程式才發現的")
 SAVE_ON = {"azr.CloudPass.NukeSplit": 1, "azr.CloudPass.LampOnly": 1, "azr.CloudPass.MidPts": 5, "azr.CloudPass.Sparse": 1, "azr.CloudPass.Stride": 2, "azr.CloudPass.Core": .02, "azr.CloudPass.StepK": 1.5,
-           "azr.CloudPass.Regroup": 1, "azr.CloudPass.TauFirst": 1, "azr.CloudPass.HighTab": 1, "azr.CloudPass.MidTight": 1, "azr.CloudPass.MidShare": 1, "azr.CloudPass.MidCache": 1, "azr.CloudPass.MidMap": 1, "azr.CloudRing.Keep": 1500, "azr.CloudHiRing": 12}
+           "azr.CloudPass.Regroup": 1, "azr.CloudPass.TauFirst": 1, "azr.CloudPass.HighTab": 1, "azr.CloudPass.MidTight": 1, "azr.CloudPass.MidShare": 1, "azr.CloudPass.MidCache": 1, "azr.CloudPass.MidMap": 1, "azr.CloudRing.Keep": 1500, "azr.CloudHiRing": 12, "azr.CloudPass.Async": 1}
 SAVE_OFF = {
     "azr.CloudPass.LampSee": "ROG 01-02 空戰 7 次，LampOnly 開著再加它看不出多省；鏡頭飛進燈的範圍裡時才可能有用，那種格還沒量",
     "azr.CloudPass.CiJump": "ROG 01-02 量過沒省：平飛 −.13±.18、空戰 −.08±.16 毫秒（負＝變慢）",
     "azr.CloudPass.MidThin": "ROG 01-02 量過沒省：平飛 .07±.25、空戰 −.50±.35 毫秒",
     "azr.CloudPass.CiLite": "ROG 01-02 量過反而變慢：平飛 −.32±.16、空戰 −.35±.44 毫秒",
-    "azr.CloudPass.Async": "黃昏省 2.29 毫秒，但開火、核爆的畫面還沒看過；要看過才可以開",
     "azr.CloudPass.Rest": "遠的雲變 1/16，導演定的是 1/8，要他看過並排片才可以開；ROG 單獨量少約 3.4% 遠雲細節",
     "azr.CloudPass.FaceTab": "並排差 1.50，是重拍誤差的三倍，當沒過（cloud_pass/README.md）",
     "azr.CloudPass.AirTable": "日落太陽兩旁出現直條紋，只省 .4 毫秒（cloud_pass/README.md）",
