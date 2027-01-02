@@ -800,7 +800,8 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float4 sf = AzrV2_Surf(P, S, T, Sh.x);
 	float swA = AZR_V2_SWELL * W.x * AzrV2_DepthAtt(0, S.depth);
 	float sw55 = AzrV2_Swell55(CamRelCm);      //cu55
-	float4 sw = AzrV2_Swell(K, T, W.z, swA * (1.0 - hiCam) * sw55, FootS);
+	float4 sw = float4(0.0, 0.0, 0.0, 0.0);      // 2,500 m 以上收到 0，不算
+	[branch] if (hiCam < 0.999) sw = AzrV2_Swell(K, T, W.z, swA * (1.0 - hiCam) * sw55, FootS);
 	sw.w *= (1.0 - hiCam) * sw55;      // 浪峰亮度不跟著浪高縮放，要另外收：高空看，六列彎彎的湧浪會畫成一圈圈指紋（逐項歸零查到）
 	// 碎浪和長湧浪只有高度、沒有水平位移，但表面被貼圖那幾層水平推過：它們的坡度也要一起經過 M⁻¹
 	float2 st = A.s + sf.y * S.dir + float2(sw.y, sw.z);
@@ -817,11 +818,16 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	AzrV2_gEven = AZR_SEA22_EVEN * (1.0 - hiCam) * (1.0 - smoothstep(6.0, 14.0, SunDir.w)) * smoothstep(-12.0, -7.0, SunDir.w);      //sea36
 	O.NormalIsl = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, lerp(1.0, 2.6, AzrV2_gEven)));
 	// 小於像素的浪（一條公式，不分遠近、不分時刻）：總斜率變異數（Cox–Munk）扣掉看得到的浪＝剩下的；再乘上陣風一片片的濃淡（太遠看不清的那幾級自己收掉）【提案】
-	float gg = 0.50 * (AzrOcean_Noise(float2(0.64 * P.x + 0.77 * P.y, 0.64 * P.y - 0.77 * P.x) / 160.0 + 8.7) - 0.5) * (1.0 - smoothstep(20.0, 75.0, FootL));
-	gg += 0.60 * (AzrOcean_Noise(float2(0.28 * P.x - 0.96 * P.y, 0.28 * P.y + 0.96 * P.x) / 470.0 + 2.3) - 0.5) * (1.0 - smoothstep(60.0, 220.0, FootL));
-	gg += 0.35 * (AzrOcean_Noise(float2(0.80 * P.x + 0.60 * P.y, 0.80 * P.y - 0.60 * P.x) / 1430.0 + 6.1) - 0.5) * (1.0 - smoothstep(180.0, 650.0, FootL));
-	gg += 0.25 * (AzrOcean_Noise(P / 7300.0 + float2(3.3, 8.1)) - 0.5) * (1.0 - smoothstep(900.0, 3300.0, FootL));
-	gg *= 1.0 - hiDay;      // 高空的白天：這幾層大塊雜訊會變成反光裡一團團灰斑、暗的髒布，不要【提案】
+	// 高空的白天：這幾層大塊雜訊會變成反光裡一團團灰斑、暗的髒布，不要，也就不算【提案】
+	float gg = 0.0;
+	[branch] if (hiDay < 0.999)
+	{
+		gg = 0.50 * (AzrOcean_Noise(float2(0.64 * P.x + 0.77 * P.y, 0.64 * P.y - 0.77 * P.x) / 160.0 + 8.7) - 0.5) * (1.0 - smoothstep(20.0, 75.0, FootL));
+		gg += 0.60 * (AzrOcean_Noise(float2(0.28 * P.x - 0.96 * P.y, 0.28 * P.y + 0.96 * P.x) / 470.0 + 2.3) - 0.5) * (1.0 - smoothstep(60.0, 220.0, FootL));
+		gg += 0.35 * (AzrOcean_Noise(float2(0.80 * P.x + 0.60 * P.y, 0.80 * P.y - 0.60 * P.x) / 1430.0 + 6.1) - 0.5) * (1.0 - smoothstep(180.0, 650.0, FootL));
+		gg += 0.25 * (AzrOcean_Noise(P / 7300.0 + float2(3.3, 8.1)) - 0.5) * (1.0 - smoothstep(900.0, 3300.0, FootL));
+		gg *= 1.0 - hiDay;
+	}
 	float unres = max(sig * sig * exp(gg) - A.res, 2.5e-4);
 	// 上一行把陣風濃淡乘在「總量」上再相減：兩個數字差不多大時，陣風大一點點，剩下的就從 0 變成好幾倍，太陽反光一塊清楚、一塊灰白。改成先相減（在 0 附近圓滑過渡）再乘濃淡。      //cu45
 	// 只給離岸 150 m 外（500 m 全開）、往下看 3.5 度以上（9 度全開）、太陽 26 度以上（36 度全開）【提案】      //cu45
@@ -896,16 +902,17 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	// 浪頭一到就白，過去以後約 2～3 秒慢慢淡掉。白在哪一塊由固定在海上的碎紋決定（不然是一顆顆圓點，只用中浪的話半秒就閃掉）。碎紋只有夠大的浪群才算。
 	// 多寡照該有的覆蓋率（Fm.z，風大就多）；一個點蓋得比一朵白浪大就照面積變淡。從約 3,000 ft 起慢慢出現，以下不變。數字是離線數覆蓋率、看持續時間定的【提案】
 	const float airW = (1.0 - lowK) * smoothstep(900.0, 2200.0, -CamRelCm.z * 0.01);
-	[branch] if (airW > 0.0 && Fm.z > 1e-5 && !AzrOc_Off(128.0))
+	[branch] if (airW > 0.0 && FootM < 25.0 && Fm.z > 1e-5 && !AzrOc_Off(128.0))
 	{
 		const float2 uv = float2(-dv0.x - dv0.y, dot(s0, AzrOcean_Bearing(W.z))) / max(abs(g0) * AZR_V2_JSIG[0], 1e-4);
-		const float over = length(uv) - (lerp(3.0, 2.5, gust) + 0.42 * (1.0 - smoothstep(0.8, 3.4, FootM)) + 0.14 * min(FootM, 3.0) + 0.7 * smoothstep(4.5, 9.0, FootM) - 0.27 * log2(Fm.z / 0.0032) - 0.42);
+		const float over = length(uv) - (lerp(3.0, 2.5, gust) + 0.42 * (1.0 - smoothstep(0.8, 3.4, FootM)) + 0.14 * min(FootM, 3.0) + 0.7 * smoothstep(4.5, 9.0, FootM) - 0.27 * log2(Fm.z / 0.0032) - 0.37);
 		[branch] if (over > -2.0)
 		{
-			const float pat = AzrOcean_Noise(P / 12.0 + 3.7) + lerp(0.5, AzrOcean_Noise(float2(P.x + 0.6 * P.y, P.y - 0.6 * P.x) / 6.0 + float2(T * 0.03, 8.1)), 1.0 - smoothstep(1.0, 3.0, FootM)) - 1.0;
+			float pat = AzrOcean_Noise(P / 12.0 + 3.7) - 0.5;
+			[branch] if (FootM < 3.0) pat += (AzrOcean_Noise(float2(P.x + 0.6 * P.y, P.y - 0.6 * P.x) / 6.0 + float2(T * 0.03, 8.1)) - 0.5) * (1.0 - smoothstep(1.0, 3.0, FootM));
 			const float capE = 0.6 + 0.5 * min(FootM, 3.0);      // 一個點看到的海越大，邊越軟：只蓋到一半就半白，遠處的小白點才不會一亮一滅
 			float ag = atan2(uv.y, uv.x); ag += ag < -0.6 ? 6.2831853 : 0.0;
-			caps = max(caps, airW * 0.8 * smoothstep(0.3 - 0.5 * capE, 0.3 + 0.5 * capE, over + 2.6 * pat) * smoothstep(-0.6, 0.0, ag) * (1.0 - max(ag, 0.0) / 5.69) * min(1.0, 25.0 / max(FootM * FootM, 1.0)));
+			caps = max(caps, airW * 0.8 * smoothstep(0.3 - 0.5 * capE, 0.3 + 0.5 * capE, over + 2.6 * pat) * smoothstep(-0.6, 0.0, ag) * (1.0 - max(ag, 0.0) / 5.69) * min(1.0, 25.0 / max(FootM * FootM, 1.0)) * (1.0 - smoothstep(16.0, 25.0, FootM)));
 		}
 	}
 	float shoreF = AzrV2_ShoreFoam(P, T, FootM, sf) * Fm.w;
