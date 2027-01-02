@@ -683,6 +683,7 @@ Texture2D RingBS;
 float4 RingAO;          // 鏡頭離那一份的中心多遠（東、北、高，m）、w＝那一份最上面一列的仰角
 float4 RingBO;
 float RingMix;
+float RingStiff;
 Texture2D HiTA;
 Texture2D HiTB;
 Texture2D<float> HiHA;          // 那一份每一點的雲有多高（m，0＝沒有雲），長寬各 1/4
@@ -717,7 +718,8 @@ float4 AzrP_HiRead(bool bB, int band, float3 d, out float tm)
 //   整片用同一個算式，圖只會平滑地拉長縮短。以前逐點照存下來的雲距離修正：前後兩朵雲差幾十公里，快速爬升時遠雲就撕成一塊塊直角方塊（12-27 日落爬升 18～23 秒 ROG）
 float2 AzrP_RingUv(float3 d, float4 o)
 {
-	const float h0 = CamM.z - o.z, zc = d.z < 0.0 ? min(2500.0 + LookUp, CamM.z - 500.0) : max(2500.0 + LookUp, CamM.z + 700.0);      // 2,500 m：低雲雲底到雲頂的中間【提案】
+	// 爬升、俯衝穿過雲的高度時，圈還停在另一邊（差 500 m 以上），上面那個比例會變成零或負的，遠雲就被拉成一整排直立的刷毛（01-02 ROG 爬升 3,880～4,700 m）。鏡頭離圈越遠，就把雲當成離得更遠一點：高度差超過 200 m 的部分乘 RingStiff 再加上去，4.5 時最多拉長、壓扁約兩成半；200 m 以內跟以前一字不差
+	const float h0 = CamM.z - o.z, far = RingStiff > 0.0 ? 500.0 + RingStiff * max(abs(o.z) - 200.0, 0.0) : 0.0, zc = d.z < 0.0 ? min(2500.0 + LookUp, CamM.z - max(500.0, far)) : max(2500.0 + LookUp, CamM.z + max(700.0, far));      // 2,500 m：低雲雲底到雲頂的中間【提案】
 	float el = asin(clamp(d.z, -1.0, 1.0)) * clamp((zc - h0) / (zc - CamM.z), 0.35, 2.9);
 	// 從雲上面看，海平線下最後那一點角度，雲在 1,000 km 外，圈畫不到。把 250～670 km 那幾排稍微拉高，一路排到海平線：每一排都還是不同的雲，不會變成同一列拉長的直邊方塊【提案】
 	const float lim = max(h0 - 1500.0, 0.0) * 1.0e-6; [branch] if (el < 0.0) { if (el > -4.0 * lim) el = -1.5 * lim + el * 0.625; }
