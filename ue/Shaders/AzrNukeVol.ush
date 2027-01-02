@@ -23,6 +23,8 @@ float NvStem(FNv N, float3 p)
 	const float k = N.rs * NvS(4.0, 16.0, N.t), v = p.z * 0.042 - N.rise * 0.012, x = p.x + k * 0.4 * (NvNoise(float3(0.21, 0.4, v)) - 0.5), y = p.y + k * 0.4 * (NvNoise(float3(0.67, 0.1, v)) - 0.5);
 	return NvStemR(N, sqrt(x * x + y * y), p.z) - k * 1.3 * (NvNoise(float3(p.x * 0.09 + 0.43, p.y * 0.09 + 0.8, v * 1.4)) - 0.5);
 }
+// 煙柱最近也有這麼遠（不讀圖）：比別的還遠就不用讀它的三次粗細，結果一樣
+float NvStemLo(FNv N, float r, float z) { const float k = N.rs * NvS(4.0, 16.0, N.t); return NvStemR(N, max(r - 0.29 * k, 0.0), z) - 0.65 * k; }
 // 火牆：貼著海往外衝的一圈，截面是會往前翻的圓滾，後面拖一層矮矮的餘火；g（0～1）讓前緣有的跑得遠、有的落後
 float NvSurge(FNv N, float r, float z, float R, float g, float g2)
 {
@@ -68,7 +70,7 @@ FNvHit NvMap(FNv N, float3 p, int o)
 	FNvHit H; const float r = sqrt(p.x * p.x + p.y * p.y); const bool bLow = r < N.surgeR * 1.45 + 0.6 && p.z < N.surgeH * 2.6 + 0.4; const float phi = atan2(p.y, p.x) * 0.15915494 + 0.5;
 	const float gs = 0.22 / max(N.surgeR, 0.5), g = bLow ? NvS(0.30, 0.68, NvNoise(float3((p.x + p.z * 0.5) * gs + 5.3, (p.y - p.z * 0.4) * gs + 2.1, p.z * gs * 2.0 + N.t * 0.004)) * (1.0 - 0.14) + NvNoise(float3(p.x * gs * 5.0, p.y * gs * 5.0 + 7.7, p.z * gs * 5.0 + N.t * 0.02)) * 0.14) : 1.0,      // 火圈哪裡高、哪裡矮：一團一團，跟著圈一起變大。以前照角度取，會切成一瓣一瓣的花瓣和放射線
 		g2 = bLow ? NvNoise(float3(p.x, p.y, N.t * 0.05) * 0.21) * 0.6 + NvNoise(float3(p.x, p.y, 0.3) * 0.57) * 0.4 : 0.0, lob = NvNoise(float3(phi * 2.0, 0.13, N.roll * 0.035))      /* 兩邊對稱：一圈只變一次的話整朵會偏一邊 */, lob2 = NvNoise(float3(phi * 2.0, 0.57, N.roll * 0.05)), old5 = NvS(3.0, 7.0, N.t),
-		dc = NvCap(N, r * (1.0 - old5 * 0.42 * (lob - 0.5)), p.z - old5 * N.a * 0.9 * (lob2 - 0.5)), ds = NvStem(N, p), R = N.surgeR * (0.55 + 0.15 * g + (bLow ? 0.30 * NvNoise(float3(phi * 2.0, 0.83, 0.2)) + 0.17 * NvNoise(float3(phi * 5.0, 0.29, 0.6)) - 0.02 : 0.18)), db = NvSurge(N, r, p.z, R, g, g2); H.heat = 0.0; H.ground = 0.0; H.lit = 0.5; H.pale = 0.0;
+		dc = NvCap(N, r * (1.0 - old5 * 0.42 * (lob - 0.5)), p.z - old5 * N.a * 0.9 * (lob2 - 0.5)), dsl = NvStemLo(N, r, p.z), ds = dsl > max(dc + N.a * 0.4, max(1.0, N.rs * 1.5)) ? dsl : NvStem(N, p), R = N.surgeR * (0.55 + 0.15 * g + (bLow ? 0.30 * NvNoise(float3(phi * 2.0, 0.83, 0.2)) + 0.17 * NvNoise(float3(phi * 5.0, 0.29, 0.6)) - 0.02 : 0.18)), db = NvSurge(N, r, p.z, R, g, g2); H.heat = 0.0; H.ground = 0.0; H.lit = 0.5; H.pale = 0.0;
 	const float young = NvS(5.0, 2.0, N.t), ae = lerp(N.a, max(N.a, N.Rb * 0.62), young), amp = max(ae * 0.95, N.rs * 1.4), dj = NvMin(dc, ds, N.a * 0.4); H.d = min(dj, db + amp - max(0.3, N.surgeH * 0.80)); if (H.d > amp) { H.d = max(H.d - amp * 0.8, 0.02); return H; }
 	float d = max(min(dj, db), 0.0) + 0.05, crack = 0.0; bool bHit = false;
 	if (dc < ds + 0.6)
@@ -124,9 +126,10 @@ float3 NvRingGlow(float lit, float h, float age)
 	const float y = NvS(0.24, 0.93, lit), b = NvS(16.0, 36.0, age); return NvHot(lerp(0.47, 0.74, NvS(0.0, 1.0, h)) + 0.21 * (1.0 - y) - 0.07 * NvS(0.84, 1.0, lit) - b * (0.06 + 0.26 * y));
 }
 // 往太陽看被自己擋多少：大形走四步，疙瘩只看最近兩步
+float NvBody(FNv N, float3 q) { const float r = sqrt(q.x * q.x + q.y * q.y), c = NvCap(N, r, q.z); return NvStemLo(N, r, q.z) > c ? c : min(c, NvStem(N, q)); }
 float NvShadow(FNv N, float3 p, float3 l, float d0)
 {
-	float o = 0.0, s = N.a * 0.10, face = 1.0; for (int i = 0; i < 6; i++) { const float3 q = p + l * s; const float d = i < 3 ? NvMap(N, q, 2).d : min(NvCap(N, sqrt(q.x * q.x + q.y * q.y), q.z), NvStem(N, q)) + N.a * (0.05 + (NvNoise(q * (0.42 / N.a)) - 0.45) * 1.3); if (i == 0) face = saturate(0.5 + 0.5 * (d - d0) / s);      /* 這一面朝不朝太陽：順光時也要有明暗，不然整朵一片平 */ o += saturate(-d / (N.a * (i < 3 ? 0.10 : 0.40)) + 0.25) * s * 0.55; s *= 1.75; } return exp(-o * 9.0 / (0.4 + N.a)) * (0.22 + 0.98 * face);
+	float o = 0.0, s = N.a * 0.10, face = 1.0; for (int i = 0; i < 6; i++) { const float3 q = p + l * s; const float d = i < 3 ? NvMap(N, q, 2).d : NvBody(N, q) + N.a * (0.05 + (NvNoise(q * (0.42 / N.a)) - 0.45) * 1.3); if (i == 0) face = saturate(0.5 + 0.5 * (d - d0) / s);      /* 這一面朝不朝太陽：順光時也要有明暗，不然整朵一片平 */ o += saturate(-d / (N.a * (i < 3 ? 0.10 : 0.40)) + 0.25) * s * 0.55; s *= 1.75; if (o * 9.0 > 4.6 * (0.4 + N.a)) break; } return exp(-o * 9.0 / (0.4 + N.a)) * (0.22 + 0.98 * face);
 }
 #ifndef NV_FINE
 #define NV_FINE 1.0
@@ -141,11 +144,11 @@ FNvOut NvMarch(FNv N, FNvLight L, float3 e, float3 d, float tmax, inout int n)
 	const int oc = e.x * e.x + e.y * e.y > 256.0 ? 4 : 5;      // 16 公里外，第五層疙瘩比一點還小，算了也看不到
 	// 進到煙裡每步多長：原本一步 150～200 m，疙瘩只有幾十公尺，相鄰兩個像素踩到的深淺差一點，火亮的地方就一撮黑點、橘點（12-29 側飛片第 60 秒）。
 	//   16 公里內步子減半，24 公里外、煙開始散之後 .8；往太陽看的遮光最貴，隔一步算一次、下一步沿用。離線：近處黑點 835 → 1，讀圖多約一成多到三成；遠處讀圖差不多，離細步的答案反而更近
-	const float hs = NV_FINE > 0.5 ? lerp(0.5, 0.8, max(NvS(16.0, 24.0, sqrt(e.x * e.x + e.y * e.y)), NvS(0.0, 0.25, N.gone))) : 1.0; const int cap = NV_FINE > 0.5 ? 160 : 96; float sv = 1.0; bool bSv = false;
+	const float hs = NV_FINE > 0.5 ? lerp(0.5, 0.8, max(NvS(16.0, 24.0, sqrt(e.x * e.x + e.y * e.y)), NvS(0.0, 0.25, N.gone))) : 1.0; const int cap = NV_FINE > 0.5 ? 160 : 96; float sv = 0.5, own = 0.0;
 	float last = 0.0; bool bBack = false;      // 上一步跨多大；跨過頭、一腳踩進煙裡面就退回來找表面，不然每條視線深淺差一階，煙柱上會有一圈圈等高線
 	[loop] for (int i = 0; i < cap && t < t1 && R.T > 0.01; i++)
 	{
-		n++; const float3 p = e + d * t; const FNvHit H = NvMap(N, p, oc); if (H.d > soft) { bSv = false; if (bBack && last > 0.03) last *= 0.5; else { last = clamp(H.d * 0.6, 0.012, 0.6 + 0.1 * t); bBack = false; } t += last; continue; }
+		n++; const float3 p = e + d * t; const FNvHit H = NvMap(N, p, oc); if (H.d > soft) { if (bBack && last > 0.03) last *= 0.5; else { last = clamp(H.d * 0.6, 0.012, 0.6 + 0.1 * t); bBack = false; } t += last; continue; }
 		if (H.d < -0.3 * soft && last > 0.015) { last *= 0.5; t -= last; bBack = true; continue; } last = 0.0; bBack = false;
 		// 散掉（導演准的第 10 項，55～150 秒）：從邊緣往裡面退。x＝離表面多深（0＝表面、1＝最裡面），淺的先變薄；退的時候留下一縷一縷的絲，不是到處破洞，裡面最後才淡掉【提案】
 		const float st = hs * max(0.02, N.a * (0.055 + 0.035 * old)), dn0 = (H.ground > 0.5 ? (7.5 * NvS(40.0, 18.0, N.u) + 1.5 * NvS(85.0, 45.0, N.u)) : lerp(16.0, 8.0, old)) / (0.4 + N.a); float keep = 1.0;
@@ -154,15 +157,9 @@ FNvOut NvMarch(FNv N, FNvLight L, float3 e, float3 d, float tmax, inout int n)
 			const float g = N.gone, body = H.ground > 0.5 ? max(N.surgeH * 0.5, 0.1) : lerp(N.rs * 0.9, N.a * 0.85, NvS(N.H - 1.5 * N.a, N.H - 0.6 * N.a, p.z)), x = saturate((0.5 * soft - H.d) / (soft + body)); const float3 pw = p * (1.0 - 0.35 * g);
 			const float3 q = pw * float3(0.17, 0.17, 0.11) + (NvNoise(pw * 0.06) - 0.5) * float3(1.7, -1.3, 0.9); const float fil = 1.0 - 0.68 * abs(2.0 * NvNoise(q) - 1.0) - 0.32 * abs(2.0 * NvNoise(q * 2.4 + 0.37) - 1.0), e = lerp(-0.45, 0.90, g);
 			keep = NvS(e - 0.32, e + 0.40, 0.55 * x + 0.36 * NvS(0.30, 0.95, fil) + 0.60 * (NvNoise(pw * 0.09 + 0.6) - 0.45)) * lerp(1.0, 0.30, NvS(0.0, 0.9, g)) * NvS(1.0, 0.84, g);
-			if (keep < 0.012) { bSv = false; t += max(st, 0.10 * N.a); continue; }      // 這裡已經沒有煙：不算光，直接往前
+			if (keep < 0.012) { t += max(st, 0.10 * N.a); continue; }      // 這裡已經沒有煙：不算光，直接往前
 		}
 		const float den = saturate(0.5 - H.d / soft * 0.5) * dn0, al = 1.0 - exp(-den * keep * st);
-		if (bSv) bSv = false; else { sv = NvShadow(N, p, L.sunDir, H.d); bSv = NV_FINE > 0.5; }
-		const float sh = lerp(1.0, sv, (0.15 + 0.85 * keep) * (1.0 - 0.08 * old)), up = saturate(0.5 + 0.35 * (p.z - N.H) / N.a), ao = lerp(1.0, exp(min(H.d + 0.15 * soft, 0.0) / (N.a * 0.11)) * 0.78 + 0.22      /* 表面外那層薄霧不可以比表面亮：不然順光時每團煙鑲一圈亮邊，看起來像一張細網（ROG 第 6 版 60、90 秒）*/ , keep);
-		// 冷掉的煙比較稀，光在裡面多彈幾次：背光面多收天光（偏藍灰），不會全黑；補陽光的話日落整朵同一種土黃、像泥巴塑的（ROG 第 6 版 45～90 秒）【提案】
-		const float3 alb = lerp(float3(0.17, 0.10, 0.065), float3(0.325, 0.30, 0.275), saturate((N.u - 26.0) / 34.0));      // 剛燒完的煙是深的，冷了變灰褐
-		const float3 sun = L.sun * exp(L.air * (0.62 * exp(-p.z / 13.0)));      // 越高空氣越薄：日落時煙柱腳下是紅的，雲帽還是金的。整朵都用地面的陽光會變成一塊磚紅（推雲組 12-29 的圖）
-		float3 c = alb * (sun * (sh * 0.37 * (0.45 + 0.55 * ao)) + (L.sky * up + L.gnd * (1.0 - up) * 1.6) * ao * (0.70 + 0.55 * old));
 		const float3 old0 = NvFire(min(H.heat, lerp(3.0, 1.75, NvS(9.0, 19.0, N.t))) * lerp(0.35, 1.0, keep)) * (1.5 * L.fire); float3 glow = old0;
 		[branch] if (H.pale > 2.5) glow = NvRingGlow(H.lit, saturate(H.heat / 2.4), N.u) * (pow(saturate(N.wave / 2.4), 0.42) * 0.9 * lerp(0.35, 1.0, keep) * L.fire);
 		else if (H.pale > 0.5 && N.t > 1.0)
@@ -175,7 +172,15 @@ FNvOut NvMarch(FNv N, FNvLight L, float3 e, float3 d, float tmax, inout int n)
 			const float nx = r - N.A * NvS(0.0, N.A, r), nz = (p.z - N.H) * 0.8; const float fc = -(d.x * p.x / r * nx + d.y * p.y / r * nx + d.z * nz) / max(sqrt(nx * nx + nz * nz), 0.01), rim = 1.0 - saturate(fc * 1.6 + 0.1);
 			const float lt = H.pale > 1.5 ? H.lit : H.lit * (1.0 - 0.40 * rim * rim); const float3 g = H.pale > 1.5 ? NvStemGlow(H.lit, saturate(p.z / max(N.top, 0.1)), age) * lerp(1.0, 0.62, NvS(11.0, 30.0, N.t)) : NvGlow(lt, age, N.t); glow = lerp(old0, g * (min(on, 1.2) * lerp(0.35, 1.0, keep) * L.fire), k);
 		}
-		c += glow * NvS(0.90, 0.58, N.gone);      // 煙散到哪，光淡到哪      // 後段不再有單獨一塊特別白的斑
+		glow *= NvS(0.90, 0.58, N.gone);
+		const float3 sun = L.sun * exp(L.air * (0.62 * exp(-p.z / 13.0)));      // 越高空氣越薄：日落時煙柱腳下是紅的，雲帽還是金的。整朵都用地面的陽光會變成一塊磚紅（推雲組 12-29 的圖）
+		// 往太陽看的遮光最貴，只在看得出來的時候重算：這一步蓋住畫面幾成 × 陽光佔這裡亮度幾成，累積到 0.03 才算一次，中間沿用。火燒得比陽光亮很多的時候幾乎不用算
+		own += al * R.T * sun.y / (sun.y + 14.0 * glow.y); if (own > 0.03) { own = 0.0; sv = NvShadow(N, p, L.sunDir, H.d); }
+		const float sh = lerp(1.0, sv, (0.15 + 0.85 * keep) * (1.0 - 0.08 * old)), up = saturate(0.5 + 0.35 * (p.z - N.H) / N.a), ao = lerp(1.0, exp(min(H.d + 0.15 * soft, 0.0) / (N.a * 0.11)) * 0.78 + 0.22      /* 表面外那層薄霧不可以比表面亮：不然順光時每團煙鑲一圈亮邊，看起來像一張細網（ROG 第 6 版 60、90 秒）*/ , keep);
+		// 冷掉的煙比較稀，光在裡面多彈幾次：背光面多收天光（偏藍灰），不會全黑；補陽光的話日落整朵同一種土黃、像泥巴塑的（ROG 第 6 版 45～90 秒）【提案】
+		const float3 alb = lerp(float3(0.17, 0.10, 0.065), float3(0.325, 0.30, 0.275), saturate((N.u - 26.0) / 34.0));      // 剛燒完的煙是深的，冷了變灰褐
+		float3 c = alb * (sun * (sh * 0.37 * (0.45 + 0.55 * ao)) + (L.sky * up + L.gnd * (1.0 - up) * 1.6) * ao * (0.70 + 0.55 * old));
+		c += glow;      // 煙散到哪，光淡到哪      // 後段不再有單獨一塊特別白的斑
 		if (H.ground < 0.5) { const float3 v = float3(0.0, 0.0, N.H - N.a * 0.3) - p; const float q = dot(v, v); c += alb * float3(1.0, 0.60, 0.30) * (L.fire * min(N.heat, 2.4) * 0.8 * N.a * N.a / (q + N.a * N.a) * ao); }      // 火光照在自己的煙上
 		else { const float3 v = float3(0.0, 0.0, N.H - N.a * 0.3) - p; const float r2 = max(length(p.xy) - N.rs, 0.0); c += alb * float3(1.0, 0.38, 0.12) * (L.fire * min(N.heat, 2.4) * 2.0 * NvS(1.2, 0.0, N.wave) * (N.a * N.a / (dot(v, v) + N.a * N.a) + 0.45 * N.rs / (r2 + N.rs)) * ao); }      // 貼海那一圈自己的火先熄，頭上的蘑菇頭和煙柱還在燒，光要照得到它：以前漏了，夜裡 90 秒左右整圈純黑（12-31）【提案：多亮】
 		R.C += c * (al * R.T); R.T *= 1.0 - al; if (R.D == 0.0) R.D = t; t += st;
