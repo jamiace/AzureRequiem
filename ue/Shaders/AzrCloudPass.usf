@@ -685,16 +685,32 @@ float4 RingBO;
 float RingMix;
 Texture2D HiTA;
 Texture2D HiTB;
+Texture2D<float> HiHA;          // 那一份每一點的雲有多高（m，0＝沒有雲），長寬各 1/4
+Texture2D<float> HiHB;
 float4 HiRA;            // 那一份：中層雲最上面的仰角、一列幾弧度，卷雲最上面的仰角、一列幾弧度
 float4 HiRB;
 // 走到圓柱要多遠：o＝鏡頭離那份的中心（東、北）
 float AzrP_HiCut(float3 d, float2 o, float R) { const float a = max(dot(d.xy, d.xy), 1e-6), b = dot(o, d.xy), k = dot(o, o) - R * R; return k >= 0.0 ? 1e9 : (sqrt(b * b - a * k) - b) / a; }
-// 讀存的那份：視線碰到那層雲的高度（zc）的地方，從那份的中心看過去是哪個方向。tm＝那裡離鏡頭多遠
+// 視線到高度 z 的那一點，從那份的中心看過去是圖上哪裡。tm＝那裡離鏡頭多遠
+float2 AzrP_HiUv(float4 o, float2 q, int band, float3 d, float z, out float tm)
+{
+	tm = (z - CamM.z) / max(d.z, 1e-4); const float2 v = o.xy + d.xy * tm; const float el = atan2(z - (CamM.z - o.z), max(length(v), 1.0)), y = clamp((q.x - el) / q.y, 0.5, AZRP_HIROWS - 0.5);
+	return float2(atan2(v.x, v.y) / 6.2831853, (y + (band == 1 ? 0.0 : AZRP_HIROWS)) / (2.0 * AZRP_HIROWS));
+}
+// 圖上那裡的雲多高：旁邊四格裡有雲的平均；都沒有雲就用 z
+float AzrP_HiZ(bool bB, float2 u, int band, float z)
+{
+	const float2 n = float2(2048.0, AZRP_HIROWS * 0.5); u.y = band == 1 ? min(u.y, 0.5 - 1.01 / n.y) : max(u.y, 0.5 + 1.01 / n.y);
+	const float4 h = bB ? HiHB.GatherRed(RingSmp, u) : HiHA.GatherRed(RingSmp, u); const float2 f = frac(u * n - 0.5);
+	const float4 w = float4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y)) * (h > 1.0); const float s = dot(w, 1.0);
+	return s > 1e-3 ? dot(w, h) / s : z;
+}
+// 讀存的那份。先當雲在那層正中間（zc）讀一次高度，再照真的高度換算兩次：同一層雲有厚有薄，12 公里外只用正中間換算會偏十幾個像素（HiM.w＝0 就是那種舊做法，只給比對）
 float4 AzrP_HiRead(bool bB, int band, float3 d, out float tm)
 {
 	const float zc = band == 1 ? AZRP_HI_MIDZ : AZRP_HI_CIZ; const float4 o = bB ? RingBO : RingAO, r = bB ? HiRB : HiRA; const float2 q = band == 1 ? r.xy : r.zw;
-	tm = (zc - CamM.z) / max(d.z, 1e-4); const float2 v = o.xy + d.xy * tm; const float el = atan2(zc - (CamM.z - o.z), max(length(v), 1.0)), y = clamp((q.x - el) / q.y, 0.5, AZRP_HIROWS - 0.5);
-	const float2 u = float2(atan2(v.x, v.y) / 6.2831853, (y + (band == 1 ? 0.0 : AZRP_HIROWS)) / (2.0 * AZRP_HIROWS));
+	float2 u = AzrP_HiUv(o, q, band, d, zc, tm);
+	[branch] if (HiM.w > 0.0) { float z = AzrP_HiZ(bB, u, band, zc); u = AzrP_HiUv(o, q, band, d, z, tm); z = AzrP_HiZ(bB, u, band, z); u = AzrP_HiUv(o, q, band, d, z, tm); }
 	return bB ? HiTB.SampleLevel(RingSmp, u, 0.0) : HiTA.SampleLevel(RingSmp, u, 0.0);
 }
 // 這個方向該讀圈圖的哪裡。圈是在另一個位置畫的（鏡頭飛走了幾百公尺），所以仰角照「雲在同一個高度」換算：zc＝那邊的雲大約多高，(zc − 圈的中心高) ÷ (zc − 鏡頭高)。
@@ -1640,6 +1656,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #if AZRP_RING
 	// 沒有雲的格子也要有距離（當作在低雲的高度），不然橫著飛時雲邊會冒亮點
 	[branch] if (RingHi == 0) { const float h = abs(d.z) > 1e-4 ? (1500.0 + LookUp - CamM.z) / d.z : 0.0; OutDist[px] = (T > 0.99 ? (h > RingM.x ? min(h, RingM.z) : 1.2 * RingM.x) : tAP) * 0.001; }
+	else if (all((px & 3) == 1)) OutDist[px >> 2] = T > 0.99 ? 0.0 : CamM.z + d.z * tAP;
 #elif !AZRP_CUBE
 	OutDist[px] = T > 0.99 ? 1e9 : tAP;
 	[branch] if (NearW > 0 && gNear < 1e8) InterlockedMin(OutNear[uint(px.y) / 16 * NearW + uint(px.x) / 16], uint(gNear));
