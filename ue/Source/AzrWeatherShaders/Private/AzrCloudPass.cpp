@@ -119,6 +119,7 @@ static TAutoConsoleVariable<float> CVarRingOnly(TEXT("azr.CloudRing.Only"), 0.f,
 static TAutoConsoleVariable<float> CVarRingSec(TEXT("azr.CloudRing.Sec"), 2.2f, TEXT("幾秒重畫完一整圈。太陽最快每分鐘 2.5 度，2.2 秒走不到 .1 度【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingSlow(TEXT("azr.CloudRing.Slow"), 0.f, TEXT("只是太陽動了才重畫時，幾秒慢慢畫完一整圈，每格份量約剩三分之一；飛遠、高度差太多、登場、核彈的洞、拉時刻、太陽 10 度以下照舊照 azr.CloudRing.Sec。0＝一律照 Sec。依據：第一關空戰 32 次重畫有 27 次是太陽走了 .3 度（8 倍速 9 秒就到）。ROG 01-02 量 6 對 0：整格 .00±.08，沒省，所以預設 0【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarSweep(TEXT("azr.Sweep"), 0, TEXT("只給量時間用，畫面會不對：把整項關掉，數字相加。1 近的雲走視線那一步、2 遠雲圈不再重畫、4 機身調色（AzrPlaneTone）"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarRingYield(TEXT("azr.CloudRing.Yield"), 0, TEXT("1＝這一格要拍機身反光，畫到一半的遠雲圈就停一格，兩件貴的事不擠在同一格（ROG 01-02：拍反光多 1.9～3.0 毫秒、畫圈多 1.6～3.5，最慢的格就是撞在一起）。停的那格不補趕，整圈晚一點換好；核彈的洞、換鏡頭、拉時刻、登場照舊不等。0＝照舊"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarRingCalm(TEXT("azr.CloudRing.Calm"), 0, TEXT("1＝遠雲圈少重畫幾次：太陽走 1 度才換（原本 .3）、平的距離 2,500 m（原本 azr.CloudRing.Keep 的 1,500）、高度差到鏡頭離雲高度的兩成才換（至少 200 m）。太陽 10 度以下、登場、核彈的洞照舊。依據：第一關空戰路線模擬，在畫的格 25% 變約一成【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingKeep(TEXT("azr.CloudRing.Keep"), 1500.f, TEXT("圈圖畫好就存著當貼圖讀，鏡頭離開它的中心幾公尺（平的距離）才重畫。0＝舊做法，離開 200 m、太陽動 .02 度就重畫，飛行中等於每格都在畫。依據：舊做法換上場的那份，中心本來就可能在鏡頭前面 2,500 m（預測的上限），讀的時候照每一格存的距離修正方向；1,500 m 再加重畫那兩秒多飛的，仍在那個範圍附近【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarHiRing(TEXT("azr.CloudHiRing"), 12.f, TEXT("預設 12。中層雲幾公里外改讀存好的貼圖，跟著海平線那圈一起畫、飛遠才重畫；0＝每格真的算。鏡頭在 5,700 m 以下、沒有核彈時才用"), ECVF_RenderThreadSafe);
@@ -1613,6 +1614,7 @@ struct FAzrCloudFrame
 {
 	FRDGBuilder* GB = nullptr; const FSceneView* View = nullptr; FRDGTextureRef Cloud = nullptr, Dist = nullptr, Front = nullptr, FxNow[2] = {}; FAzrCloudCommon C; FVector Cam; FVector2D Wind; FVector2f AaJit = FVector2f::ZeroVector; FIntRect R; int32 FxSet = 0; bool bRing = false, bFxDirect = false;
 };
+bool GEnvShot = false;      // 這一格有真的拍機身反光（azr.CloudRing.Yield），主畫面畫雲時讀完就清掉
 FAzrCloudFrame& GEarly = *new FAzrCloudFrame;      // 提早算好的（azr.CloudPass.Async），只有同一格、同一個畫面能用
 
 bool CanRender(const FSceneView& View)
@@ -1912,7 +1914,8 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	// 鏡頭拉近到圈圖的一格比兩個像素還粗時不用圈，照舊真的畫
 	const FMatrix& Proj = View.ViewMatrices.GetProjectionMatrix(); const bool bRingFit = !bCap && 2.0 / (Proj.M[1][1] * FMath::Max(P.ViewportRect.Height(), 1)) > PI / kRingW;
 	bool bRingRun = false; if (!bCap) { const float World = View.Family->Time.GetDeltaWorldTimeSeconds(); RingWant(FVector(C.CamM), World > 0.f ? World : View.Family->Time.GetDeltaRealTimeSeconds(), bRingRun); }
-	if (bRingFit && bRingRun && !(G.bRingReady && (CVarSweep.GetValueOnRenderThread() & 2))) RenderRing(GB, Map, View, C, Tau, Mid, float(2.0 / (Proj.M[1][1] * FMath::Max(P.ViewportRect.Height(), 1))));
+	const bool bYield = CVarRingYield.GetValueOnRenderThread() > 0 && !bCap && GEnvShot && G.bRingReady && G.RingStrip > 0 && !G.bRingFull && !G.bRingCut && !G.bRingAgain && !G.bRingHole && !G.bRingCatch && !G.bRingAhead && G.Glide == 0 && C.FlowT <= 0.f; if (!bCap) GEnvShot = false;      // 畫到一半才停；還沒開始的那格照舊（要先定中心）
+	if (bRingFit && bRingRun && !bYield && !(G.bRingReady && (CVarSweep.GetValueOnRenderThread() & 2))) RenderRing(GB, Map, View, C, Tau, Mid, float(2.0 / (Proj.M[1][1] * FMath::Max(P.ViewportRect.Height(), 1))));
 	bRing = bRingFit && bRingRun && G.bRingReady && G.RingW > .001f;
 	}
 
@@ -2386,7 +2389,7 @@ void AzrCloudPassAhead(const FVector& At, bool bHome)
 
 void AzrCloudPassEnvFace(FRHITexture* To, int32 Face, const FVector& At, bool bShot)
 {
-	GEnv = &GEnvs[FMath::Clamp(Face, 0, 5)]; GEnv->To = To; GEnv->ToFrame = GFrameNumberRenderThread; GEnv->At = At; if (bShot || !To) return;
+	GEnv = &GEnvs[FMath::Clamp(Face, 0, 5)]; GEnv->To = To; GEnv->ToFrame = GFrameNumberRenderThread; GEnv->At = At; GEnvShot = bShot; if (bShot || !To) return;
 	if (CVarEnvPair.GetValueOnRenderThread() <= 0 || !GEnv->Base || !GEnv->Depth || !GEnv->View) { EnvDrop(); return; }
 	GEnv->bWait = true; GEnv->bShot = false; GEnv->Frame = GFrameNumberRenderThread;
 }
