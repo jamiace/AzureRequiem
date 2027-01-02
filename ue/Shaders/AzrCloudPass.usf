@@ -1549,7 +1549,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			float3 e0 = E0 * GetAtmosphereTransmittance(pc, l0, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 			float3 e1 = 0.0; [branch] if (any(E1 > 0.0)) e1 = E1 * GetAtmosphereTransmittance(pc, l1, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm, View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
 #if AZR_DISTURB
-			if (AzrDisN > 0) { AZRD_KEEPPUT(AzrDis_FindAt(q, false)) }      // 這一點被推到哪：下面到往太陽取樣以前都用這一次的答案
+			if (AzrDisN > 0) AzrVol_Dist(q, pl, P_VOL);      // 這一點被推到哪：下面到往太陽取樣以前都用這一次的答案
 #endif
 			const float part = A.T * (1.0 - exp(-gTau)); const bool co = (Fast > 1.5 && (pl > 3.0 || A.T < 0.4)) || (bLay && part < 0.25); if (bLay && part < 0.06) AzrPDetail = 0.0;      // 只佔畫面不到 6% 的一層：往太陽取樣不刻小鼓包
 			float th = (HighOn > 0.5 ? AzrP_Through(q) : 1.0) * AzrVolSun_Limb(q.z, SunDir), ms = SunVol.z > 0.0 ? 0.0 : AwayB.z;
@@ -1747,9 +1747,9 @@ float4 PushWas;      // 上一格
 // v＝離鏡頭（引擎座標：北、東、高，m）。傳回上一格的位置減這一格的
 float3 AzrP_Pushed(float3 v)
 {
-	const float z = v.z + PushAt.z; if (z > AZRD_HIGH) return 0.0; const float2 p = v.yx - PushAt.xy; const float r = max(length(p), 1.0); const float2 e = F2(1.0, 0.0) + AzrDis_Edge(p.x / r, p.y / r);      // 上層雲只散開，不動
-	const float3 a = AzrDis_Push(r, PushNow.x * e.x, PushNow.z); if (a.x <= 0.0) return 0.0; const float3 b = AzrDis_Push(r, PushWas.x * e.x, PushWas.z);
-	const float2 o = p * ((b.x - a.x) / ((1.0 + b.z) * r)); return float3(o.y, o.x, (AzrDis_Tall(PushWas.x) * b.y - AzrDis_Tall(PushNow.x) * a.y) * e.y * AzrDis_WallZ(z));
+	const float z = v.z + PushAt.z; if (z > AZRD_HIGH) return 0.0; const float2 p = v.yx - PushAt.xy; const float r = max(length(p), 1.0);       // 上層雲只散開，不動
+	const float3 a = AzrDis_Push(r, PushNow.x, 1.0); if (a.x <= 0.0) return 0.0; const float3 b = AzrDis_Push(r, PushWas.x, 1.0);
+	const float2 o = p * ((b.x - a.x) / ((1.0 + b.z) * r)); return float3(o.y, o.x, (AzrDis_High(PushWas.x, b.x / r, b.y) - AzrDis_High(PushNow.x, a.x / r, a.y)) / AZRD_THICKM * AzrDis_Up(z));
 }
 // 上一格那裡是不是被飛機、島擋著。雲只畫到它們為止，那幾點存的是「幾乎沒有雲」；飛機移開後拿去內插，雲上就留下一條一條跟機身輪廓一樣的細線（12-31 第三關 17:00、F-14 進雲都看得到）。
 //   ReconCS 存距離時，把那一點看到的東西有多遠（每級 1.41 倍，64 級）塞在最末 6 個位元，距離只差十萬分之一。上一格要內插的 16 點裡，有一點比現在四周最空的還明顯更空、而且那時擋著它的東西比現在這裡看到的近一倍以上，才算。只看濃淡不行：遠處雲邊會被誤認而變柔（拍過）。.08、五成、兩級、8 公里【提案】

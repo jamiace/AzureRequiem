@@ -205,10 +205,23 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 		const float left = raw - AzrBmGnaw; return min(left < 0.0 && AzrBmGnaw > 0.0 ? 0.6 * left : left, torn);
 	}
 #else
-		const AzrDisPt o = AzrDis_Low(m); const float gone = o.far;
+#ifdef AZR_CPP
+		const bool same = false;
+#else
+		const bool same = AzrDisHere;
+#endif
+		AzrDisPt u = AzrDis_None(); if (!same) { u = AzrDis_FindAt(m, false); AZRD_KEEPPUT(u) } AzrDisPt o = AzrDis_Tilt(u, m.z); if (same) o = AzrDis_Low(m); const float gone = o.far;
 		if (o.far > 400.0) { AzrDisV = 1.0; AzrDisFar = gone; return -o.far; }
-		AzrDisV0 = AzrDis_Speed(o); AzrDisV = AzrDisV0 + o.steep; AzrDisFar = gone; if (o.cut >= AZRD_GONE) return -300.0;
-		const float raw = AzrVol_Raw(AzrVol_Keep(m + o.d), l, AZRV_PASS); AzrDisRaw = raw;
+		AzrDisV0 = AzrDis_Speed(o); AzrDisV = AzrDisV0 + o.steep; AzrDisFar = gone; if (o.cut >= AZRD_GONE && o.back <= 0.0) return -300.0;
+		float raw = -300.0; if (o.cut < AZRD_GONE) raw = AzrVol_Raw(AzrVol_Keep(m + o.d), l, AZRV_PASS);
+		// 原來的雲在原地淡回來（同網頁版 cloudBlast.ts 的 restore）：推開的和原來的各讀一次，拿比較靠外的雲面，濃度照兩份各淡幾成加起來
+		AZRD_BRANCH if (o.back > 0.0)
+		{
+			const float was = AzrVol_Raw(m, l, AZRV_PASS), gain = (raw > 0.0 ? u.gain * (1.0 - o.back) : 0.0) + (was > 0.0 ? o.back : 0.0);
+			if (was > raw - o.cut) { u = AzrDis_None(); u.rest = 1.0; raw = was; o.cut = 0.0; }
+			u.gain = max(gain, 0.02); u.back = 0.0; AZRD_KEEPPUT(u)
+		}
+		AzrDisRaw = raw;
 		const float body = raw - o.cut;
 #if AZRD_BEAM
 		AzrDisStill = o.still;
