@@ -92,6 +92,8 @@ public:
   std::optional<PilotGoal> pilotGoal();
   void afterFlight(double dt);
   bool debugCerbCut();
+  /** 鏡頭再過幾秒會切去地獄犬的登場演出（home＝演出完切回玩家）：給畫面先準備用，不影響規則。pos、fwd＝那時候帶頭那架（或玩家）會在的地方、朝哪裡；sure＝時間定了（台詞還沒說完時不知道哪一刻切） */
+  bool cineAhead(Vector3& pos, Vector3& fwd, double& sec, bool& home, bool& sure) const;
 private:
   json::Value pendObj;
   void flushObj();

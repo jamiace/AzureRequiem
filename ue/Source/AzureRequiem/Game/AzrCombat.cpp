@@ -1,6 +1,7 @@
 #include "Game/AzrCombat.h"
 
 #include "AzrBoom.h"
+#include "AzrCpuParts.h"
 #include "AzrF14.h"
 #include "AzrPlanes.h"
 #include "AzrPlasmaFx.h"
@@ -129,7 +130,7 @@ void FAzrCombat::Carry(const FString (&Names)[3])
 
 void FAzrCombat::ApplyCheats()
 {
-	if (!Sim) return; Cheats& C = Sim->cheats; C = Cheat; static const bool bGod = FParse::Param(FCommandLine::Get(), TEXT("AzrGod")); C.noDamage |= bGod;      // -AzrGod 測試用：打不死，才測得到打贏的結尾
+	if (!Sim) return; Cheats& C = Sim->cheats; C = Cheat; static const bool bGod = FParse::Param(FCommandLine::Get(), TEXT("AzrGod")); C.noDamage |= bGod; static const bool bAll = FParse::Param(FCommandLine::Get(), TEXT("AzrCheatAll")); if (bAll) { C.noDamage = C.noMslCooldown = C.infMissiles = C.infFlares = C.noFlareCooldown = C.autoGun = true; C.lockMul = FMath::Max(C.lockMul, 2.0); C.mslSpeedMul = FMath::Max(C.mslSpeedMul, 1.5); }      // -AzrCheatAll 測試用：同作弊頁的「戰鬥輔助全開」，飛彈一直射、煙最多。-AzrGod 測試用：打不死，才測得到打贏的結尾
 	if (Range) C.infMissiles = C.noMslCooldown = C.infFlares = C.noFlareCooldown = true;      // 打靶場：彈數無限、沒有冷卻（src/game/Range.ts 開頭的說明）
 	Sim->applyPlayerPerf();
 }
@@ -578,10 +579,11 @@ void FAzrCombat::Events()
 
 void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 {
+	const azrcpu::FScope Cpu(azrcpu::FightDraw);
 	Eye = EyeM; if (!Sim || !Boom.IsValid()) return; azrw::fx::Sim& X = Boom->Sim; X.tracers.clear(); X.jets.clear(); X.lamps.clear(); X.slugs.clear(); X.beams.clear();
 	const double MyBack = (Frac - 1) / 60; if (Sim->cheats.freezeAll) Frac = 1;      // 全部停住時就畫在停的地方，不在前後兩步之間來回跳
 	const double Back = (Frac - 1) / 60;      // 畫的是前一步和這一步之間
-	Anzu.Draw(*Sim, Back, Dt, EyeM, White()); if (CleanShot()) { if (Sim->s2) { const auto& S = *Sim->s2; const FVector B = D(S.pos) + D(S.vel) * Back; UE_LOG(LogTemp, Display, TEXT("錄影每格,%.4f,%.3f,%.3f,%.3f,%.4f,%.3f,%.3f,%.3f,%d,%.2f"), Sim->time + Back, B.X, B.Y, B.Z, FMath::RadiansToDegrees(FMath::Atan2(S.vel.x, -S.vel.z)), EyeM.X, EyeM.Y, EyeM.Z, int32(S.beam.firing), S.beam.charge); } if (Sky.IsValid()) { Sky->Begin(); Sky->End(); } if (Arms.IsValid()) Arms->Missiles({}); return; } BeamSparks(Dt);
+	{ const azrcpu::FScope Cpu2(azrcpu::Boss); Anzu.Draw(*Sim, Back, Dt, EyeM, White()); } if (CleanShot()) { if (Sim->s2) { const auto& S = *Sim->s2; const FVector B = D(S.pos) + D(S.vel) * Back; UE_LOG(LogTemp, Display, TEXT("錄影每格,%.4f,%.3f,%.3f,%.3f,%.4f,%.3f,%.3f,%.3f,%d,%.2f"), Sim->time + Back, B.X, B.Y, B.Z, FMath::RadiansToDegrees(FMath::Atan2(S.vel.x, -S.vel.z)), EyeM.X, EyeM.Y, EyeM.Z, int32(S.beam.firing), S.beam.charge); } if (Sky.IsValid()) { Sky->Begin(); Sky->End(); } if (Arms.IsValid()) Arms->Missiles({}); return; } BeamSparks(Dt);
 	// 曳光彈（Effects.ts setTracers）：光條長 .06 秒的距離；剛出砲口的，尾端留在砲口
 	const int32 N = FMath::Min(int32(Sim->bullets.size()), 600); double Best = 4e6; int32 Near = -1; TArray<FVector> At; At.Reserve(N);
 	for (int32 I = 0; I < N; I++)
@@ -604,7 +606,7 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 	for (int32 I = 0; I < FMath::Min(2, Burn.Num()); I++) { azrw::fx::Sim::Lamp L; L.p = {Burn[I].P.X, Burn[I].P.Y, Burn[I].P.Z}; L.g = .439f; L.b = .188f; L.cd = 2400; L.range = 140; L.ground = true; X.lamps.push_back(L); }
 	if (Sky.IsValid())
 	{
-		Sky->Begin(); const double Sight = COMMON().visualRangeFt * .3048;      // 60,000 ft 以外不畫（抬頭顯示照樣有框）
+		const azrcpu::FScope Cpu2(azrcpu::Planes); Sky->Begin(); const double Sight = COMMON().visualRangeFt * .3048;      // 60,000 ft 以外不畫（抬頭顯示照樣有框）
 		for (const Aircraft* A : Sim->aircraft) if (const auto* W = Paths.Find(A->id); W && FVector::Dist(D(A->pos()), EyeM) <= Sight) Sky->Fly(A->id, Kind(*A), **W, (*W)->End() + Back, Dt, EyeM * 100, Night);
 		for (const FWreck& W : Wrecks) Sky->Wreck(W.Id, W.Type, FTransform(FQuat::Slerp(W.WasQ, W.Q, Frac), FMath::Lerp(W.Was, W.Pos, Frac)));
 		static const bool bLineup = FParse::Param(FCommandLine::Get(), TEXT("AzrTestLineup"));
@@ -622,7 +624,7 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 		const bool bNear = TyrantBody && FVector::Dist(TyrantBody->GetLocation(), EyeM) <= COMMON().visualRangeFt * .3048;      // 飛機本身也是這麼遠才畫
 		Plasma->Draw(bNear ? TyrantBody.GetPtrOrNull() : nullptr, Ty && Ty->plasmaOn(), Dt, EyeM, MPerPx);
 	}
-	if (Units.IsValid()) Units->Draw(Back, EyeM, MPerPx);
+	if (const azrcpu::FScope Cpu2(azrcpu::Units); Units.IsValid()) Units->Draw(Back, EyeM, MPerPx);
 	{
 		TOptional<FTransform>& Body = HasturBody; Body.Reset(); if (const HasturDirector* M = Sim->m3.get(); M && M->hastur) if (const auto* W = Paths.Find(M->hastur->id)) { const azrw::plane::PlaneState S = (*W)->At((*W)->End() + Back); Body = FTransform(Facing(S), FVector(S.pos.x, S.pos.y, S.pos.z)); }
 		Hastur.Draw(*Sim, Body.GetPtrOrNull(), Back, Dt, EyeM, !Sim->nukeWaves.empty());

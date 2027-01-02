@@ -1,5 +1,6 @@
 #include "SAzrFlightHud.h"
 
+#include "AzrCpuParts.h"
 #include "Fonts/CompositeFont.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
@@ -311,7 +312,7 @@ void SAzrFlightHud::PaintFeel(const FGeometry& G, FSlateWindowElementList& Out, 
 
 int32 SAzrFlightHud::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const
 {
-	SCOPE_CYCLE_COUNTER(STAT_AzrHudPaint);
+	SCOPE_CYCLE_COUNTER(STAT_AzrHudPaint); const azrcpu::FScope Cpu(azrcpu::HudPaint);
 	const float K = float(G.GetLocalSize().Y / 1080.0); if (K <= 0) return Layer;
 	if (GlyphGlow.IsValid()) GlyphGlow->Step(bWarm ? 12.0 : .1);      // 讀取時一格做 12 毫秒；沒做完就起飛的話，一格一個字慢慢補
 	if (Danger > .002 || Flash > .002 || Hit > .002 || bWarm) PaintFeel(G, Out, Layer);

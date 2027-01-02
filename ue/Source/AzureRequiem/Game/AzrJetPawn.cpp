@@ -1,9 +1,11 @@
 #include "AzrJetPawn.h"
+#include "AzrCpuParts.h"
 #include "Game/AzrFlightSound.h"
 #include "UnrealClient.h"
 #include "Game/SAzrJetOverlay.h"
 
 #include "AzrBoom.h"
+#include "AzrCloudPass.h"
 #include "AzrIslandActor.h"
 #include "AzrOceanActor.h"
 #include "AzrStage3Actor.h"
@@ -504,7 +506,7 @@ void AAzrJetPawn::GunTestTick(double Dt, uint8* B)
 
 void AAzrJetPawn::SetPaused(bool b)
 {
-	if (!Menu.IsValid() || b == bPaused) return;
+	if (!Menu.IsValid() || bTitle || b == bPaused) return;      // 標題、出擊準備、戰果報告本來就停著，沒有飛行可以暫停或繼續
 	bPaused = b; StatusText = TEXT(""); StatusUntil = 0; if (Sound) Sound->PauseMusic(b); Combat.Pause(b); ShowMenu(b ? EAzrPage::Pause : EAzrPage::None);
 }
 /** 第二關飛出戰場（main.ts resupplyOpen）：和暫停一樣全部停住，開補給頁；自動飛行 1.8 秒後自己回去 */
@@ -512,10 +514,19 @@ void AAzrJetPawn::OpenSupply(const FAzrCombat::FResupply& R)
 {
 	SetPaused(true); FAzrSupply& S = Menu->Supplies; S.Allowed = R.Allowed; S.Slots = R.Slots; S.Sp[0] = R.Sp1; S.Sp[1] = R.Sp2; SupplyLeft = R.bAuto ? 1.8 : -1; ShowMenu(EAzrPage::Supply); UE_LOG(LogTemp, Display, TEXT("補給頁：打開，%s、%s"), *R.Sp1, *R.Sp2);
 }
-/** Options、P、Esc：飛行中＝暫停；在暫停畫面＝繼續；在標題、設定裡不作用（那裡用 ○ 返回） */
-void AAzrJetPawn::TogglePause() { if (!bPaused) SetPaused(true); else if (Menu->Page() == EAzrPage::Pause) SetPaused(false); }
+/** Options、P、Esc：飛行中＝暫停；在暫停畫面＝繼續；在標題、設定裡不作用（那裡用 ○ 返回）。戰果報告按了＝開暫停選單，再按一次回到戰果報告 */
+void AAzrJetPawn::TogglePause() { if (Menu->bEnded) { if (Menu->Page() == EAzrPage::Debrief) ShowMenu(EAzrPage::Pause); else if (Menu->Page() == EAzrPage::Pause) ShowMenu(EAzrPage::Debrief); } else if (!bPaused) SetPaused(true); else if (Menu->Page() == EAzrPage::Pause) SetPaused(false); }
 
-void AAzrJetPawn::ShowMenu(EAzrPage Page) { Menu->Show(Page); FreeMouse(Page != EAzrPage::None); }
+/** 讀取畫面只有關名：和出擊準備頁同一個名字，自由飛行和暫停頁一樣寫 FREE FLIGHT。剛開遊戲還沒有關，放遊戲名稱 */
+void AAzrJetPawn::ShowMenu(EAzrPage Page)
+{
+	if (Page == EAzrPage::Loading)
+	{
+		const auto& All = azr::sim::MISSIONS(); const auto M = All.find(FAzrSortie::Key(Combat.Plan.Mission));
+		Menu->Info.bBoot = !bBooted; Menu->Info.Stage = Fight == EAzrFight::Battle && M != All.end() ? FString(UTF8_TO_TCHAR(M->second.label.c_str())) : FString(TEXT("FREE FLIGHT"));
+	}
+	Menu->Show(Page); FreeMouse(Page != EAzrPage::None);
+}
 
 void AAzrJetPawn::FreeMouse(bool bOn)
 {
@@ -535,7 +546,7 @@ void AAzrJetPawn::Launch(bool bLoaded)
 	// 收舊地圖和載新地圖隔開幾格（azr.SwapGap），這段時間飛機、戰鬥都停住（Tick 開頭就回去），只有讀取畫面
 	if (const int32 Gap = CVarSwapGap.GetValueOnGameThread(); !bLoaded && !bSwapped && Gap > 0 && DropMap())
 	{
-		SwapGap = FMath::Max(Gap, 30); PackPools(true); bReady = false; if (Menu.IsValid()) { Menu->Info.LoadPct = 0; Menu->Info.LoadText = TEXT("正在收掉上一關的地圖"); } ShowMenu(EAzrPage::Loading);
+		SwapGap = FMath::Max(Gap, 30); PackPools(true); bReady = false; ShowMenu(EAzrPage::Loading);
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, Again = SwapGap - 6](float)      // 世界的 Tick 外面：在裡面回收會當掉
 		{
 			if (--SwapGap == Again) { CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS); WaitGpuFree(); }      // 海面的材質隔幾格才放手，再收一次；後面還有 24 格以上，夠引擎把空塊還掉
@@ -584,14 +595,26 @@ void AAzrJetPawn::SetAtmosphere(double Hour, int32 Weather, double SecPerHour, b
 
 void AAzrJetPawn::ToTitle(EAzrPage To)
 {
-	bTitle = true; Fight = EAzrFight::Free; Away.Reset(); Respawn(false); Menu->bTitleMenu = true; ShowMenu(To); SongAt = SongNow = -1; if (Sound) Sound->PauseMusic(false); MenuSong = 0;      // 曲子由 MenuTick 照頁面換
+	bTitle = bPaused = true; Fight = EAzrFight::Free; Away.Reset(); Respawn(false); Menu->bTitleMenu = true; ShowMenu(To); SongAt = SongNow = -1; if (Sound) Sound->PauseMusic(false); MenuSong = 0;      // 曲子由 MenuTick 照頁面換
 }
 
 /** 打完了，畫面已經全黑：戰果報告（main.ts:2287）。配樂接著結尾那一首 */
 void AAzrJetPawn::MissionOver()
 {
 	FAzrDebrief R; const TSharedPtr<const azr::sim::Recorder> Rec = Combat.Debrief(R); UE_LOG(LogTemp, Display, TEXT("戰果報告：%s，評價 %s，%.0f 分，%.0f 秒"), R.bWin ? TEXT("成功") : TEXT("失敗"), *R.Rank, R.Score, R.Time);
-	bTitle = true; Fight = EAzrFight::Free; Away.Reset(); Respawn(false); Menu->ShowDebrief(MoveTemp(R), Rec); FreeMouse(true); SongAt = SongNow = -1;
+	bTitle = bPaused = true; Fight = EAzrFight::Free; Away.Reset(); Respawn(false); R.bNext = R.bWin && !NextMission().IsEmpty(); Menu->ShowDebrief(MoveTemp(R), Rec); FreeMouse(true); SongAt = SongNow = -1;      // 算暫停，和開遊戲的標題一樣：不然切視窗、手把斷線、方向鍵還會當成在飛
+}
+
+/** 打贏這一關以後接哪一關；最後一關、自由飛行裡的空戰＝空的 */
+FString AAzrJetPawn::NextMission() const { const FString& M = Combat.Plan.Mission; return M == TEXT("D01") ? TEXT("D02") : M.StartsWith(TEXT("D02")) ? TEXT("D03M") : TEXT(""); }
+
+/** 戰果報告、戰果報告上的暫停選單按「繼續」：打贏就讀下一關（導演 2027-01-02 07:19「應該要去讀取第二關阿」），走和出擊準備同一條路，舊地圖會先收掉。打輸重打這一關；第三關打贏沒有下一關，回主選單【提案】 */
+void AAzrJetPawn::NextStage(bool bWin)
+{
+	const FString To = NextMission(); UE_LOG(LogTemp, Display, TEXT("繼續：%s %s，接 %s"), *Combat.Plan.Mission, bWin ? TEXT("成功") : TEXT("失敗"), !bWin ? TEXT("同一關") : To.IsEmpty() ? TEXT("主選單") : *To);
+	if (bWin && To.IsEmpty()) { ToTitle(EAzrPage::Title); return; }
+	FAzrSortie S = Combat.Plan; if (bWin) { S.Mission = Settings.mission = To; Settings.Save(); } Fight = EAzrFight::Battle;
+	if (bWin) StartSortie(S); else Launch();
 }
 
 void AAzrJetPawn::BuildMenu()
@@ -606,6 +629,7 @@ void AAzrJetPawn::BuildMenu()
 	H.Go = [this](bool bFree) { ApplySettings(); Settings.Save(); FAzrSortie S; S.Mission = bFree ? FString(TEXT("FREE")) : Settings.mission; S.Difficulty = Settings.difficulty; StartSortie(S); };
 	H.Carry = [this]() { for (int32 I = 0; I < 3; I++) Settings.arms[I] = FAzrCombat::Arm(Settings.arms, I, 0, Settings.aircraft); };      // 按出擊或儲存才存檔，同網頁版
 	H.Choices = [this](int32 Slot) { return FAzrCombat::Offer(Slot, Settings.aircraft); };
+	H.Next = [this](bool bWin) { NextStage(bWin); };
 	H.Again = [this]() { Fight = EAzrFight::Battle; Launch(); };
 	H.Quit = []() { FPlatformMisc::RequestExit(false); };
 	H.Fullscreen = [View]() { View->ConsoleCommand(TEXT("ToggleFullscreen")); };
@@ -639,7 +663,7 @@ void AAzrJetPawn::MenuTick(float Dt)
 	UGameViewportClient* View = GetWorld()->GetGameViewport(); if (View) View->bDisableWorldRendering = bReady && bTitle && Page != EAzrPage::None;      // 標題把整個畫面蓋住，後面的 3D 就不用畫；準備畫面期間照畫
 	if (Page == EAzrPage::Supply && SupplyLeft >= 0 && (SupplyLeft -= Dt) < 0) { Menu->SupplyDone(); return; }
 	if (Page == EAzrPage::None) return; Menu->Animate(Dt); if (!PC->bShowMouseCursor) FreeMouse(true);      // 開場時玩家可能比飛機晚接上
-	FAzrMenuInfo& I = Menu->Info; if (const auto Op = azr::sim::MISSIONS().find(FAzrSortie::Key(Combat.Plan.Mission)); Fight == EAzrFight::Battle && Op != azr::sim::MISSIONS().end()) I.Op = UTF8_TO_TCHAR(Op->second.op.c_str()); else I.Op.Reset(); for (int32 A = 0; A < 3; A++) I.Arms[A] = Settings.arms[A].Replace(TEXT("_"), TEXT("-")); I.Seconds = FlySeconds; I.bFrozen = Combat.Cheat.freezePlayer; I.bRange = Fight == EAzrFight::Range; I.bBattle = Fight == EAzrFight::Battle; I.Score = Combat.Score(); I.bAutoFly = Combat.Auto(); I.bAutoHour = bAutoHour; I.bAutoWeather = bAutoWeather; I.SecPerHour = ClockRate > 0 ? 3600 / ClockRate : 3600 / SunSpeed; I.Sticks = &Sticks; I.PadProblem = Devices ? Devices->Problem() : FString(); I.bFullscreen = View && View->IsFullScreenViewport();
+	FAzrMenuInfo& I = Menu->Info; if (const auto Op = azr::sim::MISSIONS().find(FAzrSortie::Key(Combat.Plan.Mission)); (Fight == EAzrFight::Battle || Menu->bEnded) && Op != azr::sim::MISSIONS().end()) I.Op = UTF8_TO_TCHAR(Op->second.op.c_str()); else I.Op.Reset(); for (int32 A = 0; A < 3; A++) I.Arms[A] = Settings.arms[A].Replace(TEXT("_"), TEXT("-")); I.Seconds = FlySeconds; I.bFrozen = Combat.Cheat.freezePlayer; I.bRange = Fight == EAzrFight::Range; I.bBattle = Fight == EAzrFight::Battle; I.Score = Combat.Score(); I.bAutoFly = Combat.Auto(); I.bAutoHour = bAutoHour; I.bAutoWeather = bAutoWeather; I.SecPerHour = ClockRate > 0 ? 3600 / ClockRate : 3600 / SunSpeed; I.Sticks = &Sticks; I.PadProblem = Devices ? Devices->Problem() : FString(); I.bFullscreen = View && View->IsFullScreenViewport();
 	if (const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld())) { I.Hour = Dir->Applied()[azrw::P::TimeHour]; I.Weather = WeatherNow(*Dir); I.bChangingWeather = Dir->IsTransitioning(); }
 	if (Page == EAzrPage::PadTest) { const azr::StickOut O = Mapper.Map(Sticks); azr::RawFlightInput R; R.hasPad = !Sticks.empty(); R.padPitch = O.pitch; R.padRoll = O.roll; R.padYaw = O.yaw; R.padThrottle = O.throttle; R.padBrake = O.brake; R.padL1 = O.l1; R.padR1 = O.r1; I.Input = TestInput.Poll(R, Dt); I.LookX = TestInput.Stick(O.lookX); I.LookY = TestInput.Stick(O.lookY); }
 	if (!bWasActive || IsPanelOpen()) return;      // 切到別的視窗、天氣面板開著時不吃按鍵
@@ -774,16 +798,12 @@ bool AAzrJetPawn::Waiting()
 	LoadLast = N.sec;
 	if (SwapWait > 0 && --SwapWait == 0 && GEngine) GEngine->ForceGarbageCollection(true);      // 換過地圖：海面換材質那些要到載入途中才放手，趁讀取畫面還蓋著，這一格結束時再收一次，不等引擎自己收（最久約一分鐘）
 	const bool bDone = Load.Step(N);
-	// 字照網頁版 main.ts。網頁的「第一次啟動這個版本」「請保持視窗在前景」在這裡不成立，不寫
-	FString T = Load.At() == azrload::Bar::Phase::Warm ? FString::Printf(TEXT("正在預先編譯出擊用的著色器（%s，%d%%，之後出擊就不用再等）"), *Warm.Doing(), int32(Load.Percent()))
-		: Load.At() == azrload::Bar::Phase::Textures ? FString::Printf(TEXT("正在載入 貼圖（還剩 %d 張）"), Load.Textures()) : FString(TEXT("正在上傳貼圖與驗證繪製"));
-	if (const FString Why = Warm.Stuck(); !Why.IsEmpty()) T += TEXT("\n卡住了：") + Why;
-	else if (Load.Stuck()) T += FString::Printf(TEXT("\n卡住了：%s，已經 %.0f 秒沒有進展"), Load.At() == azrload::Bar::Phase::Textures ? *FString::Printf(TEXT("貼圖還剩 %d 張載不完"), Load.Textures()) : TEXT("一直有新的著色器要編譯"), Load.Still());
-	if (Menu.IsValid()) { Menu->Info.LoadPct = Load.Percent(); Menu->Info.LoadText = T; }
-	if (Load.Stuck() && !bLoadStuck) UE_LOG(LogTemp, Error, TEXT("讀取卡住：%s"), *T.Replace(TEXT("\n"), TEXT("　"))); bLoadStuck = Load.Stuck();
-	StatusText = T.Replace(TEXT("\n"), TEXT("　")); StatusUntil = N.sec + 5;
+	// 畫面上不寫正在讀什麼（導演 2027-01-02 07:19）；卡住了只寫進記錄
+	if (Menu.IsValid()) Menu->Info.LoadPct = Load.Percent();
+	const FString Why = Warm.Stuck(); const bool bStuck = Load.Stuck() || !Why.IsEmpty();
+	if (bStuck && !bLoadStuck) UE_LOG(LogTemp, Error, TEXT("讀取卡住：%s，%s，已經 %.0f 秒沒有進展"), !Why.IsEmpty() ? *Why : Load.At() == azrload::Bar::Phase::Textures ? *FString::Printf(TEXT("貼圖還剩 %d 張載不完"), Load.Textures()) : TEXT("一直有新的著色器要編譯"), *Warm.Doing(), Load.Still()); bLoadStuck = bStuck;
 	if (!bDone && !GUsingNullRHI) return true;      // -nullrhi（雲端不畫畫面、整關快轉驗收）：沒有畫面可以預熱，等不到
-	bReady = true; StatusUntil = 0; PackPools(false); Warm.Loaded(); UE_LOG(LogTemp, Display, TEXT("讀取完成：%.1f 秒，畫面最久停住 %.1f 秒"), N.sec - LoadStart, LoadWorst);
+	bReady = bBooted = true; PackPools(false); Warm.Loaded(); UE_LOG(LogTemp, Display, TEXT("讀取完成：%.1f 秒，畫面最久停住 %.1f 秒"), N.sec - LoadStart, LoadWorst);
 	const bool bPlasmaOff = MissionMap() != 1 && Combat.StockPlasma(false), bAnzuOff = MissionMap() != 2 && Combat.StockAnzu(false);
 	if (bPlasmaOff || bAnzuOff)      // 開遊戲時為了預熱載過一次 ANZU 和暴君的電漿匿蹤：趁讀取畫面還蓋著就放掉，不等引擎自己收
 	{
@@ -868,6 +888,7 @@ void AAzrJetPawn::FeelLog(double Real, double Dt, const azrw::plane::PlaneState&
 
 void AAzrJetPawn::Tick(float DeltaSeconds)
 {
+	const azrcpu::FScope Cpu(azrcpu::Pilot);
 	APawn::Tick(DeltaSeconds);      // 不走空拍機那一套移動
 	if (SwapGap > 0) return;      // 換地圖，舊的還在還：什麼都不動（Launch）
 	// 測試直接從 -AzrMission= 開打、不經過選單：第一格補做選單那條路的「換成這一關的天空、時刻、天氣」，錄到的才是玩家看到的。明寫 -AzrSkySet= 就照它，都不換
@@ -894,7 +915,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	{
 		if (DeadFor >= 0) { DeadFor += Dt; if (DeadFor >= DeadWait()) Respawn(false); } else Acc += Dt;      // 停 5 秒看爆炸，最後 1 秒變黑【提案】：網頁版墜毀後也是先安靜 5 秒，再變黑進結算，沒有重飛可以照抄
 		if (DeadFor >= 0) for (DeadAcc += Dt; DeadAcc >= SimStep; DeadAcc -= SimStep) Combat.Step(SimStep, Air, LastInput, 0, true);      // 墜毀後飛彈和標靶照走
-		{ const double At0 = FPlatformTime::Seconds(); int32 N = 0; while (Acc > SimStep + 5e-4) { Acc -= SimStep; N++; if (!SimOnce()) break; } StepsRun = N; StepsMs = (FPlatformTime::Seconds() - At0) * 1000; }      // 留 0.5 毫秒的餘地：固定 60 張時每格時間有極小誤差，不留就會多算一步，又變回晚 1/60 秒
+		{ const azrcpu::FScope Cpu2(azrcpu::Steps); const double At0 = FPlatformTime::Seconds(); int32 N = 0; while (Acc > SimStep + 5e-4) { Acc -= SimStep; N++; if (!SimOnce()) break; } StepsRun = N; StepsMs = (FPlatformTime::Seconds() - At0) * 1000; }      // 留 0.5 毫秒的餘地：固定 60 張時每格時間有極小誤差，不留就會多算一步，又變回晚 1/60 秒
 	}
 	if (Combat.InBattle() && Combat.Over()) { MissionOver(); return; }
 	// 測試用（-AzrTestAgain=次數）：戰果報告看 -AzrTestAgainSee= 秒（預設 5）後按「再次出擊」，打滿次數就關掉；每次印記憶體，看重打會不會越吃越多
@@ -916,6 +937,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	azr::CameraOut C = Chase.Update(bHold ? 0.0 : Dt / Slow, Now, Def, Common, CamDef, LookX, LookY, [this](double X, double Z) { return GroundAt(-Z, X); }, Combat.TrackPoint(), Combat.Tracking());
 	const double Frac = FMath::Min(1.0, (DeadFor >= 0 ? DeadAcc : Acc) / SimStep); const bool bCine = Combat.CineCamera(Frac, LastView.Y > 0 ? double(LastView.X) / LastView.Y : 16 / 9., C);      // 演出：換成演出的鏡頭
 	if (const bool bTurn = bCine != bWasCine, bCut = Combat.CineCut(); bTurn || bCut) { bWasCine = bCine; if (bCine || !Combat.CineHome()) if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame(); if (bTurn && Overlay.IsValid()) Overlay->SetVisibility(bCine ? EVisibility::Collapsed : EVisibility::HitTestInvisible); }
+	bool bHome = false; if (azr3::Vector3 To; Combat.CineAhead(To, bHome)) { const azrw::plane::V3 W = azrjet::N(azr::V3(To.x, To.y, To.z)); AzrCloudPassAhead(FVector(W.x, W.y, W.z) * 100.0, bHome); }      // 快要切鏡頭：那邊的遠雲先慢慢畫好
 	const bool bNose = Chase.noseView && !bCine; const azr::Q4& Q = C.quat; auto Rot = [&Q](double X, double Y, double Z) {      // 四元數轉向量
 		const double Tx = 2 * (Q.y * Z - Q.z * Y), Ty = 2 * (Q.z * X - Q.x * Z), Tz = 2 * (Q.x * Y - Q.y * X);
 		return azrjet::N(azr::V3(X + Q.w * Tx + Q.y * Tz - Q.z * Ty, Y + Q.w * Ty + Q.z * Tx - Q.x * Tz, Z + Q.w * Tz + Q.x * Ty - Q.y * Tx)); };
@@ -952,17 +974,17 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	static bool bLooked = false; if (bLook != bLooked) { bLooked = bLook; bHud = !bLook; if (Overlay.IsValid()) Overlay->SetVisibility(bLook ? EVisibility::Collapsed : EVisibility::HitTestInvisible); if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame(); }
 	bool bJetEye = false; { TArray<FString> W; CVarJetEye.GetValueOnGameThread().ParseIntoArray(W, TEXT(",")); if (bReady && W.Num() > 2) { bJetEye = true; const FQuat Mine = FRotationMatrix::MakeFromXZ(FVector(S.fwd.x, S.fwd.y, S.fwd.z), FVector(S.up.x, S.up.y, S.up.z)).ToQuat(); const FVector At(S.pos.x, S.pos.y, S.pos.z), Eye = At + Mine.RotateVector(FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2]))), Ue = Mine.GetUpVector(); P = {Eye.X, Eye.Y, Eye.Z}; R = FRotationMatrix::MakeFromXZ(At - Eye, Ue).Rotator(); const FVector Fe = R.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; U = {Ue.X, Ue.Y, Ue.Z}; } }
 	VerticalFovDeg = bTestEye || bAnzuEye || bJetEye || bHasturEye || bTyrantEye || bLook ? TestFov : float(C.fovDeg);      // 加速、後燃器、High-G 時變寬，同網頁版
-	Now.vel = Air.vel; Now.right = azr::V3(Now.fwd.y * Now.up.z - Now.fwd.z * Now.up.y, Now.fwd.z * Now.up.x - Now.fwd.x * Now.up.z, Now.fwd.x * Now.up.y - Now.fwd.y * Now.up.x); DrawFlightHud(Now, C, bHold ? 0.0 : Dt, Frac);
-	Combat.Hear(!bHold && DeadFor < 0); if (Sound) Sound->Fly(Air, Def, !bHold, bPullUp);
+	Now.vel = Air.vel; Now.right = azr::V3(Now.fwd.y * Now.up.z - Now.fwd.z * Now.up.y, Now.fwd.z * Now.up.x - Now.fwd.x * Now.up.z, Now.fwd.x * Now.up.y - Now.fwd.y * Now.up.x); { const azrcpu::FScope Cpu2(azrcpu::HudList); DrawFlightHud(Now, C, bHold ? 0.0 : Dt, Frac); }
+	{ const azrcpu::FScope Cpu2(azrcpu::Sound); Combat.Hear(!bHold && DeadFor < 0); if (Sound) Sound->Fly(Air, Def, !bHold, bPullUp); }
 	RollDeg = R.Roll; Teleport(P.x, P.y, P.z, R.Yaw, R.Pitch); FeelLog(DeltaSeconds, Dt, S, C);
-	if (Overlay.IsValid()) { if (bTestEye || FAzrCombat::CleanShot()) Overlay->SetVisibility(EVisibility::Collapsed);      /* 固定鏡頭：風線是飛機加速的效果，不畫 */ const FVector Vel(-Air.vel.z, Air.vel.x, Air.vel.y), Fw(F.x, F.y, F.z), Up(U.x, U.y, U.z); Overlay->Fly(Air, Def, FVector(Vel | (Up ^ Fw), Vel | Up, Vel | Fw), FMath::Tan(FMath::DegreesToRadians(VerticalFovDeg / 2)), bHold ? 0.0 : Dt); }
+	if (const azrcpu::FScope Cpu2(azrcpu::Lines); Overlay.IsValid()) { if (bTestEye || FAzrCombat::CleanShot()) Overlay->SetVisibility(EVisibility::Collapsed);      /* 固定鏡頭：風線是飛機加速的效果，不畫 */ const FVector Vel(-Air.vel.z, Air.vel.x, Air.vel.y), Fw(F.x, F.y, F.z), Up(U.x, U.y, U.z); Overlay->Fly(Air, Def, FVector(Vel | (Up ^ Fw), Vel | Up, Vel | Fw), FMath::Tan(FMath::DegreesToRadians(VerticalFovDeg / 2)), bHold ? 0.0 : Dt); }
 	Drone.vx = -Air.vel.z; Drone.vy = Air.vel.x; Drone.vz = Air.vel.y;      // 左上角的速度顯示用
 	if (Jet)
 	{
 		Jet->SetNose(bNose); Jet->SetActorHiddenInGame(DeadFor >= 0 || (bTestEye && bReady)); const bool bBoom = Jet->TakeBoom();      // 白氣和震波；聲音、手把、鏡頭在 SonicBoom()
 		Jet->Apply(S);
 		AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
-		Jet->UpdateFx(Path, T, FVector(P.x, P.y, P.z) * 100, azrw::plane::NightAt(Dir ? Dir->SunElevationDeg() : 30.0));
+		if (const azrcpu::FScope Cpu2(azrcpu::JetFx); true) Jet->UpdateFx(Path, T, FVector(P.x, P.y, P.z) * 100, azrw::plane::NightAt(Dir ? Dir->SunElevationDeg() : 30.0));
 		if (Boom)
 		{
 			azrw::fx::Sim& X = Boom->Sim; const azrw::fx::P3 Me{S.pos.x, S.pos.y, S.pos.z}; X.followP = Me; if (bBoom) X.BoomWave(Me, 1.5);

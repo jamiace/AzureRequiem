@@ -70,6 +70,13 @@ inline double FaceFrom(const std::string& name) { return name == "anzu" ? 4 : 0;
 struct Bob { double right, up; };
 inline Bob Float(double t, int who) { const double k = Smooth(t, 0, 1) * (1 - Smooth(t, 7.5, 9.5)), a = who * 2.4; return {k * (.55 * std::sin(t * .9 + a) + .25 * std::sin(t * 1.7 + a * 2)), k * (.8 * std::sin(t * 1.1 + a * 1.6) + .3 * std::sin(t * 2.3 + a))}; }
 
+/** 演出第一格鏡頭會在哪裡：帶頭那架在 p、朝 f 飛（同 Camera::Frame 的算法，不含手持的晃動） */
+inline Vector3 FirstAt(const std::string& name, const Vector3& p, const Vector3& f)
+{
+	const auto& list = Shots(name); if (list.empty()) return p; Vector3 fw(f.x, 0, f.z); if (fw.lengthSq() < 1e-6) fw.set(1, 0, 0); fw.normalize(); const Vector3& a = list[0].at0;
+	return Vector3(p.x - fw.z * a.x + fw.x * a.z, p.y + a.y, p.z + fw.x * a.x + fw.z * a.z);
+}
+
 class Camera
 {
 public:

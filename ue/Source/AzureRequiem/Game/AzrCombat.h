@@ -72,7 +72,7 @@ public:
 	bool CineCut() { return CineCam.TookCut(); }
 	bool CineHome() const { return CineCam.Home(); }
 	/** 測試用（skip 秒 cine:名稱）：走到某一段演出開始 */
-	bool CineAt(const FString& What) const { if (Sim && Sim->player && ((What == TEXT("msl") && Sim->player->stats.mslFired > 0) || (What == TEXT("gun") && Sim->player->stats.gunFired > 0))) return true; return Sim && Sim->cine() && What == FString(TEXT("cine:")) + UTF8_TO_TCHAR(Sim->cine()->name.c_str()); }
+	bool CineAt(const FString& What) const { if (Sim && Sim->player && ((What == TEXT("msl") && Sim->player->stats.mslFired > 0) || (What == TEXT("gun") && Sim->player->stats.gunFired > 0))) return true; if (azr3::Vector3 To; What == TEXT("ahead")) { bool bHome = false; return CineAhead(To, bHome); } return Sim && Sim->cine() && What == FString(TEXT("cine:")) + UTF8_TO_TCHAR(Sim->cine()->name.c_str()); }
 	/** What＝「line:英文字（空白寫底線）」：這句台詞說到最後一秒 */
 	bool LineEnding(const FString& What) const { if (!Radio || !What.StartsWith(TEXT("line:"))) return false; const double Left = Radio->lineLeft(TCHAR_TO_UTF8(*What.Mid(5).Replace(TEXT("_"), TEXT(" ")))); return Left >= 0 && Left <= 1; }
 	/** 打完了（贏或輸），結尾的無線電講完、大字也演完，畫面已經全黑 */
@@ -91,6 +91,13 @@ public:
 	/** ANZU 墜機動畫：也算演出（main.ts:1872），但畫面上不畫字 */
 	static bool WebCrashCam();
 	bool InCrash() const { return Sim && Sim->s2 && Sim->s2->crashCameraActive(); }
+	/** 鏡頭快要切去地獄犬登場（Home＝演完切回飛機）：再幾秒就會切時回傳 true，At＝切過去那格鏡頭大概在哪裡 */
+	bool CineAhead(azr3::Vector3& At, bool& Home) const
+	{
+		azr3::Vector3 F; double Sec = 0; bool bSure = false; if (!Sim || !InBattle() || !Sim->d1Owned || !Sim->d1Owned->cineAhead(At, F, Sec, Home, bSure) || Sec > 7) return false;
+		if (const int32 After = Radio ? Radio->linesAfter() : -1; !bSure && (After < 0 || After > 1)) return false;      // 台詞說完就切：剩最後兩句（約 9 秒）才開始準備
+		if (!Home) At = azrcine::FirstAt("cerbCut", At, F); return true;
+	}
 	bool CineCamera(double Frac, double Aspect, azr::CameraOut& Out) { CrashCam.bWeb = WebCrashCam(); if (!InCrash()) CrashCam.Reset(); else if (InCine()) { CrashCam.Frame(*Sim->s2, Sim->time, Aspect, Out); return true; } return InCine() && CineCam.Frame(*Sim, (Frac - 1) / 60, Aspect, Out); }
 	/** 劇情剛剛把飛機搬到別的地方：軌跡和鏡頭要重來 */
 	/** 第二關飛出戰場的補給（main.ts resupplyOpen、resupplyDone）。補給頁：TakeResupply 傳回真的那一刻打開，選好叫 ResupplyDone；自動飛行自己挑，1.8 秒後走 */
