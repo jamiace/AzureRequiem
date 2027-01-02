@@ -1,5 +1,6 @@
 // AAzrBoom 實作。看板大小、近距離淡出、大小上限照 Effects.ts 的頂點著色器；先後照 fxOrder.ts（遠的一整層先畫，同層照種類，同種由遠到近）
 #include "AzrBoom.h"
+#include "AzrCpuParts.h"
 #include "AzrPrewarm.h"
 #include "AzrTone.h"
 #include "AzrWeatherDirector.h"
@@ -43,6 +44,8 @@ double Noise3(double X, double Y, double Z)
 double Fbm(double X, double Y, double Z) { double A = .5, S = 0; for (int32 I = 0; I < 4; I++) { S += A * Noise3(X, Y, Z); X = X * 2.03 + 1.7; Y = Y * 2.03 + 9.2; Z = Z * 2.03 + 3.1; A *= .5; } return S; }
 }
 
+azrcpu::FState& azrcpu::Get() { static FState S; return S; }
+
 AAzrBoom::AAzrBoom()
 {
 	PrimaryActorTick.bCanEverTick = false;
@@ -70,7 +73,7 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 {
 	if (!Mat) return;
 	const bool bPrewarm = FAzrPrewarm::Get().Drawing();
-	const bool bHad = Sim.Any() || bPrewarm; for (double Left = Dt; Left > 1e-6; Left -= 1.0 / 30) Sim.Step(FMath::Min(Left, 1.0 / 30)); Time += Dt;
+	const bool bHad = Sim.Any() || bPrewarm; { const azrcpu::FScope Cpu(azrcpu::BoomStep); for (double Left = Dt; Left > 1e-6; Left -= 1.0 / 30) Sim.Step(FMath::Min(Left, 1.0 / 30)); } Time += Dt; const azrcpu::FScope Cpu(azrcpu::BoomBuild);
 	Flash->SetVisibility(Sim.flashT < 1);
 	if (Sim.flashT < 1) { Flash->SetWorldLocation(FVector(Sim.flashP.x, Sim.flashP.y, Sim.flashP.z) * 100); Flash->SetAttenuationRadius(float(Sim.flashR * 100)); Flash->SetIntensity(float(Sim.flashI * FMath::Square(1 - Sim.flashT) * White)); }      // 網頁的光強 × 「畫面 1＝幾 nits」
 	// 爆炸光也照亮附近的雲（同網頁版：同一盞燈交給雲）
@@ -250,7 +253,7 @@ void AAzrBoom::Draw(double Dt, const FVector& CamM, const FRotator& Rot, double 
 		const FVector O = F * 40, X = Rt * .05, Y = Up * -.05; const int32 V = Vert(O - X - Y, 0, 0, Smoke, 0, 0, 0, 0, 0); Vert(O + X - Y, 1, 0, Smoke, 0, 0, 0, 0, 0); Vert(O + X + Y, 1, 1, Smoke, 0, 0, 0, 0, 0); Vert(O - X + Y, 0, 1, Smoke, 0, 0, 0, 0, 0); Quad(V); FAzrPrewarm::Get().Mark(WarmPuff);
 	}
 	const FVector Org = CamM * 100; Mesh->SetWorldLocationAndRotation(Org, FQuat::Identity);
-	const auto Put = [&](int32 Sec) { if (I.IsEmpty()) Mesh->ClearMeshSection(Sec); else Mesh->CreateMeshSection_LinearColor(Sec, P, I, N, U0, U1, U2, U3, C, T, false); P.Reset(); N.Reset(); I.Reset(); U0.Reset(); U1.Reset(); U2.Reset(); U3.Reset(); };
+	const auto Put = [&](int32 Sec) { const azrcpu::FScope Cpu2(azrcpu::BoomPut); if (Sec == 0) { azrcpu::Get().Puffs = Qs.Num(); azrcpu::Get().Verts = P.Num(); } if (I.IsEmpty()) Mesh->ClearMeshSection(Sec); else Mesh->CreateMeshSection_LinearColor(Sec, P, I, N, U0, U1, U2, U3, C, T, false); P.Reset(); N.Reset(); I.Reset(); U0.Reset(); U1.Reset(); U2.Reset(); U3.Reset(); };
 	Put(0);
 	const auto AddWave = [&](const FVector& To, double Rad, double K, double Dep)
 	{

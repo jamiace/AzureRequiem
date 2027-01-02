@@ -1,6 +1,7 @@
 #include "Game/AzrCombat.h"
 
 #include "AzrBoom.h"
+#include "AzrCpuParts.h"
 #include "AzrF14.h"
 #include "AzrPlanes.h"
 #include "AzrPlasmaFx.h"
@@ -578,6 +579,7 @@ void FAzrCombat::Events()
 
 void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 {
+	const azrcpu::FScope Cpu(azrcpu::FightDraw);
 	Eye = EyeM; if (!Sim || !Boom.IsValid()) return; azrw::fx::Sim& X = Boom->Sim; X.tracers.clear(); X.jets.clear(); X.lamps.clear(); X.slugs.clear(); X.beams.clear();
 	const double MyBack = (Frac - 1) / 60; if (Sim->cheats.freezeAll) Frac = 1;      // 全部停住時就畫在停的地方，不在前後兩步之間來回跳
 	const double Back = (Frac - 1) / 60;      // 畫的是前一步和這一步之間
@@ -604,7 +606,7 @@ void FAzrCombat::Draw(double Frac, const FVector& EyeM, double Dt, double Night)
 	for (int32 I = 0; I < FMath::Min(2, Burn.Num()); I++) { azrw::fx::Sim::Lamp L; L.p = {Burn[I].P.X, Burn[I].P.Y, Burn[I].P.Z}; L.g = .439f; L.b = .188f; L.cd = 2400; L.range = 140; L.ground = true; X.lamps.push_back(L); }
 	if (Sky.IsValid())
 	{
-		Sky->Begin(); const double Sight = COMMON().visualRangeFt * .3048;      // 60,000 ft 以外不畫（抬頭顯示照樣有框）
+		const azrcpu::FScope Cpu2(azrcpu::Planes); Sky->Begin(); const double Sight = COMMON().visualRangeFt * .3048;      // 60,000 ft 以外不畫（抬頭顯示照樣有框）
 		for (const Aircraft* A : Sim->aircraft) if (const auto* W = Paths.Find(A->id); W && FVector::Dist(D(A->pos()), EyeM) <= Sight) Sky->Fly(A->id, Kind(*A), **W, (*W)->End() + Back, Dt, EyeM * 100, Night);
 		for (const FWreck& W : Wrecks) Sky->Wreck(W.Id, W.Type, FTransform(FQuat::Slerp(W.WasQ, W.Q, Frac), FMath::Lerp(W.Was, W.Pos, Frac)));
 		static const bool bLineup = FParse::Param(FCommandLine::Get(), TEXT("AzrTestLineup"));

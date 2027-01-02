@@ -1,5 +1,6 @@
 // AAzrWeatherDirector 實作（UE 端；純邏輯都在 Core/，這裡只把值套到 UE 元件）
 #include "AzrWeatherDirector.h"
+#include "AzrCpuParts.h"
 #include "AzrSkyInfo.h"
 
 #include "AzrWeatherParamNames.h"
@@ -530,6 +531,7 @@ void AAzrWeatherDirector::LoadOldClouds()
 
 void AAzrWeatherDirector::Tick(float DeltaSeconds)
 {
+	const azrcpu::FScope Cpu(azrcpu::Sky);
 	Super::Tick(DeltaSeconds);
 	const double Dt = bWorldPaused ? 0.0 : DeltaSeconds;
 	azrw::AdvanceClock(Slots[ActiveSlot], Dt);
