@@ -353,7 +353,7 @@ static void frame(const char* job, const char* out, bool pt, int spp)
 
 int main(int argc, char** v)      // 雲只讀一次，之後每行一格：工作檔 輸出 ue|pt 光子數
 {
-	FILE* f; 
+	FILE* f; if (const char* u = getenv("AZR_UP")) AzrVolUp = atof(u);      // 這份雲整片移高了幾公尺（sky_up.txt）
 #ifdef AZR_VOL
 	{ std::string a = v[1]; VS.load(a + "/S.u8", 2048, 64, 1); VV.loadV(a); VG0.load(a + "/G0.u8", 512, 32, 4); VG1.load(a + "/G1.u8", 512, 32, 4); SH.load(a + "/shape.u8", 128); FILE* q = fopen((a + "/Hi.u8").c_str(), "rb"); if (q) { fclose(q); HI.load(a + "/Hi.u8"); } q = fopen((a + "/Hi2.u8").c_str(), "rb"); if (q) { fclose(q); HI2.load(a + "/Hi2.u8"); }
 	  if (argc > 2) { a = v[2]; NS.load(a + "/S.u8", 2048, 64, 1); NV.loadV(a); NG0.load(a + "/G0.u8", 512, 32, 4); NG1.load(a + "/G1.u8", 512, 32, 4); VS.next = &NS; VV.next = &NV; VG0.next = &NG0; VG1.next = &NG1; } }      // 第二個資料夾＝下一個時刻的雲（tools/ue/cloud_evo）

@@ -128,7 +128,7 @@ void AzrPl_Light(int2 p, out float3 X, out float3 Y)
 void EasePS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
 {
 	const float Old = PlTg.Load(int3(0, 0, 0)).g; float s = 0.0, n = 0.0; const float2 Sz = float2(PlMax - PlMin);
-	for (int i = 0; i < 576; i++) { const int2 p = PlMin + int2((float2(i % 24, i / 24) + 0.5) / 24.0 * Sz); [branch] if (AzrPl_Is(p)) { s += SceneTexturesStruct.GBufferDTexture.Load(int3(p, 0)).g; n += 1.0; } }
+	for (int i = 0; i < 576; i++) { const int2 p = PlMin + int2((float2(i % 24, i / 24) + 0.5) / 24.0 * Sz); const float4 b = PlB.Load(int3(p - PlMin, 0)); if ((uint(round(b.a * 255.0)) & SHADINGMODELID_MASK) == SHADINGMODELID_CLEAR_COAT) { s += saturate(b.g * 2.0); n += 1.0; } }      // 讀抄本（PlB），和 StashPS 同時做：以前排在打光後面，只算一個點卻空等 .14 毫秒（ROG）
 	const float Now = n > 0.0 ? s / n : Old, E = lerp(Old, Now, PlEase.y); Out = float4(E - Now, E, 0.0, 0.0);
 }
 

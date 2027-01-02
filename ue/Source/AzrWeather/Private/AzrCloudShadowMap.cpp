@@ -164,6 +164,7 @@ void AAzrWeatherDirector::UpdateCloudShadowMap()
 	UCanvas* Canvas = nullptr;
 	FVector2D CanvasSize;
 	FDrawToRenderTargetContext Ctx;
+	GAzrSmallFrame = GFrameCounter;
 	UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(this, ShRT[ShBuild], Canvas, CanvasSize, Ctx);
 	for (int32 I = 0; I < Count && ShTile < kTiles; I++, ShTile++)
 	{

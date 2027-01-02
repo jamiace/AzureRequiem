@@ -20,6 +20,9 @@ class UTextureRenderTargetCube;
 
 /** 飛機四周實景下一次在第幾格拍（GFrameCounter）：雲影圖那一格先不畫 */
 extern uint64 GAzrEnvCapFrame;
+/** 這一格已經另外畫過一張小圖了（azr.SmallDrawPace）：別的小圖讓到下一格 */
+extern uint64 GAzrSmallFrame;
+extern AZRWEATHER_API TAutoConsoleVariable<int32> CVarAzrSmallPace;
 
 UCLASS()
 class AZRWEATHER_API AAzrF14 : public AActor

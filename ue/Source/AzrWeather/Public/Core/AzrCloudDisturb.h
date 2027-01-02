@@ -30,8 +30,8 @@ inline bool NukeHole(double east, double north, double alt, double t, CloudDistu
 	const double low = NukeHoleR(t, 1700.0 + up - alt), hot = evap ? NukeEvap(t) : 0.0, high = NukeHoleR(t, 7600.0 - alt), R = std::max(low, high); if (R < 1.0 && hot < 1.0) return false;
 	const double s = 1.0 - DisturbSmooth((t - kNukeRecover) / (kNukeBack - kNukeRecover)), deep = DisturbSmooth(R / 600.0);
 	if (s <= 0.0) return false;
-	// a[3]：影響到多遠。1.82＝AZRD_REACH × 洞邊最多往外凸 1.07；1.37＝上層雲的洞散到多遠（AzrDis_Hi）
-	o.a[0] = float(east); o.a[1] = float(north); o.a[2] = float(std::max(low, 1.01)); o.a[3] = float(std::max({1.82 * low + 1400.0, 1.37 * high, 1.3 * hot}));
+	// a[3]：影響到多遠。2.25＝AZRD_REACH × 洞邊最多往外凸 1.07；1.37＝上層雲的洞散到多遠（AzrDis_Hi）
+	o.a[0] = float(east); o.a[1] = float(north); o.a[2] = float(std::max(low, 1.01)); o.a[3] = float(std::max({2.25 * low + 1400.0, 1.37 * high, 1.3 * hot}));
 	o.b[0] = float(s); o.b[1] = float(0.7 * std::exp(-t / 20.0) + 0.3 + (hot > 0.0 ? 2.0 : 0.0));      // 加 2＝閃光蒸發的記號，AzrDis_SetUp 拆開
 	o.b[2] = float(high); o.b[3] = float(deep + 2.0 * std::round(up / 8.0));
 	return true;

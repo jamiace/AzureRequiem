@@ -42,7 +42,7 @@ float AzrHi_SegAt(float t, float StepM)
 	float L = AzrHi_SegM(StepM), i = floor(floor(t / StepM) / (AzrHi_SkipSteps(StepM) + 1.0)); if (i <= AZRH_M1) return L;
 	float r = i / 2.0; return r - floor(r) < 0.01 ? 2.0 * L : 0.0;
 }
-// 核彈的雲環把這幾層也抬高（最多 850 m）：雲不動，算的人把取樣點往下移多少再來問（AzrCloudPass.usf 的 AzrP_HiSeg）。這段路上移動的量有變時，取樣線的斜率跟視線不同，差多少放在這裡，讀多糊照真的視線算
+// 核彈的雲環把這幾層也抬高（最多 425 m）：雲不動，算的人把取樣點往下移多少再來問（AzrCloudPass.usf 的 AzrP_HiSeg）。這段路上移動的量有變時，取樣線的斜率跟視線不同，差多少放在這裡，讀多糊照真的視線算
 AZRV_STATIC float AzrHiTilt = 0.0;
 // 走向：(c, s)＝U 軸在世界的方向（東、北）；L＝一圈多大（m）；melt＝核彈曬化時裡面幾成全部曬光（AzrDis_Melt 的 e）
 #ifdef AZRD_THIN_MID

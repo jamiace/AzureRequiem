@@ -79,7 +79,7 @@ bool AAzrGroundUnits::Build(UTextureRenderTargetCube* Env)
 	FAzrPrewarm::Get().Add(WarmGround); FAzrPrewarm::Get().Add(WarmTrail); return true;
 }
 
-UStaticMeshComponent* AAzrGroundUnits::NewUnit() { UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this); C->SetupAttachment(RootComponent); Plain(C); C->SetVisibility(false); C->RegisterComponent(); return C; }
+UStaticMeshComponent* AAzrGroundUnits::NewUnit() { UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this); C->SetupAttachment(RootComponent); Plain(C); C->bCastInsetShadow = true; C->SetVisibility(false); C->RegisterComponent(); return C; }
 
 UProceduralMeshComponent* AAzrGroundUnits::NewWake()
 {

@@ -3,6 +3,7 @@
 //   雲飄、太陽走都照當時的位置重畫；一輪 16 格，影子最多慢半秒，雲在那段時間走不到一格圖
 //   沒畫好、換時間、換天空：作廢，照舊逐步走，畫好再慢慢換上
 #include "AzrWeatherDirector.h"
+#include "AzrF14.h"
 #include "Async/ParallelFor.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Kismet/GameplayStatics.h"
@@ -125,6 +126,12 @@ void AAzrWeatherDirector::UpdateIsleCloudMap()
 	static const IConsoleVariable* MapVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudShadowMap"));
 	IcMid->SetScalarParameterValue(TEXT("SunVolShadow"), VolShadowUp() + (bTrueSunWas && HighVar ? 1.f + FMath::Clamp(HighVar->GetInt(), 0, 3) : 1.f));
 	const bool bOnce = MapVar && MapVar->GetInt() == 2;      // 拍照用：一次整張
+	if (!bOnce && IcHave > 0 && CVarAzrSmallPace.GetValueOnGameThread() > 0)      // 照秒數畫，和大張雲影圖、拍飛機四周那一格錯開；欠兩塊以上就不再讓
+	{
+		IcOwe = FMath::Min(IcOwe + FMath::Clamp(GetWorld()->GetDeltaSeconds(), 0.f, .1f) * kTiles / (bDisturb ? .3f : .8f), 3.f);
+		if (IcOwe < 1.f || (IcOwe < 2.f && (GAzrSmallFrame == GFrameCounter || GAzrEnvCapFrame == GFrameCounter))) { IcValid = FMath::Min(1.f, IcValid + 1.f / 30.f); return; }
+		IcOwe -= 1.f;
+	}
 	const int32 Count = bOnce ? kTiles : IcHave == 0 ? 4 : 1;      // 16 塊，一輪約 .3 秒，核彈推開雲時也夠快
 	UCanvas* Canvas = nullptr;
 	FVector2D Size;

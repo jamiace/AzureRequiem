@@ -49,6 +49,7 @@ static TAutoConsoleVariable<FString> CVarF14Set(TEXT("azr.F14Set"), TEXT(""), TE
 static TAutoConsoleVariable<int32> CVarF14NightPart(TEXT("azr.F14NightPart"), 7, TEXT("拆開量用：1 機身月光＋2 夜間補光＋4 四周實景反光，相加。7＝全部"));
 static TAutoConsoleVariable<int32> CVarF14EnvSave(TEXT("azr.F14EnvSave"), 7, TEXT("飛機四周實景省時間，飛行中可以切：0＝照原本；相加：1＝兩格拍一面（中間混過去）、2＝實景裡不畫影子、4＝關掉引擎的半透明受光立體圖（現在沒有東西讀它；開著時，會受光又不是逐像素打光的半透明材質，例如新做的煙，會變黑）；7＝全部。ROG 12-27 白天 911 m 18.00 → 16.27，照導演 15:08 的合併規則先預設開；並排看到變差就改回"));
 static TAutoConsoleVariable<int32> CVarF14EnvPace(TEXT("azr.F14EnvPace"), 0, TEXT("飛機四周實景看需要才拍，飛行中可以切：0＝每格都拍一面；N（建議 4【提案】）＝四周沒什麼變時 N 格拍一面、中間慢慢混過去，拍的那一格讓雲影圖等背景工作先停；拍到的和上一圈差很多（進雲、出雲、低飛掠過島）就馬上改回密集拍（照 azr.F14EnvSave：有 1 是兩格一面，沒有就每格一面）"));
+static TAutoConsoleVariable<int32> CVarF14EnvSplit(TEXT("azr.F14EnvSplit"), 0, TEXT("飛機四周實景分兩份（要 azr.CloudPass.EnvPair 1）：N＝天、海、島那份每輪到 N 次才真的拍一次，中間只重算雲；7＝約 14 格拍一次、六面一輪約一秒多【提案】。0＝每次都拍。2、3 的倍數會自動加大"));
 static TAutoConsoleVariable<float> CVarF14EnvFast(TEXT("azr.F14EnvFast"), .12f, TEXT("azr.F14EnvPace 用：同一面和上一圈差幾成就算變得快，改回每格拍【提案】"));
 static const TCHAR* const WarmShadeName = TEXT("飛機自己的影子");
 static TAutoConsoleVariable<int32> CVarF14EnvWarm(TEXT("azr.F14EnvWarm"), 60, TEXT("飛機四周實景：開場、瞬間移動、換時間後，六面全拍幾格才改成輪流拍（雲端測試時改小）"));
@@ -67,9 +68,10 @@ static TAutoConsoleVariable<float> CVarF14AboveClear(TEXT("azr.F14AboveClear"), 
 static TAutoConsoleVariable<float> CVarF14GreyGain(TEXT("azr.F14GreyGain"), .73f, TEXT("上面那組再乘幾倍：對著說好的那支（ANZU 登場 1230，機身約 73、80、87）量的，雲端背太陽 .68→61、.74→86，很陡【提案】"));
 static TAutoConsoleVariable<float> CVarF14DayTone(TEXT("azr.F14DayTone"), 1.0f, TEXT("白天的機身照網頁版的調色（亮的更亮、暗的更暗）幾成：1＝網頁版、0＝照 Unreal。白天、傍晚都有；太陽 −1～−8 度漸漸交給夜裡那套"));
 static TAutoConsoleVariable<int32> CVarF14Weather(TEXT("azr.F14Weather"), 1, TEXT("多雲、陰雨時機身的光照網頁版那兩組（1，預設）；0＝不管什麼天氣都用晴天那組；2＝同 1，但換天氣不用慢慢轉（雲端拍圖用：只拍一兩秒，不設的話拍到的還是晴天的光，機身會白得離譜）"));
-static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）"));
+static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）；2＝每格把六面存成 Saved/EnvDump/格數_面.bin（逐點比對用，很慢）"));
 
-uint64 GAzrEnvCapFrame = 0;
+uint64 GAzrEnvCapFrame = 0, GAzrSmallFrame = 0;
+TAutoConsoleVariable<int32> CVarAzrSmallPace(TEXT("azr.SmallDrawPace"), 0, TEXT("1＝每格在主畫面前面另外畫的小圖（大雲影圖、山坡雲影圖、太陽被雲擋住幾成）不要擠在同一格：山坡雲影圖一輪 .8 秒、太陽那張三格一次【提案】。每多開一張，顯示卡前後就多等約 .2 毫秒。0＝照舊"));
 
 namespace
 {
@@ -287,16 +289,16 @@ FVector AAzrF14::PointAt(const azrw::plane::PlaneState& S, int32 Node, const FVe
 }
 
 static TAutoConsoleVariable<float> CVarF14Beam(TEXT("azr.F14Beam"), 1.f, TEXT("ANZU 的震盪束照在 F-14 上多亮【提案】；0＝不照"));
-int32 AAzrF14::EnvBurst = 0;
+int32 AAzrF14::EnvBurst = 0; static int32 EnvTurn = 0;
 // 上一格拍好的那一面抄進四周實景、重做模糊層，再拍下一面
 void AAzrF14::StepEnv(const FVector& At)
 {
 	if (!EnvCap || !EnvFaceCap || CVarF14Env.GetValueOnGameThread() <= 0 || EnvFrame == GFrameCounter) return;
-	EnvFrame = GFrameCounter;
+	EnvFrame = GFrameCounter; AzrEnvSkyReady();
 	// 開場、瞬間移動、換時間（太陽一格走超過 0.5 度）：六面都過時，重新拍滿
 	const AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
 	const FVector Sun = Dir ? FRotator(Dir->GetSun().elevationDeg, Dir->GetSun().azimuthDeg, 0.0).Vector() : FVector::UpVector;
-	if (FVector::DistSquared(At, EnvAt) > FMath::Square(50000.0) || FVector::DotProduct(Sun, EnvSun) < 0.99996) { EnvWarm = bEnvWarmed ? FMath::Max(CVarF14EnvWarm.GetValueOnGameThread() - 24, 0) : 0; bEnvFresh = true; }      // 開場拍滿 60 格；之後換位置、換時間只要 24 格：重飛的黑幕只有 .9 秒，60 格拍不完，亮回來還有一兩秒每格多十幾毫秒【提案】
+	if (FVector::DistSquared(At, EnvAt) > FMath::Square(50000.0) || FVector::DotProduct(Sun, EnvSun) < 0.99996) { EnvWarm = bEnvWarmed ? FMath::Max(CVarF14EnvWarm.GetValueOnGameThread() - 24, 0) : 0; bEnvFresh = true; AzrCloudPassEnvForget(); }      // 開場拍滿 60 格；之後換位置、換時間只要 24 格：重飛的黑幕只有 .9 秒，60 格拍不完，亮回來還有一兩秒每格多十幾毫秒【提案】
 	EnvAt = At; EnvSun = Sun;
 	if (EnvBurst > 0) { EnvBurst = 0; EnvWarm = FMath::Min(EnvWarm, FMath::Max(CVarF14EnvWarm.GetValueOnGameThread() - 2, 0)); }
 	const bool bAll = CVarF14EnvFaces.GetValueOnGameThread() <= 0 || EnvWarm < CVarF14EnvWarm.GetValueOnGameThread();
@@ -325,13 +327,17 @@ void AAzrF14::StepEnv(const FVector& At)
 				AzrPutEnvFace(RHICmdList, Src->GetRenderTargetTexture(), Dst->GetTextureRHI(), Face, Mix, bKeep, bBlur, bMeasure, *H);
 			});
 		}
-		if (EnvStep < Every) { if (EnvStep + 1 >= Every) GAzrEnvCapFrame = GFrameCounter + 1; return; }
+		if (EnvStep < Every) { if (EnvStep + 1 >= Every && (CVarF14EnvSplit.GetValueOnGameThread() <= 1 || EnvTurn + 1 >= CVarF14EnvSplit.GetValueOnGameThread())) GAzrEnvCapFrame = GFrameCounter + 1; return; }
 	}
 	EnvStep = 0; EnvFace = (EnvFace + 1) % 6;
 	static const FVector Fwd[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}, Up[6] = {{0, 1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}};      // 引擎六面的朝向（CalcCubeFaceViewRotationMatrix）
 	EnvFaceCap->SetWorldRotation(FRotationMatrix::MakeFromXZ(Fwd[EnvFace], Up[EnvFace]).ToQuat());
-	EnvFaceCap->CaptureSceneDeferred(); if (Every > 1 && Pace > 0) AzrCloudPassRest();
-	CSV_CUSTOM_STAT(AzrPlaneCut, EnvShot, 1, ECsvCustomStatOp::Set);      // 這一格有拍四周實景：平均 .5＝兩格一次、.25＝四格一次
+	// 底（天、海、島）隔幾次才真的拍，中間只重算雲。次數不能是 2、3 的倍數，不然有幾面永遠輪不到
+	int32 Split = FMath::Clamp(CVarF14EnvSplit.GetValueOnGameThread(), 0, 25); while (Split > 1 && (Split % 2 == 0 || Split % 3 == 0)) Split++;
+	const bool bShot = Split <= 1 || ++EnvTurn >= Split || !AzrCloudPassEnvHeld(EnvFace); if (bShot) EnvTurn = 0;
+	ENQUEUE_RENDER_COMMAND(AzrF14EnvTo)([To = EnvFaceRT->GameThread_GetRenderTargetResource(), Face = EnvFace, Eye = EnvFaceCap->GetComponentLocation(), bShot](FRHICommandListImmediate&) { AzrCloudPassEnvFace(To ? To->GetRenderTargetTexture().GetReference() : nullptr, Face, Eye, bShot); });      // 雲和主畫面一起算（azr.CloudPass.EnvPair）
+	if (bShot) EnvFaceCap->CaptureSceneDeferred(); if (Every > 1 && Pace > 0) AzrCloudPassRest();
+	CSV_CUSTOM_STAT(AzrPlaneCut, EnvShot, bShot ? 1 : 0, ECsvCustomStatOp::Set);      // 這一格有拍四周實景：平均 .5＝兩格一次、.25＝四格一次
 }
 
 /**
@@ -385,7 +391,10 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 		Parts[I]->SetRelativeRotation(N.Rest * FQuat(N.Axis, FMath::DegreesToRadians(-N.Deg)));
 	}
 	StepEnv(GetActorLocation());
-	if (CVarF14EnvLog.GetValueOnGameThread() > 0 && EnvRT && ApplyCount++ % 4 == 3 && ApplyCount < 60)
+	if (CVarF14EnvLog.GetValueOnGameThread() == 2 && EnvRT)
+		if (FTextureRenderTargetCubeResource* R = static_cast<FTextureRenderTargetCubeResource*>(EnvRT->GameThread_GetRenderTargetResource()))
+			for (int32 K = 0; K < 6; K++) { TArray<FFloat16Color> Px; R->ReadFloat16Pixels(Px, FReadSurfaceDataFlags(RCM_MinMax, ECubeFace(K))); FFileHelper::SaveArrayToFile(TArrayView<const uint8>(reinterpret_cast<const uint8*>(Px.GetData()), Px.Num() * sizeof(FFloat16Color)), *(FPaths::ProjectSavedDir() / FString::Printf(TEXT("EnvDump/%05d_%d.bin"), int32(GFrameCounter), K))); }
+	if (CVarF14EnvLog.GetValueOnGameThread() == 1 && EnvRT && ApplyCount++ % 4 == 3 && ApplyCount < 60)
 		if (FTextureRenderTargetCubeResource* R = static_cast<FTextureRenderTargetCubeResource*>(EnvRT->GameThread_GetRenderTargetResource()))
 			for (int32 K = 0; K < 6; K++)
 			{
@@ -424,6 +433,14 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 		}
 		const azrw::ToneTable Tone = AzrToneAt(Dir->GetSun().elevationDeg); Fx.SetTone(AzrFlameToneAt(Dir->GetSun().elevationDeg, Dir->NukeLook()));
 		FAzrPlaneToneInput Pt; Pt.Center = GetActorLocation(); ON_SCOPE_EXIT { AzrSetPlaneTone(Pt); };
+		{
+			Pt.Pts.Reserve(Parts.Num() * 8);      // 舵面、噴嘴會動，每格重算；幾十個零件，只是乘矩陣
+			for (const UStaticMeshComponent* C : Parts) if (C && C->GetStaticMesh())
+			{
+				const FBox B = C->GetStaticMesh()->GetBoundingBox(); const FTransform& T = C->GetComponentTransform();
+				for (int32 K = 0; K < 8; K++) Pt.Pts.Add(FVector3f(T.TransformPosition(FVector(K & 1 ? B.Max.X : B.Min.X, K & 2 ? B.Max.Y : B.Min.Y, K & 4 ? B.Max.Z : B.Min.Z)) - Pt.Center));
+			}
+		}
 		Pt.BmGain = CVarF14Beam.GetValueOnGameThread(); Pt.BmK = float(Dir->BeamNow(Pt.BmAt, Pt.BmDir, Pt.BmLen) * Dir->DisplayWhite() * Pt.BmGain);
 		{
 			const double El = Dir->GetSun().elevationDeg; Pt.W = CVarF14DayTone.GetValueOnGameThread() * float(1 - AzrToneNight(El)); Pt.Kp = PlaneContrast(El, Storm); Pt.Dusk = DuskReal(El);
