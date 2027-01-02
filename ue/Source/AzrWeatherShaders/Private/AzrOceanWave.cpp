@@ -9,6 +9,8 @@
 #include "TextureResource.h"
 #include <atomic>
 
+DECLARE_GPU_STAT_NAMED(AzrOceanWave, TEXT("AzrOceanWave"));      // 逐格紀錄裡有自己的名字，不再算進「沒有名字的」
+
 namespace
 {
 constexpr int32 kWaveMips = 7;      // 同 AzrOceanWave.usf 的 WaveOut
@@ -50,6 +52,8 @@ bool AzrUpdateOceanWave(const FAzrOceanWaveInput& In)
 		if (!bNew && J.T == GWaveT) return;      // 時間停住：上一格的還能用
 		const TShaderMapRef<FAzrOceanWaveCS> CS(GetGlobalShaderMap(GMaxRHIFeatureLevel)); if (!CS.IsValid()) return;
 		FRDGBuilder GB(RHICmdList, RDG_EVENT_NAME("AzrOceanWave"));
+		{
+		RDG_EVENT_SCOPE_STAT(GB, AzrOceanWave, "AzrOceanWave");
 		FRDGTextureRef Tos[kAzrWaveNum];
 		for (int32 i = 0; i < kAzrWaveNum; i++)
 		{
@@ -66,6 +70,7 @@ bool AzrUpdateOceanWave(const FAzrOceanWaveInput& In)
 			Tos[i] = To; GWaveTex[i] = Out[i];
 		}
 		for (FRDGTextureRef To : Tos) GB.UseExternalAccessMode(To, ERHIAccess::SRVMask);      // 八張都排進去以後才轉成可讀，中間不必互等
+		}
 		GB.Execute(); GWaveT = J.T; GWaveDone = J.Out[0];
 	});
 	return GWaveDone.load() == J.Out[0];
