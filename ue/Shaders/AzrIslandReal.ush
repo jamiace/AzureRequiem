@@ -126,9 +126,10 @@ float3 AzrGrove_Far(float3 B, float3 Wcm, float3 Cam, float Sz)
 }
 
 /** 山谷水氣：貼著低處、谷裡濃、稜上淡，一段有一段沒有；離鏡頭越遠疊得越厚（近處沒有）。回傳 0～1【提案】 */
-float AzrIsland_Vapour(Texture2D Map, SamplerState S, float3 Wcm, float3 Cam)
+float AzrIsland_Vapour(Texture2D Map, SamplerState S, float3 Wcm, float3 Cam, float Trim = 0.0)      // Trim＝azr.IsleTrim
 {
 	float2 m = Wcm.xy * 0.01; float h = max(Wcm.z * 0.01, 0.0), d = length(Wcm - Cam) * 0.01;
+	[branch] if (Trim > 0.0 && d <= 800.0) return 0.0;      // 下面的 far 一定是 0，不用讀圖
 	float n = Map.SampleLevel(S, m / 6100.0 + float2(0.21, 0.63), 2.0).g * 0.65 + Map.SampleLevel(S, m / 1700.0 + 0.47, 2.0).g * 0.35;
 	float top = lerp(60.0, 330.0, smoothstep(0.30, 0.70, n));      // 水氣的高度跟著地方變，上緣才不是一條水平線
 	float far = 1.0 - exp(-max(d - 800.0, 0.0) / 5500.0);

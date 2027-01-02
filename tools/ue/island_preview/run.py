@@ -13,7 +13,7 @@ TMP = os.environ.get("AZR_TMP", tempfile.gettempdir() + "/azr_island_preview")
 
 def build():
     s = open(USH, encoding="utf-8").read().split("// ---- 逆光剪影")[0].replace("#pragma once", ""); a = open(ACT, encoding="utf-8").read()
-    CAN = open(os.environ.get("AZR_CANOPY_USH", ROOT + "/ue/Shaders/AzrCanopy.ush"), encoding="utf-8").read(); can = re.sub(r"#pragma once|#include.*", "", CAN); s += "\n//@CANOPY\n" + can
+    CAN = open(os.environ.get("AZR_CANOPY_USH", ROOT + "/ue/Shaders/AzrCanopy.ush"), encoding="utf-8").read(); can = re.sub(r"#pragma once|#include.*", "", CAN); s += "\n//@CANOPY\n" + can; s = s.replace("[branch] ", "")
     for p, q in ((r"\.xy\b", ".xy()"), (r"\.rgb\b", ".xyz()"), (r"\.rg\b", ".xy()"), (r"\.gb\b", ".gb()"), (r"\.g\b", ".y"), (r"\.b\b", ".z"), (r"\.r\b", ".x"), (r"\.a\b", ".w"), (r"\bout (float[234]?) ", r"\1& "), (r"\bTexture2D (\w+)(?=[,)])", r"const Texture2D& \1")): s = re.sub(p, q, s)
     s = re.sub(r"(?<![\w.])(\d+\.\d+)(?![\w.])", r"\1f", s); s, can = s.split("//@CANOPY")
     maps = re.search(r"// @canopy-maps-begin.*?// @canopy-maps-end", open(ROOT + "/ue/Source/AzrWeather/Ground/AzrCanopyMaps.h", encoding="utf-8").read(), re.S).group(0); can = can.replace("AZR_CARD_ON = 1.0f", "AZR_CARD_ON = std::getenv(\"AZR_CARDS\") ? 1.f : 0.f") + "\n" + maps

@@ -161,7 +161,7 @@ float AzrIsland_Rim(AzrIslandOut O, float3 e, float3 nn, float3 S)
 
 /** 把樹冠疊到地面上。Base、N＝地面原本的顏色和法線；N0＝大地形的法線。Cov：R＝這一帶蓋住幾成、G＝平均高度／18 m */
 AzrIslandOut AzrCanopy_Apply(AzrIslandOut O, Texture2D Cells, Texture2D Cov, SamplerState CS, Texture2D TA, SamplerState SA, Texture2D TN, SamplerState SN, Texture2D TH, SamplerState SH,
-                             AzrCanopyIn G, Texture2D Map, SamplerState MS, float3 Wcm, float3 N0, float3 Cam, float3 Sun, float Shut = 0.0)
+                             AzrCanopyIn G, Texture2D Map, SamplerState MS, float3 Wcm, float3 N0, float3 Cam, float3 Sun, float Shut = 0.0, float Trim = 0.0)      // Trim＝azr.IsleTrim：1＝乘上去是 0 的東西不算，畫面一樣
 {
 	float3 Dx = ddx(Wcm) * 0.01, Dy = ddy(Wcm) * 0.01; float2 m = Wcm.xy * 0.01, mx = Dx.xy, my = Dy.xy;
 	float2 cuv = (m - G.o) / (G.step * G.n); float4 cv = Cov.SampleGrad(CS, cuv, mx / (G.step * G.n), my / (G.step * G.n));
@@ -180,11 +180,16 @@ AzrIslandOut AzrCanopy_Apply(AzrIslandOut O, Texture2D Cells, Texture2D Cov, Sam
 		lump *= 1.0 + lk * clamp((cv.z - z1) * AZR_CAN_BUMP * (1.0 - 0.6 * saturate(S.z)), -0.6, 0.6);
 	}
 	float3 Sn = float3(S.x, S.y, dot(nn, S));      // 樹順著坡面種，影子長短要看太陽比坡面高多少：背著太陽的坡影子長，朝著太陽的短
+	float gk = 0.0;      // 這裡已經有樹的圖片：地面的樹冠收掉幾成，只留影子
+#if !LUMEN_CARD_CAPTURE
+	gk = AZR_CARD_ON * AzrCanopy_GroundK(Wcm * 0.01, Cam * 0.01, nn);
+#endif
 	if (far < 1.0)
 	{
 		AzrCanopyHit C = AzrCanopy_At(Cells, TA, SA, TN, SN, TH, SH, G, m, mx * AzrCanopy_Soft(px), my * AzrCanopy_Soft(px), Sn);
 		C.shade *= lerp(1.0, C.cov, AzrTree_Near(px));      // 只剩四個方向的那張圖在草地上會多出一塊方的假影子：近處只拿它算樹冠自己身上的影子，地上的影子由下一行算
-		if (up > 0.0) lg = AzrTree_Long(Cells, TN, SN, G, m, Sn, px) * (1.0 - far);      // 落在地上的長影子
+		// 長影子最後只算在「沒被樹冠蓋住的部分」，而且是和樹影取大的：樹影已經不小於那一部分，就不用找（.004＝不到一階）
+		[branch] if (up > 0.0 && (Trim <= 0.0 || far > 0.0 || C.shade + 0.004 < 1.0 - C.cov * (1.0 - gk))) lg = AzrTree_Long(Cells, TN, SN, G, m, Sn, px) * (1.0 - far);      // 落在地上的長影子
 		a = C.cov; sh = C.shade; op = C.open; v = C.v; t = C.t; tn = float3(C.n.x, C.n.y, sqrt(saturate(1.0 - dot(C.n, C.n))));
 	}
 	if (far > 0.0)
@@ -194,15 +199,14 @@ AzrIslandOut AzrCanopy_Apply(AzrIslandOut O, Texture2D Cells, Texture2D Cov, Sam
 		float cg = 1.0 - pow(max(1.0 - cv.x, 1e-3), 1.0 + min(0.38 * graze / max(1.0 - graze, 0.05), 4.0));
 		a = lerp(a, cg, far); sh = lerp(sh, saturate(cv.x * (0.35 + 1.1 * low * low)), far); op = lerp(op, 1.0 - 0.25 * cv.x, far); v = lerp(v, 0.85, far); t = lerp(t, cv.z, far); tn = normalize(lerp(tn, nn, far));
 	}
-#if !LUMEN_CARD_CAPTURE
-	a *= 1.0 - AZR_CARD_ON * AzrCanopy_GroundK(Wcm * 0.01, Cam * 0.01, nn);      // 這裡已經有樹的圖片：地面只留影子
-#endif
+	a *= 1.0 - gk;
 	sh = max(sh, lg * (1.0 - a));      // 長影子是從地面往上找的，樹的正下方一定在影子裡：這裡畫的是樹冠頂就不能算進去，不然正對著坡看，整棵樹是一塊黑（12-30）
-	float3 tb = AzrGrove_Tint(AzrGrove_Ground(Map, MS, m, Wcm.z * 0.01), t, AzrGrove_FarV(v, Wcm, Cam)) * (AZR_CAN_GAIN * lump);
+	float3 tb = c;
+	[branch] if (Trim <= 0.0 || a > 0.0) tb = AzrGrove_Tint(AzrGrove_Ground(Map, MS, m, Wcm.z * 0.01), t, AzrGrove_FarV(v, Wcm, Cam)) * (AZR_CAN_GAIN * lump);
 #if !LUMEN_CARD_CAPTURE
 	// 斜著看樹林，看到的是樹冠朝著鏡頭的那一面，不是頂面；太陽在背後時影子大半藏在樹後面【提案】
 	float back = saturate(-dot(e, S));
-	tn = normalize(tn - e * (AZR_CAN_SIDE * graze)); sh *= 1.0 - 0.45 * back * back * (1.0 - AZR_CARD_ON * AzrCanopy_GroundK(Wcm * 0.01, Cam * 0.01, nn));      // 有立起來的樹圖片時，圖片自己會擋住影子，不必再淡
+	tn = normalize(tn - e * (AZR_CAN_SIDE * graze)); sh *= 1.0 - 0.45 * back * back * (1.0 - gk);      // 有立起來的樹圖片時，圖片自己會擋住影子，不必再淡
 #endif
 	sh *= lerp(1.0, saturate(AzrCanopy_ShadeD(tn, nn, S) * 6.0), a);      // 本來就背著太陽的那一面，引擎已經沒有給陽光，不再暗一次
 	c = lerp(c, AzrCanopy_BackLeaf(tb, AzrCanopy_ShadeD(tn, nn, S), op, S.z, 1.0, max(AzrCanopy_Back(nn, S), Shut)), a);

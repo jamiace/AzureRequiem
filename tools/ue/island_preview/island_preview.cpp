@@ -148,6 +148,7 @@ static Cam Look(float3 o, float yaw, float pitch, float vfov, int W, int H) { Ca
 
 // 用法：island_preview <網格資料夾> <T_AzrRealMap.rgba 1024> <輸出.ppm> 北m 東m 高m yaw pitch vfov 太陽方位 太陽仰角 寬 高 [模式：0 完整、1 只有底色、2 不畫樹、3 加山谷水氣]
 int main(int argc, char** argv) {
+  const float Trim = std::getenv("AZR_TRIM") ? 1.f : 0.f;      // azr.IsleTrim
   if (argc < 14) return 2;
   const std::string D = argv[1]; Texture2D Map; if (!Map.Load(argv[2], 1024)) { std::puts("讀不到貼圖"); return 1; }
 #ifdef AZR_ISL_NEAR
@@ -195,7 +196,7 @@ int main(int argc, char** argv) {
 #ifdef AZR_ISL_NEAR
         if (near) { const float4 D = AzrIsland_Near(NG, SS, NR, SS, p * 100, n0, c.o * 100, o.Rock); A = AzrIsland_NearBase(A, D); N = AzrIsland_NearN(N, D); }
 #endif
-        if (can) { AzrCanopyIn ci; ci.o = cellO; ci.step = cellStep; ci.n = float(cellN); AzrIslandOut q = o; q.Base = A; q.N = N; q = AzrCanopy_Apply(q, Cells, Cov, SS, CT[0], SS, CT[1], SS, CT[2], SS, ci, Map, SS, p * 100, n0, c.o * 100, S); A = q.Base; N = q.N; }
+        if (can) { AzrCanopyIn ci; ci.o = cellO; ci.step = cellStep; ci.n = float(cellN); AzrIslandOut q = o; q.Base = A; q.N = N; q = AzrCanopy_Apply(q, Cells, Cov, SS, CT[0], SS, CT[1], SS, CT[2], SS, ci, Map, SS, p * 100, n0, c.o * 100, S, 0.f, Trim); A = q.Base; N = q.N; }
         g_px++; g_taps += t_taps; t_taps = 0; g_loads += t_loads; t_loads = 0; g_hash += t_hash; t_hash = 0;
       } else if (g.id == CARD_ID) {
         const CardPix& q = CQ[size_t(y) * W + x]; N = q.n; A = AzrCard_Base(Map, SS, q, N, q.up, p * 100, c.o * 100, S); sub = A * AZR_CARD_TRANS * AzrCard_Thin(q, q.up, p * 100, c.o * 100, S);
@@ -204,7 +205,7 @@ int main(int argc, char** argv) {
       } else {
         const Ball& b = B[size_t(-2 - g.id)]; N = normalize(p - b.c); const float n = AzrIsland_Noise(float2(b.c.x, b.c.y) / 90.0f); A = lerp(float3(0.022f, 0.040f, 0.011f), float3(0.058f, 0.078f, 0.020f), saturate(b.rnd * 0.7f + n * 0.5f - 0.1f)); A = lerp(A, float3(0.085f, 0.080f, 0.028f), 0.5f * smoothstep(0.86f, 1.0f, b.rnd)); const float vv = saturate(b.v * (0.75f + 0.35f * N.z)); A *= lerp(0.16f, 1.25f, vv * vv); A = AzrGrove_Far(A, p * 100, c.o * 100, S.z); sub = A * float3(0.9f, 1.1f, 0.45f);
       }
-      if (mode == 3) { const float3 pc = p * 100, cc = c.o * 100; const float va = AzrIsland_Vapour(Map, SS, pc, cc) * AzrIsland_VapourK(S.z) * (g.id >= 0 ? 1.f : AzrIsland_VapourTree(S.z)); A = AzrIsland_VapourBase(A, va, S.z); if (g.id >= 0) N = AzrIsland_VapourN(N, pc, cc, va); }
+      if (mode == 3) { const float3 pc = p * 100, cc = c.o * 100; const float va = AzrIsland_Vapour(Map, SS, pc, cc, Trim) * AzrIsland_VapourK(S.z) * (g.id >= 0 ? 1.f : AzrIsland_VapourTree(S.z)); A = AzrIsland_VapourBase(A, va, S.z); if (g.id >= 0) N = AzrIsland_VapourN(N, pc, cc, va); }
       static const bool NoSh = std::getenv("AZR_NO_SHADOW") != nullptr; const float sh = NoSh ? 1.f : Shadow(p + N * 2), nl = saturate(dot(N, S)); static const float SunK = std::getenv("AZR_SUNK") ? float(std::atof(std::getenv("AZR_SUNK"))) : 1.f;      // 雲影裡：太陽剩幾成
       { const float fw = saturate(dot(v, S)); L = A * float3(5.4f, 4.7f, 3.8f) * nl * sh * SunK + (A + sub) * lerp(float3(0.10f, 0.12f, 0.15f), float3(0.20f, 0.29f, 0.44f), N.z * 0.5f + 0.5f) + sub * float3(5.4f, 4.7f, 3.8f) * sh * SunK * (0.55f * fw * fw * fw * saturate((0.5f - dot(N, S)) / 1.5f)); }      // 引擎：透光的顏色全算進天光；直射的透光只在看向太陽時 if (mode == 1) L = A * 3;
       static const float FK = std::getenv("AZR_FILL") ? float(std::atof(std::getenv("AZR_FILL"))) * smoothstep(12.f, 18.f, F(11)) : 0.f;      // AzrIsland_DayFill 的近似

@@ -134,6 +134,11 @@ def canopy_tex(name):
     return x
 
 
+def trim(g):
+    """azr.IsleTrim：1＝乘上去是 0 的東西不算（AzrIslandActor 設）"""
+    e = g.node(U.MaterialExpressionScalarParameter, -1900); bw.setp(e, "parameter_name", "IsleTrim"); bw.setp(e, "default_value", 0.0); return e
+
+
 def canopy(g, base, nrm, rough, spec, wp, vn):
     """樹冠畫在地面上：樹種在哪裡由 AzrIslandActor 開場時寫成兩張圖塞進來（CanopyCells、CanopyCover、CanopyGrid）；沒塞＝沒有樹"""
     none = canopy_tex("T_AzrCanopyNone"); t = [canopy_tex("T_AzrCanopy" + k) for k in "ANH"]
@@ -141,9 +146,9 @@ def canopy(g, base, nrm, rough, spec, wp, vn):
         return base, nrm, rough, spec
     grid = g.node(U.MaterialExpressionVectorParameter, -1900); bw.setp(grid, "parameter_name", "CanopyGrid"); bw.setp(grid, "default_value", U.LinearColor(0, 0, 21, 0))
     c = g.custom("樹冠：畫在地面", SHUT + "AzrIslandOut I; I.Base = B; I.N = N; I.Rough = R; I.Spec = S; I.Rock = 0.0; if (Grid.w > 0.5) { AzrCanopyIn G; G.o = Grid.xy; G.step = Grid.z; G.n = Grid.w; "
-                 "I = AzrCanopy_Apply(I, Cells, Cover, CoverSampler, TA, TASampler, TN, TNSampler, TH, THSampler, G, Map, MapSampler, W, N0, Cam, SunD.xyz, Shut); } OutN = I.N; OutRough = I.Rough; OutSpec = I.Spec; return I.Base;",
+                 "I = AzrCanopy_Apply(I, Cells, Cover, CoverSampler, TA, TASampler, TN, TNSampler, TH, THSampler, G, Map, MapSampler, W, N0, Cam, SunD.xyz, Shut, Trim); } OutN = I.N; OutRough = I.Rough; OutSpec = I.Spec; return I.Base;",
                  [("B", base), ("N", nrm), ("R", rough), ("S", spec), ("Cells", g.texparam(none, "CanopyCells")), ("Cover", g.texparam(none, "CanopyCover")), ("TA", g.texobj(t[0])), ("TN", g.texobj(t[1])), ("TH", g.texobj(t[2])), ("Map", g.texobj(bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/T_AzrRealMap"))),
-                  ("Grid", (grid, "RGBA")), ("W", wp), ("N0", vn), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("SunD", g.param("SunDirection"))] + isle_inputs(g),
+                  ("Grid", (grid, "RGBA")), ("W", wp), ("N0", vn), ("Cam", g.node(U.MaterialExpressionCameraPositionWS, -1800)), ("SunD", g.param("SunDirection")), ("Trim", trim(g))] + isle_inputs(g),
                  F3, include=[CAN, ISH], outputs=[("OutN", F3), ("OutRough", F1), ("OutSpec", F1)])
     one = lambda o, t_: g.custom("樹冠：取" + o, "return X;", [("X", (c, o))], t_, include=USH)
     return c, one("OutN", F3), one("OutRough", F1), one("OutSpec", F1)
@@ -184,7 +189,7 @@ def terrain(g, one=False, detail=True, trees=False, fast=False):
     # 山谷水氣：底色和法線往水氣靠，明暗交給引擎（日落時自然是天色）
     cam = g.node(U.MaterialExpressionCameraPositionWS, -1800)
     bk = back(g, wp, cam)
-    va = g.custom("山谷水氣", "return AzrIsland_Vapour(Map, MapSampler, W, Cam) * AzrIsland_VapourK(SunD.z);", [("Map", m), ("W", wp), ("Cam", cam), ("SunD", g.param("SunDirection"))], F1, include=USH)
+    va = g.custom("山谷水氣", "return AzrIsland_Vapour(Map, MapSampler, W, Cam, Trim) * AzrIsland_VapourK(SunD.z);", [("Map", m), ("W", wp), ("Cam", cam), ("Trim", trim(g)), ("SunD", g.param("SunDirection"))], F1, include=USH)
     bv = g.custom("底色＋水氣", "float Tw = smoothstep(0.02, -0.10, SunD.z) * smoothstep(-0.30, -0.16, SunD.z); return AzrIsland_VapourBase(lerp(B, dot(B, float3(0.2126, 0.7152, 0.0722)) * float3(1.10, 0.92, 0.98), 0.60 * Tw), A, SunD.z);", [("B", base), ("A", va), ("SunD", g.param("SunDirection"))], F3, include=USH)
     g.prop(inner(g, back_base(g, bv, vn, wp, cam, bk), F3), MP.MP_BASE_COLOR)
     nv = g.custom("法線＋水氣", "return AzrIsland_VapourN(N, W, Cam, A);", [("N", nrm), ("W", wp), ("Cam", cam), ("A", va)], F3, include=USH)
