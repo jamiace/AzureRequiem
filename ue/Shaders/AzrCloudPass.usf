@@ -1156,7 +1156,7 @@ bool AzrP_NukeHit(float3 o, float3 d, float tMax)
 {
 	const float3 v = DisFireAt - o, w = v - d * clamp(dot(v, d), 0.0, tMax); const float3 sky = SkySix[0].rgb;
 	if (max(DisFire.x, max(DisFire.y, DisFire.z)) * DisFireW * AZRD_FIRE_CD * (0.7 * 3.0 * AZRD_FIRE_GAIN) / (1.0 + dot(w, w) / 380000000.0) > 0.002 * max(sky.x, max(sky.y, sky.z))) return true;
-	const float2 e = o.xy - DisA0.xy; const float a = max(dot(d.xy, d.xy), 1e-8), b = dot(e, d.xy) / a, r = DisA0.w + 1500.0, h = b * b - (dot(e, e) - r * r) / a; if (DisA0.z <= 1.0 || h <= 0.0) return false;
+	const float2 e = o.xy - DisA0.xy; const float a = max(dot(d.xy, d.xy), 1e-8), b = dot(e, d.xy) / a, r = max(DisA0.w, AZRD_THIN_M) + 1500.0 /* 閃光把上層雲曬化的範圍，頭 10 秒比推開的還大 */, h = b * b - (dot(e, e) - r * r) / a; if (DisA0.z <= 1.0 || h <= 0.0) return false;
 	const float q = sqrt(h); return q - b > 0.0 && -b - q < tMax;
 }
 // 這條視線碰不碰得到任何一發的網格方塊（同 AzrBm_Span，四周各蓋 1,700 m、頭尾 1,000 m，再多留往太陽取樣的 300 m）
