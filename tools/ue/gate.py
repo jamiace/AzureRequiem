@@ -74,6 +74,7 @@ REST_ON = [(A + "Ground/AzrOceanActor.cpp", {"azr.OceanMesh": 3, "azr.OceanSkip"
 REST_OFF = [(A + "Private/AzrF14.cpp", "azr.F14EnvPace", 0, "01-01 各飛一趟，差 .5 毫秒和誤差差不多大，分不出來；等 ROG 用每 3 秒交替重量"),
             (A + "Private/AzrIslandShadowMap.cpp", "azr.SunShadowNear", 0, "同上，等 ROG 用每 3 秒交替重量"),
             (A + "Private/AzrIslandShadowMap.cpp", "azr.PlaneOwnShadow", 0, "01-02 新寫的，舊的影子只有 ROG 有，等新舊並排和毫秒"),
+            ("ue/Source/AzureRequiem/Game/AzrJetPawn.cpp", "azr.NoLumen", 0, "01-02 新寫的，雲端白天、日落看不出差別；島上的樹等 ROG 並排"),
             (A + "Private/AzrIslandShadowMap.cpp", "azr.NightShadowSkip", 0, "夜晚還沒並排過"),
             (A + "Ground/AzrOceanActor.cpp", "azr.OceanNoise", 0, "只在日落、夜晚省約 .26 毫秒，還沒並排過"),
             (A + "Private/AzrWeatherDirector.cpp", "azr.LightRate", 1, "2＝環境光也隔點算，毫秒還沒量"),
