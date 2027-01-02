@@ -254,6 +254,13 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 	}
 }
 
+/**
+ * 一架飛機一張的小影子圖，引擎原本的數字是給站在地上的東西用的：擋光的離表面不到全長的 1／60（F-14 約 40 cm）影子會變淡，再加上偏移最多約 47 cm。
+ * 機翼後緣離機背只有約 8 cm，那道細影子就不見了（ROG 01-02 停格圖）。這三個只有這種影子在讀，跟著開關一起換、一起還原【提案】。
+ * 變淡改 600（約 4 cm）、偏移改 2（最多約 5 cm），每格 1.2 cm。再緊（2,500、.7）機身會整片變髒
+ */
+static const TPair<const TCHAR*, float> kOwnSet[3] = {{TEXT("r.Shadow.TransitionScale"), 600.f}, {TEXT("r.Shadow.PerObjectDirectionalDepthBias"), 2.f}, {TEXT("r.Shadow.TexelsPerPixel"), 2.5f}};
+
 void AAzrWeatherDirector::UpdatePlaneOwnShadow()
 {
 	// 只照地面的月光晚一點才建，所以每格看：距離不是 0，天亮換光那一下會改用串接影子
@@ -262,6 +269,7 @@ void AAzrWeatherDirector::UpdatePlaneOwnShadow()
 	const bool bOn = bPlaneOwnOk && SunLight && MoonLight && CVarOwn.GetValueOnGameThread() > 0 && (bPlaneOwn || IsleShadowReplacesCasters()); if (bOn == bPlaneOwn) return;
 	static IConsoleVariable* const V = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Enable")); if (!V) return;
 	bPlaneOwn = bOn;
+	for (int32 I = 0; I < 3; I++) if (IConsoleVariable* const S = IConsoleManager::Get().FindConsoleVariable(kOwnSet[I].Key)) { if (bOn) OwnWas[I] = S->GetFloat(); S->SetWithCurrentPriority(bOn ? kOwnSet[I].Value : OwnWas[I]); }
 	if (bOn)
 	{
 		VirtualWas = V->GetInt(); SunReachWas = SunLight->DynamicShadowDistanceMovableLight; MoonReachWas = MoonLight->DynamicShadowDistanceMovableLight;
