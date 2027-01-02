@@ -115,7 +115,9 @@ static TAutoConsoleVariable<float> CVarRingFarKm(TEXT("azr.CloudRing.FarKm"), 15
 static TAutoConsoleVariable<float> CVarRingSeaHaze(TEXT("azr.CloudRing.SeaHaze"), 0.f, TEXT("低空時海平線下 .25 度的貼海霧幾成。假雲已經直接壓在海平線上，預設不用（導演 12-27 23:37）；留著對照"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingOnly(TEXT("azr.CloudRing.Only"), 0.f, TEXT("雲端拍單張用：整份重畫時只畫鏡頭左右各幾度；0＝整圈（遊戲裡一律 0）"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingSec(TEXT("azr.CloudRing.Sec"), 2.2f, TEXT("幾秒重畫完一整圈。太陽最快每分鐘 2.5 度，2.2 秒走不到 .1 度【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<float> CVarRingSlow(TEXT("azr.CloudRing.Slow"), 6.f, TEXT("只是太陽動了才重畫時，幾秒慢慢畫完一整圈，每格份量約剩三分之一；飛遠、高度差太多、登場、核彈的洞、拉時刻、太陽 10 度以下照舊照 azr.CloudRing.Sec。0＝一律照 Sec。依據：第一關空戰 32 次重畫有 27 次是太陽走了 .3 度（8 倍速 9 秒就到）【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarRingSlow(TEXT("azr.CloudRing.Slow"), 0.f, TEXT("只是太陽動了才重畫時，幾秒慢慢畫完一整圈，每格份量約剩三分之一；飛遠、高度差太多、登場、核彈的洞、拉時刻、太陽 10 度以下照舊照 azr.CloudRing.Sec。0＝一律照 Sec。依據：第一關空戰 32 次重畫有 27 次是太陽走了 .3 度（8 倍速 9 秒就到）。ROG 01-02 量 6 對 0：整格 .00±.08，沒省，所以預設 0【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarSweep(TEXT("azr.Sweep"), 0, TEXT("只給量時間用，畫面會不對：把整項關掉，數字相加。1 近的雲走視線那一步、2 遠雲圈不再重畫、4 機身調色（AzrPlaneTone）"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarRingCalm(TEXT("azr.CloudRing.Calm"), 0, TEXT("1＝遠雲圈少重畫幾次：太陽走 1 度才換（原本 .3）、平的距離 2,500 m（原本 azr.CloudRing.Keep 的 1,500）、高度差到鏡頭離雲高度的兩成才換（至少 200 m）。太陽 10 度以下、登場、核彈的洞照舊。依據：第一關空戰路線模擬，在畫的格 25% 變約一成【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarRingKeep(TEXT("azr.CloudRing.Keep"), 1500.f, TEXT("圈圖畫好就存著當貼圖讀，鏡頭離開它的中心幾公尺（平的距離）才重畫。0＝舊做法，離開 200 m、太陽動 .02 度就重畫，飛行中等於每格都在畫。依據：舊做法換上場的那份，中心本來就可能在鏡頭前面 2,500 m（預測的上限），讀的時候照每一格存的距離修正方向；1,500 m 再加重畫那兩秒多飛的，仍在那個範圍附近【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarHiRing(TEXT("azr.CloudHiRing"), 12.f, TEXT("預設 12。中層雲幾公里外改讀存好的貼圖，跟著海平線那圈一起畫、飛遠才重畫；0＝每格真的算。鏡頭在 5,700 m 以下、沒有核彈時才用"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarHiRingCi(TEXT("azr.CloudHiRing.Ci"), 30.f, TEXT("卷雲幾公里外改讀存好的貼圖"), ECVF_RenderThreadSafe);
@@ -1384,7 +1386,7 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 	const float World = View.Family->Time.GetDeltaWorldTimeSeconds(), Dt = FMath::Clamp(World > 0.f ? World : View.Family->Time.GetDeltaRealTimeSeconds(), 0.f, .1f), Step = Dt / FMath::Max(CVarRingSec.GetValueOnRenderThread() * (G.bRingCatch ? .5f : 1.f), .2f);      // 在追的時候快一倍【提案】
 	// 一份從開始畫到換掉要好幾秒，爬升時鏡頭早就不在原地。所以畫在「用到一半時鏡頭會在的地方」，不多花時間；猜錯（突然轉彎）也不會比畫在原地差多少
 	const float Slow = CVarRingSlow.GetValueOnRenderThread(); const bool bCanSlow = Slow > CVarRingSec.GetValueOnRenderThread() && FMath::Abs(G.In.SunEl) >= 10.f;
-	const float Sec = FMath::Max(CVarRingSec.GetValueOnRenderThread(), .2f), Keep = FMath::Clamp(CVarRingKeep.GetValueOnRenderThread(), 0.f, 2500.f);
+	const float Sec = FMath::Max(CVarRingSec.GetValueOnRenderThread(), .2f), Keep0 = FMath::Clamp(CVarRingKeep.GetValueOnRenderThread(), 0.f, 2500.f); const bool bCalm = CVarRingCalm.GetValueOnRenderThread() > 0 && Keep0 > 0.f && FMath::Abs(G.In.SunEl) >= 10.f; const float Keep = bCalm ? FMath::Max(Keep0, 2500.f) : Keep0;
 	// 快要切鏡頭：那邊的還沒有，就等手上這份畫完、混完，再把那邊的畫進沒人在用的那份。畫好以後先不換新的，免得蓋掉；等太久、飛太遠了照舊換，換完再畫一次
 	const bool bAhead = CVarRingAhead.GetValueOnRenderThread() > 0 && CVarRingCut.GetValueOnRenderThread() > 0 && G.AheadKind > 0 && GFrameNumberRenderThread - G.AheadFrame <= 2 && G.bRingReady && !G.bRingFull && !G.bRingCatch && G.Glide == 0;
 	const auto Near = [&](const FState::FRing& R) { const double Zc = 2500.0 + G.In.LookUp, H = G.AheadAt.Z, D = FMath::Min(Zc, H - 500.0), U = FMath::Max(Zc, H + 700.0), A = (D - R.At.Z) / (D - H), B = (U - R.At.Z) / (U - H); return R.bDone && (G.AheadAt - R.At).Size() < 8000.0 && FMath::Min(A, B) > .7 && FMath::Max(A, B) < 1.4 && Turn(R.Sun, G.In.SunDir) <= .9f; };
@@ -1397,12 +1399,13 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 		// 存著的那份還能不能用（azr.CloudRing.Keep）。平的距離：還在往中心飛就先不換（中心本來就放在前面），飛過頭才算。高度照舊 200 m，爬升、俯衝時遠雲不會被拉長。太陽 .3 度，低於 10 度時顏色變得快，.1 度
 		const FVector Off = Cam - G.Ring[1].At; const double Flat = Off.Size2D(); const bool bKeep = Keep > 0.f && G.Glide == 0 && !G.bRingCatch;
 		const bool bPark = (G.RingPark == 2 || bAhead) && Flat < 5000.0 && FMath::Abs(Off.Z) < 600.0;      // 登場那十幾秒先不換，切回飛機才有原來那圈可以用
-		const bool bFar = bPark ? false : bKeep ? FMath::Abs(Off.Z) > 200.0 || Flat > 3000.0 || (Flat > Keep && (Off.X * G.RingVel.X + Off.Y * G.RingVel.Y) >= 0.0) : Off.Size() > 200.0;
+		const double ZMost = bCalm ? FMath::Max(200.0, .2 * FMath::Abs(Cam.Z - 2500.0 - G.In.LookUp)) : 200.0;      // 遠雲的仰角照「離雲多高」的比例換算，差兩成拉長兩成，和 200 m 在 3,500 m 高時一樣
+		const bool bFar = bPark ? false : bKeep ? FMath::Abs(Off.Z) > ZMost || Flat > (bCalm ? 4000.0 : 3000.0) || (Flat > Keep && (Off.X * G.RingVel.X + Off.Y * G.RingVel.Y) >= 0.0) : Off.Size() > 200.0;
 		if (bAhead && !bReadyThere && !G.bRingAhead && G.RingStrip >= 0 && G.RingStrip < Total * 6 / 10) { G.RingStrip = -1; G.RingTail = 0; G.RingOwe = 0.f; }      // 手上這份才畫不到六成：放掉，先畫要切過去的，不然 5 秒內來不及
 		if (bAhead && !bReadyThere && G.RingStrip < 0 && G.RingMix >= 1.f) { G.RingStrip = G.RingTail = 0; G.RingOwe = 0.f; G.bRingAhead = G.bRingUrge = true; }
-		else if (G.RingStrip < 0 && (!G.bRingReady || G.RingMix >= 1.f) && (!G.bRingReady || bFar || Turn(G.RingSun, G.In.SunDir) > (bPark ? .9f : !bKeep ? .02f : FMath::Abs(G.In.SunEl) < 10.f ? .1f : .3f) || C.FlowT > 0.f || bHoleNew || (G.bRingAgain && !bReadyThere))) { G.bRingUrge = !G.bRingReady || G.bRingAgain || bHoleNew; G.RingWhy = (G.bRingAgain ? 16 : 0) | (Turn(G.RingSun, G.In.SunDir) > .1f ? 1 : 0); G.RingStrip = G.RingTail = 0; G.bRingAhead = false; G.RingOwe = 0.f; G.bRingAgain = false; if (G.Glide == 0) G.bRingCatch = false; }      // 停手以後開始畫的這一份就是新的時刻
+		else if (G.RingStrip < 0 && (!G.bRingReady || G.RingMix >= 1.f) && (!G.bRingReady || bFar || Turn(G.RingSun, G.In.SunDir) > (bPark ? .9f : !bKeep ? .02f : FMath::Abs(G.In.SunEl) < 10.f ? .1f : bCalm ? 1.f : .3f) || C.FlowT > 0.f || bHoleNew || (G.bRingAgain && !bReadyThere))) { G.bRingUrge = !G.bRingReady || G.bRingAgain || bHoleNew; G.RingWhy = (G.bRingAgain ? 16 : 0) | (Turn(G.RingSun, G.In.SunDir) > .1f ? 1 : 0); G.RingStrip = G.RingTail = 0; G.bRingAhead = false; G.RingOwe = 0.f; G.bRingAgain = false; if (G.Glide == 0) G.bRingCatch = false; }      // 停手以後開始畫的這一份就是新的時刻
 		if (G.RingStrip >= 0 && Parts == 1 && G.RingTail < G.RingStrip) G.RingStrip = G.RingTail;      // 剛改回一格走完：還沒走完的幾條重畫
-		if (G.RingStrip >= 0) G.RingWhy |= (FMath::Abs(Off.Z) > 200.0 ? 2 : 0) | (bFar && FMath::Abs(Off.Z) <= 200.0 ? 4 : 0) | (bHoleNew ? 8 : 0) | (G.bRingCatch || G.Glide != 0 ? 32 : 0) | (C.FlowT > 0.f ? 64 : 0) | (!bCanSlow ? 128 : 0) | (bAhead ? 256 : 0);
+		if (G.RingStrip >= 0) G.RingWhy |= (FMath::Abs(Off.Z) > ZMost ? 2 : 0) | (bFar && FMath::Abs(Off.Z) <= ZMost ? 4 : 0) | (bHoleNew ? 8 : 0) | (G.bRingCatch || G.Glide != 0 ? 32 : 0) | (C.FlowT > 0.f ? 64 : 0) | (!bCanSlow ? 128 : 0) | (bAhead ? 256 : 0);
 		G.bRingUrge |= !bCanSlow || bFar || bHoleNew || bAhead || G.bRingCatch || G.Glide != 0 || C.FlowT > 0.f;      // 慢慢畫的途中才飛遠：剩下的改回快的畫完
 		if (G.RingStrip >= 0) { G.RingOwe += (G.bRingUrge ? Step : FMath::Min(Dt / FMath::Max(Slow, .2f), Step)) * Total; From = G.RingStrip; To = FMath::Min(From + FMath::FloorToInt(G.RingOwe), Total);
 			if (Parts > 1 && To > G.RingTail + kPartMax) { To = FMath::Max(G.RingTail + kPartMax, From); G.RingOwe = FMath::Min(G.RingOwe, float(To - From) + 1.f); }      // 位置滿了就等前面的走完，不趕
@@ -1881,7 +1884,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	// 鏡頭拉近到圈圖的一格比兩個像素還粗時不用圈，照舊真的畫
 	const FMatrix& Proj = View.ViewMatrices.GetProjectionMatrix(); const bool bRingFit = !bCap && 2.0 / (Proj.M[1][1] * FMath::Max(P.ViewportRect.Height(), 1)) > PI / kRingW;
 	bool bRingRun = false; if (!bCap) { const float World = View.Family->Time.GetDeltaWorldTimeSeconds(); RingWant(FVector(C.CamM), World > 0.f ? World : View.Family->Time.GetDeltaRealTimeSeconds(), bRingRun); }
-	if (bRingFit && bRingRun) RenderRing(GB, Map, View, C, Tau, Mid, float(2.0 / (Proj.M[1][1] * FMath::Max(P.ViewportRect.Height(), 1))));
+	if (bRingFit && bRingRun && !(G.bRingReady && (CVarSweep.GetValueOnRenderThread() & 2))) RenderRing(GB, Map, View, C, Tau, Mid, float(2.0 / (Proj.M[1][1] * FMath::Max(P.ViewportRect.Height(), 1))));
 	bRing = bRingFit && bRingRun && G.bRingReady && G.RingW > .001f;
 	}
 
@@ -2032,7 +2035,8 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 			if (!Left) { Left = MakeUnique<FRHIGPUBufferReadback>(TEXT("Azr.CloudRestLeft")); AddEnqueueCopyPass(GB, Left.Get(), RestList, 4); }
 		}
 	}
-	for (int32 Y = 0; Y < Size.Y; Y += H)
+	const bool bNoMarch = !bCap && (CVarSweep.GetValueOnRenderThread() & 1); if (bNoMarch) { AddClearUAVPass(GB, GB.CreateUAV(Cloud), FVector4f(0.f, 0.f, 0.f, 1.f), Fl); AddClearUAVPass(GB, GB.CreateUAV(Dist), FVector4f(1e9f, 0.f, 0.f, 0.f), Fl); }
+	for (int32 Y = 0; Y < Size.Y && !bNoMarch; Y += H)
 	{
 		const int32 Y1 = FMath::Min(Y + H, Size.Y); const FIntPoint N(Size.X, Y1 - Y);
 		if (bFar && Y > 0) break;      // 名單一次算完，不分橫帶
@@ -2189,7 +2193,7 @@ void Render(FPostOpaqueRenderParameters& P)
 	if (!P.View || !P.ColorTexture || !P.DepthTexture) return;
 	const FSceneView& View = reinterpret_cast<const FSceneView&>(*P.View); if (!CanRender(View)) return;
 	const bool bCap = View.bIsSceneCapture;
-	if (!bCap) AzrRenderPlaneTone(P);      // 要在雲疊上去之前
+	if (!bCap && !(CVarSweep.GetValueOnRenderThread() & 4)) AzrRenderPlaneTone(P);      // 要在雲疊上去之前
 	FRDGBuilder& GB = *P.GraphBuilder;
 	FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel); SeaSoft(GB, View, P.ColorTexture, P.DepthTexture);
 
