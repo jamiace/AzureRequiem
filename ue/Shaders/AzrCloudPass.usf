@@ -74,11 +74,6 @@ Texture3D<float4> BeamMove;      // xyz＝要移動多少才是推開以前的�
 SamplerState BeamWrap;
 float4 BeamWin;      // xy＝網格中心（雲的座標，m）、z＝往四周多遠以內有效（0＝沒有）
 #endif
-#if AZR_DISTAB
-Texture2D<float4> DisTab;      // 查表版推雲（DisTabCS）
-SamplerState DisTabSmp;
-#define AZRD_TAB(u) DisTab.SampleLevel(DisTabSmp, u, 0.0)
-#endif
 #include "/Project/AzrWeather/AzrCloudVolSun.ush"
 #include "/Project/AzrWeather/AzrFlatSky.ush"
 #include "/Project/AzrWeather/AzrNight.ush"
@@ -2831,15 +2826,5 @@ void SeaDepthCS(uint2 Id : SV_DispatchThreadID)
 	const float3 cam = ResolvedView.TranslatedWorldCameraOrigin, dir = normalize(SvPositionToTranslatedWorld(float4(float2(p) + 0.5, 0.5, 1.0)) - cam);
 	if (dir.z < 0.0 && CamCm > 0.0) { const float4 c = mul(float4(dir * min(CamCm / -dir.z, 1.0e12), 0.0), ResolvedView.TranslatedWorldToClip) + mul(float4(cam, 1.0), ResolvedView.TranslatedWorldToClip); if (c.w > 0.0) z = max(z, c.z / c.w); }
 	OutDepth[p] = z;
-}
-#endif
-#if AZRP_DISTABGEN
-// 查表版推雲（azr.CloudPass.PushTab 1）：以爆心為中心、蓋住整個影響範圍的一張圖，每格 AzrDis_Field 的四個數。和公式版同一條式子
-RWTexture2D<float4> OutDisTab;
-[numthreads(8, 8, 1)]
-void DisTabCS(uint3 Id : SV_DispatchThreadID)
-{
-	AzrDis_Set(DisA0, DisB0, DisA1, DisB1); const float4 A = AzrDisA[0]; const float2 d = ((float2(Id.xy) + 0.5) / 1024.0 - 0.5) * 2.0 * A.w;
-	OutDisTab[Id.xy] = AzrDis_Field(A, AzrDisB[0], d.x, d.y, max(length(d), 1.0));
 }
 #endif

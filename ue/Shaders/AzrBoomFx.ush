@@ -11,6 +11,9 @@ float4 AzrBoom_Cell(Texture2D T, SamplerState S, float2 Uv, float Cell, float Gr
 }
 // 水花、濃煙是一整團不透光的東西，曬到太陽時和白牆一樣亮（反照率 .95，正對太陽）；飛機的薄水氣才用 .5（AzrFx_MistLit）
 float3 AzrBoom_Lit(float3 V, TextureCube Env, SamplerState SE) { return AzrFx_MistAmb(V, Env, SE) + ResolvedView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * (0.95 / 3.14159265); }
+// 黑煙：網頁的顏色是螢幕上的顏色，這裡還要過一次調色（filmic 的暗部），最暗那一段會再被壓掉一半，深灰變成全黑（1/2 第二關擊墜後那顆軟邊黑球）。暗部先墊高同樣的倍率，.065 以上（灰煙、白煙）不動。
+//   數字＝AzrToneCore.h 白天那張反算表（2^-9 是 1.34、每級少 .266、2^-3.95 是 0）；材質的表白天給 0，不能直接讀
+float3 AzrBoom_Ink(float3 C) { return C * exp2(clamp(-0.266 * (log2(max(max(C.r, max(C.g, C.b)), 1e-5)) + 3.95), 0.0, 1.34)); }
 // 網頁 fireballMesh 的雜訊
 float AzrBoom_H3(float3 p) { return frac(sin(dot(p, float3(127.1, 311.7, 74.7))) * 43758.5453); }
 float AzrBoom_N3(float3 p)
@@ -92,7 +95,7 @@ float4 AzrBoom_Shade(float2 Uv, float2 KC, float A, float3 Col, float3 V, float 
 		const float cid = floor(KC.y + 0.5); const float2 cell = float2(fmod(cid, 2.0), floor(cid * 0.5)) * 0.5; const float lod = max(log2(max(max(length(ddx(Uv)), length(ddy(Uv))) * 256.0, 1e-4)), 0.0);
 		const float4 tx = Puff.SampleLevel(SP, cell + clamp(Uv, 0.004, 0.996) * 0.5, lod); const float a = tx.a * A;
 		if (k == 6.0) return float4(AzrFx_Add(Col * lerp(float3(0.75, 0.32, 0.12), 1.0, smoothstep(0.15, 0.85, tx.a)) * (0.6 + 0.6 * tx.r) * a, V, White, Env, SE, F0, F1, I0, I1), 0.0);
-		return float4(AzrFx_Lin(Col * max(AzrFx_PuffShade(Uv, float2(0.0, cid), V, Puff, SP), 0.6)) * AzrBoom_Lit(V, Env, SE) * a, a);      // .6＝bldSmoke.ts SHADE_MIN
+		return float4(AzrBoom_Ink(AzrFx_Lin(Col * max(AzrFx_PuffShade(Uv, float2(0.0, cid), V, Puff, SP), 0.6))) * AzrBoom_Lit(V, Env, SE) * a, a);      // .6＝bldSmoke.ts SHADE_MIN
 	}
 	float4 tx;
 	if (k == 1.0) tx = AzrBoom_Cell(Wisp, SW, Uv, KC.y, 8.0, 64.0, true, 128.0);
@@ -109,7 +112,7 @@ float4 AzrBoom_Shade(float2 Uv, float2 KC, float A, float3 Col, float3 V, float 
 		const float l = max(tx.r, max(tx.g, tx.b)), gw = 1.0 - smoothstep(0.32, 0.6, l), gc = Col.r - 3.0, ks = smoothstep(0.0, 0.3, l), gg = gc > 0.01 ? gc * lerp(1.0, 1.08, ks) : lerp(0.47, 0.8, ks);
 		tx.rgb = lerp(tx.rgb, gg * float3(1.03, 1.0, 0.96), gw); Col = 1.0;
 	}
-	const float3 c = min(AzrFx_Lin(tx.rgb * Col), AzrTone_Cap(I1)); return float4(lerp(AzrTone_Inv(c, I0, I1) * White, c * AzrBoom_Lit(V, Env, SE), k == 1.0 ? 1.0 : dark) * a, a);      // 暗的部分是煙，吃光；亮的部分是火，自己發光
+	float3 c = min(AzrFx_Lin(tx.rgb * Col), AzrTone_Cap(I1)); if (k == 1.0) c = AzrBoom_Ink(c); return float4(lerp(AzrTone_Inv(c, I0, I1) * White, c * AzrBoom_Lit(V, Env, SE), k == 1.0 ? 1.0 : dark) * a, a);      // 暗的部分是煙，吃光；亮的部分是火，自己發光
 }
 // 震波：一圈空氣殼把背景往外推、往內拉（PostFX.ts:54–85）。D＝離圓心多遠（畫面高＝1），RK＝半徑、強度。回傳畫面位移（畫面高的比例）
 float2 AzrBoom_Wave(float2 D, float2 RK, float Time)
