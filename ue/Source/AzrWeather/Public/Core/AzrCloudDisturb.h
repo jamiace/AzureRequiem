@@ -10,8 +10,9 @@ constexpr double kNukeEnd = 45.0, kNukeCapTail = 7.0, kNukeRecover = kNukeEnd - 
 inline double DisturbSmooth(double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 inline double NukeShockR(double t) { return t <= 0.0 ? 0.0 : 2400.0 * std::pow(t, 0.72); }      // 衝擊波半徑（m）
 // east、north：爆心（m，雲的座標＝世界 − 現在的風位移：洞固定在世界的爆心，雲從旁邊飄過去）；alt：爆心高度；t：引爆後幾秒。傳回 false＝現在沒有洞（震波還沒碰到雲，或已經恢復完）
-// 洞的半徑、多久開多大、36 秒起約 64 秒補完，都同網頁版 hole()：洞不縮，原來的雲在原地淡回來（導演 2027-01-03 02:43「除了半徑其他都照網頁」；以前是 300 秒慢慢流回來）
-constexpr double kNukeBack = 63.8;      // ＝36＋37.5÷1.35
+// 洞的半徑、多久開多大同網頁版 hole()，36 秒後不再變大。洞撐到蕈狀雲開始散（kNukeThin 55 秒），原來的雲在原地淡回來，跟蕈狀雲一起在 150 秒結束。淡回來的樣子照網頁版，只有時間不同：
+//   網頁版是 36～64 秒，可是這裡的蕈狀雲留得比較久，雲先蓋回來洞就白做了（導演 2027-01-03 04:15 問「爆後50秒蘑菇還在嗎？」，04:17「既然你知道為啥還做成那樣」；秒數是協調者提的）
+constexpr double kNukeBack = 150.0;
 // 冷卻走到第幾秒：前 6 秒照真的時間，之後慢下來，第 198 秒才走到第 66 秒（原本全暗的那一刻），發亮剛好久 3 倍（導演 12-29）；煙 150 秒先散光，火光跟著煙一起沒
 // 雲帽還剩幾成（著色器 NvMarch 的 keep 不算雜訊的那條線）：火光照海、雲、飛機照這個退，煙沒了光就沒了
 inline double NukeLeft(double t) { const double g = std::clamp((t - kNukeThin) / (kNukeSmoke - kNukeThin), 0.0, 1.0); return 1.0 - DisturbSmooth(std::pow(g, 1.35) * 1.5 - 0.22); }
@@ -28,8 +29,8 @@ inline bool NukeHole(double east, double north, double alt, double t, CloudDistu
 {
 	if (t < 0.0) return false;
 	const double low = NukeHoleR(t, 1700.0 + up - alt), hot = evap ? NukeEvap(t) : 0.0, high = NukeHoleR(t, 7600.0 - alt), R = std::max(low, high); if (R < 1.0 && hot < 1.0) return false;
-	const double back = DisturbSmooth((t - kNukeRecover) / (kNukeBack - kNukeRecover)), s = 1.0 - back * back * back, deep = DisturbSmooth(R / 600.0);
-	if (s <= 0.0) return false;
+	const double back = DisturbSmooth((t - kNukeThin) / (kNukeBack - kNukeThin)), s = std::clamp((0.98 - back * back * back) / 0.96, 0.0, 1.0), deep = DisturbSmooth(R / 600.0);
+	if (s <= 0.0) return false;      // s 頭尾各 2% 當成沒有：看不出來，可是那段時間一點只要讀一次雲
 	// a[3]：影響到多遠。2.2R＋1,400＝AZRD_REACH、AZRD_REACHM；1.37＝上層雲的洞散到多遠（AzrDis_Hi）
 	o.a[0] = float(east); o.a[1] = float(north); o.a[2] = float(std::max(low, 1.01)); o.a[3] = float(std::max({2.2 * low + 1400.0, 1.37 * high, 1.3 * hot}));
 	o.b[0] = float(s); o.b[1] = float(0.7 * std::exp(-t / 20.0) + 0.3 + (hot > 0.0 ? 2.0 : 0.0));      // 加 2＝閃光蒸發的記號，AzrDis_SetUp 拆開
