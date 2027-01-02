@@ -93,6 +93,8 @@ public:
   bool storySpeaking() const;
   /** 錄影用：正在說的那句含這段英文字的話，還剩幾秒；不是就 −1 */
   double lineLeft(const std::string& part) const { return current && current->en.find(part) != std::string::npos ? current->until - time : -1; }
+  /** 劇情台詞：現在這句後面同一組還有幾句（0＝正在說最後一句）；沒在說劇情台詞＝−1。鏡頭要切走之前先準備畫面用 */
+  int linesAfter() const { const RadioItem* it = pendItem ? pendItem.get() : curItem.get(); if (!it || !it->story) return -1; int n = 0; for (it = it->chain.get(); it; it = it->chain.get()) n++; return n; }
 private:
   bool ended = false;
   std::vector<RadioItemPtr> queue;
