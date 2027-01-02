@@ -846,6 +846,13 @@ void AAzrJetPawn::DrawFlightHud(const azr::AircraftState& Now, const azr::Camera
 		static IConsoleVariable* const Gi = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.DiffuseIndirect.Allow")); static int32 GiWas = -1;      // 這一個關掉，反射跟著關
 		if (const bool bOff = CVarOff.GetValueOnGameThread() > (MissionMap() == 3 ? 1 : 0); Gi && bOff != (GiWas >= 0)) { if (bOff) GiWas = Gi->GetInt(); Gi->SetWithCurrentPriority(bOff ? 0 : GiWas); if (!bOff) GiWas = -1; }
 	}
+	{
+		// 島是單獨浮在海上，很少互相擋住：引擎每格「先畫一半、算遮擋、再補畫一次」在這裡省不到東西，光步驟就要時間。關掉後全部一次畫完，只會多畫、不會少畫。城市（第三關）擋得多，照舊
+		static TAutoConsoleVariable<int32> CVarOne(TEXT("azr.NaniteOnePass"), 0, TEXT("1＝第一、二關的島一次畫完，不做第二輪遮擋；2＝第三關也是（比圖用）；0＝照引擎【提案】"));
+		static IConsoleVariable* const Two[] = {IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.Culling.TwoPass")), IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.UseHZB"))};
+		static bool bOneWas = false;
+		if (const bool bOne = CVarOne.GetValueOnGameThread() > (MissionMap() == 3 ? 1 : 0); bOne != bOneWas) { bOneWas = bOne; for (IConsoleVariable* Pass : Two) if (Pass) Pass->SetWithCurrentPriority(bOne ? 0 : 1); }
+	}
 	HudView->bWarm = !bReady; if (FAzrCombat::FResupply Rs; Menu.IsValid() && !bPaused && !bTitle && Combat.TakeResupply(Rs)) OpenSupply(Rs); if (!bPaused) Combat.Feel(Dt, bReady && DeadFor < 0); HudView->Danger = Combat.Danger(); HudView->Flash = Combat.Blink(); HudView->Hit = Combat.BeamRed(); HudView->Bleach = Combat.NukeWhite(); HudView->Dim0 = Combat.InCine() ? 0 : Combat.CineHome() ? FMath::Min(1.0, HudView->Dim0 + Dt / 1.2) : 1 - .8 * Combat.BeamGlare(); HudView->Shade = HudView->Dim0 * (1 - NukeLight); HudView->Bright = NukeLight; if (FAzrCombat::CleanShot()) HudView->Danger = HudView->Flash = HudView->Hit = 0;
 	if (!bReady || (DeadFor >= 0 && !Combat.InBattle())) { HudView->List.Clear(); return; }      // 墜毀後不顯示速度、高度、機頭（同網頁版）；空戰還有無線電和 MISSION FAILED
 	azr::HudView W; W.pos = C.pos; W.quat = C.quat; W.fovDeg = VerticalFovDeg; W.nose = Chase.noseView; W.look = Chase.LookAmount(); W.h = 1080; W.w = LastView.Y > 0 ? 1080.0 * LastView.X / LastView.Y : 1920;
