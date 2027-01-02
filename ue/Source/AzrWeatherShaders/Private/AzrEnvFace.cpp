@@ -8,6 +8,8 @@
 #include "SceneViewExtension.h"
 #include "ShaderParameterStruct.h"
 
+DECLARE_GPU_STAT_NAMED(AzrEnvFace, TEXT("AzrEnvFace"));
+
 namespace
 {
 class FAzrEnvMixCS : public FGlobalShader
@@ -77,7 +79,9 @@ void AzrPutEnvFace(FRHICommandListImmediate& RHICmdList, FRHITexture* Src, FRHIT
 		if (const float* V = static_cast<const float*>(History.Read->Lock(sizeof(float)))) History.Change = FMath::Max(History.Change.load(), FMath::IsFinite(*V) ? *V : 1.f);
 		History.Read->Unlock(); History.bReading = false;
 	}
-	FRDGBuilder GB(RHICmdList);
+	FRDGBuilder GB(RHICmdList, RDG_EVENT_NAME("AzrEnvFace"));
+	{
+	RDG_EVENT_SCOPE_STAT(GB, AzrEnvFace, "AzrEnvFace");
 	FRDGTextureRef From = GB.RegisterExternalTexture(CreateRenderTarget(Src, TEXT("AzrF14.EnvFace"))), To = GB.RegisterExternalTexture(CreateRenderTarget(Dst, TEXT("AzrF14.Env")));
 	TRefCountPtr<IPooledRenderTarget>& Was = History.Face[Face]; const bool bMix = Mix < 1.f && Was && Was->GetDesc().Extent == From->Desc.Extent;
 	if (bMeasure && !History.bReading && Was && Was->GetDesc().Extent == From->Desc.Extent)
@@ -108,6 +112,7 @@ void AzrPutEnvFace(FRHICommandListImmediate& RHICmdList, FRHITexture* Src, FRHIT
 	{
 		FRDGTextureRef Keep = GB.CreateTexture(FRDGTextureDesc::Create2D(Size, From->Desc.Format, FClearValueBinding::Black, Flags), TEXT("AzrF14.EnvWas"));
 		AddCopyTexturePass(GB, From, Keep, FRHICopyTextureInfo()); Was = GB.ConvertToExternalTexture(Keep);
+	}
 	}
 	GB.Execute();
 }
