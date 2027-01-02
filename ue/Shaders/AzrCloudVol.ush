@@ -147,7 +147,7 @@ float AzrVol_Lump(float3 m, float pix, AZRV_ARGS)
 	const float4 n2 = AZRV_N(F3(q2.y, 1.2 * q2.z, q2.x) / 1700.0, 0.0); const float mk = smoothstep(0.40, 0.62, n.w);
 	float h = 330.0 * (n.y - 0.48) + (110.0 + 150.0 * mk) * (n2.y - 0.50) + 90.0 * (n2.z - 0.52);
 	if (pix < 40.0) { const float4 n3 = AZRV_N(F3(q2.z, q2.x, q2.y) / 620.0, 0.0); h += (60.0 + 90.0 * mk) * (n3.y - 0.50) * (1.0 - smoothstep(20.0, 40.0, pix)); }
-	return h;
+	return h / max(AzrDis_RingK(), 1.0);      // 花紋縮小時凸凹也跟著淺，坡度才不會變陡
 }
 // 撕開的樣子：一層大的起伏（y），加上被它扭過的稜線（x＝兩層合起來）。不拉長：直向拉長兩倍時側壁像掛布（cecacb80）；扭的量不可以用一顆顆圓的花紋，會變成一圈圈年輪【提案】
 float2 AzrVol_Tear(float3 u, AZRV_ARGS)

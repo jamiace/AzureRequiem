@@ -165,8 +165,9 @@ AzrDisPt AzrDis_Low1(float4 A, float4 B, float2 p)
 	if (B.w >= 1.0) o.far = max(0.92 * B.x * A.z - r, 0.0);
 	return o;
 }
-// 牆上的花紋要用的位置：跟著牆一起往外走、一起變大，不跟著雲被沿著圈拉長
-float3 AzrDis_Ring(float3 m) { const float k = 12000.0 / max(AzrDisA[0].z, 3000.0); return F3((m.x - AzrDisA[0].x) * k, (m.y - AzrDisA[0].y) * k, m.z); }
+// 牆上的花紋要用的位置：跟著牆一起往外走、一起變大，不跟著雲被沿著圈拉長。高度也一起縮：只縮水平的話，洞還小（3～8 秒）時鼓包會變成一排直立的尖柱（攝影大師 01-02）
+float AzrDis_RingK() { return 12000.0 / max(AzrDisA[0].z, 7500.0); }
+float3 AzrDis_Ring(float3 m) { const float k = AzrDis_RingK(); return F3((m.x - AzrDisA[0].x) * k, (m.y - AzrDisA[0].y) * k, m.z * k); }
 // 一條直線（起點 o、方向 d）哪一段碰得到事件：x＝開始、y＝結束，碰不到時 x＞y。圓外的雲跟平常一字不差，所以那一段可以照平常省著算。pad＝圓往外多留幾公尺
 float2 AzrDis_Span(float3 o, float3 d, float pad)
 {
