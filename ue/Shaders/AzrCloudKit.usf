@@ -52,8 +52,9 @@ float3 Kit_CD(float3 rel)
 	// 推雲的式子和雲海那片用同一份（AzrCloudDisturb.ush）：先換回推開以前的位置去問雲，再把洞邊削掉
 	[branch] if (AzrDisN > 0)
 	{
-		const float3 m = AzrCloud_WorldM(KitCam + rel); const AzrDisPt o = AzrDis_Low(m); [branch] if (o.far > 400.0) { KitFar = o.far; return 0.0; }
+		const float3 m = AzrCloud_WorldM(KitCam + rel); const AzrDisPt o = AzrDis_Tilt(AzrDis_FindAt(m, false), m.z); [branch] if (o.far > 400.0) { KitFar = o.far; return 0.0; }
 		KitGain = o.gain; KitPut = o.d.yxz * 100.0; float3 a = Kit_Near(rel, KitPut); if (a.x > 1.5e-5) a.x -= o.cut * 0.001;
+		[branch] if (o.back > 0.0) { const float3 b = Kit_Near(rel, 0.0); KitGain *= 1.0 - o.back; if (b.x * o.back > max(a.x, 0.0) * KitGain) { a = b; KitPut = 0.0; KitGain = o.back; } }      // 原來的雲淡回來：拿比較濃的那份
 #if AZRD_BEAM
 		if (a.x > 1.5e-5) a.x = min(a.x, -o.hole * 0.001);
 #endif
