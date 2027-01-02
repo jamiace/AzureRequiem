@@ -14,6 +14,7 @@ float PtNgOn;
 float PtDusk;      // 傍晚用幾成真正的天空
 float PtCloud;      // 傍晚厚雲：用幾成（AzrPlaneLight.usf 的 AzrPl_Cloud）
 int2 PtMin;
+int2 PtSize;      // 那一塊多大；貼圖本身是整個畫面那麼大，外面是舊東西，不能讀
 float4 PtI0;
 float4 PtI1;
 float4 PtS;      // 網頁調色的暗部顏色、對比
@@ -72,10 +73,10 @@ void MainPS(float4 Pos : SV_POSITION, out float4 Out : SV_Target0)
 		const float w = PT_LINE * smoothstep(0.66, 0.82, dot(g0, float3(0.2126, 0.7152, 0.0722))) * (1.0 - saturate(AE.y * 8.0)) * (1.0 - 0.6 * smoothstep(8.0, 20.0, e0) - 0.4 * smoothstep(20.0, 60.0, e0));      // 太陽的亮光正中間少補：那裡的起伏是亮漆映的，補滿會變成一圈圈的彎紋
 		[branch] if (w > 0.0)
 		{
-			const float3 Yw = float3(0.2126, 0.7152, 0.0722); const float R = max(ResolvedView.ViewSizeAndInvSize.y * 0.008, 2.0), Own = max(AzrTone_PaintY(paint), 0.05), L0 = log(max(dot(s0, Yw), 1e-4)); float Sum = L0, Wt = 1.0; uint Bw, Bh; PtColor.GetDimensions(Bw, Bh);
+			const float3 Yw = float3(0.2126, 0.7152, 0.0722); const float R = max(ResolvedView.ViewSizeAndInvSize.y * 0.008, 2.0), Own = max(AzrTone_PaintY(paint), 0.05), L0 = log(max(dot(s0, Yw), 1e-4)); float Sum = L0, Wt = 1.0;
 			UNROLL for (int k = 0; k < 12; k++)
 			{
-				float2 cs; sincos(k * 2.39996, cs.y, cs.x); const int2 q = clamp(px - PtMin + int2(round(cs * R * sqrt((k + 0.5) / 12.0))), 0, int2(Bw, Bh) - 1);
+				float2 cs; sincos(k * 2.39996, cs.y, cs.x); const int2 q = clamp(px - PtMin + int2(round(cs * R * sqrt((k + 0.5) / 12.0))), 0, PtSize - 1);
 				const float d = abs(log(max(AzrTone_PaintY(DecodeBaseColor(PtBase.Load(int3(q, 0)).rgb)), 0.05) / Own)), a = saturate(3.0 - d * 6.0); Sum += a * log(max(dot(PtColor.Load(int3(q, 0)).rgb, Yw), 1e-4)); Wt += a;
 			}
 			g0 *= exp(w * lerp(0.3, 0.7, smoothstep(1.1, 1.8, e0)) * clamp(L0 - Sum / Wt, -0.5, 0.04));

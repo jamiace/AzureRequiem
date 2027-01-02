@@ -34,6 +34,7 @@ class FAzrPlaneTonePS : public FGlobalShader
 		SHADER_PARAMETER(float, PtCloud)
 		SHADER_PARAMETER(float, PtDusk)
 		SHADER_PARAMETER(FIntPoint, PtMin)
+		SHADER_PARAMETER(FIntPoint, PtSize)
 		SHADER_PARAMETER(FVector4f, PtI0)
 		SHADER_PARAMETER(FVector4f, PtI1)
 		SHADER_PARAMETER(FVector4f, PtS)
@@ -109,6 +110,9 @@ bool BoxRect(const FMatrix& ViewM, const FMatrix& Proj, const FIntRect& Full, FI
 	FIntRect B(FMath::FloorToInt(Lo.X), FMath::FloorToInt(Lo.Y), FMath::CeilToInt(Hi.X), FMath::CeilToInt(Hi.Y)); B += Full.Min; B.Clip(Full); R = B; return true;
 }
 
+// 抄本、小圖一律開整個畫面那麼大，只算飛機那一塊：照那一塊開的話大小每格都變，引擎每格重配 8 張貼圖，配不到現成的就停下來等（懷疑是 01-02 ROG 空戰單獨一格 20～38 毫秒的原因）。＋2：左上角往雙數靠時多出來的
+FIntPoint TexSize(const FIntRect& Full) { return FIntPoint(Full.Width() + 2, Full.Height() + 2); }
+
 bool PlaneRect(const FMatrix& ViewM, const FMatrix& Proj, const FIntRect& Full, FIntRect& R)
 {
 	// 飛機在畫面上的範圍；離鏡頭太近就整個畫面
@@ -130,7 +134,7 @@ double EaseTime = -1e9;
 FVector EaseAt = FVector::ZeroVector;
 
 // 收走的東西只在同一格用
-struct FStash { FRDGTextureRef Color = nullptr, Base = nullptr, Ease = nullptr; FIntRect R; const FSceneView* View = nullptr; uint32 Frame = MAX_uint32; } Stash;
+struct FStash { FRDGTextureRef Color = nullptr, Base = nullptr, Ease = nullptr; FIntRect R; FIntPoint Size = FIntPoint::ZeroValue; const FSceneView* View = nullptr; uint32 Frame = MAX_uint32; } Stash;
 FRHITexture* EnvTex() { FRHITexture* const T = InEnv.IsValid() ? InEnv->GetReferencedTexture() : nullptr; return T ? T : GBlackTextureCube->TextureRHI.GetReference(); }
 void PlaneLightParams(FAzrPlaneLightParams* X, const FSceneView& V, TRDGUniformBufferRef<FSceneTextureUniformParameters> S)
 {
@@ -166,7 +170,8 @@ public:
 		const FViewInfo& VI = static_cast<const FViewInfo&>(V); const FSceneTextures* const T = VI.GetSceneTexturesChecked(); if (!T || !T->GBufferC || !T->GBufferB || !T->GBufferD) return;
 		FIntRect R; if (!PlaneRect(V.ViewMatrices.GetViewMatrix(), V.ViewMatrices.GetProjectionMatrix(), VI.ViewRect, R)) return;
 		R.Min.X &= ~1; R.Min.Y &= ~1; RDG_EVENT_SCOPE_STAT(GB, AzrPlaneTone, "AzrPlaneStash");
-		const auto Copy = [&](FRDGTextureRef From, const TCHAR* Name) { FRDGTextureRef To = GB.CreateTexture(FRDGTextureDesc::Create2D(R.Size(), From->Desc.Format, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable | (From->Desc.Flags & TexCreate_SRGB)), Name);      // 塗裝那張硬體會轉 sRGB，抄本也要標，不然讀到的塗裝太白
+		Stash.Size = TexSize(VI.ViewRect);
+		const auto Copy = [&](FRDGTextureRef From, const TCHAR* Name) { FRDGTextureRef To = GB.CreateTexture(FRDGTextureDesc::Create2D(Stash.Size, From->Desc.Format, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable | (From->Desc.Flags & TexCreate_SRGB)), Name);      // 塗裝那張硬體會轉 sRGB，抄本也要標，不然讀到的塗裝太白
 			FRHICopyTextureInfo C; C.SourcePosition = FIntVector(R.Min.X, R.Min.Y, 0); C.Size = FIntVector(R.Width(), R.Height(), 1); AddCopyTexturePass(GB, From, To, C); return To; };
 		Stash.Color = Copy(T->Color.Target, TEXT("Azr.PlaneNg")); Stash.Base = Copy(T->GBufferC, TEXT("Azr.PlaneBase")); Stash.R = R; Stash.View = &V; Stash.Frame = GFrameNumberRenderThread;
 		FAzrPlaneLightParams* X = GB.AllocParameters<FAzrPlaneLightParams>(); PlaneLightParams(X, V, S); X->PlB = Copy(T->GBufferB, TEXT("Azr.PlaneB")); FRDGTextureRef const Bc = X->PlB; X->PlD = Copy(T->GBufferD, TEXT("Azr.PlaneD")); Stash.Ease = CloudEase(GB, V, S, Bc);
@@ -182,7 +187,7 @@ void PlaneLight(FPostOpaqueRenderParameters& P, const FSceneView& V)
 {
 	if (Stash.Frame != GFrameNumberRenderThread || Stash.View != &V) return;
 	FRDGBuilder& GB = *P.GraphBuilder; RDG_EVENT_SCOPE_STAT(GB, AzrPlaneTone, "AzrPlaneLight"); FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel);
-	const FIntPoint Q = FIntPoint::DivideAndRoundUp(Stash.R.Size(), 2); const FRDGTextureDesc D = FRDGTextureDesc::Create2D(Q, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_RenderTargetable);
+	const FIntPoint Q = FIntPoint::DivideAndRoundUp(Stash.R.Size(), 2); const FRDGTextureDesc D = FRDGTextureDesc::Create2D(FIntPoint::DivideAndRoundUp(Stash.Size, 2), PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_RenderTargetable);
 	FRDGTextureRef const Tx = GB.CreateTexture(D, TEXT("Azr.PlaneLightX")), Ty = GB.CreateTexture(D, TEXT("Azr.PlaneLightY"));
 	const float EaseSec = CVarEase.GetValueOnRenderThread(); FRDGTextureRef const Tg = Stash.Ease ? Stash.Ease : GSystemTextures.GetWhiteDummy(GB);
 	const FVector2f Ease(EaseSec > 0.f && Stash.Ease ? 1.f : 0.f, 0.f);
@@ -190,7 +195,7 @@ void PlaneLight(FPostOpaqueRenderParameters& P, const FSceneView& V)
 		FAzrPlaneLightParams* X = GB.AllocParameters<FAzrPlaneLightParams>(); PlaneLightParams(X, V, P.SceneTexturesUniformParams); X->PlTg = Tg; X->PlEase = Ease; X->RenderTargets[0] = FRenderTargetBinding(Tx, ERenderTargetLoadAction::EClear); X->RenderTargets[1] = FRenderTargetBinding(Ty, ERenderTargetLoadAction::EClear);
 		TShaderMapRef<FAzrPlaneLightPS> PS(Map); ClearUnusedGraphResources(PS, X); FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("PlaneLight 1/4 %dx%d", Q.X, Q.Y), PS, X, FIntRect(FIntPoint::ZeroValue, Q));
 	}
-	FRDGTextureRef const Sc = GB.CreateTexture(FRDGTextureDesc::Create2D(Stash.R.Size(), P.ColorTexture->Desc.Format, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.PlaneSun"));
+	FRDGTextureRef const Sc = GB.CreateTexture(FRDGTextureDesc::Create2D(Stash.Size, P.ColorTexture->Desc.Format, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.PlaneSun"));
 	FRHICopyTextureInfo C; C.SourcePosition = FIntVector(Stash.R.Min.X, Stash.R.Min.Y, 0); C.Size = FIntVector(Stash.R.Width(), Stash.R.Height(), 1); AddCopyTexturePass(GB, P.ColorTexture, Sc, C);
 	FAzrPlaneLightParams* X = GB.AllocParameters<FAzrPlaneLightParams>(); PlaneLightParams(X, V, P.SceneTexturesUniformParams); X->PlX = Tx; X->PlY = Ty; X->PlSun = Sc; X->PlTg = Tg; X->PlEase = Ease; X->RenderTargets[0] = FRenderTargetBinding(P.ColorTexture, ERenderTargetLoadAction::ELoad);
 	TShaderMapRef<FAzrPlaneJoinPS> PS(Map); ClearUnusedGraphResources(PS, X); FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("PlaneJoin"), PS, X, Stash.R, TStaticBlendState<CW_RGB>::GetRHI());
@@ -218,10 +223,10 @@ void AzrRenderPlaneTone(FPostOpaqueRenderParameters& P)
 	if (In.W <= 0.f) return;
 	FIntRect R; if (!PlaneRect(P.ViewMatrix, P.ProjMatrix, P.ViewportRect, R)) return; R.Min.X &= ~1; R.Min.Y &= ~1;      // 和 Stash 同一塊
 	FRDGBuilder& GB = *P.GraphBuilder; RDG_EVENT_SCOPE_STAT(GB, AzrPlaneTone, "AzrPlaneTone");
-	FRDGTextureRef Copy = GB.CreateTexture(FRDGTextureDesc::Create2D(R.Size(), P.ColorTexture->Desc.Format, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.PlaneToneColor"));
+	FRDGTextureRef Copy = GB.CreateTexture(FRDGTextureDesc::Create2D(TexSize(P.ViewportRect), P.ColorTexture->Desc.Format, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("Azr.PlaneToneColor"));
 	FRHICopyTextureInfo C; C.SourcePosition = FIntVector(R.Min.X, R.Min.Y, 0); C.Size = FIntVector(R.Width(), R.Height(), 1); AddCopyTexturePass(GB, P.ColorTexture, Copy, C);
 	FAzrPlaneTonePS::FParameters* X = GB.AllocParameters<FAzrPlaneTonePS::FParameters>();
-	X->View = TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer); X->SceneTexturesStruct = P.SceneTexturesUniformParams; X->PtColor = Copy; const bool bNg = Stash.Frame == GFrameNumberRenderThread && Stash.View == &View && Stash.R.Min == R.Min; X->PtNg = bNg ? Stash.Color : Copy; X->PtBase = bNg ? Stash.Base : Copy; X->PtNgOn = bNg ? 1.f : 0.f; X->PtCloud = bNg ? In.V[15].W : 0.f; X->PtDusk = In.Dusk; X->PtMin = R.Min; X->PtI0 = In.I0; X->PtI1 = In.I1; X->PtW = In.W; X->PtKp = In.Kp; X->PtSunInv = In.SunInv;
+	X->View = TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer); X->SceneTexturesStruct = P.SceneTexturesUniformParams; X->PtColor = Copy; const bool bNg = Stash.Frame == GFrameNumberRenderThread && Stash.View == &View && Stash.R.Min == R.Min; X->PtNg = bNg ? Stash.Color : Copy; X->PtBase = bNg ? Stash.Base : Copy; X->PtNgOn = bNg ? 1.f : 0.f; X->PtCloud = bNg ? In.V[15].W : 0.f; X->PtDusk = In.Dusk; X->PtMin = R.Min; X->PtSize = R.Size(); X->PtI0 = In.I0; X->PtI1 = In.I1; X->PtW = In.W; X->PtKp = In.Kp; X->PtSunInv = In.SunInv;
 	X->PtS = In.S; X->PtH = In.H; X->PtWb0 = In.Wb[0]; X->PtWb1 = In.Wb[1]; X->PtWb2 = In.Wb[2]; X->PtCc = In.Cc; X->PtF0 = In.F0; X->PtF1 = In.F1;
 	X->RenderTargets[0] = FRenderTargetBinding(P.ColorTexture, ERenderTargetLoadAction::ELoad);
 	FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel);
