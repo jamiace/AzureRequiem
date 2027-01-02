@@ -1,0 +1,12 @@
+# 飛在被推開的雲牆裡（2027-01-02）：引爆後 80 秒、爆心在背後 27 公里，近雲為什麼到 24 毫秒。開發版，這個 commit 之後
+# 照 ROG 六趟那條路線飛到最慢那段（10,000 呎）再開始；核彈停在第 80 秒，每組重新放，同一趟輪流換
+# 「現在」−「雲不推」＝推位置加上雲變多；「雲不推」−「平常著色器」＝同一批雲，只是換成核爆那份程式；「現在」−「火光不照雲」＝火光
+# 雲端數過（同一處、每像素平均）：走步 12.7 → 13.7 圈、低雲取樣 1.0 → 3.2、往太陽 1.0 → 2.6：雲真的變多；重算名單只佔 .2%，不是它
+skip 4
+rounds 4
+csv 1
+set 沒核爆: azr.Nuke.HoldSec -1; azr.CloudPass.NukeTest 0; azr.CloudPass.SkyPair 0; azr.Nuke.HoldKm -27
+set 現在: azr.Nuke.HoldSec 80; azr.CloudPass.NukeTest 0; azr.CloudPass.SkyPair 0; azr.Nuke.HoldKm -27
+set 雲不推: azr.Nuke.HoldSec 80; azr.CloudPass.NukeTest 1; azr.CloudPass.SkyPair 0; azr.Nuke.HoldKm -27
+set 火光不照雲: azr.Nuke.HoldSec 80; azr.CloudPass.NukeTest 2; azr.CloudPass.SkyPair 0; azr.Nuke.HoldKm -27
+set 平常著色器: azr.Nuke.HoldSec 80; azr.CloudPass.NukeTest 8; azr.CloudPass.SkyPair 0; azr.Nuke.HoldKm -27
