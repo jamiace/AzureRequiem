@@ -140,7 +140,7 @@ float3 AzrDis_Push(float r, float R, float s)
 #define AZRD_RIM0 0.50
 #define AZRD_RIM1 0.64
 #endif
-float AzrDis_Tall(float R) { return min(300.0, 0.0265 * R); }      // 牆把雲頂抬高幾公尺
+float AzrDis_Tall(float R) { return min(150.0, 0.01325 * R); }      // 牆把雲頂抬高幾公尺。300 時往外壓窄的雲再被拉高，順著牆看是一排圓錐（01-02 ROG 往北 57 秒）【提案】
 // 離爆心 (dx, dy) 的這一處被推成怎樣：x＝往裡搬幾成（搬多遠 ÷ r）、y＝牆高幾成（0～1.5）、z＝雲面往裡削幾公尺、w＝往外壓扁幾倍
 float4 AzrDis_Field(float4 A, float4 B, float dx, float dy, float r)
 {

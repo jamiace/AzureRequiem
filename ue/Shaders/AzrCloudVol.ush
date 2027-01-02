@@ -138,7 +138,7 @@ float AzrVol_Raw(float3 q, float l, AZRV_ARGS)
 }
 // 雲區以前有西緣：為了日落看得到太陽，往西約 250 km 沒有低雲，海平線就空一大段。導演 12-25 否決過這種空帶，12-26 又看到，已拿掉：到處都有雲，傳回 0＝一朵都不拿走
 //   要露出太陽只能換位置、時刻，不能再清空一片。檢查：tools/ue/cloud_vol/ring_gap.cpp
-#define AZRD_SOFT 1.0      // 往外壓窄的地方讀糊一點的雲形（第幾級縮小圖）：細的尖頂壓窄以後會變成一根煙囪（01-02）【提案】。不要再往牆上另外加鼓包：火光、天光是照雲形算的，不認得加上去的，雲面會變一片平，小碎雲會被脹成圓角方塊（01-02 雲端實拍）
+// 推開的雲不要讀糊的雲形（雲面會像打磨過的石頭，01-02 ROG），也不要往牆上另外加鼓包：火光、天光是照雲形算的，不認得加上去的，雲面會變一片平，小碎雲會被脹成圓角方塊（01-02 雲端實拍）。細的尖頂變成煙囪時，改小 AzrDis_Tall
 // 撕開的樣子：一層大的起伏（y），加上被它扭過的稜線（x＝兩層合起來）。不拉長：直向拉長兩倍時側壁像掛布（cecacb80）；扭的量不可以用一顆顆圓的花紋，會變成一圈圈年輪【提案】
 float2 AzrVol_Tear(float3 u, AZRV_ARGS)
 {
@@ -208,7 +208,7 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 		const AzrDisPt o = AzrDis_Low(m); const float gone = o.far;
 		if (o.far > 400.0) { AzrDisV = 1.0; AzrDisFar = gone; return -o.far; }
 		AzrDisV0 = AzrDis_Speed(o); AzrDisV = AzrDisV0 + o.steep; AzrDisFar = gone; if (o.cut >= AZRD_GONE) return -300.0;
-		const float raw = AzrVol_Raw(AzrVol_Keep(m + o.d), max(l, AZRD_SOFT * smoothstep(0.1, 0.6, o.c)), AZRV_PASS); AzrDisRaw = raw;
+		const float raw = AzrVol_Raw(AzrVol_Keep(m + o.d), l, AZRV_PASS); AzrDisRaw = raw;
 		const float body = raw - o.cut;
 #if AZRD_BEAM
 		AzrDisStill = o.still;
