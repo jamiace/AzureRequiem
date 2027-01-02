@@ -138,18 +138,7 @@ float AzrVol_Raw(float3 q, float l, AZRV_ARGS)
 }
 // 雲區以前有西緣：為了日落看得到太陽，往西約 250 km 沒有低雲，海平線就空一大段。導演 12-25 否決過這種空帶，12-26 又看到，已拿掉：到處都有雲，傳回 0＝一朵都不拿走
 //   要露出太陽只能換位置、時刻，不能再清空一片。檢查：tools/ue/cloud_vol/ring_gap.cpp
-// 核爆雲牆上的翻捲：三種大小的圓鼓包，大的上面長小的；哪裡碎、哪裡整塊照大的那張分。傳回往外長幾公尺（負的＝往裡）
-//   網頁版的牆像一片奶油，只推不加就是那樣（2027-01-02 離線比過）。位置用 AzrDis_Ring，不會被沿著圈拉成長條【提案】
-#define AZRD_SOFT 1.8      // 往外壓窄的地方讀糊一點的雲形（第幾級縮小圖）：細的尖頂壓窄以後會變成一根煙囪（01-02）。大小團塊由下面的鼓包補【提案】
-#define AZRD_LUMP 200.0      // 離雲面多近才算，也是跨步要多留的
-float AzrVol_Lump(float3 m, float pix, AZRV_ARGS)
-{
-	const float3 q = AzrDis_Ring(m); const float4 n = AZRV_N(F3(q.x, q.y, 1.3 * q.z) / 4600.0, 0.0); const float3 q2 = q + F3(n.x - 0.5, n.z - 0.5, n.y - 0.5) * 500.0;
-	const float4 n2 = AZRV_N(F3(q2.y, 1.2 * q2.z, q2.x) / 1700.0, 0.0); const float mk = smoothstep(0.40, 0.62, n.w);
-	float h = 330.0 * (n.y - 0.48) + (110.0 + 150.0 * mk) * (n2.y - 0.50) + 90.0 * (n2.z - 0.52);
-	if (pix < 40.0) { const float4 n3 = AZRV_N(F3(q2.z, q2.x, q2.y) / 620.0, 0.0); h += (60.0 + 90.0 * mk) * (n3.y - 0.50) * (1.0 - smoothstep(20.0, 40.0, pix)); }
-	return h / max(AzrDis_RingK(), 1.0);      // 花紋縮小時凸凹也跟著淺，坡度才不會變陡
-}
+#define AZRD_SOFT 1.0      // 往外壓窄的地方讀糊一點的雲形（第幾級縮小圖）：細的尖頂壓窄以後會變成一根煙囪（01-02）【提案】。不要再往牆上另外加鼓包：火光、天光是照雲形算的，不認得加上去的，雲面會變一片平，小碎雲會被脹成圓角方塊（01-02 雲端實拍）
 // 撕開的樣子：一層大的起伏（y），加上被它扭過的稜線（x＝兩層合起來）。不拉長：直向拉長兩倍時側壁像掛布（cecacb80）；扭的量不可以用一顆顆圓的花紋，會變成一圈圈年輪【提案】
 float2 AzrVol_Tear(float3 u, AZRV_ARGS)
 {
@@ -220,7 +209,7 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 		if (o.far > 400.0) { AzrDisV = 1.0; AzrDisFar = gone; return -o.far; }
 		AzrDisV0 = AzrDis_Speed(o); AzrDisV = AzrDisV0 + o.steep; AzrDisFar = gone; if (o.cut >= AZRD_GONE) return -300.0;
 		const float raw = AzrVol_Raw(AzrVol_Keep(m + o.d), max(l, AZRD_SOFT * smoothstep(0.1, 0.6, o.c)), AZRV_PASS); AzrDisRaw = raw;
-		float body = raw - o.cut; { const float w = smoothstep(0.05, 0.8, o.c); if (w > 0.0) { AzrDisV0 *= 1.0 + 0.7 * w; AzrDisV *= 1.0 + 0.7 * w; AzrDisRaw += AZRD_LUMP * w; if (body > -AZRD_LUMP && body < 300.0) body += w * (1.0 - smoothstep(150.0, 300.0, body)) * AzrVol_Lump(m, pix, AZRV_PASS); } }
+		const float body = raw - o.cut;
 #if AZRD_BEAM
 		AzrDisStill = o.still;
 #endif
