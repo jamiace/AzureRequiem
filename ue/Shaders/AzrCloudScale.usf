@@ -1,0 +1,42 @@
+// 雲用小一點的畫面算（azr.CloudPass.Scale，AzrCloudPass.cpp）。AZRS_UP 0＝縮小深度；1＝把算好的雲放大回原本大小
+#include "/Engine/Private/Common.ush"
+
+Texture2D<float> SceneDepth;
+Texture2D<float> LowDepth;
+Texture2D<float> LowDist;
+Texture2D<float4> LowCloud;
+RWTexture2D<float> OutDepth;
+RWTexture2D<float> OutDist;
+RWTexture2D<float4> OutCloud;
+int2 ViewMin;
+int2 Size;
+int2 LowSize;
+
+// 一維 Catmull-Rom 四點的權重：比直線平均清楚，不會整片變糊
+float4 Cubic(float f) { const float f2 = f * f, f3 = f2 * f; return float4(-0.5 * f3 + f2 - 0.5 * f, 1.5 * f3 - 2.5 * f2 + 1.0, -1.5 * f3 + 2.0 * f2 + 0.5 * f, 0.5 * f3 - 0.5 * f2); }
+
+[numthreads(8, 8, 1)]
+void ScaleCS(uint2 Id : SV_DispatchThreadID)
+{
+	const int2 px = int2(Id);
+#if !AZRS_UP
+	if (any(px >= LowSize)) return;
+	OutDepth[px] = SceneDepth.Load(int3(min(int2((float2(px) + 0.5) * float2(Size) / float2(LowSize)), Size - 1) + ViewMin, 0));      // 取正中間那一點，不平均：平均出來的遠近兩邊都不是
+#else
+	if (any(px >= Size)) return;
+	const float z = SceneDepth.Load(int3(px + ViewMin, 0)); const float2 at = (float2(px) + 0.5) * float2(LowSize) / float2(Size) - 0.5, b = floor(at), f = at - b; const float4 wx = Cubic(f.x), wy = Cubic(f.y);
+	float4 sum = 0.0, sumN = 0.0, lo = 1e30, hi = -1e30, near = 0.0; float w = 0.0, wN = 0.0, dist = 0.0, best = -1.0, gap = 1e30; bool all16 = true;
+	[unroll] for (int y = 0; y < 4; y++) [unroll] for (int x = 0; x < 4; x++)
+	{
+		const int2 q = clamp(int2(b) + int2(x, y) - 1, 0, LowSize - 1); const float zq = LowDepth.Load(int3(q, 0)); const float4 c = LowCloud.Load(int3(q, 0));
+		const bool same = abs(zq - z) <= 0.3 * max(zq, z) + 1e-7, in4 = x >= 1 && x <= 2 && y >= 1 && y <= 2; const float k = wx[x] * wy[y];      // 和補點同一條規則：遠近差三成以上不是同一個東西，不混
+		if (same) { sum += c * k; w += k; } else all16 = false;
+		if (!in4) continue;
+		const float l = (x == 1 ? 1.0 - f.x : f.x) * (y == 1 ? 1.0 - f.y : f.y), g = abs(zq - z) / max(max(zq, z), 1e-12);
+		if (same) { sumN += c * l; wN += l; lo = min(lo, c); hi = max(hi, c); if (l > best) { best = l; dist = LowDist.Load(int3(q, 0)); } }
+		if (g < gap) { gap = g; near = c; if (best < 0.0) dist = LowDist.Load(int3(q, 0)); }
+	}
+	// 十六點都是同一個東西：銳利的放大，再夾在最近四點裡，雲邊不會多一圈亮線；旁邊有飛機、島：只用同一邊的點；四點都不是（很細的東西）：拿遠近最像的那一點
+	OutCloud[px] = all16 ? clamp(sum / w, lo, hi) : wN > 1e-4 ? sumN / wN : near; OutDist[px] = dist;
+#endif
+}
