@@ -212,6 +212,10 @@ namespace
 		TArray<FString> V; if (FFileHelper::LoadFileToStringArray(V, *(FPaths::RootDir() / TEXT("版本.txt"))) && V.Num() > 0) R.Ver = V[0].Left(80);      // 打包時放在遊戲旁邊的（package_jet.ps1）
 		R.Last = FPlatformTime::Seconds(); R.LateAt = FMath::Max<int64>(0, IFileManager::Get().FileSize(*FRunRecord::LateFile())); if (!R.File.IsEmpty()) R.Save(); R.Play(false);
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(&R, &FRunRecord::Tick));
+		// 世界整格＝所有東西走一步；交給繪圖整格＝把變動的元件交給繪圖緒、建這一格的畫面（介面畫在它後面）。總數減掉這兩段和介面畫，剩下的是引擎自己的
+		static double WorldAt = 0, ViewAt = 0; FWorldDelegates::OnWorldTickStart.AddLambda([](UWorld* W, ELevelTick, float) { if (W && W->IsGameWorld()) WorldAt = FPlatformTime::Seconds(); });
+		FWorldDelegates::OnWorldTickEnd.AddLambda([](UWorld* W, ELevelTick, float) { if (W && W->IsGameWorld() && WorldAt > 0) azrcpu::Get().Ms[azrcpu::World] += (FPlatformTime::Seconds() - WorldAt) * 1000; });
+		FCoreDelegates::OnBeginFrame.AddLambda([] { static TWeakObjectPtr<UGameViewportClient> Had; UGameViewportClient* V = GEngine ? GEngine->GameViewport.Get() : nullptr; if (!V || Had == V) return; Had = V; V->OnBeginDraw().AddLambda([] { ViewAt = FPlatformTime::Seconds(); }); V->OnEndDraw().AddLambda([] { azrcpu::Get().Ms[azrcpu::View] += (FPlatformTime::Seconds() - ViewAt) * 1000; }); });
 		FCoreDelegates::OnEnginePreExit.AddLambda([] { R.bClean = true; R.Play(true); if (!R.File.IsEmpty()) R.Save(); });      // 按 X、選單離開都會走到這裡；當掉、被強制關掉不會
 	});
 
