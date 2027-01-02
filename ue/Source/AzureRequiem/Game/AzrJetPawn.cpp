@@ -179,6 +179,17 @@ static TAutoConsoleVariable<float> CVarSwapPct(TEXT("azr.SwapPct"), 0.f, TEXT("�
 
 static TAutoConsoleVariable<int32> CVarSwapGap(TEXT("azr.SwapGap"), 36, TEXT("換地圖：收掉舊的以後，讀取畫面後面真的過幾格才載新的（至少 30；0＝同一格就載，比對用）。引擎把貼圖、緩衝放在 32～64 MB 一塊的池裡，空塊要到格子結束、而且 20 格沒人用才還給顯示卡；同一格裡等顯示卡幾次都等不到，新舊地圖會疊在一起【提案，還沒在遊戲電腦量】"));
 
+/** 引擎每 61.1 秒把沒人用的物件收一次，那一格主執行緒多 10～12 毫秒，整格 25～30（遊戲電腦 01-03，兩趟 10 次全對上）。飛行中改成很久才自己收，暫停、補給、換關時照收，那時看不到卡 */
+static TAutoConsoleVariable<float> CVarGcFly(TEXT("azr.GcFly"), 600.f, TEXT("飛行中隔幾秒才回收沒人用的物件；0＝照引擎的 61.1 秒【提案】"));
+static void GcPace(bool bPause)
+{
+	static float Was = -1; static double Last = 0; const float Want = CVarGcFly.GetValueOnGameThread();
+	IConsoleVariable* const C = IConsoleManager::Get().FindConsoleVariable(TEXT("gc.TimeBetweenPurgingPendingKillObjects")); if (!C) return;
+	if (Was < 0) Was = C->GetFloat();
+	if (const float To = Want > 0 ? Want : Was; C->GetFloat() != To) { C->SetWithCurrentPriority(*FString::SanitizeFloat(To)); UE_LOG(LogTemp, Display, TEXT("回收間隔 %.1f 秒"), C->GetFloat()); }
+	if (const double Now = FPlatformTime::Seconds(); bPause && Want > 0 && GEngine && Now - Last > 60) { Last = Now; GEngine->ForceGarbageCollection(true); }
+}
+
 /** 換地圖時讓引擎把顯示卡記憶體的池整理勤一點：平常一格只清一塊，零星幾張小圖就佔住整塊不還，來回換關越換越多。一格搬的量照舊有上限（32 MB），讀取完換回原本的值 */
 static void PackPools(bool bOn)
 {
@@ -520,6 +531,7 @@ void AAzrJetPawn::TogglePause() { if (Menu->bEnded) { if (Menu->Page() == EAzrPa
 /** 讀取畫面只有關名：和出擊準備頁同一個名字，自由飛行和暫停頁一樣寫 FREE FLIGHT。剛開遊戲還沒有關，放遊戲名稱 */
 void AAzrJetPawn::ShowMenu(EAzrPage Page)
 {
+	GcPace(Page != EAzrPage::None);
 	if (Page == EAzrPage::Loading)
 	{
 		const auto& All = azr::sim::MISSIONS(); const auto M = All.find(FAzrSortie::Key(Combat.Plan.Mission));
@@ -818,6 +830,7 @@ bool AAzrJetPawn::Waiting()
 
 void AAzrJetPawn::FitResolution()
 {
+	GcPace(false);
 	if (!bReady && GFrameCounter < 60) return;      // 開遊戲的頭 60 格都被讀取畫面蓋著，照 InitGame 設的一半比例畫：第 3、4 格引擎的暫存和正式大小的緩衝疊在一起，顯存 6,150 MB（遊戲電腦全螢幕實量），第 37 格起暫存自己會還
 	if (SwapHold > 0) { if (--SwapHold > 0) return; LastView = FIntPoint(0, 0); }      // 換地圖的頭 60 格：照 azr.SwapPct
 	FVector2D S(0, 0); if (UGameViewportClient* V = GetWorld()->GetGameViewport()) V->GetViewportSize(S);
