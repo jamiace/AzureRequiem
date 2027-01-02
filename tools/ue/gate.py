@@ -75,7 +75,7 @@ REST_ON = [(A + "Ground/AzrOceanActor.cpp", {"azr.OceanMesh": 3, "azr.OceanSkip"
            (PASS, {"azr.OceanRate": 2}), ("ue/Source/AzrWeatherShaders/Private/AzrShadowHalf.cpp", {"azr.ShadowHalf": 1}), ("ue/Config/DefaultEngine.ini", {"r.Lumen.AsyncCompute": 0}), ("ue/Source/AzrWeatherShaders/Private/AzrPlaneTone.cpp", {"azr.F14Tight": 1}),
            (A + "Ground/AzrIslandActor.cpp", {"azr.IsleGround": 4, "azr.IsleTreePaint": 1, "azr.IsleTreeMesh": 0}), (A + "Private/AzrIslandShadowMap.cpp", {"azr.IsleShadowMap": 1}), (A + "Private/AzrIsleCloudMap.cpp", {"azr.IsleCloudMap": 1}),
            (A + "Private/AzrF14.cpp", {"azr.F14EnvFaces": 1, "azr.F14EnvSave": 7, "azr.F14Rate": 1, "azr.SmallDrawPace": 1, "azr.F14EnvSplit": 7}), (A + "Private/AzrCloudShadowMap.cpp", {"azr.CloudShadowSec": 3.2}),
-           ("ue/Source/AzureRequiem/Game/AzrJetPawn.cpp", {"azr.NoLumen": 1})]
+           ("ue/Source/AzureRequiem/Game/AzrJetPawn.cpp", {"azr.NoLumen": 1, "azr.GcFly": 600})]
 REST_OFF = [(A + "Private/AzrF14.cpp", "azr.F14EnvPace", 0, "01-01 各飛一趟，差 .5 毫秒和誤差差不多大，分不出來；等 ROG 用每 3 秒交替重量"),
             (A + "Private/AzrIslandShadowMap.cpp", "azr.SunShadowNear", 0, "同上，等 ROG 用每 3 秒交替重量"),
             (A + "Private/AzrIslandShadowMap.cpp", "azr.PlaneOwnShadow", 0, "01-03 查圖：翼縫的細影子淺了一半多。導演 01-03 02:18 罵省時間把畫面改壞，補到一樣深、或他看過說可以才開"),
