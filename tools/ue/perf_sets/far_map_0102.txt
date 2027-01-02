@@ -1,0 +1,9 @@
+# 低雲的空處一次跨過去（azr.CloudPass.FarMap，2027-01-02）。路線 sweep_0102.csv，帶 F-14，視窗 1728×1080，開場帶 azr.CloudPass.Async 0、r.Lumen.AsyncCompute 0
+# 雲端數到：空曠處平均步數 7.3 → 3.5，貼著雲 18.9 → 15.6～16.9。步數少不等於毫秒少，所以要量
+# 判斷：整格中位或最慢 1% 省 .5 以上才改預設 1；沒省到就刪掉這個開關
+# 第一次切成 1 那一格會算一張圖，丟掉前 4 格（skip 4）
+skip 4
+rounds 4
+csv 1
+set 現在: azr.CloudPass.FarMap 0
+set 空處跨遠: azr.CloudPass.FarMap 1
