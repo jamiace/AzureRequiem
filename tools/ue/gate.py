@@ -47,10 +47,10 @@ VALUES = [
 ]
 # 雲的省法。ON＝做好、量過有省、畫面看不出差：一定要開著。OFF＝做好但關著：每一項都要寫理由，打包時會列出來
 TRUST = ("我不相信你有好好照著做", "6C1sZWSq1vTmJiC7tyWujf", "省法做好、量過，預設卻一直是 0，是協調者 2027-01-02 查程式才發現的")
-SAVE_ON = {"azr.CloudPass.LampOnly": 1, "azr.CloudPass.MidPts": 5, "azr.CloudPass.Sparse": 1, "azr.CloudPass.Stride": 2, "azr.CloudPass.Core": .02, "azr.CloudPass.StepK": 1.5,
+SAVE_ON = {"azr.CloudPass.NukeSplit": 1, "azr.CloudPass.LampOnly": 1, "azr.CloudPass.MidPts": 5, "azr.CloudPass.Sparse": 1, "azr.CloudPass.Stride": 2, "azr.CloudPass.Core": .02, "azr.CloudPass.StepK": 1.5,
            "azr.CloudPass.Regroup": 1, "azr.CloudPass.TauFirst": 1, "azr.CloudPass.HighTab": 1, "azr.CloudPass.MidTight": 1, "azr.CloudPass.MidShare": 1, "azr.CloudPass.MidCache": 1, "azr.CloudPass.MidMap": 1, "azr.CloudRing.Keep": 1500}
 SAVE_OFF = {
-    "azr.CloudPass.PushRedo": "核爆 32 秒以後用，推估每格省約 8 毫秒；雲端看過洞邊沒有方塊，等 ROG 量毫秒和 1080p 畫面才開",
+    "azr.CloudPass.PushTab": "推雲的查表版，只為了在 ROG 跟公式版（0）比速度；01-02 等量，量完刪掉慢的那份，這一行也刪",
     "azr.CloudPass.LampSee": "ROG 01-02 空戰 7 次，LampOnly 開著再加它看不出多省；鏡頭飛進燈的範圍裡時才可能有用，那種格還沒量",
     "azr.CloudPass.CiJump": "ROG 01-02 量過沒省：平飛 −.13±.18、空戰 −.08±.16 毫秒（負＝變慢）",
     "azr.CloudPass.MidThin": "ROG 01-02 量過沒省：平飛 .07±.25、空戰 −.50±.35 毫秒",
