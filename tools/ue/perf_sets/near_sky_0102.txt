@@ -1,0 +1,9 @@
+# 海面倒影那份雲在近雲裡佔多少（01-02，Carmack 出的題）。路線 sweep_0102.csv，帶 F-14，視窗 1728×1080，開場帶 azr.CloudPass.Async 0、r.Lumen.AsyncCompute 0
+# 停倒影雲：倒影停住不更新，只用來量，不進包
+skip 4
+rounds 4
+csv 1
+set 現在: azr.CloudPass.SkySec 3; azr.CloudPass.Scale 1
+set 停倒影雲: azr.CloudPass.SkySec 600; azr.CloudPass.Scale 1
+set 一半: azr.CloudPass.SkySec 3; azr.CloudPass.Scale .5
+set 一半加停倒影雲: azr.CloudPass.SkySec 600; azr.CloudPass.Scale .5
