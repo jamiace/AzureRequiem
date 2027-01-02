@@ -55,7 +55,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarOceanFilter(TEXT("azr.OceanFilter"), 1, TEXT("海面柵紋濾波：1＝浪紋照一點蓋到的海面（沿視線拉長）平均，太細的收進粗糙度，也不用每格換的亂數，中遠景再濾寬 1.6 倍，飛起來不閃；2＝中遠景不加寬（0.60.1 的樣子，只給對照用）；0＝照舊"));
 	TAutoConsoleVariable<int32> CVarOceanWave(TEXT("azr.OceanWave"), 1, TEXT("海面的三層浪：1＝每格先切成可拼接的法線貼圖，每點讀 6～8 次平面貼圖，浪紋和 0 一樣；0＝每點讀 12～20 次立體貼圖"));
 	TAutoConsoleVariable<int32> CVarOceanSkyTab(TEXT("azr.OceanSkyTab"), 1, TEXT("海面映的天空：1＝左右平均那幾項每格先算成一張 128×32 的小圖，每點只讀一次；0＝每點現算幾十次。要 azr.CloudPass 開著"));
-	TAutoConsoleVariable<int32> CVarOceanOff(TEXT("azr.OceanOff"), 0, TEXT("只給量時間用，畫面會不對：把某項關掉，數字相加。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏、128 高空白天改回 0.61.4 的樣子（前後對照用）"));
+	TAutoConsoleVariable<int32> CVarOceanOff(TEXT("azr.OceanOff"), 0, TEXT("只給量時間用，畫面會不對：把某項關掉，數字相加。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏、128 高空白天改回 0.61.4 的樣子（前後對照用）、256 太陽反光中心的大浪收更多（弧線還看得到時的備案）"));
 }
 
 AAzrOceanActor::AAzrOceanActor()
@@ -358,7 +358,7 @@ void AAzrOceanActor::UpdateV2()
 		}
 		// 小圖真的畫過才換過去，不然換的那一格海會全黑
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcSkyTab"), AzrSetSeaSky(bTab ? SkyTabRT.Get() : nullptr) ? 1.f : 0.f);
-		MaterialV2->SetScalarParameterValue(TEXT("AzrOcOff"), float(FMath::Clamp(CVarOceanOff.GetValueOnGameThread(), 0, 255)));
+		MaterialV2->SetScalarParameterValue(TEXT("AzrOcOff"), float(FMath::Clamp(CVarOceanOff.GetValueOnGameThread(), 0, 511)));
 	}
 	// 2. 參考島的岸邊距離場（島在自己的 BeginPlay 建；先後順序不一定，沒找到就每 30 格再找一次）
 	if (const AAzrIslandActor* Isle = bShoreBound ? AAzrIslandActor::Find(GetWorld()) : nullptr; Isle && Isle->GetSerial() != ShoreSerial) { bShoreBound = bIsleTab = false; ShoreRetry = 0; IsleDisc = FVector4(0, 0, 1e9, 1e9); }      // 換關：島重建過
