@@ -71,7 +71,7 @@ static TAutoConsoleVariable<int32> CVarF14Weather(TEXT("azr.F14Weather"), 1, TEX
 static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）；2＝每格把六面存成 Saved/EnvDump/格數_面.bin（逐點比對用，很慢）"));
 
 uint64 GAzrEnvCapFrame = 0, GAzrSmallFrame = 0;
-TAutoConsoleVariable<int32> CVarAzrSmallPace(TEXT("azr.SmallDrawPace"), 0, TEXT("1＝每格在主畫面前面另外畫的小圖（大雲影圖、山坡雲影圖、太陽被雲擋住幾成）不要擠在同一格：山坡雲影圖一輪 .8 秒、太陽那張三格一次【提案】。每多開一張，顯示卡前後就多等約 .2 毫秒。0＝照舊"));
+TAutoConsoleVariable<int32> CVarAzrSmallPace(TEXT("azr.SmallDrawPace"), 1, TEXT("1＝每格在主畫面前面另外畫的小圖（大雲影圖、山坡雲影圖、太陽被雲擋住幾成）不要擠在同一格：山坡雲影圖一輪 .8 秒、太陽那張三格一次【提案】。每多開一張，顯示卡前後就多等約 .2 毫秒。0＝照舊"));
 
 namespace
 {
