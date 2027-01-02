@@ -140,6 +140,7 @@ float AzrVol_Raw(float3 q, float l, AZRV_ARGS)
 //   要露出太陽只能換位置、時刻，不能再清空一片。檢查：tools/ue/cloud_vol/ring_gap.cpp
 // 核爆雲牆上的翻捲：三種大小的圓鼓包，大的上面長小的；哪裡碎、哪裡整塊照大的那張分。傳回往外長幾公尺（負的＝往裡）
 //   網頁版的牆像一片奶油，只推不加就是那樣（2027-01-02 離線比過）。位置用 AzrDis_Ring，不會被沿著圈拉成長條【提案】
+#define AZRD_SOFT 1.8      // 往外壓窄的地方讀糊一點的雲形（第幾級縮小圖）：細的尖頂壓窄以後會變成一根煙囪（01-02）。大小團塊由下面的鼓包補【提案】
 #define AZRD_LUMP 200.0      // 離雲面多近才算，也是跨步要多留的
 float AzrVol_Lump(float3 m, float pix, AZRV_ARGS)
 {
@@ -218,7 +219,7 @@ float AzrVol_Dist(float3 m, float pix, AZRV_ARGS)
 		const AzrDisPt o = AzrDis_Low(m); const float gone = o.far;
 		if (o.far > 400.0) { AzrDisV = 1.0; AzrDisFar = gone; return -o.far; }
 		AzrDisV0 = AzrDis_Speed(o); AzrDisV = AzrDisV0 + o.steep; AzrDisFar = gone; if (o.cut >= AZRD_GONE) return -300.0;
-		const float raw = AzrVol_Raw(AzrVol_Keep(m + o.d), l, AZRV_PASS); AzrDisRaw = raw;
+		const float raw = AzrVol_Raw(AzrVol_Keep(m + o.d), max(l, AZRD_SOFT * smoothstep(0.1, 0.6, o.c)), AZRV_PASS); AzrDisRaw = raw;
 		float body = raw - o.cut; { const float w = smoothstep(0.05, 0.8, o.c); if (w > 0.0) { AzrDisV0 *= 1.0 + 0.7 * w; AzrDisV *= 1.0 + 0.7 * w; AzrDisRaw += AZRD_LUMP * w; if (body > -AZRD_LUMP && body < 300.0) body += w * (1.0 - smoothstep(150.0, 300.0, body)) * AzrVol_Lump(m, pix, AZRV_PASS); } }
 #if AZRD_BEAM
 		AzrDisStill = o.still;

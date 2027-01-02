@@ -20,6 +20,8 @@ C = {"w30k": dict(at=AT, z=9144, yaw=0, pitch=-20, fov=91.5, d=25000),      # 30
      "top": dict(at=AT, z=26000, yaw=0, pitch=-58, fov=80, d=16000),
      "low": dict(at=AT, z=300, yaw=0, pitch=14, fov=75, d=25000),
      "in": dict(at=AT, z=3600, yaw=0, pitch=-6, fov=80, d=0)}      # 就在爆心上面（看洞壁）
+# 機位也可以寫「爆心東,爆心北,離爆心幾公里,從爆心看往哪個方位,鏡頭方位」：10,000 ft、抬頭 6 度（第一關晴天：<雲>＝認可白天05 搬高 1,584 m，環境變數 AZR_UP=1584）
+if "," in a.cam: q = list(map(float, a.cam.split(","))); b = np.radians(q[3]); C[a.cam] = dict(at=(q[0] + 1e3 * q[2] * np.sin(b), q[1] + 1e3 * q[2] * np.cos(b)), z=3050, yaw=q[4], pitch=6, fov=91.5, d=1e3 * q[2], nyaw=q[3] + 180)
 c = C[a.cam]; y = np.radians(c.get("nyaw", c["yaw"])); c["e"] = c["at"][0] + np.sin(y) * c["d"]; c["n"] = c["at"][1] + np.cos(y) * c["d"]; os.makedirs(a.out, exist_ok=True)
 for t in map(float, a.t.split(",")):
     dis = [c["e"], c["n"], 1500, t, 0] if t >= 0 else []; P = {"at": c["at"], "dis": dis, "nofire": a.nofire}; t0 = time.time()

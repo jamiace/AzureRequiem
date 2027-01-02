@@ -1844,6 +1844,7 @@ void RestCS(uint2 Id : SV_DispatchThreadID)
 RWStructuredBuffer<uint> OutList;
 float SparseThr;      // 差多少以內算平順（佔亮度幾成）
 float SparseRedo;      // 1＝一律用補的那種（SparseThr 1），但上一格的被判定不能用的那幾點（以前退成四鄰平均，雲洞邊就是一塊塊跳動的方塊）排進名單真的算。核彈推雲時用
+float RedoPx;      // 雲這一格被核彈推著走超過幾個像素，對不上的點才重算；-1＝一律重算
 uint Parity;
 [numthreads(8, 8, 1)]
 void SparseCS(uint2 Id : SV_DispatchThreadID)
@@ -1887,7 +1888,8 @@ void SparseCS(uint2 Id : SV_DispatchThreadID)
 			const float own = bAll ? AzrP_OwnFar(px, p, dn, hd) : 0.0; [branch] if (own > 0.0) { Out = lerp(Out, AzrP_Own(p), own); if (own > 0.5) d = hd; }
 		}
 	}
-	[branch] if ((ok || bAll) && !(redo && SparseRedo > 0.5)) { OutCloud[px] = float4(max(Out.rgb, 0.0), saturate(Out.a)); OutDist[px] = d; }
+	redo = redo && SparseRedo > 0.5 && AzrPSlid > RedoPx;
+	[branch] if ((ok || bAll) && !redo) { OutCloud[px] = float4(max(Out.rgb, 0.0), saturate(Out.a)); OutDist[px] = d; }
 	else { uint at; InterlockedAdd(OutList[0], 1, at); OutList[at + 1] = uint(px.x) | uint(px.y) << 16; }
 }
 #elif AZRP_DOTS
