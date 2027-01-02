@@ -1180,6 +1180,13 @@ bool AzrP_BeamHit(float3 o, float3 d, float tMax)
 	return true;
 }
 #endif
+#if AZRP_RINGPART
+// 一條圈分幾格走完（azr.CloudRing.Part）：最遠的視線要走上千步，別的點早就走完，整張顯示卡都在等它。走滿這一格的份量就把走到哪裡記下來，下一格接著走；步子、取樣、先後都跟一次走完一樣
+//   一點 64 bytes。PartV：x＝這一條記在第幾個位置，y＝1 從頭開始、0 接著走，z＝這一格最多走幾步（打一次光算 PartLit 步），0＝走到完
+RWStructuredBuffer<uint4> PartSt;
+uint4 PartV;
+#define AZRP_PARTLIT 12
+#endif
 [numthreads(8, 8, 1)]
 void CloudCS(uint2 Id : SV_DispatchThreadID)
 {
@@ -1305,6 +1312,17 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	// Regroup＝1：先各自走，走到該打光才停，等同一批（顯示卡 32 個像素綁在一起跑）都停了再一起打光。0＝原本那樣每走一步就看要不要打光，批裡只要一個要打，其他人就陪等。
 	//   每個像素取樣的位置、次數、順序和結果都不變，只換做事的先後（Aila & Laine 2009 的 while-while）
 	int it = 0, bandAt = -1; float tNext = -1.0, sNear = -1.0e6, tNear = 0.0; bool bInThin = false;
+#if AZRP_RINGPART
+	const uint pAt = ((PartV.x * uint(AZRP_RINGH) + px.y) * (TileMax.x - TileMin.x) + px.x - TileMin.x) * 4; uint pUsed = 0; bool bHold = false;
+	[branch] if (PartV.y == 0)
+	{
+		// 交界在哪、上一點離雲面多遠不記：接著走時重找一次，答案一樣
+		const uint4 u3 = PartSt[pAt + 3]; const uint f = u3.w; if (f == 0) return;      // 已經走完
+		const float4 p0 = asfloat(PartSt[pAt]), p1 = asfloat(PartSt[pAt + 1]), p2 = asfloat(PartSt[pAt + 2]), p3 = asfloat(u3);
+		A.Lum = p0.rgb; A.T = p0.a; A.WSum = p1.x; A.WT = p1.y; t = p1.z; gTau = p1.w; gT = p2.x; gPit = p2.y; gLen = p2.z; gk = p2.w; layNext = p3.x; tGap = p3.y; tLay = p3.z;
+		it = int(f >> 3); bInThin = (f & 2) != 0; if ((f & 4) != 0) hiPhase = -1.0;
+	}
+#endif
 	[loop] while (it < MAXIT)
 	{
 	bool bLit = false, bEnd = false; const int itStop = Regroup > 0.5 ? MAXIT : it + 1;
@@ -1315,6 +1333,10 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #endif
 #if AZRP_FRONT
 		if (bFrt && t >= smoke.x) { Frt = A; bFrt = false; }
+#endif
+#if AZRP_RINGPART
+		if (PartV.z > 0 && pUsed >= PartV.z) { bHold = true; break; }
+		pUsed++;
 #endif
 		const bool bStop = t >= tMax || A.T < Stop; if (bStop && (!bThin || gTau <= 1e-6)) { bEnd = true; break; }
 		GN[0]++; AZRP_FORGET
@@ -1513,6 +1535,10 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		if ((bFlush || A.T * exp(-gTau) < Stop) && gTau > 1e-6) { bLit = true; it++; break; }
 	}
 		if (bEnd) break;
+#if AZRP_RINGPART
+		if (bHold) break;
+		pUsed += AZRP_PARTLIT;
+#endif
 		[branch] if (bLit)
 		{
 			AZRP_FORGET
@@ -1572,6 +1598,10 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			AZRP_BM(gBm = 0.0;) gTau = 0.0; gT = 0.0; gPit = 0.0; gLen = 0.0; if (bThin) layNext += layStep * max(ceil((1.0 - A.T - layNext) / layStep + 1e-4), 0.0);
 		}
 	}
+#if AZRP_RINGPART
+	[branch] if (bHold) { PartSt[pAt] = asuint(float4(A.Lum, A.T)); PartSt[pAt + 1] = asuint(float4(A.WSum, A.WT, t, gTau)); PartSt[pAt + 2] = asuint(float4(gT, gPit, gLen, gk)); PartSt[pAt + 3] = uint4(asuint(float3(layNext, tGap, tLay)), (uint(it) << 3) | (hiPhase < 0.0 ? 4u : 0u) | (bInThin ? 2u : 0u) | 1u); return; }
+	PartSt[pAt + 3] = 0;
+#endif
 	float hz = 1.0;
 #if !AZRP_CUBE && !AZRP_RING
 	// 遠雲化進霧：顏色先乘上還看得見的幾成；hz＝整條視線的雲平均剩幾成，少掉的那幾成最後補上天色。透過率不動，雲照樣擋住太陽和後面的東西。近處（25 km 內）是 1
