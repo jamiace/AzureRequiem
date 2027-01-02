@@ -1378,7 +1378,7 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 		if (bAhead && !bReadyThere && G.RingStrip < 0 && G.RingMix >= 1.f) { G.RingStrip = G.RingTail = 0; G.RingOwe = 0.f; G.bRingAhead = G.bRingUrge = true; }
 		else if (G.RingStrip < 0 && (!G.bRingReady || G.RingMix >= 1.f) && (!G.bRingReady || bFar || Turn(G.RingSun, G.In.SunDir) > (bPark ? .9f : !bKeep ? .02f : FMath::Abs(G.In.SunEl) < 10.f ? .1f : .3f) || C.FlowT > 0.f || bHoleNew || (G.bRingAgain && !bReadyThere))) { G.bRingUrge = !G.bRingReady || G.bRingAgain || bHoleNew; G.RingStrip = G.RingTail = 0; G.bRingAhead = false; G.RingOwe = 0.f; G.bRingAgain = false; if (G.Glide == 0) G.bRingCatch = false; }      // 停手以後開始畫的這一份就是新的時刻
 		if (G.RingStrip >= 0 && Parts == 1 && G.RingTail < G.RingStrip) G.RingStrip = G.RingTail;      // 剛改回一格走完：還沒走完的幾條重畫
-		G.bRingUrge |= !bCanSlow || bFar || bAhead || G.bRingCatch || G.Glide != 0 || C.FlowT > 0.f;      // 慢慢畫的途中才飛遠：剩下的改回快的畫完
+		G.bRingUrge |= !bCanSlow || bFar || bHoleNew || bAhead || G.bRingCatch || G.Glide != 0 || C.FlowT > 0.f;      // 慢慢畫的途中才飛遠：剩下的改回快的畫完
 		if (G.RingStrip >= 0) { G.RingOwe += (G.bRingUrge ? Step : FMath::Min(Dt / FMath::Max(Slow, .2f), Step)) * Total; From = G.RingStrip; To = FMath::Min(From + FMath::FloorToInt(G.RingOwe), Total);
 			if (Parts > 1 && To > G.RingTail + kPartMax) { To = FMath::Max(G.RingTail + kPartMax, From); G.RingOwe = FMath::Min(G.RingOwe, float(To - From) + 1.f); }      // 位置滿了就等前面的走完，不趕
 			if (To < Total && To - From < CVarRingBatch.GetValueOnRenderThread()) To = From; G.RingOwe -= To - From; }      // 還沒湊滿就先欠著
