@@ -842,7 +842,7 @@ void AAzrJetPawn::DrawFlightHud(const azr::AircraftState& Now, const azr::Camera
 	if (AAzrWeatherDirector* const Dw = AAzrWeatherDirector::Find(GetWorld())) Dw->SetPlaneOwnShadowOk(MissionMap() == 1);      // 第三關的樓、第二關的 ANZU 還要引擎整套的影子
 	{
 		// 引擎的全景光和反射（Lumen）：海、天、飛機都不靠它，第一、二關關掉看不出差別；第三關的樓和玻璃照舊開
-		static TAutoConsoleVariable<int32> CVarOff(TEXT("azr.NoLumen"), 0, TEXT("1＝第一、二關關掉引擎的全景光和反射，第三關照舊；2＝第三關也關（比圖用）；0＝都開著【提案】"));
+		static TAutoConsoleVariable<int32> CVarOff(TEXT("azr.NoLumen"), 1, TEXT("1＝第一、二關關掉引擎的全景光和反射，第三關照舊；2＝第三關也關（比圖用）；0＝都開著【提案】"));
 		static IConsoleVariable* const Gi = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.DiffuseIndirect.Allow")); static int32 GiWas = -1;      // 這一個關掉，反射跟著關
 		if (const bool bOff = CVarOff.GetValueOnGameThread() > (MissionMap() == 3 ? 1 : 0); Gi && bOff != (GiWas >= 0)) { if (bOff) GiWas = Gi->GetInt(); Gi->SetWithCurrentPriority(bOff ? 0 : GiWas); if (!bOff) GiWas = -1; }
 	}
