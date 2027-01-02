@@ -1,4 +1,5 @@
 #include "AzrJetPawn.h"
+#include "AzrCpuParts.h"
 #include "Game/AzrFlightSound.h"
 #include "UnrealClient.h"
 #include "Game/SAzrJetOverlay.h"
@@ -885,6 +886,7 @@ void AAzrJetPawn::FeelLog(double Real, double Dt, const azrw::plane::PlaneState&
 
 void AAzrJetPawn::Tick(float DeltaSeconds)
 {
+	const azrcpu::FScope Cpu(azrcpu::Pilot);
 	APawn::Tick(DeltaSeconds);      // 不走空拍機那一套移動
 	if (SwapGap > 0) return;      // 換地圖，舊的還在還：什麼都不動（Launch）
 	// 測試直接從 -AzrMission= 開打、不經過選單：第一格補做選單那條路的「換成這一關的天空、時刻、天氣」，錄到的才是玩家看到的。明寫 -AzrSkySet= 就照它，都不換
@@ -911,7 +913,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	{
 		if (DeadFor >= 0) { DeadFor += Dt; if (DeadFor >= DeadWait()) Respawn(false); } else Acc += Dt;      // 停 5 秒看爆炸，最後 1 秒變黑【提案】：網頁版墜毀後也是先安靜 5 秒，再變黑進結算，沒有重飛可以照抄
 		if (DeadFor >= 0) for (DeadAcc += Dt; DeadAcc >= SimStep; DeadAcc -= SimStep) Combat.Step(SimStep, Air, LastInput, 0, true);      // 墜毀後飛彈和標靶照走
-		{ const double At0 = FPlatformTime::Seconds(); int32 N = 0; while (Acc > SimStep + 5e-4) { Acc -= SimStep; N++; if (!SimOnce()) break; } StepsRun = N; StepsMs = (FPlatformTime::Seconds() - At0) * 1000; }      // 留 0.5 毫秒的餘地：固定 60 張時每格時間有極小誤差，不留就會多算一步，又變回晚 1/60 秒
+		{ const azrcpu::FScope Cpu2(azrcpu::Steps); const double At0 = FPlatformTime::Seconds(); int32 N = 0; while (Acc > SimStep + 5e-4) { Acc -= SimStep; N++; if (!SimOnce()) break; } StepsRun = N; StepsMs = (FPlatformTime::Seconds() - At0) * 1000; }      // 留 0.5 毫秒的餘地：固定 60 張時每格時間有極小誤差，不留就會多算一步，又變回晚 1/60 秒
 	}
 	if (Combat.InBattle() && Combat.Over()) { MissionOver(); return; }
 	// 測試用（-AzrTestAgain=次數）：戰果報告看 -AzrTestAgainSee= 秒（預設 5）後按「再次出擊」，打滿次數就關掉；每次印記憶體，看重打會不會越吃越多
@@ -969,7 +971,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	static bool bLooked = false; if (bLook != bLooked) { bLooked = bLook; bHud = !bLook; if (Overlay.IsValid()) Overlay->SetVisibility(bLook ? EVisibility::Collapsed : EVisibility::HitTestInvisible); if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame(); }
 	bool bJetEye = false; { TArray<FString> W; CVarJetEye.GetValueOnGameThread().ParseIntoArray(W, TEXT(",")); if (bReady && W.Num() > 2) { bJetEye = true; const FQuat Mine = FRotationMatrix::MakeFromXZ(FVector(S.fwd.x, S.fwd.y, S.fwd.z), FVector(S.up.x, S.up.y, S.up.z)).ToQuat(); const FVector At(S.pos.x, S.pos.y, S.pos.z), Eye = At + Mine.RotateVector(FVector(FCString::Atod(*W[0]), FCString::Atod(*W[1]), FCString::Atod(*W[2]))), Ue = Mine.GetUpVector(); P = {Eye.X, Eye.Y, Eye.Z}; R = FRotationMatrix::MakeFromXZ(At - Eye, Ue).Rotator(); const FVector Fe = R.Vector(); F = {Fe.X, Fe.Y, Fe.Z}; U = {Ue.X, Ue.Y, Ue.Z}; } }
 	VerticalFovDeg = bTestEye || bAnzuEye || bJetEye || bHasturEye || bTyrantEye || bLook ? TestFov : float(C.fovDeg);      // 加速、後燃器、High-G 時變寬，同網頁版
-	Now.vel = Air.vel; Now.right = azr::V3(Now.fwd.y * Now.up.z - Now.fwd.z * Now.up.y, Now.fwd.z * Now.up.x - Now.fwd.x * Now.up.z, Now.fwd.x * Now.up.y - Now.fwd.y * Now.up.x); DrawFlightHud(Now, C, bHold ? 0.0 : Dt, Frac);
+	Now.vel = Air.vel; Now.right = azr::V3(Now.fwd.y * Now.up.z - Now.fwd.z * Now.up.y, Now.fwd.z * Now.up.x - Now.fwd.x * Now.up.z, Now.fwd.x * Now.up.y - Now.fwd.y * Now.up.x); { const azrcpu::FScope Cpu2(azrcpu::HudList); DrawFlightHud(Now, C, bHold ? 0.0 : Dt, Frac); }
 	Combat.Hear(!bHold && DeadFor < 0); if (Sound) Sound->Fly(Air, Def, !bHold, bPullUp);
 	RollDeg = R.Roll; Teleport(P.x, P.y, P.z, R.Yaw, R.Pitch); FeelLog(DeltaSeconds, Dt, S, C);
 	if (Overlay.IsValid()) { if (bTestEye || FAzrCombat::CleanShot()) Overlay->SetVisibility(EVisibility::Collapsed);      /* 固定鏡頭：風線是飛機加速的效果，不畫 */ const FVector Vel(-Air.vel.z, Air.vel.x, Air.vel.y), Fw(F.x, F.y, F.z), Up(U.x, U.y, U.z); Overlay->Fly(Air, Def, FVector(Vel | (Up ^ Fw), Vel | Up, Vel | Fw), FMath::Tan(FMath::DegreesToRadians(VerticalFovDeg / 2)), bHold ? 0.0 : Dt); }
@@ -979,7 +981,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 		Jet->SetNose(bNose); Jet->SetActorHiddenInGame(DeadFor >= 0 || (bTestEye && bReady)); const bool bBoom = Jet->TakeBoom();      // 白氣和震波；聲音、手把、鏡頭在 SonicBoom()
 		Jet->Apply(S);
 		AAzrWeatherDirector* Dir = AAzrWeatherDirector::Find(GetWorld());
-		Jet->UpdateFx(Path, T, FVector(P.x, P.y, P.z) * 100, azrw::plane::NightAt(Dir ? Dir->SunElevationDeg() : 30.0));
+		if (const azrcpu::FScope Cpu2(azrcpu::JetFx); true) Jet->UpdateFx(Path, T, FVector(P.x, P.y, P.z) * 100, azrw::plane::NightAt(Dir ? Dir->SunElevationDeg() : 30.0));
 		if (Boom)
 		{
 			azrw::fx::Sim& X = Boom->Sim; const azrw::fx::P3 Me{S.pos.x, S.pos.y, S.pos.z}; X.followP = Me; if (bBoom) X.BoomWave(Me, 1.5);

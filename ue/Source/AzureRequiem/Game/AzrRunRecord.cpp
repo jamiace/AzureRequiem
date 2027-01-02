@@ -3,6 +3,7 @@
 //   平常玩：同樣的內容寫進遊戲的 Saved/azr_runs.txt，每開一次一行，最多留 50 行，只在本機、不外傳。開始、編完、飛 10 秒、之後每分鐘、離開時更新那一行，寫檔在別的執行緒。
 //   飛行中哪一秒不到 45 張，就在 Saved/azr_slow.txt 記一行：那一秒幾張、最慢一張、顯示卡和處理器各花幾毫秒、新編幾個著色器、高度、顯存、顯示卡溫度和降速原因。
 //   只從外面看（引擎的計數、azr.PrewarmDone、鏡頭有沒有真的在移動），不問遊戲「你好了嗎」，也不改別人的檔。
+#include "AzrCpuParts.h"
 #include "AzrWeatherDirector.h"
 #include "Async/Async.h"
 #include "Camera/PlayerCameraManager.h"
@@ -95,13 +96,13 @@ namespace
 	struct FRunRecord
 	{
 		// 慢的那幾秒。SlowRows＝這一趟記的，SlowOld＝檔案裡之前的。飛行中每秒在別的執行緒問一次顯示卡，煞車累計相減才知道這一秒煞多久
-		TArray<FString> SlowOld, SlowRows; TFuture<FCard> Asking; FString Row; double TickAt = 0, SecMax = 0, SecGpu = 0, SecGpuMax = 0, SecDraw = 0, SecGame = 0, BrakeMs = 0; int32 TickFrames = 0, SlowSecs = 0; uint64 SecMade = 0; int64 BrakeWas = -1;
+		TArray<FString> SlowOld, SlowRows; TFuture<FCard> Asking; FString Row, Parts; double TickAt = 0, SecMax = 0, SecGpu = 0, SecGpuMax = 0, SecDraw = 0, SecGame = 0, BrakeMs = 0; int32 TickFrames = 0, SlowSecs = 0; uint64 SecMade = 0; int64 BrakeWas = -1;
 		static FString SlowFile() { return FPaths::ProjectSavedDir() / TEXT("azr_slow.txt"); }
 		void Answer()
 		{
 			if (!Asking.IsValid() || !Asking.IsReady()) return;
 			const FCard C = Asking.Get(); Asking = TFuture<FCard>(); const double Ms = C.Brake >= 0 && BrakeWas >= 0 ? (C.Brake - BrakeWas) / 1e6 : -1; BrakeWas = C.Brake; if (Ms > 0) BrakeMs += Ms;
-			if (!Row.IsEmpty()) { SlowRows.Add(FString::Printf(TEXT("%s%s,%.1f"), *Row, *C.Text, Ms)); Row.Reset(); }
+			if (!Row.IsEmpty()) { SlowRows.Add(FString::Printf(TEXT("%s%s,%.1f%s"), *Row, *C.Text, Ms, *Parts)); Row.Reset(); }
 		}
 		void Second(double Now, double Dt)
 		{
@@ -110,8 +111,10 @@ namespace
 			const double Span = Now - TickAt; if (Span < 1) return;
 			if (Span >= 5) BrakeWas = -1;      // 剛起飛、暫停回來：中間煞的不算在飛
 			const bool bSlow = TickAt > 0 && Span < 5 && TickFrames / Span < 45; if (bSlow) SlowSecs++;
+			FString Cpu; azrcpu::FState& Part = azrcpu::Get(); for (double& M : Part.Ms) { Cpu += FString::Printf(TEXT(",%.2f"), M / TickFrames); M = 0; } Cpu += FString::Printf(TEXT(",%d,%d"), Part.Puffs, Part.Verts);
 			if (!Asking.IsValid())
 			{
+				if (bSlow) Parts = Cpu;
 				static IConsoleVariable* Cap = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS")); static IConsoleVariable* Pct = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
 				if (bSlow && SlowRows.Num() < 1500) Row = FString::Printf(TEXT("%s,%.0f,%.1f,%.0f,%.1f,%.1f,%.1f,%.1f,%llu,%.0f,%.0f,%.0f,%.1f,"), *FDateTime::Now().ToString(TEXT("%H:%M:%S")), FlySec, TickFrames / Span, SecMax * 1000, SecGpu / TickFrames, SecGpuMax, SecDraw / TickFrames, SecGame / TickFrames, Made - SecMade, Eye.Z / 100, VramNow / 1048576.0, Cap ? Cap->GetFloat() : -1.f, Pct ? Pct->GetFloat() : -1.f);
 				Asking = Async(EAsyncExecution::ThreadPool, [] { return CardState(); });
@@ -141,6 +144,8 @@ namespace
 		bool Tick(float)
 		{
 			const double Now = FPlatformTime::Seconds(), Dt = Now - Last; Last = Now;
+			static const bool bSay = FParse::Param(FCommandLine::Get(), TEXT("AzrCpuParts"));      // 測試用：不管有沒有在飛，每 60 格印一次平均（雲端不畫圖快轉時用）
+			if (bSay) { SecGame += FPlatformTime::ToMilliseconds(GGameThreadTime); if (++TickFrames >= 60) { FString Cpu; azrcpu::FState& Part = azrcpu::Get(); for (double& M : Part.Ms) { Cpu += FString::Printf(TEXT(",%.2f"), M / TickFrames); M = 0; } UE_LOG(LogTemp, Display, TEXT("主執行緒分項,%llu,%.2f%s,%d,%d"), GFrameCounter, SecGame / TickFrames, *Cpu, Part.Puffs, Part.Verts); SecGame = 0; TickFrames = 0; } return true; }
 			Left = int32(PipelineStateCache::NumActivePrecacheRequests()); Most = FMath::Max(Most, Left); Made = Created();
 			if (CompileSec < 0)
 			{
@@ -174,7 +179,7 @@ namespace
 		void Play(bool bWait)
 		{
 			ReadLate(); if (Writing.IsValid()) Writing.Wait();
-			TArray<FString> L = Old, S; L.Add(Line()); if (SlowRows.Num() > 0) { S = SlowOld; S.Add(FString::Printf(TEXT("# %s %s %dx%d　時刻,飛了幾秒,張數,最慢一張ms,顯示卡平均ms,顯示卡最慢ms,繪圖緒ms,遊戲緒ms,新編著色器,高度m,顯存MB,張數上限,3D縮放%%,溫度,瓦,時脈MHz,降速原因,這一秒煞車ms"), *Born, *Ver, View.X, View.Y)); S.Append(SlowRows); }
+			TArray<FString> L = Old, S; L.Add(Line()); if (SlowRows.Num() > 0) { S = SlowOld; S.Add(FString::Printf(TEXT("# %s %s %dx%d　時刻,飛了幾秒,張數,最慢一張ms,顯示卡平均ms,顯示卡最慢ms,繪圖緒ms,遊戲緒ms,新編著色器,高度m,顯存MB,張數上限,3D縮放%%,溫度,瓦,時脈MHz,降速原因,這一秒煞車ms,主執行緒每格ms（%s）,煙火片數,煙火點數"), *Born, *Ver, View.X, View.Y, azrcpu::Names())); S.Append(SlowRows); }
 			Writing = Async(EAsyncExecution::ThreadPool, [L, S] { if (S.Num() > 0) FFileHelper::SaveStringToFile(FString::Join(S, TEXT("\n")) + TEXT("\n"), *SlowFile(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM); FFileHelper::SaveStringToFile(FString::Join(L, TEXT("\n")) + TEXT("\n"), *PlayFile(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM); });
 			if (bWait) Writing.Wait();
 		}
