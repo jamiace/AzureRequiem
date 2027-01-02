@@ -113,7 +113,7 @@ def label():
 
 TMP = "/Game/AzrMobile/Tmp"      # 只在記憶體裡，不存檔
 GROVES = ["SM_AzrGrove_" + k for k in "ABCDE"]
-GROVE_LODS = os.environ.get("AZR_GROVE_LOD_DIR", "D:/azr_store/mobile_out/grove_lods")      # tools/ue/mobile/make_grove_lods.py 的輸出
+GROVE_LODS = os.environ.get("AZR_GROVE_LOD_DIR", "D:/Azure_Unreal/_work/mobile_out/grove_lods")      # tools/ue/mobile/make_grove_lods.py 的輸出
 
 
 def grove_lods(SM, a):

@@ -1,5 +1,5 @@
 // UE5 驗證：C++ 飛控（ue/Source/AzureRequiem/Flight/AzrFlightCore.cpp）與網頁版 stepFlight 逐格比對
-// 編譯：g++ -std=c++17 -O2 -I ue/Source/AzureRequiem/Flight tools/ue/flight_parity_test.cpp ue/Source/AzureRequiem/Flight/AzrFlightCore.cpp -o <暫存>/parity
+// 編譯：g++ -std=c++17 -O2 -DAZR_WEB_TURN -I ue/Source/AzureRequiem/Flight tools/ue/flight_parity_test.cpp ue/Source/AzureRequiem/Flight/AzrFlightCore.cpp -o <暫存>/parity
 // 執行：<暫存>/parity <export-flight 的輸出資料夾>
 // 判定：每個機種×情境，位置差 < 1 cm、速度差 < 0.001 m/s、姿態（四元數）差 < 1e-6、狀態旗標（失速、PSM、High-G 階段）每格相同
 #include "AzrFlightCore.h"

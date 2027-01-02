@@ -10,11 +10,11 @@
 - 交出去的是 Shipping。自動走查也編在裡面（命令列 `-AzrMobileTest=資料夾` 才會跑），測的和給出去的是同一個檔。
 
 ## 打包（ROG）
-看到 `D:\azr_store\ROG_可以開始_Windows打包.txt` 才開始（`_試包` 那個檔不做）；做完寫 `D:\azr_store\ROG_打包完了.txt`。
+看到 `D:\Azure_Unreal\_work\ROG_可以開始_Windows打包.txt` 才開始（`_試包` 那個檔不做）；做完寫 `D:\Azure_Unreal\_work\ROG_打包完了.txt`。
 1. 工作樹 `D:\Azure_Unreal\pc_wt`：`claude/project-thread-is8lnz` 併上整合版的 commit。
 2. `package.ps1 -Step compile`：只試編譯，不開 Unreal。
 3. `package.ps1 -Step all -Content … -Commit … -Ver …`：核對程式與內容同一版、排除 Local（F-14）、補三個散檔（島的高度、種樹高度、日落資料）、打包、編下載程式、切片。
-4. 測試：`D:\azr_store\pc_out\<版本>\Windows\AzureRequiem.exe -windowed -ResX= -ResY= -WinX= -WinY= -AzrMobileTest=<資料夾>`，視窗只能放第二畫面下半部；結果在 `result.txt`。逐張看圖，和整合組同一版的實拍比。不量張數（導演 2026-12-25）。
+4. 測試：`D:\Azure_Unreal\_work\pc_out\<版本>\Windows\AzureRequiem.exe -windowed -ResX= -ResY= -WinX= -WinY= -AzrMobileTest=<資料夾>`，視窗只能放第二畫面下半部；結果在 `result.txt`。逐張看圖，和整合組同一版的實拍比。不量張數（導演 2026-12-25）。
 5. 下載程式測試：本機開一個檔案伺服器指到 `download`，`Launcher.exe --url=http://127.0.0.1:…/manifest.json --dir=<暫存>`，看它下載、開遊戲、自己關掉。
 6. `upload.py <download> <Launcher.exe> --wrangler <wrangler.js> --go`；再從正式網址下載一次、跑一次。
 

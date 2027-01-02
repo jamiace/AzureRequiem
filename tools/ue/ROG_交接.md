@@ -1,5 +1,7 @@
 # ROG 交接（給新的組）
 
+> **12-30 起過時**：`ue_run`、`ue_run2`、`pc_wt`、`ue_pack`、`AzureRequiem` 這幾個舊資料夾已清掉，備份在私人 bucket 的 `backup/old_unreal_1230/`。現在的專案是 `D:\Azure_Unreal\sky_run\ue`，工作樹是 `D:\Azure_Unreal\sky_wt`。下面只當歷史看。
+
 更新：2026-12-26 01:35，台北時間。導演的意思是現有成果要好好利用，**任何分支、工作樹、Content、素材、建置、圖片都不准刪。**
 
 ## 1. 路徑
@@ -13,7 +15,7 @@
 | 主 repo（只放原始碼） | `D:\GitHub\AzureRequiem` | main |
 | 腳本、紀錄 | `D:\Azure_Unreal\ue_logs` | 不在 git |
 | 拍好的圖 | `D:\Azure_Unreal\ue_shots\20261223_r14\w`；各版備份 `ue_shots\rNN_keep`；認可的基準 `ue_shots\基準_導演認可` | 不在 git |
-| 雲和貼圖的素材 | `D:\Azure_Unreal\ue_import`、`D:\azr_store` | 不在 git |
+| 雲和貼圖的素材 | `D:\Azure_Unreal\ue_import`、`D:\Azure_Unreal\_work` | 不在 git |
 
 - `ue_run2\ue` 的 `Source`、`Shaders` 是連結，指到 `AzureRequiem\ue`。**`Config` 不是連結**：改了 `AzrWeather_MPC.json`、`AzrDuskKeys.json` 要自己複製過去。
 - `ue_logs\r30\w`～`r43\w` 是各版的比對用工作樹。
@@ -29,7 +31,7 @@ UBT 選的是 MSVC 14.50.35741（資料夾 14.50.35717，Visual Studio 18 Commun
 
 ## 3. 重建材質和 Content
 
-先設環境變數：`AZR_GROVE_DIR=D:/azr_store/r39/grove`、`AZR_ROCK_DIR=D:/azr_store/island_rock_r45`、`AZR_HORIZON_TEX=D:/Azure_Unreal/ue_logs/x/hz/T_AzrHorizon.png`。
+先設環境變數：`AZR_GROVE_DIR=D:/Azure_Unreal/_work/r39/grove`、`AZR_ROCK_DIR=D:/Azure_Unreal/ue_import/island_rock_r45`、`AZR_HORIZON_TEX=D:/Azure_Unreal/ue_logs/x/hz/T_AzrHorizon.png`。
 
 在 `D:\Azure_Unreal\ue_logs` 依序跑（已包好 `UnrealEditor-Cmd -run=pythonscript`，也會經過啟動器）：
 
@@ -92,7 +94,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File run2.ps1 -Tag 名稱 -List �
 ## 5. 啟動器和程序規則
 
 - 每個 Unreal、編譯、算圖都經過 `ue_logs\rog_run.ps1`：記編號和用途、有時限、結束後確認程序消失。上面的 `real.ps1`、`kit.ps1`、`run2.ps1` 已經包好。
-- 紀錄：`D:\azr_store\rog_procs.log`。狀態：`D:\azr_store\ROG_整合_狀態.txt`。
+- 紀錄：`D:\Azure_Unreal\_work\rog_procs.log`。狀態：`D:\Azure_Unreal\_work\ROG_整合_狀態.txt`。
 - 同時只能開一個 Unreal，手機組的也算。
 - 不強制關程式。Unreal 開著時，不跑吃 CPU 的工作。
 - 不要求導演重開機、登出；不動顯示卡驅動、網路、導演的 Chrome。
@@ -110,6 +112,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File run2.ps1 -Tag 名稱 -List �
 
 ## 7. 已經打包和備份的
 
-- 0.44.1 電腦版的打包輸出和測試圖：`D:\azr_store\pc_out`；線上：https://acehighlander.com/azure_requiem/pc/
-- 0.44.1 的 Content 備份：`D:\azr_store\content_673905b`
+- 0.44.1 電腦版的打包輸出和測試圖：`D:\Azure_Unreal\_work\pc_out`；線上：https://acehighlander.com/azure_requiem/pc/
+- 0.44.1 的 Content 備份：`D:\Azure_Unreal\_work\content_673905b`
 - 現在 `ue_run2\ue\Content` 是第二輪（627cf3af）的，不是 0.44.1 的。

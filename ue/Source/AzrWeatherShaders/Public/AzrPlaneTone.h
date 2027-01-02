@@ -13,8 +13,12 @@ struct FAzrPlaneToneInput
 	FVector Center = FVector::ZeroVector;      // 飛機在哪、多大（cm）：只算畫面上這一塊
 	float Radius = 1500.f;
 	// 機身光影隔點算（AzrPlaneLight.usf）：和材質參數同一組數字
+	float Dusk = 0;      // 傍晚用幾成真正的天空（azr.F14DuskReal）
 	bool bQuarter = false; int32 Show = 0;
 	FVector4f V[16]; class UTextureRenderTargetCube* Env = nullptr;
+	FVector Noz[2] = {FVector::ZeroVector, FVector::ZeroVector}, NozAft = FVector::ZeroVector; float NozRad = 0.f, NozDeep = 0.f;      // 後燃器噴管的開口（世界，cm）、朝機尾、半徑、多深；深 0＝不管
+	FVector BmAt = FVector::ZeroVector; FVector3f BmDir = FVector3f(1, 0, 0); float BmLen = 0.f, BmK = 0.f, BmGain = 0.f;      // ANZU 的震盪束照在機身上：起點（世界座標，公分）、方向、多長（公分）、多亮（nits；0＝沒有）
+	FVector TunO = FVector::ZeroVector; FVector4f TunA = FVector4f(0, 0, 0, 0), TunB = TunA; float TunEye = 1.f;      // 第三關隧道裡的燈（AAzrStage3Actor::TunnelAxis）；TunB.w＝0 不在隧道附近
 	bool bLog = false;      // 印出照到機身的太陽
 };
 
@@ -22,6 +26,8 @@ struct FAzrPlaneToneInput
 AZRWEATHERSHADERS_API bool AzrPlaneQuarterReady();
 /** 遊戲執行緒每格呼叫 */
 AZRWEATHERSHADERS_API void AzrSetPlaneTone(const FAzrPlaneToneInput& In);
+/** 遊戲執行緒：光束這一格的位置和亮度（K 還沒乘 BmGain）。F-14 比 ANZU 早算，不補這一下會比光束晚一格才亮 */
+AZRWEATHERSHADERS_API void AzrSetPlaneBeam(const FVector& AtCm, const FVector3f& Dir, float LenCm, float K);
 /** 引擎的太陽穿過大氣後照到機身多亮、什麼顏色（網頁單位：1＝畫面剛好白），繪圖執行緒上一格量的；還沒量到是 0 */
 AZRWEATHERSHADERS_API FVector3f AzrPlaneSun();
 /** 繪圖執行緒：自己寫的雲畫上去以前先叫，雲才不會跟著變；同一格只做一次 */

@@ -45,20 +45,33 @@ float3 AzrAir_SkySpec(AzrAirSky K, float3 D, float Rough)
 	const float q = min(0.55 * Rough, 0.36) * sqrt(saturate(1.0 - D.z * D.z)), a = Rough * Rough, n = max(0.5 / max(a * a, 1e-6) - 0.5, 0.1), s = max(dot(D, K.Dir), 1e-4), n1 = 1.0 / (1.0 / 24.0 + 1.0 / n), n2 = 1.0 / (1.0 / 600.0 + 1.0 / n);
 	return lerp((AzrAir_SkyAt(K, D.z - q) + 2.0 * AzrAir_SkyAt(K, D.z) + AzrAir_SkyAt(K, D.z + q)) * 0.25, AzrAir_SkyMean(K, D.z), smoothstep(0.08, 1.0, Rough)) + K.Sun * (0.5 * (n1 + 1.0) / 25.0 * pow(s, n1) + 60.0 * (n2 + 1.0) / 601.0 * pow(s, n2));
 }
+/** 後燃器噴管裡面：四周被管壁包住，光只從尾端的開口進來。In＝在裡面幾成；Open＝看得到開口幾成；Rad＝開口半徑、Ax＝朝機尾、Rv＝離中軸多遠、D＝離開口多深（都是公分） */
+struct AzrAirNoz { float In, Open, D, Rad; float3 Ax, Rv; };
+AzrAirNoz AzrAir_NoNoz() { AzrAirNoz Z; Z.In = 0.0; Z.Open = 1.0; Z.D = 0.0; Z.Rad = 1.0; Z.Ax = float3(1, 0, 0); Z.Rv = 0.0; return Z; }
+/** 從這一點往 Dir 看，看得到外面幾成：直線走到開口那個圓，落在圓內才算。Soft＝光源或反光有多散（tan） */
+float AzrAir_NozVis(AzrAirNoz Z, float3 Dir, float Soft)
+{
+	const float c = dot(Dir, Z.Ax), t = Z.D / max(c, 1e-3), s = clamp(t * Soft / Z.Rad, 0.05, 1.0); return lerp(1.0, c > 0.0 ? 1.0 - smoothstep(Z.Rad * (1.0 - s), Z.Rad * (1.0 + s), length(Z.Rv + (Dir - Z.Ax * c) * t)) : 0.0, Z.In);
+}
+/** 漫射光剩幾成：看得到開口幾成，加上管壁互相反彈（管壁反射約五成）【我們訂的】 */
+float AzrAir_NozOpen(AzrAirNoz Z) { return lerp(1.0, Z.Open / (1.0 - 0.5 * (1.0 - Z.Open)), Z.In); }
 // 漆面＋金屬底＋一層透明漆。Gain＝四周實景的倍率（天空那組已經乘好）
-float3 AzrAir_Skin(AzrAirSurf S, float3 Base, float Metal, float Coat, float AO, TextureCube Env, SamplerState Smp, AzrAirSky K, float Gain)
+float3 AzrAir_Skin(AzrAirSurf S, float3 Base, float Metal, float Coat, float AO, TextureCube Env, SamplerState Smp, AzrAirSky K, float Gain, AzrAirNoz Z)
 {
 	const float NoV = saturate(abs(dot(S.N, S.V)) + 1e-4), NcV = saturate(abs(dot(S.Nc, S.V)) + 1e-4); const float3 F0 = lerp(0.04, Base, Metal), B = cross(S.N, S.T);
 	// 拉絲金屬的倒影沿 T 拉長（three.js getIBLAnisotropyRadiance）；粗糙的面倒影往法線靠（getIBLRadiance）
 	float q = 1.0 - S.Ani * (1.0 - S.Rough); q *= q; q *= q; const float3 Nb = normalize(lerp(normalize(cross(cross(B, S.V), B)), S.N, q));
 	const float3 R = normalize(lerp(reflect(-S.V, Nb), Nb, S.Rough * S.Rough)), Rc = normalize(lerp(reflect(-S.V, S.Nc), S.Nc, S.CoatRough * S.CoatRough));
-	AO = lerp(AO, 1.0, saturate(K.W));      // 網頁版的機身沒有另外算「凹處照不到天空」：用網頁那片天空時照做，不然尾翼內側反射的夕陽會少一半
+	AO = lerp(AO, 1.0, max(saturate(K.W), Z.In));      // 網頁版的機身沒有另外算「凹處照不到天空」：用網頁那片天空時照做，不然尾翼內側反射的夕陽會少一半
+	K.Sun *= AzrAir_NozVis(Z, K.Dir, 0.1); const float Op = AzrAir_NozOpen(Z);      // 噴管裡：太陽光暈、反射到的天空都要真的從開口看得到，不然看到的是暗的管壁
 	float3 Irr = 0.0, Es = 0.0, Ec = 0.0;
 	[branch] if (K.W < 0.999) { const float g = Gain * (1.0 - saturate(K.W)); Irr = AzrAir_Irr(Env, Smp, S.N) * g; Es = AzrAir_Env(Env, Smp, R, AzrAir_Lod(S.Rough)) * g; Ec = AzrAir_Env(Env, Smp, Rc, AzrAir_Lod(S.CoatRough)) * g; }
 	if (K.W > 0.0) { Irr += AzrAir_SkyIrr(K, S.N) * K.W; Es += AzrAir_SkySpec(K, R, S.Rough) * K.W; Ec += AzrAir_SkySpec(K, Rc, S.CoatRough) * K.W; }
+	Irr *= Op; Es *= lerp(0.5 * Op, 1.0, AzrAir_NozVis(Z, R, S.Rough)); Ec *= lerp(0.5 * Op, 1.0, AzrAir_NozVis(Z, Rc, S.CoatRough));
 	const float3 o = Base * (1.0 - Metal) * Irr * AO + AzrAir_EnvBRDF(F0, S.Rough, NoV) * Es * AzrAir_SpecAO(NoV, AO, S.Rough);
 	float k = Coat * (0.04 + 0.96 * pow(1.0 - NcV, 5.0)); return o * (1.0 - k) + k * Ec * AzrAir_SpecAO(NcV, AO, S.CoatRough);
 }
+float3 AzrAir_Skin(AzrAirSurf S, float3 Base, float Metal, float Coat, float AO, TextureCube Env, SamplerState Smp, AzrAirSky K, float Gain) { return AzrAir_Skin(S, Base, Metal, Coat, AO, Env, Smp, K, Gain, AzrAir_NoNoz()); }
 // Unreal 調色曲線的兩張表（AzrToneCore.h MakeToneTable）。A、B＝8 個 log2 倍率，Span＝表跨幾級
 float AzrTone_Tab(float X, float4 A, float4 B, float Span)
 {
@@ -107,7 +120,7 @@ float3 AzrAir_NightTone(float3 C, float White, float W, float2 Uv, float4 I0, fl
 	// 網頁的對比 1.12 會把 .045（11／255）以下切成全黑，垂尾的圖案就不見了；.14 以下改成慢慢收到 0（接點高度接得上）
 	const float3 sc = lerp(l.xxx, s, 0.80) * lerp(float3(0.76, 0.90, 1.20), float3(0.90, 0.98, 1.12), smoothstep(0.02, 0.6, l)), sn = lerp((sc - 0.42) * 1.12 + 0.42, 0.1064 * pow(max(sc, 1e-5) / 0.14, 1.2), step(sc, 0.14));
 	// 垂尾的凹凸映到月亮時，深藍的金屬漆把月光染成純藍，螢幕上是一兩個刺眼的藍點（20:12 右垂尾）。月光本身是偏藍的白，所以藍色超過「亮度的 2.4 倍」的那一截收掉，分一點給紅、綠，變成暗暗的月光反光；灰機身約 1.9 倍，碰不到【我們訂的】
-	float3 g0 = saturate(AzrTone_Contrast(sn, KP, AE)); const float Bx = max(g0.z - 2.4 * dot(g0, float3(0.2126, 0.7152, 0.0722)) - 0.04, 0.0); g0 += Bx * float3(0.22, 0.25, -1.0);
+	float3 g0 = saturate(AzrTone_Contrast(sn, KP, AE)); const float Bx = max(g0.z - 2.4 * dot(g0, float3(0.2126, 0.7152, 0.0722)) - 0.02, 0.0); g0 += Bx * float3(0.22, 0.25, -1.0);
 	const float3 g = (1.0 - 0.30 * smoothstep(0.06, 0.42, dot(vq, vq))) * g0, t = lerp(g / 12.92, pow((g + 0.055) / 1.055, 2.4), step(0.04045, g));
 	// Unreal 的調色在 AP1 色域做，前面加飽和度 1.12、後面去飽和和修藍，三色會互相混，只逐色反算的話紅會少一半以上：反算前後各乘一個矩陣。矩陣由 tools/ue/f14/night_tone_fit.py 照引擎算式擬合（夜裡的藍色差 5／255 以內）
 	const float3 q = max(float3(dot(t, float3(0.57791, 0.40959, 0.11049)), dot(t, float3(-0.64667, 1.34083, 0.07634)), dot(t, float3(0.39226, -0.72680, 1.07535))), 0.0), x = AzrTone_Inv(q, I0, I1);

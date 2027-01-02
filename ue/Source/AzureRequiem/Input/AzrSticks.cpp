@@ -57,7 +57,8 @@ StickOut StickMapper::Map(const std::vector<StickState>& devs)
       if (!Is(SA_Yaw)) { o.l1 |= P(PA_YawL); o.r1 |= P(PA_YawR); }
       if (!Is(SA_View)) o.view |= P(PA_View);
       o.l3 |= P(PA_L3);
-      if (!Is(SA_Respawn)) o.respawn |= P(PA_RadarAlt);      // Create：網頁是雷達，這裡沒有雷達【提案】
+      o.gun |= P(PA_Gun); o.fire |= P(PA_Fire); o.target |= P(PA_Target); o.weapon |= P(PA_Weapon);
+      o.radar |= P(PA_Radar); if (!Is(SA_Respawn)) o.respawn |= P(PA_RadarAlt);      // 雷達＝觸控板按下（同網頁版）。Create：網頁也是雷達，這裡已經是換地方重飛，不動【提案】
       o.pause |= P(PA_Pause); o.povX = P(PA_DRight) ? 1 : P(PA_DLeft) ? -1 : o.povX; o.povY = P(PA_DUp) ? 1 : P(PA_DDown) ? -1 : o.povY;
     }
     else if (d.kind == StickKind::Joystick)      // 飛行搖桿：X 滾轉、Y 俯仰、Rz 扭轉＝方向舵；油門先找滑桿，再找 Z
@@ -67,6 +68,8 @@ StickOut StickMapper::Map(const std::vector<StickState>& devs)
       if (!Is(SA_Yaw) && d.has[5]) o.yaw = Big(o.yaw, d.ax[5]);
       const int t = d.has[6] ? 6 : d.has[2] ? 2 : -1; if (!Is(SA_Throttle) && t >= 0 && Moved(d, t)) Lever(-d.ax[t]);      // 推到最前面讀到的是最小值
       if (!Is(SA_View)) o.view |= B(1);
+      // 扳機＝機砲，其餘照一般搖桿的按鍵順序【提案】；按 B 可以自己設
+      o.gun |= !Is(SA_Gun) && B(0); o.fire |= !Is(SA_Fire) && B(2); o.target |= !Is(SA_Target) && B(3); o.weapon |= !Is(SA_Weapon) && B(4); o.flare |= !Is(SA_Flare) && B(5);
     }
     // 油門座、腳舵的軸每家不同，不猜：按 B 設定
     if (d.pov >= 0 && d.kind != StickKind::Pad) { const double r = d.pov * 0.017453292519943295; o.lookX = Big(o.lookX, std::sin(r)); o.lookY = Big(o.lookY, -std::cos(r)); }
@@ -77,14 +80,14 @@ StickOut StickMapper::Map(const std::vector<StickState>& devs)
     const double v = b.axis >= 0 ? d->ax[b.axis] * b.sign : 0; const bool p = b.button >= 0 ? d->btn[b.button] : v > 0.5;
     if (a == SA_Roll) o.roll = Big(o.roll, v); else if (a == SA_Pitch) o.pitch = Big(o.pitch, v); else if (a == SA_Yaw) o.yaw = Big(o.yaw, v);
     else if (a == SA_Throttle) { if (b.button >= 0) o.throttle = std::max(o.throttle, p ? 1.0 : 0.0); else if (Moved(*d, b.axis)) Lever(v); }
-    else if (a == SA_View) o.view |= p; else o.respawn |= p;
+    else { bool* const To[] = {&o.view, &o.respawn, &o.gun, &o.fire, &o.target, &o.weapon, &o.flare}; *To[a - SA_View] |= p; }
   }
   o.pitch = Clamp(o.pitch, -1, 1); o.roll = Clamp(o.roll, -1, 1); o.yaw = Clamp(o.yaw, -1, 1); return o;
 }
 
 const char* StickWizard::Ask(int a)
 {
-  static const char* T[SA_Count] = {"把搖桿往右壓到底", "把搖桿往後拉到底（機頭往上）", "踩右舵，或把搖桿往右扭到底", "把油門往前推到底", "按一個鍵當「換鏡頭」", "按一個鍵當「換地方重飛」"};
+  static const char* T[SA_Count] = {"把搖桿往右壓到底", "把搖桿往後拉到底（機頭往上）", "踩右舵，或把搖桿往右扭到底", "把油門往前推到底", "按一個鍵當「換鏡頭」", "按一個鍵當「換地方重飛」", "按一個鍵當「機砲」", "按一個鍵當「發射飛彈」", "按一個鍵當「切換目標」", "按一個鍵當「切換兵裝」", "按一個鍵當「熱焰彈」"};
   return a >= 0 && a < SA_Count ? T[a] : "";
 }
 void StickWizard::Begin(const std::vector<StickState>& devs, const StickBinds& now) { result = now; step = 0; hold = 0; waitRelease = false; base = devs; }
@@ -138,4 +141,21 @@ std::string Describe(const StickState& d)
   for (int i = 0; i < d.buttons; i++) if (d.btn[i]) k += (k.empty() ? "" : "、") + (d.standard && i < 18 ? std::string(K[i]) : std::to_string(i + 1));
   return k.empty() ? s : s + "　按著 " + k;
 }
+CombatPress CombatKeys::Step(const StickOut& pad, const StickOut& keys, double dt, bool live) {
+  CombatPress o; StickOut d; d.gun = pad.gun || keys.gun; d.fire = pad.fire || keys.fire; d.weapon = pad.weapon || keys.weapon; d.target = pad.target || keys.target; d.flare = pad.flare || keys.flare; d.view = pad.view; d.l3 = pad.l3; d.radar = pad.radar || keys.radar; d.povX = pad.povX ? pad.povX : keys.povX; d.povY = pad.povY ? pad.povY : keys.povY;
+  if (!live) { locked = true; back = 0; }
+  else if (locked) { back += dt; if (back >= .35 && !(d.gun || d.fire || d.weapon || d.target || d.flare || d.view || d.l3)) locked = false; }
+  if (locked) { was = d; latch = d.l3 && d.view; longPress = false; r3 = held = -1; return o; }
+  o.radar = d.radar && !was.radar; if (d.povY && d.povY != was.povY) o.order = d.povY > 0 ? 'U' : 'D'; else if (d.povX && d.povX != was.povX) o.order = d.povX < 0 ? 'L' : 'R';
+  if (d.l3 && d.view) { if (!latch) o.flare = latch = true; r3 = -1; }
+  else {
+    if (!d.l3 && !d.view) latch = false;
+    if (d.view && !was.view && !latch) r3 = 0;
+    if (r3 >= 0 && (r3 += dt) > .16) { o.view = true; r3 = -1; }
+  }
+  if (d.target) { held = held < 0 ? 0 : held + dt; if (held >= .35) longPress = true; o.track = longPress; }
+  else { o.target = held >= 0 && !longPress; held = -1; longPress = false; }
+  o.gun = d.gun; o.fireHeld = d.fire; o.fire = d.fire && !was.fire; o.weapon = d.weapon && !was.weapon; o.flare |= d.flare && !was.flare; was = d; return o;
+}
+
 } // namespace azr

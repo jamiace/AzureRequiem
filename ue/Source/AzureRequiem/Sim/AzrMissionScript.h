@@ -30,6 +30,8 @@ std::vector<std::string> lineIds(const json::Value& list);
 struct MissionStore {
   /** 讀預設腳本與台詞表（遊戲開始前呼叫一次；失敗丟 std::runtime_error） */
   static void load(const std::string& missionScriptPath, const std::string& radioLinesPath);
+  /** 讀過了沒（自由飛行、打靶場可以沒有腳本） */
+  static bool loaded();
   /** 從已經讀好的 JSON 設定（測試用） */
   static void loadFrom(const json::Value& defaultScript, const json::Value& radioLines);
   /** 玩家匯入的腳本存在哪個檔（空字串 = 不存檔） */

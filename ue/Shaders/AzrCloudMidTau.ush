@@ -67,13 +67,14 @@ float AzrMid_Tail(int k, float3 q, float3 L, AZRM_ARGS)
 }
 // 這一點往太陽隔著多少中層雲。rel3＝離鏡頭多遠（m）、PixK＝1 m 外一個像素多寬。現場取 6 點
 //   不能只把原本的 16 點減成 5 點：離線太陽 5 度平均差 .079（原本 .031），橘面會往暗面擴
-float AzrMid_Tau(float3 m, float3 rel3, float PixK, float3 L, AZRM_ARGS)
+// bThin＝這一段佔畫面很少（azr.CloudPass.MidThin）：取 4 段、每段只讀 1 點，不是 6 段、遠的每段 4 點。離線三種分布、太陽 5／10／60 度：視線亮度誤差是原本的 .96～1.13 倍，讀圖剩 .55～.85（tools/ue/cloud_pass/mid_light/mid_thin.cpp）
+float AzrMid_Tau(float3 m, float3 rel3, float PixK, float3 L, bool bThin, AZRM_ARGS)
 {
-	const float Nr = AzrMid_Near(L); float lo = AzrHi_Lo(HiKind), hi = AzrHi_Hi(HiKind), D = AzrMid_D(L), R = min(Nr, (hi - m.z) / max(L.z, 0.005)), e = 0.0; const int n = 6;
+	const float Nr = AzrMid_Near(L); float lo = AzrHi_Lo(HiKind), hi = AzrHi_Hi(HiKind), D = AzrMid_D(L), R = min(Nr, (hi - m.z) / max(L.z, 0.005)), e = 0.0; const int n = bThin ? 4 : 6;
 	LOOP for (int i = 0; i < n; i++)
 	{
 		float a = float(i) / float(n), b = float(i + 1) / float(n), h = R * 0.5 * (a * a + b * b), run = R * (b * b - a * a); float3 q = m + L * h + AzrVol_Cone(L, h, D); if (q.z > hi || q.z < lo - 200.0) return e;
-		e += AzrHi_LightExt(q, L, run, max(length(rel3 + L * h) * PixK, min(h * 0.03, AZRV_VOX)), AZRH_PASS) * run;
+		e += AzrHi_LightExt(q, L, bThin ? 1.0 : run, max(length(rel3 + L * h) * PixK, min(h * 0.03, AZRV_VOX)), AZRH_PASS) * run;
 	}
 	if (R < Nr) return e;
 	float3 q = m + L * Nr; e += AzrMid_Tail(0, q, L, AZRM_PASS); if (AzrMid_Lays(HiKind) > 1) e += AzrMid_Tail(1, q, L, AZRM_PASS); return e;

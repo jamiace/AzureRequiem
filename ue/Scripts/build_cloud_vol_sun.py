@@ -31,21 +31,42 @@ def disturb(gs):
     return [(n, gs.param(n)) for n in DISTURB if n != "DisFireAt"]
 
 
+HI2_DIR = "/Game/AzrWeather/Textures/CloudsHi2"      # T_AzrVolHi2 放這裡：材質不直接接它（只接小圖），DefaultGame.ini 整個資料夾帶進安裝檔
+HI2_STUB = "T_AzrVolHi2_Stub"
+
+
+def hi2_stub():
+    """材質裡 AzrVolHi2 預設接的 4×4 小圖：azr.CloudHigh 1（遊戲固定用）著色器完全不讀這張；2、3 時程式才載真的 T_AzrVolHi2 接上（AzrWeatherDirector::RebindHi2）。省 85 MB"""
+    import struct, tempfile, zlib
+    t = bw.EAL.load_asset(bw.ROOT + "/Textures/CloudsReal/" + HI2_STUB)
+    if t: return t
+    d = tempfile.mkdtemp(); K = lambda t, b: struct.pack(">I", len(b)) + t + b + struct.pack(">I", zlib.crc32(t + b))
+    with open(os.path.join(d, HI2_STUB + ".png"), "wb") as o: o.write(b"\x89PNG\r\n\x1a\n" + K(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 6, 0, 0, 0)) + K(b"IDAT", zlib.compress((b"\0" + bytes(16)) * 4)) + K(b"IEND", b""))
+    keep = bw.TEX_DIR; bw.TEX_DIR = bw.ROOT + "/Textures/CloudsReal"; t = bw.import_texture(d, HI2_STUB + ".png", HI2_STUB); bw.TEX_DIR = keep
+    os.remove(os.path.join(d, HI2_STUB + ".png")); os.rmdir(d)
+    if t is None: raise RuntimeError("做不出 %s" % HI2_STUB)
+    bw.set_texture_settings(t, gray=False, mips=False); bw.EAL.save_loaded_asset(t); return t
+
+
 def high_map(both=True):
-    """上層雲的分布圖 VolHi、VolHi2（both=False 只匯第一張：第二張全部天空共用）：一般 2D 貼圖，要縮小層（遠處才不會閃）"""
+    """上層雲的分布圖 VolHi、VolHi2（both=False 只匯第一張：第二張全部天空共用）：一般 2D 貼圖，要縮小層（遠處才不會閃）。
+    回傳 [VolHi, 材質要接的 VolHi2]：AZR_HI2_LAZY=0 時第二個是真的 T_AzrVolHi2（舊做法，一開始就在顯示卡裡），平常是 4×4 小圖"""
     o = []
     for n, by in (("T_AzrVolHi", "make_high.py"), ("T_AzrVolHi2", "make_high2.py"))[:2 if both else 1]:      # 第二張＝中層雲的另外兩種分布（azr.CloudHigh 2、3）
-        a = bw.import_texture(os.environ.get("AZR_VOL_DIR", "D:/Azure_Unreal/ue_import/cloud_vol"), n + ".png", n)
+        keep = bw.TEX_DIR
+        if n == "T_AzrVolHi2": bw.TEX_DIR = HI2_DIR
+        a = bw.import_texture(os.environ.get("AZR_VOL_DIR", "D:/Azure_Unreal/ue_import/cloud_vol"), n + ".png", n); bw.TEX_DIR = keep
         if a is None: raise RuntimeError("匯入失敗：%s.png（tools/ue/cloud_vol/%s）" % (n, by))
         bw.set_texture_settings(a, gray=False, mips=True); bw.EAL.save_loaded_asset(a); o.append(a)
+    if both and os.environ.get("AZR_HI2_LAZY", "1") != "0": o[1] = hi2_stub()
     return o
 
 
-def sun_volume():
+def sun_volume(tile=512):
     """預先算好的陽光：32 個太陽位置 × 512×512×32，排成一張 1024×512×512（引擎最多 512 層，多的會默默丟掉）（tools/ue/sunlight/bake_sun.py、pack_sun.py）。不做縮小層：一格 170 m，比最遠的雲的一個像素還大，做了反而會讓前後兩個時刻混在一起"""
     a = bw.import_texture(os.environ.get("AZR_VOL_DIR", "D:/Azure_Unreal/ue_import/cloud_vol"), "T_AzrVolSun.png", "T_AzrVolSun")
     if a is None: raise RuntimeError("匯入失敗：T_AzrVolSun.png（tools/ue/sunlight/bake_sun.py、pack_sun.py）")
-    bw.set_texture_settings(a, gray=False, mips=False); v = bw.build_volume(a, "VT_AzrVolSun", 512, 1024 if a.blueprint_get_size_x() == 16384 else 512); bw.set_texture_settings(v, gray=False, mips=False); bw.setp(v, "compression_settings", U.TextureCompressionSettings.TC_DEFAULT)      # DXT5：1 GB → 256 MB，亮度在 a（8 位元），方向在 rgb
+    bw.set_texture_settings(a, gray=False, mips=False); v = bw.build_volume(a, "VT_AzrVolSun", tile, tile if tile < 512 else 1024 if a.blueprint_get_size_x() == 16384 else 512); bw.set_texture_settings(v, gray=False, mips=False); bw.setp(v, "compression_settings", U.TextureCompressionSettings.TC_DEFAULT)      # DXT5：1 GB → 256 MB，亮度在 a（8 位元），方向在 rgb
     bw.EAL.save_loaded_asset(a); bw.EAL.save_loaded_asset(v); return v
 
 

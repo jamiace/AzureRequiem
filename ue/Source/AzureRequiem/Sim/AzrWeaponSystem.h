@@ -1,6 +1,6 @@
 // src/combat/WeaponSystem.ts：兵裝（鎖定、機砲、飛彈、熱焰彈、戰術雷射、電磁砲）
-//   第一階段：WeaponSystem 的建構與簡單存取（current、slotOf、cycle、select、readyRails、hasLock、lockRange、canTarget）、inEnvelope、angleTo 已實作；
-//   其餘（update、fire、雷射、電磁砲、Missile.update、Flare、deployFlares、前置量函式、hitZone）只有宣告
+//   已實作：鎖定、機砲、飛彈、電磁砲、戰術雷射、熱焰彈、前置量、命中部位（tools/ue/weapon_parity_test.cpp 和網頁版逐格比對）。
+//   還沒接：特殊兵裝（kind == 'sw'，要等 SpecialWeapons.ts）、第三關隧道的近炸判斷；接的位置在 .cpp 用【待接】標出
 #pragma once
 #include "AzrSimTypes.h"
 
@@ -112,7 +112,7 @@ public:
   double proxMul = 0;
   double flown = 0;
   bool sure = false;
-  double dudR = 0;                    // 第三關（保留欄位）
+  double dudR = 0;                    // 第三關友軍打 Hastur：接近到這裡就失去導引
   /** 建構參數（TS 的 public 參數屬性） */
   const WeaponDefinition* def;
   std::shared_ptr<WeaponDefinition> defOwned;     // 網頁版 `{ ...cur.def, speed: … }` 產生的那一份

@@ -15,7 +15,9 @@ inline float4 operator+(float4 a, float4 b) { return float4(a.x + b.x, a.y + b.y
 
 struct SamplerState {};
 
+struct int3 { int x, y, z; int3(int a, int b, int c) : x(a), y(b), z(c) {} };
 struct Texture3D {
+  void GetDimensions(unsigned& w, unsigned& h, unsigned& d) const { const Level& l = (*pv)[0]; w = unsigned(l.nx); h = unsigned(l.ny); d = unsigned(l.nz); }
   struct Level { int nx = 0, ny = 0, nz = 0; std::vector<float4> v; };
   std::shared_ptr<std::vector<Level>> pv = std::make_shared<std::vector<Level>>();      // 著色器以值傳貼圖：共用指標，不要每次整張複製
   /** 第 0 層：v[(z*ny + y)*nx + x]；建好 mip */
@@ -79,12 +81,15 @@ struct Texture2D {
       return q > 0 ? one(k) * (1 - q) + one(k + 1) * q : one(k);
     }
     if (n == 0) return float4(0, 0, 0, 0);
-    const float fx = uv.x * n - 0.5f, fy = uv.y * n - 0.5f;
+    const int h = int(v.size()) / n;      // 拼圖不是正方形
+    const float fx = uv.x * n - 0.5f, fy = uv.y * h - 0.5f;
     const int x0 = int(std::floor(fx)), y0 = int(std::floor(fy));
     const float tx = fx - x0, ty = fy - y0;
-    auto at = [&](int x, int y) { x = std::min(n - 1, std::max(0, x)); y = std::min(n - 1, std::max(0, y)); return v[size_t(y) * n + x]; };
+    auto at = [&](int x, int y) { x = std::min(n - 1, std::max(0, x)); y = std::min(h - 1, std::max(0, y)); return v[size_t(y) * n + x]; };
     return (at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) + (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty;
   }
+  void GetDimensions(unsigned& w, unsigned& h) const { w = unsigned(n); h = n ? unsigned(v.size()) / unsigned(n) : 0u; }
+  float4 Load(int3 p) const { return v[size_t(p.y) * n + p.x]; }
 };
 
 // r12 起 AzrOcean.ush 也讀貼圖（離岸距離圖、斜率圖）：補上 UE 的 Texture2DSample／Texture2DSampleLevel、any() 與 float2 比較
@@ -107,5 +112,5 @@ inline float3 refract(float3 i, float3 n, float eta) {
   const float c = dot(n, i), k = 1.f - eta * eta * (1.f - c * c);
   return k < 0.f ? float3(0, 0, 0) : i * eta - n * (eta * c + std::sqrt(k));
 }
-struct AzrTestView { float3 DirectionalLightDirection = float3(0, 0, -1); float4 DirectionalLightColor; float4 SkyIrradianceEnvironmentMap[7]; float4 SkyLightColor; float MaterialTextureMipBias = -0.3f; };
+struct AzrTestView { float PreExposure = 1.0f; float3 DirectionalLightDirection = float3(0, 0, -1); float4 DirectionalLightColor; float4 SkyIrradianceEnvironmentMap[7]; float4 SkyLightColor; float MaterialTextureMipBias = -0.3f; };
 static AzrTestView View;

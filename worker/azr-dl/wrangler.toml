@@ -1,5 +1,5 @@
 # 給導演本人的私人下載入口（安裝版含 F-14 模型，不可以放公開 bucket）。導演 2026-12-26 20:19 在卡片同意。
-# DL_TOKEN（下載網址裡的密碼）是 secret，不進 repo。上傳走 tools/ue/pc/r2_ue.py，不經過這裡
+# DL_TOKEN、UE_TOKEN（下載網址裡的密碼，兩個都能用）是 secret，不進 repo。上傳走 tools/ue/pc/r2_ue.py，不經過這裡
 name = "azr-dl"
 main = "src/index.js"
 compatibility_date = "2026-12-01"

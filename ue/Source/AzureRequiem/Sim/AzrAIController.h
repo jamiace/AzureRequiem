@@ -1,5 +1,5 @@
 // src/ai/AIController.ts：AI（敵機、僚機、自動飛行展示共用）
-//   只有宣告（實作待寫：約 2,100 行）。AI 只能產生和玩家相同的 ControlInput，透過同一套飛行物理與兵裝行動。
+//   實作：AzrAIController.cpp（決策、每幀控制）、AzrAIDemo.cpp（自動飛行）、AzrAIStage2.cpp（第二關）；第二關、打地面目標的還沒寫（有宣告沒實作）。AI 只能產生和玩家相同的 ControlInput，透過同一套飛行物理與兵裝行動。
 //   欄位宣告順序照網頁版：thinkTimer = rand(0, 0.5) 在 evadeSide = randSign() 之前，建構時依序各抽一次亂數（見 RANDOM_SITES.md）
 #pragma once
 #include "AzrAircraft.h"
@@ -109,6 +109,8 @@ private:
 public:
   WingOrder order() const;      // sim.wingOrderOf(ac)
   void onOrder();               // thinkTimer = rand(0.1, 0.4)
+  /** 被直接搬到新位置：編隊位置重新算起（網頁版 formUpWingmen 的 ai.formPrevT = 0） */
+  void resetFormation() { formPrevT = 0; }
   void setState(const AIState& s) { if (state != s) { state = s; stateTimer = 0; } }
 private:
   double pilotMissileTime(const Missile& m, double distance, double closing);
@@ -139,14 +141,23 @@ private:
   struct DemoMode { std::string m; double since = -99; } demoMode;
   Aircraft* gunTrack = nullptr;
   struct SpeedCmd { double speed; bool highG; bool brake; };
-  SpeedCmd demoEngage(double dt, Aircraft& t, double corner);
+  SpeedCmd demoEngage(double dt, Aircraft& t, double corner, Vector3& aim);
+  SpeedCmd demoEvade(double dt, const Missile& m, Aircraft* t, const Vector3& to, double tti, double agl, double corner, Vector3& aim);
   Vector3 cloakContact;
   Vector3 cloakVelocity;
   double cloakSeenAt = -INF;
   double cloakRippleAt = -INF;
   double cloakShotAt = -INF;
   void observeStingray();
-  bool aimAtCloakedStingray();
+  bool aimAtCloakedStingray(Vector3& aim);
+  Aircraft* wingStingrayPart(Aircraft* pick, bool chased);
+  bool stingrayTargets(std::vector<Aircraft*>& hs, Aircraft*& out);
+  bool partScore(Aircraft& h, double R, double off, bool chased, bool uavMany, double& sc);
+  void stage2Override(double corner, Vector3& aim, double& wantSpeed, bool& highG, bool& psm, bool& hardBrake, bool& calm);
+  void followStage2Goal(const PilotGoal& g, Vector3& aim);
+  void blindShot(int slot);
+  bool cruiseStingray(Vector3& aim);
+  double chaseStingraySpeed(double corner);
   bool returningToResupply = false;
   struct GunTry { double t0 = -1, prog = 0; } gunTry;
   double hullGunT = 0; double hullGunLast = -1;
@@ -154,22 +165,22 @@ private:
   double orderT = 0; double orderAt = -99;
   void demoOrders(double dt);
   double losRate(const Aircraft& t);
-  double demoTLS(const Aircraft& t, double R, double ATA);
+  void demoTLS(Aircraft& t, double R, double ATA);
   struct Gnd { std::string phase = "approach"; double since = -99, side = 1; } gnd;      // 'approach' | 'dive' | 'egress'
-  SpeedCmd demoGround(double dt, Aircraft& t, double corner);      // brake 不用
+  SpeedCmd demoGround(double dt, Aircraft& t, double corner, Vector3& aim);      // brake 不用
   struct BossRun { std::string phase = "in"; double since = 0, side = 1; } bossRun;    // 'in' | 'out'
-  SpeedCmd demoBoss(double dt, Aircraft& t, double corner);
-  bool s2BeamAvoid();
+  SpeedCmd demoBoss(double dt, Aircraft& t, double corner, Vector3& aim);
+  bool s2BeamAvoid(Vector3& aim);
   double dodgeEvalT = -1;
   struct DodgeCache { Vector3 dir; double a; bool sure; bool flare; };
   std::optional<DodgeCache> dodgeCache;
-  void s2PredictDodge();
+  const DodgeCache* s2PredictDodge();
   bool storyScripted();
-  bool s2Dodge();
+  bool s2Dodge(Vector3& aim);
   bool demoFits(const std::string& id, const Aircraft& t);
   bool demoShotOk(double R, double AA);
   bool mslReadyHighPk(const Aircraft& t);
-  bool pkWindow(double R, double AA, double G, bool agile);
+  bool pkWindow(double R, double AA) const;
   bool salvoOk(double R, double AA, double ATA) { return ATA < 0.5 && ((R < 2400 && AA < 1.3) || R < 1200); }
   void demoAfterFire(Aircraft& t, double R, double AA, double ATA);
   void demoWeapon(Aircraft& t);
@@ -189,14 +200,15 @@ private:
   double goalSpeed = 0;
   double probeShotAt = -99;
   double probeCommitUntil = 0;
-  void followGoal(const PilotGoal& g);
-  void demoCruise();
+  void followGoal(const PilotGoal& g, Vector3& aim);
+  void demoCruise(Vector3& aim);
   void flyFreeCruise(double dt);
   void steerFreeCruise(double courseDelta, double dt);
   void calmSteer(const Vector3& aim);
   void demoSteer(const Vector3& aim, bool hard, double dt);
-  void laserSteer(Aircraft& t, double dt);
-  void gunSteer(Aircraft& t);
+  void trackSteer(const Aircraft& t, const Vector3& dir, double range);
+  void laserSteer(const Aircraft& t);
+  void gunSteer(const Aircraft& t);
   double sP = 0; double sR = 0; double sY = 0; double sFine = 1;
   Vector3 tvF; Aircraft* tvOf = nullptr;
   int evadingMissileId = -1;

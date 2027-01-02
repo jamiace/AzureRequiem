@@ -5,15 +5,16 @@ param(
   [string]$Step = "all",
   [string]$Ue = "$env:USERPROFILE\Epic Games\UE_5.9",
   [string]$Wt = "D:\Azure_Unreal\mobile_wt",
-  [string]$Out = "D:\azr_store\mobile_out",
-  [string]$Sdk = "D:\azr_store\android\sdk",
-  [string]$Jdk = "D:\azr_store\android\jdk21",
-  [string]$Assets = "D:\azr_store\mobile_out\assets",
-  [string]$From = "D:\Azure_Unreal\ue_run2",
-  [string]$Islands = "D:\azr_store\assets_source\terrain\islands_soft.bin",
+  [string]$Out = "D:\Azure_Unreal\_work\mobile_out",
+  [string]$Sdk = "D:\Azure_Unreal\_work\android\sdk",
+  [string]$Jdk = "D:\Azure_Unreal\_work\android\jdk21",
+  [string]$Assets = "D:\Azure_Unreal\_work\mobile_out\assets",
+  [string]$From = "D:\Azure_Unreal\sky_run",
+  [string]$Islands = "D:\Azure_Unreal\ue_import\terrain\islands_soft.bin",
   [string]$Ver = "0.2"
 )
 $ErrorActionPreference = "Stop"
+$env:TEMP = $env:TMP = "D:\Azure_Unreal\_work\tmp"; New-Item -ItemType Directory -Force $env:TEMP | Out-Null      # 暫存也只准放指定的資料夾（gate.py R33）
 $Proj = "$Wt\ue\AzureRequiem.uproject"; $Cmd = "$Ue\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 function Run($exe, $a) { & $exe @a; if ($LASTEXITCODE -ne 0) { throw "失敗（$LASTEXITCODE）：$exe" } }
 if (!(Test-Path $Proj)) { throw "找不到 $Proj：先 git worktree add $Wt" }

@@ -1,4 +1,6 @@
-// 天氣實驗室的參考島：開始時讀 islands.bin，建第一關的一座島（預設最大的 El Hierro），分塊＋多層精細度＋裙邊。
+// 一關的島：關卡裡放一座（主島＝最大的那座），開始時由它把同一關其他的島一起生出來（azr.Isles）。每座島各自分塊＋多層精細度＋裙邊。
+//   要地面高度、要島的圖，一律問 Find() 傳回的主島：LandHeightM 是所有島取最大，岸邊距離場和倒影山高表是全部的島拼成一張。
+//   換關：主島的 UseMap(1 或 2)；沒有島的關卡 UseMap(其他)。
 //   網格的計算全在 AzrGroundCore（純 C++，雲端 g++ 測過）；這裡只把結果交給 UProceduralMeshComponent。
 //   選 UProceduralMeshComponent 而不是 UDynamicMeshComponent：
 //     - 它在模組清單裡已有（ProceduralMeshComponent），不必多加 GeometryFramework／GeometryCore；
@@ -26,16 +28,29 @@ class AZRWEATHER_API AAzrIslandActor : public AActor
 public:
 	double GetIslandHalfM() const { return IslandHalfM; }      // 島那塊地形的半寬（m），還沒建好是 0
 	AAzrIslandActor();
-	/** 立體島的高度（算影子圖用）；沒有立體島回傳 false */
-	bool GetRockHeights(azrw::IsleHeights& Out) const;
+	/** 這個世界的主島；沒有就回傳 nullptr */
+	static AAzrIslandActor* Find(const UWorld* World);
+	/** 換成第幾關的島（1、2；其他＝沒有島）：讀那一關的高度圖、全部重建，要一兩秒，只能在讀取畫面後面呼叫。成功回傳 true */
+	UFUNCTION(BlueprintCallable, Category = "Azr|島")
+	bool UseMap(int32 Map);
+	int32 CurrentMap() const { return MapNow; }
+	/** 每重建一次加 1：用到島的圖、影子的人看這個決定要不要重接 */
+	int32 GetSerial() const { return Serial; }
+	/** 這一關所有的島，主島在最前面 */
+	TArray<const AAzrIslandActor*> AllIsles() const;
+	/** 立體島的高度（算影子圖用）；沒有立體島回傳空的 */
+	TSharedPtr<const azrw::IsleHeights> GetRockHeights() const { return RockMap; }
 
 	/** 高度圖資料檔（網頁版 assets/terrain/islands.bin）；相對路徑以專案資料夾為準 */
 	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "高度圖檔"))
-	FString IslandsBinPath = TEXT("D:/azr_store/assets_source/terrain/islands.bin");
+	FString IslandsBinPath = TEXT("D:/Azure_Unreal/ue_import/terrain/islands.bin");
 	/** 峭壁削緩過的高度圖（tools/ue/soften_islands.py 產生，格式相同、海岸線相同）；清空或檔案不在＝用上面的原檔 */
 	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "削緩過的高度圖檔"))
-	FString SoftIslandsBinPath = TEXT("D:/azr_store/assets_source/terrain/islands_soft.bin");
+	FString SoftIslandsBinPath = TEXT("D:/Azure_Unreal/ue_import/terrain/islands_soft.bin");
 
+	/** 第幾關的島（azr.IslandMap 大於 0 時以它為準） */
+	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "第幾關"))
+	int32 IslandMap = 1;
 	/** 第一關第幾座島（0 El Hierro、1 Faial、2 La Gomera、3 Fogo、4 Santorini、5 Tristan da Cunha、6 Nevis）；-1 = 最大的那座 */
 	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "島嶼編號", ClampMin = "-1", ClampMax = "6"))
 	int32 IslandIndex = -1;
@@ -72,7 +87,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Azr|網格", AdvancedDisplay, meta = (DisplayName = "建碰撞"))
 	bool bCreateCollision = false;
 
-	/** 地形材質（空白 = /Game/AzrWeather/Materials/M_AzrIslandTerrain） */
+	/** 地形材質（空白 = M_AzrIslandReal_TreeFast） */
 	UPROPERTY(EditAnywhere, Category = "Azr|島", meta = (DisplayName = "材質"))
 	TObjectPtr<UMaterialInterface> TerrainMaterial;
 
@@ -86,6 +101,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Azr|島", AdvancedDisplay, meta = (DisplayName = "岸邊距離場解析度", ClampMin = "64", ClampMax = "4096"))
 	int32 ShoreFieldRes = 1024;
 
+	/** 拼了幾座島（1＝沒有拼，整張就是主島） */
+	int32 GetIsleCount() const { return AtlasCount; }
 	/** 岸邊距離場（R＝離岸距離 m、G＝水深 m、BA＝離岸方向；海面演員把它交給 M_AzrOceanV2）。還沒建好回傳 nullptr */
 	UTexture2D* GetShoreTexture() const { return ShoreTexture; }
 	/** 島倒影的山高表（azr.OceanIsleTab；AzrGroundCore BuildIsleTabDir） */
@@ -116,9 +133,12 @@ public:
 	float GroundHeightAt(const FVector& WorldCm) const;
 	/** 遊戲用的地面高度（m）：這一點畫出來的地表，海面＝0。有立體島讀立體島的高度，沒有就讀高度圖。島沒有碰撞面，射線打不到，要地面高度一律問這裡 */
 	double LandHeightM(double NorthM, double EastM) const;
+	/** 只看這一座島 */
+	double OwnHeightM(double NorthM, double EastM) const;
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
 	struct FTileState { int32 Current = -1; TArray<double> LodErrM; FBox LocalBox; };
@@ -144,8 +164,19 @@ private:
 	/** 真立體的島（Nanite；自己投影子）：有這組資產而且是寫實外觀時，取代 TileComponents 和 ShadowTiles */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<class UStaticMeshComponent>> RockTiles;
-	TArray<float> RockH; int32 RockN = 0; FVector3f RockO = FVector3f::ZeroVector;      // 種樹用的高度（m）：左下角 X、Y、一格
+	TSharedPtr<azrw::IsleHeights> RockMap;      // 畫面上這座島的高度（m）：種樹、撞地、影子圖都讀這一份
+	/** 同一關其他的島（只有主島有）；Lead＝我是別人生出來的，主島是它 */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AAzrIslandActor>> Mates;
+	TWeakObjectPtr<AAzrIslandActor> Lead;
+	int32 Serial = 0, MapNow = 1, AtlasCount = 0;
+	bool bBuilt = false;
+	void SpawnMates();
+	void DropMates();
+	FString HeightFile() const;
 	void AddRockTiles();
+	FString RockName(int32 K) const;
+	FString RockHeightPath() const;
 	double RockHeight(double Xm, double Ym) const;
 	void BuildShoreTexture();
 	/** 樹改用貼圖（azr.IsleTreePaint 1）：畫在地面上的樹冠要的兩張圖、換上這兩張圖的地面材質，和 4.8 km 內的樹圖片（一叢一片四邊形） */
@@ -162,8 +193,14 @@ private:
 	TObjectPtr<class UMaterialInstanceDynamic> GroundMid;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<class UMaterialInstanceDynamic>> CardMids;
+
+	/** 讀取時在鏡頭前面擺每種樹各一片，畫過就拿掉 */
+	void WarmCards();
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> CardWarm;
 	class UMaterialInstanceDynamic* WithCanopy(UMaterialInterface* M, bool bTreesOn);
 	void ClearGroves();
+	class UMaterialInstanceDynamic* CardMid(int32 G, UMaterialInterface* M);
 	int32 LookApplied = -1;
 	FIntVector4 SwitchApplied = FIntVector4(8, 0, 0, 127);      // 上次套用的量測開關（分塊、樹網格、地面材質、畫不畫）
 	double IslandHalfM = 0;

@@ -1,41 +1,12 @@
 // AzrHudCore 實作（出處見標頭；數字全部照網頁版，不在這裡調）
 #include "AzrHudCore.h"
+#include "AzrHudPaint.h"
 #include <algorithm>
 #include <cmath>
 
 namespace azr {
+using namespace hud;
 namespace {
-constexpr double HudDeg = 3.14159265358979323846 / 180;
-double Lim(double v, double a, double b) { return std::max(a, std::min(b, v)); }
-double DotV(const V3& a, const V3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-V3 MulAdd(const V3& a, const V3& d, double t) { return V3(a.x + d.x * t, a.y + d.y * t, a.z + d.z * t); }
-V3 CrossV(const V3& a, const V3& b) { return V3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
-V3 Unit(const V3& a) { const double l = std::sqrt(DotV(a, a)); return l > 0 ? V3(a.x / l, a.y / l, a.z / l) : a; }
-long Rounded(double v) { return long(std::floor(v + 0.5)); }      // 同 JavaScript 的 Math.round
-struct Proj { double x = 0, y = 0; bool front = false, on = false; };
-
-struct Painter {
-  HudList& out; const HudView& v; double k, ox = 0, oy = 0, alpha = 1; bool clip = false; double c0 = 0, c1 = 0, c2 = 0, c3 = 0;
-  Proj Project(const V3& p) const {
-    const V3 d(p.x - v.pos.x, p.y - v.pos.y, p.z - v.pos.z); const Q4 q{-v.quat.x, -v.quat.y, -v.quat.z, v.quat.w};
-    const double tx = 2 * (q.y * d.z - q.z * d.y), ty = 2 * (q.z * d.x - q.x * d.z), tz = 2 * (q.x * d.y - q.y * d.x);
-    const double x = d.x + q.w * tx + q.y * tz - q.z * ty, y = d.y + q.w * ty + q.z * tx - q.x * tz, z = d.z + q.w * tz + q.x * ty - q.y * tx;
-    const double f = 1 / std::tan(v.fovDeg * HudDeg / 2), iw = z != 0 ? -1 / z : 0;
-    Proj o; o.x = (x * f * v.h / v.w * iw * 0.5 + 0.5) * v.w; o.y = (-y * f * iw * 0.5 + 0.5) * v.h; o.front = z < 0; o.on = o.front && o.x > 0 && o.x < v.w && o.y > 0 && o.y < v.h; return o;
-  }
-  void Clip(double x, double y, double w, double h) { clip = true; c0 = x + ox; c1 = y + oy; c2 = c0 + w; c3 = c1 + h; }
-  void Line(std::initializer_list<double> p, HudColor col = HudColor::Hud, double lw = 2, bool close = false, double on = 0, double off = 0) {
-    HudLine l; for (auto i = p.begin(); i != p.end(); i += 2) l.pts.push_back({i[0] + ox, i[1] + oy});
-    l.col = col; l.width = std::max(1.0, lw * k); l.close = close; l.dashOn = on; l.dashOff = off; l.alpha = alpha; l.clip = clip; l.cx0 = c0; l.cy0 = c1; l.cx1 = c2; l.cy1 = c3; out.lines.push_back(std::move(l));
-  }
-  void Text(const std::string& s, double x, double y, double px, HudColor col, int align) {
-    HudText t; t.s = s; t.x = x + ox; t.y = y + oy; t.px = std::max(9.0, double(Rounded(px * k))); t.col = col; t.align = align; t.alpha = alpha; t.clip = clip; t.cx0 = c0; t.cy0 = c1; t.cx1 = c2; t.cy1 = c3; out.texts.push_back(std::move(t));
-  }
-  void Box(double x, double y, double w, double h, HudColor col, double lw) { Line({x, y, x + w, y, x + w, y + h, x, y + h}, col, lw, true); }
-  void Fill(double x, double y, double w, double h, HudColor col) { out.fills.push_back({x + ox, y + oy, w, h, col, alpha}); }
-};
-std::string Num(long v) { return std::to_string(v); }
-
 /** 速度、高度的五邊形框；dir 1＝左邊（尖端朝右） */
 void Pent(Painter& p, double tipX, double y, int dir, const char* label, const std::string& val, HudColor col) {
   const double k = p.k, bw = 82 * k, bh = 31 * k, tip = 15 * k, x0 = tipX - dir * tip, x1 = x0 - dir * bw, y0 = y - bh / 2, y1 = y + bh / 2;
@@ -61,7 +32,7 @@ void FlightHud::Build(HudList& out, const AircraftState& s, const HudView& view,
     const Proj steady = p.Project(MulAdd(s.pos, st, r)), path = p.Project(MulAdd(s.pos, s.vel, r)); if (steady.front && path.front) { p.ox = 0.4 * (path.x - steady.x); p.oy = 0.4 * (path.y - steady.y); }
   }
   const HudColor spCol = s.stalled || s.stallWarn ? HudColor::Alert : HudColor::Hud;
-  const long kt = Rounded(s.speed * 1.94384), ft = Rounded(s.pos.y * 3.28084);
+  const long kt = Rounded(std::max(0.0, s.speed + pl.speedOff) * 1.94384), ft = Rounded((s.pos.y + pl.altOff) * 3.28084);      // …Off：第三關儀表被改掉
 
   if (aligned && bore.front) {
     // 俯仰刻度：畫在通過機鼻與天頂的垂直面上；機鼻接近垂直時改用機翼方向
@@ -105,6 +76,7 @@ void FlightHud::Build(HudList& out, const AircraftState& s, const HudView& view,
     const Proj a = p.Project(MulAdd(s.pos, s.right, -pl.halfSpan)), b = p.Project(MulAdd(s.pos, s.right, pl.halfSpan)); double ly = cy + 60 * k, lx = cx - 150 * k, rx = cx + 150 * k;
     if (a.front && b.front) { ly = Lim((a.y + b.y) / 2, cy - 120 * k, cy + 220 * k); lx = Lim(std::min(a.x, b.x) - 40 * k, cx - 420 * k, cx - 120 * k); rx = Lim(std::max(a.x, b.x) + 40 * k, cx + 120 * k, cx + 420 * k); }
     if (lk <= 0 && bore.front) ly = Lim(bore.y, cy - 260 * k, cy + 220 * k); else if (ro) ly = roY;
+    if (std::min(ly, ro ? roY : ly) < 390 * k) lx = std::max(lx, 509 * k);      // 抬頭、側傾時框會升到左上隊友血條那幾列（到 397 為止）。16:10 的螢幕比網頁版定數字時的 16:9 窄，框的左邊會壓到，往右讓開【提案】
     if (!ro) { ro = true; roY = ly; roL = lx; roR = rx; }
     const double f = Lim(dt * 6, 0, 1); roY += (ly - roY) * f; roL += (lx - roL) * f; roR += (rx - roR) * f;
     Pent(p, roL, roY, 1, "SPEED", Num(kt), spCol); Pent(p, roR, roY, -1, "ALT", Num(ft), HudColor::Hud);
@@ -131,8 +103,10 @@ void FlightHud::Build(HudList& out, const AircraftState& s, const HudView& view,
     Tape(L - 8 * k, -1, kt, 10); Pent(p, L - 27 * k, cy, 1, "SPEED", Num(kt), spCol); Tape(R + 8 * k, 1, ft, 50); Pent(p, R + 27 * k, cy, -1, "ALT", Num(ft), HudColor::Hud);
   }
   p.ox = p.oy = 0; p.alpha = 1;
-  // 警告：PULL UP 在上、STALL 在下，每 .2 秒閃一次
-  if (long(std::floor(clock / 0.2)) % 2 == 0) { double y = cy - 150 * k; if (pullUp) { p.Text("PULL UP", cx, y, 30, HudColor::Alert, 0); y += 38 * k; } if (s.stalled || s.stallWarn) p.Text("STALL", cx, y, 30, HudColor::Alert, 0); }
+  // 警告：只放最重要的兩項，每 .2 秒閃一次
+  std::vector<HudWarn> list = pl.warns; if (s.stalled || s.stallWarn) list.push_back({"STALL", HudColor::Alert, 30, true, 2}); if (pullUp) list.push_back({"PULL UP", HudColor::Alert, 30, true, 0});
+  std::stable_sort(list.begin(), list.end(), [](const HudWarn& a, const HudWarn& b) { return a.pr < b.pr; }); const bool lit = long(std::floor(clock / 0.2)) % 2 == 0; double y = cy - 150 * k;
+  for (size_t i = 0; i < list.size() && i < 2; i++) { if (!list[i].flash || lit) p.Text(list[i].t, cx, y, list[i].size, list[i].col, 0); y += (list[i].size + 8) * k; }
 }
 
 } // namespace azr

@@ -10,7 +10,7 @@
 - 三維數學用 `azr3.h`（three.js r170 的鏡像：Vector3、Quaternion、Matrix4…）；飛行用 `AzrFlightCore`（逐行移植的 stepFlight），`AzrFlightBridge` 只做型別轉換。
 - 亂數一律走同一個全域 `azr3::Random`（Mulberry32），呼叫位置與順序見 [RANDOM_SITES.md](RANDOM_SITES.md)。
 
-## 1. 目前進度（2026-12-20）
+## 1. 目前進度（2026-12-28）
 
 | 網頁版 | C++ | 狀態 |
 |---|---|---|
@@ -23,11 +23,12 @@
 | `src/game/hudRange.ts` | `AzrHudRange.h/.cpp` | 已實作（4 行的函式，未單獨比對） |
 | `src/game/s2state.ts` | `AzrS2State.h` | 已實作（一個全域狀態） |
 | `src/flight/FlightPhysics.ts` 的周邊函式（cornerSpeed、vmaxAt…） | `AzrFlightBridge.h/.cpp` | 已實作（stepFlight 本體在 `Flight/`，先前已逐格比對） |
-| `src/combat/WeaponSystem.ts` | `AzrWeaponSystem.h/.cpp` | 部分：建構、current／slotOf／cycle／select／readyRails／hasLock／lockRange／canTarget／inEnvelope／angleTo；其餘只有宣告 |
+| `src/combat/WeaponSystem.ts` | `AzrWeaponSystem.h/.cpp` | 機砲、飛彈、鎖定、熱焰彈**已實作、已比對**（和打靶場一起跑 4,200 步、347,533 值）；雷射、電磁砲、特殊兵裝只有宣告 |
 | `src/game/nukeShape.ts` | `AzrNukeShape.h` | 部分：nukeShockR；insideMushroom、mushroomOutline 只有宣告 |
 | `src/game/Ground.ts` | `AzrGround.h` | 只有宣告 |
-| `src/ai/AIController.ts` | `AzrAIController.h` | 只有宣告 |
-| `src/game/Sim.ts`（含 Cheats、Recorder 介面） | `AzrSim.h` | 只有宣告 |
+| `src/ai/AIController.ts` | `AzrAIController.h/.cpp`、`AzrAIDemo.cpp` | 敵機、僚機、玩家自動飛行**已實作、已比對**（11 場空戰、153,595 步、4,023,479 值，不符 0；做法見 `tools/ue/export-enemies.ts`）；第二關（Stingray）、自動飛行打地面目標的分支還沒寫 |
+| `src/game/Sim.ts`（含 Cheats、Recorder 介面） | `AzrSim.h/.cpp` | 部分：一步的流程、砲彈、飛彈、熱焰彈、擊毀、選目標已實作並比對，已接進遊戲（`Game/AzrCombat`，見 `ue/docs/weapons.md`）；波次、匿蹤、互撞、邊界、勝敗和敵機一起比對過；導演（劇情）、地面單位、特殊兵裝、核爆標【待接】 |
+| `src/game/Range.ts`（規則） | `AzrRange.h/.cpp` | **已實作、已比對**，已接進遊戲 |
 | `src/game/Director.ts` | `AzrDirector.h` | 只有宣告 |
 | `src/game/Stingray.ts`（BossPart、StingrayDirector） | `AzrStingray.h` | 只有宣告 |
 | `src/game/SpecialWeapons.ts` | `AzrSpecialWeapons.h` | 只有宣告 |

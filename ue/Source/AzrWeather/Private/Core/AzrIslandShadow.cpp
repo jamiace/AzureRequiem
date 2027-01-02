@@ -36,7 +36,7 @@ double IsleHeights::At(double x, double y) const {
   return (double(p[0]) * (1 - a) + double(p[n]) * a) * (1 - b) + (double(p[1]) * (1 - a) + double(p[n + 1]) * a) * b;
 }
 
-IsleShadowArea FitIsleShadow(const IsleHeights& H) {
+IsleShadowArea FitIsleShadow(const IsleHeights& H, bool bSnap) {
   IsleShadowArea A;
   int i0 = H.n, i1 = -1, j0 = H.n, j1 = -1;
   for (int i = 0; i < H.n; i++)
@@ -51,6 +51,7 @@ IsleShadowArea FitIsleShadow(const IsleHeights& H) {
   A.cx = H.x0 + ci * H.cell;
   A.cy = H.y0 + cj * H.cell;
   A.sizeM = 2.0 * (std::sqrt(r2) + 4.0) * H.cell;
+  if (bSnap) { A.cx = 2.0 * std::round(0.5 * A.cx); A.cy = 2.0 * std::round(0.5 * A.cy); A.sizeM = 2.0 * std::ceil(0.5 * A.sizeM + 1.0); }
   A.ok = true;
   return A;
 }

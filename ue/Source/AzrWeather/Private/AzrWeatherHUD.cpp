@@ -133,7 +133,7 @@ void AAzrWeatherHUD::Tick(float DeltaSeconds)
 	{
 		SAssignNew(JetText, SVerticalBox).Visibility(EVisibility::HitTestInvisible)
 			+ SVerticalBox::Slot().AutoHeight().Padding(16.f, 12.f, 0.f, 4.f)[SAssignNew(FpsBlock, STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 22)).ColorAndOpacity(FLinearColor(1.f, 0.85f, 0.3f)).ShadowOffset(FVector2D(1, 1)).ShadowColorAndOpacity(FLinearColor::Black)]
-			+ SVerticalBox::Slot().AutoHeight().Padding(16.f, 0.f, 0.f, 0.f)[SAssignNew(InfoBlock, STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 12)).ColorAndOpacity(FLinearColor::White).ShadowOffset(FVector2D(1, 1)).ShadowColorAndOpacity(FLinearColor::Black).LineHeightPercentage(1.2f)];
+			+ SVerticalBox::Slot().AutoHeight().Padding(16.f, 0.f, 0.f, 0.f)[SAssignNew(InfoBlock, STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular", 16)).ColorAndOpacity(FLinearColor::White).ShadowOffset(FVector2D(1, 1)).ShadowColorAndOpacity(FLinearColor::Black).LineHeightPercentage(1.2f)];
 		View->AddViewportWidgetContent(JetText.ToSharedRef(), 5);
 	}
 	// 導演 12-26：「記得顯示FPS數字」。每半秒更新一次，是這半秒真正畫出來的張數

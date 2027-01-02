@@ -1,0 +1,2 @@
+#pragma once
+Texture2D BN; float BlueNoiseScalar(uint2 p, uint f) { return BN.Load(int3(p & 127, 0) + int3(0, (f & 63) * 128, 0)).r; }

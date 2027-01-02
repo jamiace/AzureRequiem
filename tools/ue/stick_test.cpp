@@ -2,6 +2,7 @@
 #include "Input/AzrDualSense.h"
 #include <cmath>
 #include <cstdio>
+#include <tuple>
 using namespace azr; static int Bad = 0;
 static void Ck(bool ok, const char* s) { printf("%s%s\n", ok ? "  通過：" : "  錯：", s); Bad += !ok; }
 static bool Eq(double a, double b) { return std::fabs(a - b) < 1e-6; }
@@ -24,9 +25,17 @@ int main()
 	{ StickMapper m; th.ax[0] = .9; Ck(m.Map({js, th}).roll == 0, "分離式油門座不會被當成滾轉"); th.ax[0] = 0; }
 	{
 		StickWizard w; w.Begin({js, th}, StickBinds()); auto Run = [&](double s) { bool d = false; for (double t = 0; t < s; t += .1) d |= w.Update({js, th}, .1); return d; };
-		js.ax[0] = 1; Run(.4); js.ax[0] = 0; Run(1); js.ax[1] = 1; Run(.4); js.ax[1] = 0; Run(1); w.Skip({js, th}); Run(1); th.ax[2] = -1; Run(1.2); js.btn[3] = true; Run(.3); js.btn[3] = false; Run(1); js.btn[4] = true; const bool done = Run(.3); js.btn[4] = false;
+		js.ax[0] = 1; Run(.4); js.ax[0] = 0; Run(1); js.ax[1] = 1; Run(.4); js.ax[1] = 0; Run(1); w.Skip({js, th}); Run(1); th.ax[2] = -1; Run(1.2); js.btn[3] = true; Run(.3); js.btn[3] = false; Run(1); js.btn[4] = true; Run(.3); js.btn[4] = false; Run(1); js.btn[0] = true; Run(.3); js.btn[0] = false; Run(1); bool done = false; for (int i = SA_Fire; i < SA_Count; i++) { done = w.Skip({js, th}); Run(1); }
 		const StickBinds& b = w.result; Ck(done && !w.Active() && b[SA_Roll].axis == 0 && b[SA_Pitch].axis == 1 && b[SA_Pitch].sign == 1 && !b[SA_Yaw].Set() && b[SA_Throttle].dev == th.id && b[SA_Throttle].axis == 2 && b[SA_Throttle].sign == -1 && b[SA_View].button == 3 && b[SA_Respawn].button == 4, "設定精靈：兩支裝置分開設、可跳過");
 		StickMapper m; for (int i = 0; i < SA_Count; i++) m.binds[i] = BindFromText(BindToText(b[i])); m.Map({js, th}); th.ax[2] = .9; js.ax[0] = -.7; m.Map({js, th}); th.ax[2] = -1; const StickOut o = m.Map({js, th}); Ck(Eq(o.throttle, 1) && Eq(o.roll, -.7), "設定存檔、讀回來照樣能用");
+	}
+	{	// 武器的按鍵：組合鍵和長按照網頁版 Input.ts
+		CombatKeys k; StickOut n, p; auto Run = [&](const StickOut& a, double s, bool live = true) { CombatPress o; for (double t = 0; t < s; t += 1 / 60.) { const CombatPress q = k.Step(a, n, 1 / 60., live); o.gun |= q.gun; o.fire |= q.fire; o.flare |= q.flare; o.target |= q.target; o.track |= q.track; o.view |= q.view; o.weapon |= q.weapon; if (q.order) o.order = q.order; } return o; };
+		p.gun = true; Ck(!Run(p, 1).gun, "選單按著的 × 沒放開前不會開砲"); Run(n, .5); Ck(Run(p, .1).gun, "放開後就能開砲"); Run(n, .1);
+		p = {}; p.view = true; CombatPress o = Run(p, .1); Ck(!o.view && !o.flare, "R3 剛按下先等一下"); p.l3 = true; o = Run(p, .3); const CombatPress o2 = Run(p, 1); Ck(o.flare && !o.view && !o2.flare, "L3＋R3 放一次熱焰彈，不換視角"); Run(n, .1);
+		p = {}; p.view = true; Ck(Run(p, .3).view, "單獨 R3 換視角"); Run(n, .1);
+		for (const auto& [x, y, c] : {std::tuple{0, 1, 'U'}, {0, -1, 'D'}, {-1, 0, 'L'}, {1, 0, 'R'}}) { p = {}; p.povX = x; p.povY = y; const char First = Run(p, .1).order, Held = Run(p, .5).order; Ck(First == c && !Held, "方向鍵是僚機命令，按住只算一次"); Run(n, .1); }
+		p = {}; p.target = true; o = Run(p, .2); Ck(!o.target && !o.track && Run(n, .1).target, "△ 短按放開才換目標"); Ck(Run(p, .5).track && !Run(n, .1).target, "△ 長按看著目標，放開不換"); Ck(!Run(p, 1, false).track, "暫停時不作用");
 	}
 	{ StickWizard w; StickBinds one; w.Begin({js}, one); js.ax[0] = 1; for (int i = 0; i < 2; i++) w.Update({js}, 1.0); js.ax[0] = 0; for (int i = 0; i < 3; i++) w.Update({js}, 1.0); Ck(w.Step() == SA_Pitch, "畫面每秒只有 1 張時，精靈也走得下去"); }
 	Ck(!BindFromText("壞掉的字").Set() && !BindFromText("").Set() && !BindFromText("x|a|9|1").Set() && !BindFromText("|||").Set(), "壞掉的設定檔不會當掉");

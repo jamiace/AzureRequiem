@@ -1,5 +1,6 @@
 #include "AzrPrewarm.h"
 
+#include "AzrPsoPlan.h"
 #include "AzrWarmCompute.h"
 #include "ContentStreaming.h"
 #include "HAL/IConsoleManager.h"
@@ -18,6 +19,8 @@ namespace
 		TEXT("azr.CloudPass.Stride=1;azr.CloudPass.Fast=0;azr.CloudPass.Core=0.1"),
 		TEXT("azr.OceanSkip=0"),
 		TEXT("azr.OceanSkip=1;azr.F14EnvSave=7"),
+		// 換天空那一格雲還沒畫好，畫面格式和平常不同（R11G11B10），傍晚的光暈前置步驟就要另一份著色器。讀取時白天、傍晚各輪 8 格，所以連開 5 次（20 格）才兩種都畫得到
+		TEXT("azr.CloudPass.NoAA=0"), TEXT("azr.CloudPass.NoAA=0"), TEXT("azr.CloudPass.NoAA=0"), TEXT("azr.CloudPass.NoAA=0"), TEXT("azr.CloudPass.NoAA=0"),
 	};
 	constexpr int32 kSwitchFrames = 4, kDrawFrames = 30, kQuiet = 20;      // 開關各用幾格、至少畫幾格、最後連續幾格沒有新著色器才算好【提案】
 	constexpr double kStuck = 120;      // 連續幾秒沒有進展就算卡住：畫面寫原因，繼續等【提案】
@@ -54,7 +57,7 @@ void FAzrPrewarm::Switch(int32 I, bool bOn)
 	if (!bOn) Old.Reset();
 }
 
-namespace { int32 JobsLeft() { return (GShaderCompilingManager ? GShaderCompilingManager->GetNumRemainingJobs() : 0) + int32(PipelineStateCache::NumActivePrecacheRequests()); } }
+namespace { int32 JobsLeft() { return (GShaderCompilingManager ? GShaderCompilingManager->GetNumRemainingJobs() : 0) + int32(PipelineStateCache::NumActivePrecacheRequests()) + AzrPsoPlanLeft(); } }
 
 FIntPoint FAzrPrewarm::Count() const
 {
@@ -86,7 +89,7 @@ bool FAzrPrewarm::Tick()
 	static const bool bSoft = FParse::Param(FCommandLine::Get(), TEXT("AllowSoftwareRendering")) && !FParse::Param(FCommandLine::Get(), TEXT("AzrPrewarm"));
 	const bool bOn = CVarOn.GetValueOnGameThread() != 0 && !bSoft;
 	if (Start == 0) { Start = StageStart = MovedAt = Now; StartCount = LastCount = Created(); }
-	Frames++;
+	Frames++; AzrPsoPlanStart(); AzrPsoPlanTick();
 	const int32 Jobs = JobsLeft(), Streaming = IStreamingManager::Get().GetNumWantingResources(); Peak = FMath::Max(Peak, Jobs);
 	// 有沒有在動：待辦變少、做到下一項、又建了新的著色器都算
 	FString Missing; if (Stage == EStage::Draw && Index >= StageCount) for (const FString& W : Want) if (!Drawn.Contains(W)) Missing += (Missing.IsEmpty() ? TEXT("") : TEXT("、")) + W;
@@ -122,10 +125,25 @@ bool FAzrPrewarm::Tick()
 	return true;
 }
 
+void FAzrPrewarm::Loaded()
+{
+	if (Stage != EStage::Done) return;
+	const uint64 C = Created(), N = C - LastCount; LastCount = C; PlayCount += N;
+	if (N > 0) UE_LOG(LogTemp, Display, TEXT("[AzrPrewarm] 讀取畫面後面建了 %llu 個著色器，不算玩的時候"), N);
+}
+
 int32 FAzrPrewarm::Watch(double RealSeconds)
 {
-	if (Stage != EStage::Done) return 0;
+	AzrPsoPlanRecord(); if (Stage != EStage::Done) return 0;
+	static double From = 0; AzrPsoPlanRest();
+	if (From == 0)      // 第一格：預熱完到起飛之間（讀取畫面還蓋著）建的分開記，不算玩的時候
+	{
+		From = FPlatformTime::Seconds(); const uint64 Before = Created() - LastCount; PlayCount = LastCount = Created();
+		if (Before > 0) UE_LOG(LogTemp, Display, TEXT("[AzrPrewarm] 預熱完到起飛之間又建了 %llu 個，讀取畫面還蓋著"), Before);
+		return 0;
+	}
 	const uint64 C = Created(); const int32 N = int32(C - LastCount); LastCount = C;
 	if (N > 0) UE_LOG(LogTemp, Warning, TEXT("[AzrPrewarm] 玩的時候才建著色器：這一格 %d 個（開始玩以後共 %llu 個），這一格 %.0f 毫秒；名字看 LogPSOHitching"), N, C - PlayCount, RealSeconds * 1000);
+	if (N > 0) AzrPsoPlanLate(N, RealSeconds * 1000, FPlatformTime::Seconds() - From);
 	return N;
 }

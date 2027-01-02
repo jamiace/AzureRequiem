@@ -2,9 +2,9 @@
 // 用 tools/regress-cams.json 的固定機位拍一整組，給 tools/regress-compare.py 逐張比對上一版（線上版）與新版。
 //
 // 用法：node tools/regress-shoot.mjs <dist 資料夾 或 網址> <輸出資料夾> [線上前綴=本機資料夾 ...] [--profile <Chrome 設定檔資料夾>] [--only 組id,組id] [--x 740 --y 460]
-//   線上版：node tools/regress-shoot.mjs https://acehighlander.com/azure_requiem/ D:/azr_store/regress/47.11/old
-//   新版：  node tools/regress-shoot.mjs D:/azr_wt/v4689/dist D:/azr_store/regress/47.11/new D:/Azure_Requiem
-//   兩邊要用同一個設定檔（著色器快取一樣，比較公平），預設 %TEMP%\azr_regress（保留，下次比較快）。
+//   線上版：node tools/regress-shoot.mjs https://acehighlander.com/azure_requiem/ D:/Azure_Unreal/_work/regress/47.11/old
+//   新版：  node tools/regress-shoot.mjs D:/Azure_Unreal/_wt/v4689/dist D:/Azure_Unreal/_work/regress/47.11/new D:/Azure_Requiem
+//   兩邊要用同一個設定檔（著色器快取一樣，比較公平），預設 D:\Azure_Unreal\_work\tmp\azr_regress（保留，下次比較快）。
 // 固定：網址 sky=（雲的樣貌）、Math.random 用每組的 seed（頁面載入前就換掉）、天氣直接換好不過渡、時刻停住、玩家飛機凍結、鏡頭由腳本放、
 //   畫面上的 DOM 介面（HUD 文字、說明）藏起來只拍 3D 畫面。海浪、雲的時間動畫仍會動 → 比對時用門檻（regress-compare.py）。
 // 輸出：<輸出資料夾>/<機位id>.png、meta.json（版號、網址、每張的時間、錯誤、context lost）。
@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 const argv = process.argv.slice(2);
 const opt = (k, d) => { const i = argv.indexOf('--' + k); if (i < 0) return d; const v = argv[i + 1]; argv.splice(i, 2); return v; };
-const PROFILE = opt('profile', path.join(os.tmpdir(), 'azr_regress'));
+const PROFILE = opt('profile', path.join('D:/Azure_Unreal/_work/tmp', 'azr_regress'));
 const ONLY = (opt('only', '') || '').split(',').filter(Boolean);
 const NOSEED = argv.includes('--noseed'); if (NOSEED) argv.splice(argv.indexOf('--noseed'), 1);
 const WX = +opt('x', 740), WY = +opt('y', 460);

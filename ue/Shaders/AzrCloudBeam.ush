@@ -1,0 +1,215 @@
+// =====================================================================================================
+// AzrCloudBeam.ush：ANZU 的震盪束（Shock Wave）打雲。導演 2027-01-01 定的做法：
+//   14:27「要依照光束這個圓柱體，去計算周圍的光照、雲被推開的變化影響」、14:28「用一個區塊網格去算」、14:29「光束直接打中的雲可以直接刪掉，旁邊的雲被推開」、14:30「雲都是一瞬間被刪除與推開」
+//   一發一塊網格（192 × 48 × 48，順著光束擺），BeamCS 算好三樣：旁邊的雲推開多遠、離缺口多遠、整根圓柱照過來多少光（中間的雲擋掉的有算）。雲的取樣點只讀一次網格，再乘上一個隨時間變的係數。
+//   沒有「洞」和「溝」兩種寫法：平的掠過雲頂就是一道溝，斜的穿過雲層就是橢圓破口，都是同一條式子。
+//   只在 AZR_DISTURB 是 1（核彈＋光束）、3（只有光束）時編進來；0、2 和沒有光束時一字不差。位置是雲的座標（東、北、高，m，扣掉風），缺口跟著雲飄。
+// =====================================================================================================
+#pragma once
+#define AZRB_MAX 12      // 同時最多幾發：約 25 秒一發、缺口留 5 分鐘
+// 以下數字是【提案】。光束多粗跟著看得到的樣子走（AzrShock.ush）：外層 91.44 × 1.5，往前慢慢張開到 1.6 倍
+static const float AZRB_WIDE = 87100.0 / 4.0;      // 合成的大網格一圈多長（m）：VolS 一圈（AZRV_L）的四分之一，512 格
+static const float2 AZRB_WIDE0 = F2(-13550.0, -55680.0);      // 大網格的格線從哪裡起（m）：和 VolS 的格子對齊（AzrVol_Uvw0），沒被推到的雲讀大網格和讀 VolS 就是同一個答案，不用兩張都讀。AzrCloudPass.cpp 有同一組數字
+static const float AZRB_HALF = 1700.0;      // 網格往光束四周各蓋多遠（m）
+static const float AZRB_OPEN = 3.0;      // 雲被推開以後，缺口是光束的幾倍粗
+static const float AZRB_REACH = 2.3;      // 推到缺口的幾倍遠為止
+static const float AZRB_CUT = 0.5;      // 光束表面到缺口之間，裡面幾成直接刪掉、不往外推【提案】
+float AzrBm_Rho(float s) { return 91.44 * 1.5 * (1.0 + 0.6 * smoothstep(0.0, 9000.0, s)) * sqrt(saturate((s + 40.0) / 500.0)); }
+#define AZRB_SHOW(HOLE) smoothstep(-600.0, -150.0, HOLE)      // 缺口外面多遠以內算「推開才露出來」的雲面：雲被推得到的地方都算，不只壁和溝底【提案】
+static const float AZRB_DEEP = 1.2;      // 光束底下推得比旁邊深幾倍：不加深的話只是一條淺溝。1.5 會把整層雲挖穿，從溝裡看到海，缺口上緣沿著平平的雲底切成一條直線（1/1 雲端 4 秒那格）【提案】
+// 缺口半徑。砲口前後至少 560 m：三圈最大約 450 m，炸開時把那裡的雲一起推開，才看得到整圈
+float AzrBm_Open(float s) { return max(max(AzrBm_Rho(s), 1.0) * AZRB_OPEN, 560.0 * (1.0 - smoothstep(900.0, 2400.0, s))); }
+// 一格：s＝沿光束多遠、y、z＝橫向（y 是光束跟著 ANZU 平移的方向，已經掃過 −S/2～S/2）、up＝「上」在 y、z 上的份量。傳回 xy＝往哪裡找推開以前的雲（m）、z＝在缺口裡面多深（m，負＝外面）
+float3 AzrBm_Cell(float s, float y, float z, float S, float Len, float2 up)
+{
+	const float rho = max(AzrBm_Rho(s), 1.0), R = AzrBm_Open(s), W = R * AZRB_REACH, over = max(max(-s, s - Len), 0.0), flat = sqrt(up.x * up.x + up.y * up.y), ux = up.x / max(flat, 1.0e-3), uy = up.y / max(flat, 1.0e-3);
+	float ny = y - clamp(y, -0.5 * S, 0.5 * S); const float h = ny * ux + z * uy, deep = h < 0.0 ? lerp(1.0, AZRB_DEEP, saturate(flat)) : 1.0, sq = h / deep - h; ny += ux * sq; const float nz = z + uy * sq, r2 = sqrt(ny * ny + nz * nz), r = sqrt(r2 * r2 + over * over);
+	// 缺口邊的雲從 rs 那一圈搬出來，rs 到光束之間的直接刪掉。全從光束表面搬的話，整圈要拉長三倍，側壁和溝底被拉平（cecacb80）；這樣最多拉長 R/rs＝1.5 倍
+	const float rs = lerp(rho, R, AZRB_CUT), r0 = r < R ? r * rs / R : r < W ? rs + (r - R) * (W - rs) / (W - R) : r, k = r2 > 1.0 ? (r0 - r) / r2 * smoothstep(300.0, 1800.0, s) : 0.0, back = h / deep * k * (deep - 1.0);      // 砲口附近只刪不推，不然推出來的雲蓋住 ANZU 翼尖的尾流和三圈。兩側也不另外堆高：堆高的雲會把玩家那邊看過去的尾流蓋掉一截（1/1 遊戲電腦逐項關掉證實）
+	float py = ny * k + ux * back, pz = nz * k + uy * back;
+	// 比缺口還高的地方不從下面搬雲上來：雲海只堆在兩側，不然光束上空會浮出一團一團的雲（39e56ce2）
+	const float sky = smoothstep(0.35 * R, R, h) * saturate(flat) * (py * ux + pz * uy); py -= ux * sky; pz -= uy * sky; return float3(py, pz, R - r);
+}
+#if AZRP_BEAMGEN
+#define AZRB_ONLYCELL
+#endif
+#ifndef AZRB_ONLYCELL
+AZRD_STATIC int AzrBmN = 0;
+AZRD_STATIC float AzrBmRim = 1.0;      // 貼著切口的雲是散的、薄的，往裡 60 m 才恢復原來那麼濃；不做的話邊緣像剪下來的白紙（12-31 雲端飛近看過）【提案】
+AZRD_STATIC float AzrBmPit = 0.0;      // 切口這一點凹進去多少：小起伏照它加深，凹的地方打光暗一點，不然看起來像一塊布（12-31 量過）
+AZRD_STATIC float AzrBmGnaw = 0.0;      // 缺口外面這一圈的雲面被啃掉幾公尺（AzrVol_BeamCut 順手算的）
+AZRD_STATIC float AzrBmSunUp = 0.0;      // 查預先算好的光（天光、陽光）要往上挪多少（貼圖座標），讀網格 BeamLit，AzrP_LitAt 設
+AZRD_STATIC float AzrBmStill = 0.0;      // AzrBm_Read 剛問的那一點離被推動的範圍還有幾公尺（網格一格約 71 公尺，多留 80）
+AZRD_STATIC bool AzrBmLoose = false;      // 正在問「能不能跨」：不讀撕邊的花紋。撕邊只會把雲往裡挖，所以不看它算出來的距離只會更近，跨步一樣安全
+AZRD_STATIC float AzrBmHole = -1e5;      // AzrVol_Dist 剛問的那一點在缺口裡多深
+AZRD_STATIC bool AzrBmFine = false;      // 正在算小起伏：那裡看濃度決定刻多深，要讀原來的濃度
+AZRD_STATIC uint AzrBmMask = 0xFFFu;      // 要算哪幾發（一發一個位元）：畫面的雲先用 AzrBm_Pick 挑出這條視線碰得到的
+// 五組數字，一發一格：A.xyz＝掃過的那一片的起點正中間、A.w＝推開幾成；B.xyz＝光束方向（單位長）、B.w＝多長；C.xyz＝網格的 z 方向、C.w＝第幾塊網格；
+//   D.x＝缺口還剩幾成（慢慢補回來）、D.y＝一共平移了幾公尺、D.z＝光束現在在 y 的哪裡、D.w＝照亮雲多亮（nits，0＝熄了）；E.xyz＝網格的 y 方向、E.w＝這一格要不要重算
+#ifdef AZRB_BUF
+#define AzrBmA BeamA
+#define AzrBmB BeamB
+#define AzrBmC BeamC
+#define AzrBmD BeamD
+#define AzrBmE BeamE
+#else
+AZRD_STATIC float4 AzrBmA[AZRB_MAX];
+AZRD_STATIC float4 AzrBmB[AZRB_MAX];
+AZRD_STATIC float4 AzrBmC[AZRB_MAX];
+AZRD_STATIC float4 AzrBmD[AZRB_MAX];
+AZRD_STATIC float4 AzrBmE[AZRB_MAX];
+void AzrBm_Put(int k, float4 A, float4 B, float4 C, float4 D, float4 E) { AzrBmA[k] = A; AzrBmB[k] = B; AzrBmC[k] = C; AzrBmD[k] = D; AzrBmE[k] = E; AzrBmN = k + 1; }
+#endif
+#ifdef AZR_CPP
+#define AZRB_LOOP
+#define AZRB_LOW(B) __builtin_ctz(B)
+#else
+#define AZRB_LOOP [loop]      // 不攤開：攤開就多一份程式
+#define AZRB_LOW(B) firstbitlow(B)
+#endif
+#define AZRB_EACH(K) AZRB_LOOP for (uint Bits = AzrBmMask & ((1u << uint(AzrBmN)) - 1u); Bits != 0u; Bits &= Bits - 1u) { const int K = int(AZRB_LOW(Bits));
+#define AZRB_PACK 0.3      // 被擠到旁邊的雲最多濃幾成
+// 讀第 k 塊網格。x、y＝要移動多少才是推開以前的位置（網格的 y、z 方向）、z＝在缺口裡面多深、w＝圓柱照過來多少光（0～1）。碰不到時 z 是 −1e5
+float4 AzrBm_Read(int k, float3 m)
+{
+	const float4 A = AzrBmA[k], B = AzrBmB[k], C = AzrBmC[k], D = AzrBmD[k], E = AzrBmE[k]; const float3 v = F3(m.x - A.x, m.y - A.y, m.z - A.z), X = F3(B.x, B.y, B.z), Y = F3(E.x, E.y, E.z), Z = F3(C.x, C.y, C.z);
+	const float s = dot(v, X), y = dot(v, Y), z = dot(v, Z), hy = 0.5 * D.y + AZRB_HALF, a = (s + 1000.0) / (B.w + 2000.0), b = 0.5 + 0.5 * y / hy, c = 0.5 + 0.5 * z / AZRB_HALF;
+	if (a <= 0.0 || a >= 1.0 || b <= 0.0 || b >= 1.0 || c <= 0.0 || c >= 1.0) return F4(0.0, 0.0, -1e5, 0.0);
+#if defined(AZR_CPP) || !defined(AZRB_BUF)      // 材質（雲影）裡沒有這張網格，也沒有光束
+	const float3 o = AzrBm_Cell(s, y, z, D.y, B.w, F2(Y.z, Z.z)); float4 g = F4(o.x, o.y, o.z, 0.0);
+#else
+	float4 g = BeamTex.SampleLevel(BeamSmp, float3(a, b, (C.w + clamp(c, 0.5 / 48.0, 1.0 - 0.5 / 48.0)) / 12.0), 0.0);
+#endif
+	// 一個係數：剛開砲從光束本身那麼粗衝到全開，最後從兩側合回來
+	const float rho = AzrBm_Rho(s), R = AzrBm_Open(s), now = lerp(rho, R, A.w) * D.x; AzrBmStill = -g.z - (AZRB_REACH - 1.0) * R - 80.0; g.z -= R - now; g.x *= A.w * D.x; g.y *= A.w * D.x; 
+#ifdef AZRB_ON
+	if (!AZRB_ON(1u)) { g.x = 0.0; g.y = 0.0; } if (!AZRB_ON(2u)) g.z = min(g.z, -8e4);
+#endif
+	return g;
+}
+// 每走 1 m，推開以前的位置多移動幾公尺：橫著穿過去最多 .75，順著光束走幾乎不變。順著看的視線最多（光束朝玩家射），照最壞的算會多走好幾倍
+float AzrBm_Side(int k) { const float4 B = AzrBmB[k]; const float c = B.x * AzrDisDir.x + B.y * AzrDisDir.y + B.z * AzrDisDir.z; return sqrt(saturate(1.0 - c * c)); }      // 視線有多橫（0＝順著光束、1＝垂直）
+float AzrBm_Slip(int k) { const float n = dot(AzrDisDir, AzrDisDir); return n > 0.5 ? 0.2 + 0.55 * AzrBm_Side(k) : 0.75; }
+#if defined(AZR_DISTURB) && AZR_DISTURB == 3 && !defined(AZR_CPP)
+// 缺口裡順著視線走多遠以內一定還在缺口裡：橫的那一份才會靠近壁；半徑沿光束每公尺最多變 .15 公尺。不跨過光束的頭尾
+static float AzrBmRun = 0.0;
+float AzrBm_RunAt(int k, float3 m, float hole)
+{
+	if (!AZRB_ON(128u) || hole <= 0.0 || dot(AzrDisDir, AzrDisDir) < 0.5) return 0.0; const float3 X = AzrBmB[k].xyz; const float s = dot(m - AzrBmA[k].xyz, X), c = dot(AzrDisDir, X), end = c > 0.0 ? AzrBmB[k].w - s : s;
+	return end <= 0.0 ? 0.0 : min(hole / (AzrBm_Side(k) + 0.15), end / max(abs(c), 0.01));
+}
+#define AZRB_RUN AzrBmRun = max(AzrBmRun, AzrBm_RunAt(k, m, g.z));
+#else
+#define AZRB_RUN
+#endif
+#ifdef AZRB_ON
+#define AZRB_SLIPON (AZRB_ON(32u) ? 1.0 : 0.0) *
+#else
+#define AZRB_SLIPON
+#endif
+// 把光束加到核彈算好的結果上（沒有核彈＝AzrDis_None）。hi＝上層雲：薄薄一層，只往水平推
+AzrDisPt AzrBm_Add(AzrDisPt o, float3 m, bool hi)
+{
+	AZRB_EACH(k)
+		const float4 g = AzrBm_Read(k, m); if (g.z < -9e4) continue; const float4 C = AzrBmC[k], E = AzrBmE[k]; const float on = AzrBmA[k].w * AzrBmD[k].x;
+		o.rest = 1.0; o.still = min(o.still, AzrBmStill); if (g.z > o.hole) o.hb = 1.0; o.hole = max(o.hole, g.z); o.far = max(o.far, 0.7 * g.z); o.slip += AZRB_SLIPON AzrBm_Slip(k) * on; AZRB_RUN o.c += 0.3 * on * step(AzrBmStill, 0.0);      // slip、c：推開的地方，位置每走 1 m 在原來的雲裡走超過 1 m，跨步要縮
+		o.d.x += E.x * g.x + C.x * g.y; o.d.y += E.y * g.x + C.y * g.y; if (!hi) o.d.z += E.z * g.x + C.z * g.y; o.gain = min(o.gain * (1.0 + AZRB_PACK * on * smoothstep(-500.0, 0.0, g.z) * smoothstep(300.0, 1800.0, (m.x - AzrBmA[k].x) * AzrBmB[k].x + (m.y - AzrBmA[k].y) * AzrBmB[k].y + (m.z - AzrBmA[k].z) * AzrBmB[k].z)), 2.4);      // 砲口附近沒有雲被擠過去，不加濃：加濃的話砲口後方的薄雲把 ANZU 的尾流擋掉一截（1/1 遊戲電腦）
+	}
+	return o;
+}
+// 一條直線（起點 o、方向 d）哪一段碰得到光束推的雲。at＝先前算好的範圍，傳回合起來的
+float2 AzrBm_Span(float2 at, float3 o, float3 d, float pad)
+{
+	AZRB_EACH(k)
+		const float4 A = AzrBmA[k], B = AzrBmB[k], C = AzrBmC[k], E = AzrBmE[k]; const float3 v = F3(o.x - A.x, o.y - A.y, o.z - A.z); float x = -1e9, y = 1e9;
+		AZRB_LOOP for (int i = 0; i < 3; i++)      // 網格的方塊
+		{
+			const float3 n = i == 0 ? F3(B.x, B.y, B.z) : i == 1 ? F3(E.x, E.y, E.z) : F3(C.x, C.y, C.z); const float lo = i == 0 ? -1000.0 - pad : -(AZRB_HALF + pad + (i == 1 ? 0.5 * AzrBmD[k].y : 0.0)), hi = i == 0 ? B.w + 1000.0 + pad : -lo, p = dot(v, n); float e = dot(d, n); e = max(e, -e) > 1e-5 ? e : 1e-5;
+			const float t0 = (lo - p) / e, t1 = (hi - p) / e; x = max(x, min(t0, t1)); y = min(y, max(t0, t1));
+		}
+		if (x >= y) continue; at.x = min(at.x, x); at.y = max(at.y, y);
+	}
+	return at;
+}
+// 同上，但只算真的推得到的範圍。網格方塊四周固定 1,700 m，缺口在很多地方只推得到 950～1,500 m，外面那些步一步都不用問。光束照雲的光不看這個（照得比推得遠）
+//   缺口的粗細沿光束先變細再變粗，所以一段裡最粗的一定在頭尾。切八個方向；往下推得比較深（AZRB_DEEP），那一邊放寬
+float2 AzrBm_Tight(float2 at, float3 o, float3 d, float pad)
+{
+	AZRB_EACH(k)
+		const float4 A = AzrBmA[k], B = AzrBmB[k], C = AzrBmC[k], E = AzrBmE[k]; const float3 v = F3(o.x - A.x, o.y - A.y, o.z - A.z), X = F3(B.x, B.y, B.z), Y = F3(E.x, E.y, E.z), Z = F3(C.x, C.y, C.z); float x = -1e9, y = 1e9, W = AZRB_HALF;
+		const float vs = dot(v, X), vy = dot(v, Y), vz = dot(v, Z), ds = dot(d, X), dy = dot(d, Y), dz = dot(d, Z), h = 0.5 * AzrBmD[k].y;
+		AZRB_LOOP for (int i = 0; i < 7; i++)      // 0～2＝網格的方塊；3～6＝照這一段最粗的地方再切一次
+		{
+			if (i == 3) { if (x >= y) break; const float a = min(max(vs + ds * max(x, 0.0), 0.0), B.w), b = min(max(vs + ds * y, 0.0), B.w); W = AZRB_REACH * max(AzrBm_Open(a), AzrBm_Open(b)) + 80.0; }
+			const float n0 = i == 1 || i == 3 ? 1.0 : i == 0 || i == 2 || i == 4 ? 0.0 : 0.7071, n1 = i == 2 || i == 4 ? 1.0 : i == 0 || i == 1 || i == 3 ? 0.0 : i == 5 ? 0.7071 : -0.7071;
+			const float u = n0 * Y.z + n1 * Z.z, far = sqrt(1.0 + (AZRB_DEEP * AZRB_DEEP - 1.0) * u * u), up = i < 3 ? AZRB_HALF : u < 0.0 ? W * far : W, dn = i < 3 ? AZRB_HALF : u > 0.0 ? W * far : W;
+			const float lo = i == 0 ? -1000.0 - pad : -(dn + pad + h * n0), hi = i == 0 ? B.w + 1000.0 + pad : up + pad + h * n0, p = i == 0 ? vs : n0 * vy + n1 * vz; float e = i == 0 ? ds : n0 * dy + n1 * dz; e = max(e, -e) > 1e-5 ? e : 1e-5;
+			const float t0 = (lo - p) / e, t1 = (hi - p) / e; x = max(x, min(t0, t1)); y = min(y, max(t0, t1));
+		}
+		if (x >= y) continue; at.x = min(at.x, x); at.y = max(at.y, y);
+	}
+	return at;
+}
+// 缺口的壁朝哪（指向光束軸心，單位長）：打光用，不必現場讀六點
+float3 AzrBm_Wall(float3 m)
+{
+	float best = -1e9; float3 n = F3(0.0, 0.0, 1.0);
+	AZRB_EACH(k)
+		const float4 A = AzrBmA[k], B = AzrBmB[k], C = AzrBmC[k], D = AzrBmD[k], E = AzrBmE[k]; const float3 v = F3(m.x - A.x, m.y - A.y, m.z - A.z); const float s = dot(v, F3(B.x, B.y, B.z)), z = dot(v, F3(C.x, C.y, C.z)); float y = dot(v, F3(E.x, E.y, E.z)); y -= clamp(y, -0.5 * D.y, 0.5 * D.y);
+		const float r = max(sqrt(y * y + z * z), 1.0), g = s > -1000.0 && s < B.w + 1000.0 ? AzrBm_Open(s) * D.x - r : -1e8; if (g > best) { best = g; n = F3(-(E.x * y + C.x * z) / r, -(E.y * y + C.y * z) / r, -(E.z * y + C.z * z) / r); }
+	}
+	return n;
+}
+// 挑出這條直線碰得到的，之後只算這幾發
+void AzrBm_Pick(float3 o, float3 d, float pad)
+{
+	uint hit = 0u; AzrBmMask = 0xFFFu;
+	AZRB_LOOP for (int i = 0; i < AZRB_MAX; i++) { if (i >= AzrBmN) break; AzrBmMask = 1u << uint(i); const float2 s = AzrBm_Span(F2(1e9, -1e9), o, d, pad); if (s.x < s.y && s.y > 0.0) hit |= 1u << uint(i); }
+	AzrBmMask = hit;
+}
+// 整根圓柱照在這一點的光（cd/m²，加到天空光上）：線光源的積分、中間的雲擋掉多少，網格裡都算好了。光束熄掉就沒有
+float3 AzrBm_Light(float3 m)
+{
+	float e = 0.0; AZRB_EACH(k) const float w = AzrBmD[k].w; if (w > 0.0) e += w * AzrBm_Read(k, m).w; }
+	return F3(0.55, 0.59, 0.634) * e;      // 近乎白、帶一點點淡藍（導演 1/1 14:16、14:17）
+}
+#if defined(AZRB_BUF) && AZRD_BEAM && !defined(AZR_CPP)
+// 裂開以後這裡收到多少光，也是網格先算好的（BeamCS）：x＝原本的雲海表面在上面多高（貼圖座標）、y＝照得到幾成天光（缺口越窄越深越少，壁之間彈來彈去的有算）
+float2 AzrBm_Lit(float3 m)
+{
+	float2 o = float2(0.0, 1.0); AZRB_EACH(k)
+		const float3 v = m - AzrBmA[k].xyz; const float a = (dot(v, AzrBmB[k].xyz) + 1000.0) / (AzrBmB[k].w + 2000.0), b = 0.5 + 0.5 * dot(v, AzrBmE[k].xyz) / (0.5 * AzrBmD[k].y + AZRB_HALF), c = 0.5 + 0.5 * dot(v, AzrBmC[k].xyz) / AZRB_HALF;
+		if (any(abs(float3(a, b, c) - 0.5) >= 0.5)) continue; const float2 g = BeamLit.SampleLevel(BeamSmp, float3(a, b, (AzrBmC[k].w + clamp(c, 0.5 / 48.0, 1.0 - 0.5 / 48.0)) / 12.0), 0.0).xy; if (g.x > o.x) o = g;
+	}
+	return o;
+}
+#endif
+#if defined(AZRB_BUF) && AZRD_BEAM && !defined(AZR_CPP)
+// 這一點周圍多遠以內沒有雲（m），已經扣掉網格一格裡的誤差（1 m 最多變 1 m，離格心最遠 90 m，照格心加權約 70 m）。不在網格裡、疊到兩發、正在裂開時傳 0＝照舊一步一步問
+float AzrBm_Clear(float3 m)
+{
+	float c = 1e5; int n = 0; AZRB_EACH(k)
+		const float3 v = m - AzrBmA[k].xyz; const float3 u = float3((dot(v, AzrBmB[k].xyz) + 1000.0) / (AzrBmB[k].w + 2000.0), 0.5 + 0.5 * dot(v, AzrBmE[k].xyz) / (0.5 * AzrBmD[k].y + AZRB_HALF), 0.5 + 0.5 * dot(v, AzrBmC[k].xyz) / AZRB_HALF);
+		if (any(abs(u - 0.5) >= 0.5)) continue; n++; if (AzrBmA[k].w < 0.995) return 0.0;
+		c = BeamLit.SampleLevel(BeamSmp, float3(u.xy, (AzrBmC[k].w + clamp(u.z, 0.5 / 48.0, 1.0 - 0.5 / 48.0)) / 12.0), 0.0).z * 800.0 - 70.0;
+	}
+	return n == 1 ? c : 0.0;
+}
+#endif
+// 缺口開著幾成：洞邊的碎邊、凹凸乘這個
+float AzrBm_OpenK() { float w = 0.0; AZRB_EACH(k) w = max(w, AzrBmA[k].w * AzrBmD[k].x); } return min(3.0 * w, 1.0); }
+#ifndef AZR_CPP
+// 上層雲這一點：先換回推開以前的位置，再乘這個倍數。rag＝洞邊多凹幾公尺（撕裂的碎邊）
+float AzrBm_Hi(inout float3 m, float rag)
+{
+	if (AzrBmN == 0) return 1.0; const AzrDisPt o = AzrBm_Add(AzrDis_None(), m, true); m.x += o.d.x; m.y += o.d.y; return o.rest > 0.0 ? smoothstep(-90.0, 60.0, -o.hole - rag) * o.gain : 1.0;
+}
+static const float AZRB_RAG = 220.0;      // 【提案】上層雲的切口最高到最低差幾公尺；不補的話是一整片光滑的面，像枕頭
+float AzrBm_RagAmp() { return AZRB_RAG * AzrBm_OpenK(); }
+bool AzrBm_RagNear(float3 m)
+{
+	AZRB_EACH(k) if (abs(AzrBm_Read(k, m).z) < 300.0) return true; }
+	return false;
+}
+#endif
+#endif

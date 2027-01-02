@@ -141,6 +141,7 @@ void AAzrDronePawn::SyncTransform()
 	if (GEngine && GEngine->GameViewport) GEngine->GameViewport->GetViewportSize(Size);
 	const double Aspect = Size.Y > 0 ? Size.X / Size.Y : 16.0 / 9.0;
 	Camera->SetFieldOfView(static_cast<float>(azrw::HorizontalFovDeg(VerticalFovDeg, Aspect)));
+	Camera->SetAspectRatio(static_cast<float>(Aspect));      // 引擎會用這個比例把橫向視角換回直向，預設 16:9；16:10 的螢幕上直向會變成 27 度，框和飛機差一成（ROG 2027-01-02 量到）
 }
 
 void AAzrDronePawn::Teleport(double XM, double YM, double ZM, double HeadingDeg, double PitchDeg)

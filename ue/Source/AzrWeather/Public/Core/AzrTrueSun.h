@@ -34,6 +34,15 @@ double TrueSunHaze(double sunElDeg);
 inline constexpr double kTrueSunDayMie[3] = {1.0, 1.0, 1.02}, kTrueSunDayMieScatter = .010, kTrueSunDayMieAbsorb = .0010, kTrueSunDayMieKm = 5.0;
 double TrueSunDayHaze(double sunElDeg);
 double TrueSunLowDay(double sunElDeg);
+/** 超級好天氣的天空（同 light.py 的 CLEAR；對導演認可的 基準_平常白天05 配的）：散射、吸收、顏色、厚度 km、臭氧；幾成由 TrueSunClear 決定 */
+inline constexpr double kTrueSunClearMie[3] = {1.0, 1.0, .60}, kTrueSunClearScatter = .0105, kTrueSunClearAbsorb = .00105, kTrueSunClearKm = 2.98, kTrueSunClearRayleigh[3] = {.0074, .0144, .0332}, kTrueSunClearOzone[3] = {.00043, .0021, .00004};
+inline constexpr double kTrueSunClearSun = .75, kTrueSunClearVol = 1.8, kTrueSunClearLid = .25;      // 陽光乘幾成：雲海、晴天那份雲；晴天頭上的雲灑下來的光剩幾成
+/** 超級好天氣開幾成（0～1），預設 0＝平常的白天（導演 12-28 02:28 選的那張，ROG a86cfc50）。只在遊戲執行緒用 */
+void SetTrueSunVivid(double amount);
+double TrueSunVivid();
+/** 太陽 11 度以下 0、20 度以上 1：只動白天、不動日落和夜裡的東西都乘這個 */
+double TrueSunDayRamp(double sunElDeg);
+double TrueSunClear(double sunElDeg);
 /** 日落後的臭氧（同 light.py 的 TWIOZONE）；幾成由 TrueSunTwilight 決定 */
 inline constexpr double kTrueSunTwilightOzone[3] = {.0030, .00175, .0002};
 double TrueSunTwilight(double sunElDeg);
@@ -41,11 +50,8 @@ double TrueSunTwilight(double sunElDeg);
 inline constexpr double kTrueSunDuskOzone[3] = {.00065, .001881, .000085};
 double TrueSunOzoneMix(double sunElDeg);
 /** 日落的天空（同 light.py 的 SETOZ、SETAIR）：17:58 藍綠、17:50 藍紫的臭氧，兩張共用的薄霧（散射、吸收、顏色、往前散的程度、厚度 km）；幾成由 TrueSunSet 決定，偏哪一張由 TrueSunSetViolet 決定 */
-inline constexpr double kTrueSunSetTeal[3] = {.0055, .0034, .00096}, kTrueSunSetPurple[3] = {.003, .0025, .004}, kTrueSunSetMie[3] = {.98, 1.0, .50}, kTrueSunSetRayleigh[3] = {.0055, .0160, .0313}, kTrueSunSetScatter = .0264, kTrueSunSetAbsorb = .0035, kTrueSunSetG = .86, kTrueSunSetKm = 1.2;
-/** 薄霧吸收的藍：17:58、17:50（同 light.py 的 SETAB）；17:50 天空散射光乘幾倍（同 SETFAC）【提案】 */
-inline constexpr double kTrueSunSetAbsorbBlue[2] = {.50, 5.0}, kTrueSunSetSky[3] = {2.5, 1.85, 5.8};
+inline constexpr double kTrueSunSetTeal[3] = {.0055, .0034, .00096}, kTrueSunSetPurple[3] = {.0050, .0052, .00096}, kTrueSunSetMie[3] = {.98, 1.0, .50}, kTrueSunSetRayleigh[3] = {.0055, .0160, .0313}, kTrueSunSetScatter = .0264, kTrueSunSetAbsorb = .0035, kTrueSunSetG = .86, kTrueSunSetKm = 1.2;
 double TrueSunSet(double sunElDeg);
-double TrueSunSetSky(double sunElDeg, int channel);
 double TrueSunSetViolet(double sunElDeg);
 double TrueSunDisc(double sunElDeg);
 /** 傍晚的相機：局部曝光（高光、暗部反差剩幾成，小地方的明暗放大幾倍）、白平衡往暖加幾度、多開幾級 */
@@ -67,6 +73,16 @@ double TrueSunWhiteTemp(double sunElDeg);
 /** 明暗曲線：暗部反差、多暗以下算暗部、底片曲線的趾部和肩部（Unreal 的 Film Toe、Film Shoulder）；日落前後放鬆，白天和入夜是原值 */
 struct TrueSunShadowGrade { double contrast, shadowsMax, filmToe, filmShoulder, mid, saturation, gain[3]; };      // contrast＝最暗部分另外乘；mid、saturation＝整張的反差、飽和；gain＝最暗部分增亮幾倍
 TrueSunShadowGrade TrueSunShadowSoft(double sunElDeg);
+/** 兩套調色混 k 成（0＝a、1＝b）。核爆時用：從現在的時刻直接混到日落，不經過中間的太陽高度 */
+inline TrueSunShadowGrade MixGrade(const TrueSunShadowGrade& a, const TrueSunShadowGrade& b, double k)
+{
+	const auto M = [k](double x, double y) { return x + (y - x) * k; };
+	return {M(a.contrast, b.contrast), M(a.shadowsMax, b.shadowsMax), M(a.filmToe, b.filmToe), M(a.filmShoulder, b.filmShoulder), M(a.mid, b.mid), M(a.saturation, b.saturation), {M(a.gain[0], b.gain[0]), M(a.gain[1], b.gain[1]), M(a.gain[2], b.gain[2])}};
+}
+inline TrueSunCam MixCam(const TrueSunCam& a, const TrueSunCam& b, double k)
+{
+	const auto M = [k](double x, double y) { return x + (y - x) * k; }; return {M(a.highlight, b.highlight), M(a.shadow, b.shadow), M(a.detail, b.detail), M(a.warm, b.warm), M(a.ev, b.ev)};
+}
 /** 往光源追多遠（km）：剛好走出雲層頂；光源低時要穿過一長串雲 */
 double TrueSunShadowKm(double elDeg);
 /** 角度全部是度，方位從正北順時針 */

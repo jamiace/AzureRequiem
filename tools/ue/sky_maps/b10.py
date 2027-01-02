@@ -3,7 +3,7 @@
 #   小塊門檻：越高，天上孤立的小塊收掉越多（舊值 0.11,0.24；備案 0.22,0.38）；太高會連左邊那片雲一起收掉
 import sys,re
 mode=sys.argv[1]; assert mode in ('final','off'); LO,HI=(float(x) for x in (sys.argv[3] if len(sys.argv)>3 else '0.26,0.41').split(','))
-p=sys.argv[2] if len(sys.argv)>2 else 'D:/Azure_Unreal/AzureRequiem/ue/Shaders/AzrSkyKit.ush'
+p=sys.argv[2] if len(sys.argv)>2 else 'D:/Azure_Unreal/sky_wt/ue/Shaders/AzrSkyKit.ush'
 s=open(p,encoding='utf-8',newline='').read(); nl='\r\n' if '\r\n' in s else '\n'; s=s.replace('\r\n','\n')
 s=re.sub(r"[^\n]*//b10\b[^\n]*\n","",s)
 def after(a,new):

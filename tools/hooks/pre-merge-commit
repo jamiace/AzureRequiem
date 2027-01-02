@@ -1,0 +1,3 @@
+#!/bin/sh
+# git merge 自動產生的 commit 不會跑 pre-commit，要另外接
+exec sh "$(git rev-parse --show-toplevel)/tools/hooks/pre-commit" merge

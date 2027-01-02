@@ -9,3 +9,6 @@ const mem: Record<string, string> = {};
   removeItem: (k: string) => { delete mem[k]; },
 };
 export {};
+// Unreal 版的觀音山隧道洞口（網頁版不打開）
+import { applyPortals } from '../../src/world/guanyinPortals';
+applyPortals();

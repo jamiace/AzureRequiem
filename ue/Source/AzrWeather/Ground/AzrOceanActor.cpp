@@ -1,7 +1,9 @@
 // 見 AzrOceanActor.h。未實測（盲寫，ROG 整批編譯）。
 #include "AzrOceanActor.h"
+#include "AzrSeaTile.h"
 #include "AzrGroundCore.h"
 #include "AzrIslandActor.h"
+#include "AzrStage3Actor.h"
 #include "AzrWeatherDirector.h"
 #include "AzrCloudPass.h"
 #include "AzrOceanWave.h"
@@ -26,9 +28,10 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrOcean, Log, All);
 
 namespace
 {
-	const TCHAR* DefaultOceanMaterial = TEXT("/Game/AzrWeather/Materials/M_AzrOcean.M_AzrOcean");
 	const TCHAR* DefaultMPC = TEXT("/Game/AzrWeather/MPC_AzrWeather.MPC_AzrWeather");
 	const TCHAR* DefaultOceanMaterialV2 = TEXT("/Game/AzrWeather/Materials/M_AzrOceanV2.M_AzrOceanV2");
+	/** 第三關：同一片海，淡水河染成深濁綠（build_ground_content.py 的 build_ocean_v2(river)） */
+	const TCHAR* Stage3OceanMaterialV2 = TEXT("/Game/AzrWeather/Materials/M_AzrOceanV2_S3.M_AzrOceanV2_S3");
 	// 新海面（OceanV2）的 MPC 名稱
 	const FName NV2(TEXT("OceanV2")), NV2Swell(TEXT("OceanV2Swell")), NV2Fetch(TEXT("OceanV2FetchKm")), NV2Cap(TEXT("OceanV2Whitecap")), NV2Surf(TEXT("OceanV2Surf")),
 		NV2ShoreFoam(TEXT("OceanV2ShoreFoam")), NV2Shallow(TEXT("OceanV2ShallowM")), NV2Deep(TEXT("OceanV2DeepM")), NV2Sss(TEXT("OceanV2CrestSSS")), NV2MinRough(TEXT("OceanV2MinRough")),
@@ -43,15 +46,16 @@ namespace
 		NPackGrid(TEXT("OceanPackGrid")), NGridOrigin(TEXT("OceanGridOrigin")), NSnapDelta(TEXT("OceanSnapDeltaCm"));
 	// 省海面的時間：併進來就打開，邊飛邊看，看出變差才關（協調者 12-27 依導演 15:08「為啥一直關著」改的做法）。Skip 2、IsleTab 1、IsleCol 1 要一起開或一起關；OceanWave 1 專家還沒判
 	TAutoConsoleVariable<int32> CVarOceanMesh(TEXT("azr.OceanMesh"), 3, TEXT("預設 3（12-27 雲端關雲同機位比過，ROG 還沒看；不對就退回 1；攝影大師 12-27 看過 1 的 ROG 兩段平飛和靜態；雲層專家只看了白天那段；導演 02:41 說遠處網格減半）。海面網格：0＝格線一路拉直（遠處變細長條，同一個像素重複算）；1＝外圈一圈圈減半；2＝再把 800 m 以外的格子放粗一倍、1,600 m 以外（那裡本來就沒有起伏）放寬得更快：3＝格距分三層（400 m 內照舊、800 m 內兩倍、1,600 m 內四倍），1,600 m 以外完全平，只留幾圈大三角形（以前要彎才留很多格）。三角形比一兩個像素還小時，顯示卡同一點會重複算。隨時可切，切的那一格會重建"));
+	TAutoConsoleVariable<int32> CVarSeaLamps(TEXT("azr.SeaLamps"), 1, TEXT("爆炸、飛彈尾焰、曳光彈照不照海面（最亮的兩盞，算在海的材質裡）；0＝關，量時間用"));
 	TAutoConsoleVariable<int32> CVarOceanSkip(TEXT("azr.OceanSkip"), 2, TEXT("海面著色：1＝結果不會用到的貼圖不讀（看不到的浪、起不了泡的拖尾、日落會被整份換掉的天色）；2＝再加上：太陽 9 度以下、夜裡，島的倒影只走一遍（畫面會有一點不同，要並排看過）；0＝全部照讀"));
 	TAutoConsoleVariable<int32> CVarOceanIsleTab(TEXT("azr.OceanIsleTab"), 1, TEXT("海面的島倒影：1＝查事先算好的山高表（每點 1 次，打中島再查 5 次找位置）；0＝沿倒影方向走，最多 80 步【提案】"));
 	TAutoConsoleVariable<int32> CVarOceanIsleCol(TEXT("azr.OceanIsleCol"), 1, TEXT("日落、夜晚島的倒影：1＝映出島真正的顏色（抓畫面上那座山，畫面外照天光和太陽算）；0＝照舊，只映一點空氣的顏色"));
 	TAutoConsoleVariable<int32> CVarOceanNight(TEXT("azr.OceanNight"), 1, TEXT("預設 1（12-27 晚，雲端開雲並排看過，ROG 沒飛）。夜裡的海（太陽 -4 度以下）：1＝補上海面該映到的夜空（和日落同一段算法）和海水本身的散射，月亮的光路不動；0＝照舊，月光路以外接近全黑"));
 	TAutoConsoleVariable<int32> CVarOceanNoise(TEXT("azr.OceanNoise"), 0, TEXT("日落、夜晚的浪紋和碎亮粒：1＝雜訊的亂數查 289×289 的小圖，1 次讀圖換 4 次亂數；0＝每點現算。浪的樣子一樣"));
-	TAutoConsoleVariable<int32> CVarOceanFilter(TEXT("azr.OceanFilter"), 1, TEXT("海面柵紋濾波：1＝浪紋照一點蓋到的海面（沿視線拉長）平均，太細的收進粗糙度，也不用每格換的亂數，飛起來不閃；2＝日落橫紋和光路顆粒再粗一點、更不閃；0＝照舊"));
+	TAutoConsoleVariable<int32> CVarOceanFilter(TEXT("azr.OceanFilter"), 1, TEXT("海面柵紋濾波：1＝浪紋照一點蓋到的海面（沿視線拉長）平均，太細的收進粗糙度，也不用每格換的亂數，中遠景再濾寬 1.6 倍，飛起來不閃；2＝中遠景不加寬（0.60.1 的樣子，只給對照用）；0＝照舊"));
 	TAutoConsoleVariable<int32> CVarOceanWave(TEXT("azr.OceanWave"), 1, TEXT("海面的三層浪：1＝每格先切成可拼接的法線貼圖，每點讀 6～8 次平面貼圖，浪紋和 0 一樣；0＝每點讀 12～20 次立體貼圖"));
 	TAutoConsoleVariable<int32> CVarOceanSkyTab(TEXT("azr.OceanSkyTab"), 1, TEXT("海面映的天空：1＝左右平均那幾項每格先算成一張 128×32 的小圖，每點只讀一次；0＝每點現算幾十次。要 azr.CloudPass 開著"));
-	TAutoConsoleVariable<int32> CVarOceanOff(TEXT("azr.OceanOff"), 0, TEXT("只給量時間用，畫面會不對：把某項關掉，數字相加。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏"));
+	TAutoConsoleVariable<int32> CVarOceanOff(TEXT("azr.OceanOff"), 0, TEXT("只給量時間用，畫面會不對：把某項關掉，數字相加。1 像素的浪、2 泡沫、4 島的倒影、8 雲影、16 天色與光路、32 水色濃淡、64 頂點起伏、128 高空白天改回 0.61.4 的樣子（前後對照用）"));
 }
 
 AAzrOceanActor::AAzrOceanActor()
@@ -129,26 +133,49 @@ void AAzrOceanActor::RebuildOcean()
 		// 剔除用的範圍：浪會上下左右動，引擎不知道。多放兩個沒有三角形用到的點把範圍撐開 60 m
 		V.Add(Box.Min - FVector(6000.0, 6000.0, 6000.0)); V.Add(Box.Max + FVector(6000.0, 6000.0, 6000.0)); UV.Add(FVector2D::ZeroVector); UV.Add(FVector2D::ZeroVector);
 		TArray<FVector> N; N.Init(FVector(0, 0, 1), V.Num()); TArray<FProcMeshTangent> Tg; Tg.Init(FProcMeshTangent(FVector(1, 0, 0), false), V.Num()); TArray<FColor> Col; Col.Init(FColor::White, V.Num());
-		UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(this);
+		UProceduralMeshComponent* C = NewObject<UAzrSeaTile>(this);
 		C->SetupAttachment(Mesh); C->SetCastShadow(false); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->RegisterComponent();
 		C->CreateMeshSection(0, V, Idx, N, UV, Col, Tg, false); Tiles.Add(C);
 		NV += V.Num() - 2; NT += Idx.Num() / 3;
 	}
+	MakeV2Material();
+	// 舊海面平常不畫，卻一直抓著離岸圖等貼圖 21 MB 顯存：遊戲裡先放掉，真的切回舊海面（OceanV2 0）才載
+	const UWorld* const World = GetWorld();
+	if (MaterialV2 && World && World->IsGameWorld() && GetScalar(NV2, 1.f) > 0.5f) { if (OceanMaterial) OldOcean = OceanMaterial.Get(); OceanMaterial = nullptr; MaterialV1 = nullptr; }
+	else LoadOldOcean();
+	for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, MaterialV1 ? MaterialV1.Get() : static_cast<UMaterialInterface*>(MaterialV2));
+	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：%s、%d 頂點、%d 三角形，分 %d 塊"), M.nx > 0 ? TEXT("格線拉直") : TEXT("外圈一圈圈減半"), NV, NT, Tiles.Num());
+}
+
+void AAzrOceanActor::LoadOldOcean()
+{
 	UMaterialInterface* Mat = OceanMaterial;
-	if (!Mat) Mat = LoadObject<UMaterialInterface>(nullptr, DefaultOceanMaterial);
+	if (!Mat && !OldOcean.IsNull()) Mat = OldOcean.LoadSynchronous();
+	if (!Mat) Mat = MaterialV2;      // 舊海面的材質不進安裝檔（導演 01-01 01:00「舊的檔案如果是不行的就不要包進去」）：要比對舊海面，在編輯器把它填進 OceanMaterial
 	if (!Mat)
 	{
-		UE_LOG(LogAzrOcean, Warning, TEXT("找不到海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；改用引擎預設材質"), DefaultOceanMaterial);
+		UE_LOG(LogAzrOcean, Warning, TEXT("新、舊海面材質都沒有（先跑 ue/Scripts/build_ground_content.py）；改用引擎預設材質"));
 		Mat = UMaterial::GetDefaultMaterial(MD_Surface);
 	}
 	MaterialV1 = Mat;
-	UMaterialInterface* Mat2 = OceanMaterialV2;
+}
+
+void AAzrOceanActor::DropIsle()
+{
+	bShoreBound = bIsleTab = false; ShoreRetry = 0; IsleDisc = FVector4(0, 0, 1e9, 1e9); if (!MaterialV2) return;
+	for (const FName N : {NShoreTex, FName(TEXT("OceanIsleTab"))}) if (UTexture* T = nullptr; MaterialV2->GetTextureParameterDefaultValue(FHashedMaterialParameterInfo(N), T) && T) MaterialV2->SetTextureParameterValue(N, T);
+}
+
+void AAzrOceanActor::MakeV2Material()
+{
+	bStage3Sea = AAzrStage3Actor::Find(GetWorld()) != nullptr;
+	UMaterialInterface* Mat2 = bStage3Sea ? LoadObject<UMaterialInterface>(nullptr, Stage3OceanMaterialV2, nullptr, LOAD_Quiet | LOAD_NoWarn) : nullptr;
+	if (bStage3Sea && !Mat2) UE_LOG(LogAzrOcean, Warning, TEXT("找不到第三關的海面材質 %s（先跑 build_ground_content.py，AZR_GROUND_ONLY=ocean_s3）；河和海同色"), Stage3OceanMaterialV2);
+	if (!Mat2) Mat2 = OceanMaterialV2;
 	if (!Mat2) Mat2 = LoadObject<UMaterialInterface>(nullptr, DefaultOceanMaterialV2);
 	MaterialV2 = Mat2 ? UMaterialInstanceDynamic::Create(Mat2, this) : nullptr;
 	if (!MaterialV2) UE_LOG(LogAzrOcean, Warning, TEXT("找不到新海面材質 %s（先跑 ue/Scripts/build_ground_content.py）；OceanV2 開著也只會用舊海面"), DefaultOceanMaterialV2);
-	SkyTabRT = nullptr; NoiseTab = nullptr; WaveRT.Reset(); bShoreBound = bIsleTab = false; ShoreRetry = 0; AppliedV2 = -1; SkyBound = -1; bSunVisOn = false;      // 新的材質還接著白圖（＝太陽沒被擋），下一格要重接，不然重建以後倒影不看雲（ROG 12-27 查到）
-	for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Mat);
-	UE_LOG(LogAzrOcean, Log, TEXT("海面網格：%s、%d 頂點、%d 三角形，分 %d 塊"), M.nx > 0 ? TEXT("格線拉直") : TEXT("外圈一圈圈減半"), NV, NT, Tiles.Num());
+	SkyTabRT = nullptr; NoiseTab = nullptr; WaveRT.Reset(); bShoreBound = bIsleTab = false; ShoreRetry = 0; BlastBox = FLinearColor(0, 0, 0, 0); AppliedV2 = -1; SkyBound = -1; bSunVisOn = false;      // 新的材質還接著白圖（＝太陽沒被擋），下一格要重接，不然重建以後倒影不看雲（ROG 12-27 查到）
 }
 
 void AAzrOceanActor::FollowCamera()
@@ -278,10 +305,12 @@ void AAzrOceanActor::UpdateWave()
 void AAzrOceanActor::UpdateV2()
 {
 	if (!WeatherMPC) return;
-	// 1. 換材質（兩個材質讀取時都載入了；換的那一格只換指標）
+	if ((AAzrStage3Actor::Find(GetWorld()) != nullptr) != bStage3Sea) MakeV2Material();      // 進出第三關：換一份材質，貼圖、開關全部重接（在讀取畫面後面）
+	// 1. 換材質（新海面讀取時就在；舊海面是比對用的，切過去那一次才載）
 	const int32 Want = (GetScalar(NV2, 1.f) > 0.5f && MaterialV2) ? 1 : 0;
 	if (Want != AppliedV2)
 	{
+		if (!Want && !MaterialV1) LoadOldOcean();
 		for (UProceduralMeshComponent* C : Tiles) C->SetMaterial(0, Want ? static_cast<UMaterialInterface*>(MaterialV2) : static_cast<UMaterialInterface*>(MaterialV1));
 		AppliedV2 = Want;
 	}
@@ -329,37 +358,47 @@ void AAzrOceanActor::UpdateV2()
 		}
 		// 小圖真的畫過才換過去，不然換的那一格海會全黑
 		MaterialV2->SetScalarParameterValue(TEXT("AzrOcSkyTab"), AzrSetSeaSky(bTab ? SkyTabRT.Get() : nullptr) ? 1.f : 0.f);
-		MaterialV2->SetScalarParameterValue(TEXT("AzrOcOff"), float(FMath::Clamp(CVarOceanOff.GetValueOnGameThread(), 0, 127)));
+		MaterialV2->SetScalarParameterValue(TEXT("AzrOcOff"), float(FMath::Clamp(CVarOceanOff.GetValueOnGameThread(), 0, 255)));
 	}
 	// 2. 參考島的岸邊距離場（島在自己的 BeginPlay 建；先後順序不一定，沒找到就每 30 格再找一次）
+	if (const AAzrIslandActor* Isle = bShoreBound ? AAzrIslandActor::Find(GetWorld()) : nullptr; Isle && Isle->GetSerial() != ShoreSerial) { bShoreBound = bIsleTab = false; ShoreRetry = 0; IsleDisc = FVector4(0, 0, 1e9, 1e9); }      // 換關：島重建過
 	if (MaterialV2 && !bShoreBound && (ShoreRetry++ % 30) == 0)
 	{
-		for (TActorIterator<AAzrIslandActor> It(GetWorld()); It; ++It)
+		if (const AAzrIslandActor* It = AAzrIslandActor::Find(GetWorld()))
 		{
 			if (UTexture2D* Tex = It->GetShoreTexture())
 			{
 				MaterialV2->SetTextureParameterValue(NShoreTex, Tex);
 				ShoreBox = It->GetShoreBoxCm(); IsleDisc = It->GetIsleDiscM();
-				bShoreBound = true;
+				bShoreBound = true; ShoreSerial = It->GetSerial();
 				bIsleTab = It->GetIsleTab() != nullptr;
 				if (bIsleTab) MaterialV2->SetTextureParameterValue(TEXT("OceanIsleTab"), It->GetIsleTab());
 				UE_LOG(LogAzrOcean, Log, TEXT("新海面：用 %s 的岸邊距離場"), *It->GetName());
-				break;
 			}
+		}
+		if (const AAzrStage3Actor* S3 = AAzrStage3Actor::Find(GetWorld()); !bShoreBound && S3 && S3->GetShoreTexture())      // 第三關：陸地不是一座島，沒有島的倒影表
+		{
+			MaterialV2->SetTextureParameterValue(NShoreTex, S3->GetShoreTexture());
+			ShoreBox = S3->GetShoreBoxCm(); IsleDisc = FVector4(0, 0, 0, 0); bShoreBound = true; bIsleTab = false; if (const AAzrIslandActor* Isle = AAzrIslandActor::Find(GetWorld())) ShoreSerial = Isle->GetSerial();
+			UE_LOG(LogAzrOcean, Log, TEXT("新海面：用第三關的岸邊距離場"));
 		}
 	}
 	SetVector(NIsleDisc, FLinearColor(float(IsleDisc.X), float(IsleDisc.Y), float(IsleDisc.Z), float(IsleDisc.W)));
-	SetVector(NShoreBox, bShoreBound ? FLinearColor(float(ShoreBox.X), float(ShoreBox.Y), float(ShoreBox.Z), 1.f) : FLinearColor(0.f, 0.f, 0.f, 0.f));
+	SetVector(NShoreBox, bShoreBound ? FLinearColor(float(ShoreBox.X), float(ShoreBox.Y), float(ShoreBox.Z), float(ShoreBox.W)) : FLinearColor(0.f, 0.f, 0.f, 0.f));      // 第四個數＝拼了幾座島
 	if (!Want) return;
 	// 雲影：固定立體雲開著時，海面自己沿太陽方向穿過那片雲算影子（AzrSeaShadow.ush）；舊的雲讀引擎的雲影圖。上層雲只在 azr.TrueSun 開著時才有
 	const auto CVarOn = [](const TCHAR* Name) { const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name); return V && V->GetInt() > 0; };
 	static const IConsoleVariable* HighVar = IConsoleManager::Get().FindConsoleVariable(TEXT("azr.CloudHigh"));
-	MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadow"), !CVarOn(TEXT("azr.CloudVol")) || !CVarOn(TEXT("azr.SeaVolShadow")) ? 0.f : CVarOn(TEXT("azr.TrueSun")) && HighVar ? 1.f + FMath::Clamp(HighVar->GetInt(), 0, 3) : 1.f);      // 2～4＝上層雲用第 1～3 種中層雲分布
+	MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadow"), !CVarOn(TEXT("azr.CloudVol")) || !CVarOn(TEXT("azr.SeaVolShadow")) ? 0.f : (AAzrWeatherDirector::Find(GetWorld()) ? AAzrWeatherDirector::Find(GetWorld())->VolShadowUp() : 0.f) + (CVarOn(TEXT("azr.TrueSun")) && HighVar ? 1.f + FMath::Clamp(HighVar->GetInt(), 0, 3) : 1.f));      // 2～4＝上層雲用第 1～3 種中層雲分布
 	if (const AAzrWeatherDirector* D = AAzrWeatherDirector::Find(GetWorld()))
 	{
 		// 太陽下山後換月亮：引擎不會把月光上的雲影套到水面，海面自己查同一張雲影圖，把影子裡的月光倒影收掉
 		const FLinearColor Moon = D->MoonShadowDir();
 		MaterialV2->SetVectorParameterValue(TEXT("AzrOcMoonSh"), Moon);
+		// 爆炸、飛彈尾焰、曳光彈照在海上（SeaLights.ts）：海的水沒有漫射，引擎的燈只照得出正下方一條，漫射那份自己算
+		static const FName NAt[2] = {TEXT("AzrOcPl0"), TEXT("AzrOcPl1")}, NRgb[2] = {TEXT("AzrOcPl0c"), TEXT("AzrOcPl1c")};
+		for (int32 I = 0; I < 2; I++) { FLinearColor At, Rgb; D->SeaLamp(CVarSeaLamps.GetValueOnGameThread() > 0 ? I : -1, At, Rgb); MaterialV2->SetVectorParameterValue(NAt[I], At); MaterialV2->SetVectorParameterValue(NRgb[I], FLinearColor(FMath::Pow(Rgb.R, 1.f / 3.f), FMath::Pow(Rgb.G, 1.f / 3.f), FMath::Pow(Rgb.B, 1.f / 3.f), Rgb.A)); }      // 開立方再傳：材質的參數到了著色器是半精度，超過 65,504 變無限大，整片海一起死白（ROG 12-29，爆後 1.95 秒以前）。一般爆炸的數字更大，一樣會超過。AzrV2_PointLight 裡乘回來
+		{ UTexture2D* H = nullptr; FLinearColor Box; if (D->IsleHeightMap(H, Box) && Box != BlastBox) { BlastBox = Box; MaterialV2->SetTextureParameterValue(TEXT("AzrIcH"), H); MaterialV2->SetVectorParameterValue(TEXT("AzrIcBox"), Box); } }      // 核爆的光照在海上時，山後面的海是暗的
 		MaterialV2->SetScalarParameterValue(TEXT("OceanVolShadowK"), Moon.A > 0.5f ? D->MoonCloudShadowK() : D->SunCloudShadowK());
 		D->ApplyCloudShadowMap(MaterialV2);
 		D->ApplyIsleShadow(MaterialV2, true);

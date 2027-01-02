@@ -207,11 +207,13 @@ struct UnitLoadout {
 struct WaveDef { std::vector<UnitLoadout> units; };
 struct MissionSettings {
   double startDistanceKm = 12, altitude = 4000;
+  double takeoffAlt = 0;      // 玩家和隊友的起飛高度（公尺），0＝同 altitude。敵機不跟著走
+  std::vector<double> waveAlt;      // 第一波、第二波…各從多高進場（公尺），整波一樣高；沒列到的波和地獄犬照 altitude 加腳本的高度
   std::string weather = "clear", difficulty = "normal";
   double nextWaveRemain = 1, waveInterval = 150;
-  std::string mission = "D01";            // 'D01' | 'D02'（D03 省略）
+  std::string mission = "D01";            // 'D01' | 'D02' | 'D03'
   bool d02Search = false;
-  bool d03Mission = false;                // D03 專用（保留欄位，C++ 不用）
+  bool d03Mission = false;                // D03：true = 任務「淡水河口保衛戰」，false = 地圖預覽
   bool story = true;
   // ---- 網頁版用 `(st as any).xxx` 讀的額外欄位（main.ts 在出擊前設定）
   bool freeFlight = false;
@@ -276,7 +278,7 @@ struct StingrayPartDef { std::string name; double hp = 0, r = 0; };
 struct StingrayParams {
   double hp = 0, resupplySec = 0, speed = 0;
   std::map<PartKind, StingrayPartDef> part;
-  struct { double hullDamage = 0; } collide;
+  struct Collide { double hullDamage = 0; } collide;      // 要有名字：微軟編譯器下，回傳沒名字的結構，別的檔連不到
   std::map<std::string, double> hullResist;
   double p4LockSec = 0, coreBonusDamage = 0;
   std::vector<double> phaseHp;

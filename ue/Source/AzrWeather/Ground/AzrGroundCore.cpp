@@ -38,23 +38,35 @@ const std::vector<IslandInfo>& D01Islands() {
   }();
   return v;
 }
-int LargestIsland() {
-  const auto& L = D01Islands(); int best = 0;
+const std::vector<IslandInfo>& Islands(int map) {
+  if (map == 1) return D01Islands();
+  static const std::vector<IslandInfo> none;
+  if (map != 2) return none;
+  static const std::vector<IslandInfo> v = [] {
+    const auto& H = azr::sim::ISLAND_HM_D02();
+    std::vector<IslandInfo> out;
+    for (size_t i = 0; i < H.size(); i++) out.push_back({H[i].name, H[i].x, H[i].z, H[i].r, H[i].peak, H[i].n, H[i].b, H[i].off, H[i].z0});
+    return out;
+  }();
+  return v;
+}
+int LargestIsland(int map) {
+  const auto& L = Islands(map); int best = 0;
   for (size_t i = 1; i < L.size(); i++) if (L[i].r > L[size_t(best)].r) best = int(i);
   return best;
 }
 
 // ------------------------------------------------------------------ 高度圖（原版 heightmaps／sampleIsland／terrainHeightSigned／visualHeight）
-size_t Heightfield::BytesNeeded() {
+size_t Heightfield::BytesNeeded(int map) {
   size_t mx = 0;
-  for (const IslandInfo& m : D01Islands()) mx = std::max(mx, (size_t(m.off) + size_t(m.n) * size_t(m.n)) * 2);
+  for (const IslandInfo& m : Islands(map)) mx = std::max(mx, (size_t(m.off) + size_t(m.n) * size_t(m.n)) * 2);
   return mx;
 }
 bool Heightfield::Load(const uint8_t* raw, size_t size, std::string* err) {
   hm_.clear();
-  const size_t need = BytesNeeded();
+  const size_t need = BytesNeeded(map_);
   if (!raw || size < need) { if (err) *err = "地形資料檔太小：需要 " + std::to_string(need) + " 位元組，只有 " + std::to_string(size); return false; }
-  for (const IslandInfo& m : D01Islands()) {
+  for (const IslandInfo& m : List()) {
     const size_t n = size_t(m.n) * size_t(m.n);
     std::vector<float> f(n);
     for (size_t i = 0; i < n; i++) {
@@ -68,7 +80,7 @@ bool Heightfield::Load(const uint8_t* raw, size_t size, std::string* err) {
 }
 double Heightfield::SampleIsland(int i, double dx, double dz) const {
   if (i < 0 || size_t(i) >= hm_.size()) return kSeaFloor;
-  const IslandInfo& m = D01Islands()[size_t(i)];
+  const IslandInfo& m = List()[size_t(i)];
   const int n = m.n; const double B = m.b;
   const double fx = (dx + B) / (2 * B) * (n - 1), fz = (dz + B) / (2 * B) * (n - 1);
   if (fx < 0 || fz < 0 || fx >= n - 1 || fz >= n - 1) return kSeaFloor;
@@ -81,7 +93,7 @@ double Heightfield::SampleIsland(int i, double dx, double dz) const {
 }
 double Heightfield::SignedHeight(double x, double z, int onlyIsland) const {
   double h = kSeaFloor;
-  const auto& L = D01Islands();
+  const auto& L = List();
   for (size_t i = 0; i < L.size(); i++) {
     if (onlyIsland >= 0 && int(i) != onlyIsland) continue;
     const IslandInfo& isl = L[i];
@@ -178,7 +190,7 @@ size_t TerrainMesh::TotalTriangles() const { size_t s = 0; for (const Tile& t : 
 
 TerrainMesh BuildTerrain(const Heightfield& hf, const TerrainBuildParams& p) {
   TerrainMesh M;
-  const auto& L = D01Islands();
+  const auto& L = hf.List();
   const int isl = std::min(std::max(p.island, 0), int(L.size()) - 1);
   const IslandInfo& I = L[size_t(isl)];
   const int only = p.allIslands ? -1 : isl;
@@ -612,33 +624,43 @@ std::vector<float> SignedDistance(const std::vector<uint8_t>& land, int n, doubl
   return out;
 }
 
+double ShoreSizeM(const IslandInfo& I, const ShoreParams& p) {
+  const double halfM = I.r * kIslandExtent + std::max(0.0, p.marginM);
+  return 2 * (p.snap ? std::ceil(halfM / kShoreSnapM) * kShoreSnapM : halfM);
+}
+
 ShoreField BuildShoreField(const Heightfield& hf, int island, int onlyIsland, const ShoreParams& p, double offX, double offY) {
   ShoreField S;
-  const auto& L = D01Islands();
+  const auto& L = hf.List();
   if (!hf.Loaded() || island < 0 || size_t(island) >= L.size() || p.res < 8) return S;
   const IslandInfo& I = L[size_t(island)];
   const int n = p.res;
-  const double halfM = I.r * kIslandExtent + std::max(0.0, p.marginM);
+  const double halfM = 0.5 * ShoreSizeM(I, p);
   S.n = n; S.sizeCm = 2 * halfM * kMToCm;
   S.x0Cm = -I.z * kMToCm - halfM * kMToCm + offX;      // 網頁 (x, z) → UE (X＝−z, Y＝x)
   S.y0Cm = I.x * kMToCm - halfM * kMToCm + offY;
+  if (p.snap) { const double q = kShoreSnapM * kMToCm; S.x0Cm = std::round(S.x0Cm / q) * q; S.y0Cm = std::round(S.y0Cm / q) * q; }
   const double cellM = 2 * halfM / n;
   std::vector<uint8_t> land(size_t(n) * n);
+  std::vector<uint8_t> own;      // 自己的陸地（圓只包這些）
   std::vector<float> depth(size_t(n) * n);
   for (int j = 0; j < n; j++)
     for (int i = 0; i < n; i++) {
       const double X = S.CellX(i) - offX, Y = S.CellY(j) - offY;
-      const double h = Heightfield::VisualHeight(hf.SignedHeight(Y / kMToCm, -X / kMToCm, onlyIsland));
+      const double h = Heightfield::VisualHeight(hf.SignedHeight(Y / kMToCm, -X / kMToCm, p.all ? -1 : onlyIsland));
+      if (p.all) { if (own.empty()) own.resize(size_t(n) * n); own[size_t(j) * n + i] = Heightfield::VisualHeight(hf.SignedHeight(Y / kMToCm, -X / kMToCm, onlyIsland)) > 0 ? 1 : 0; }
       land[size_t(j) * n + i] = h > 0 ? 1 : 0;
       depth[size_t(j) * n + i] = float(-h);      // 海＝水深、陸＝負的高度（海面的島倒影要用）；著色器的水深取 max(0)
     }
   {
+    const std::vector<uint8_t>& mine = p.all ? own : land;
     int a0 = n, a1 = -1, b0 = n, b1 = -1;
-    for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) if (land[size_t(j) * n + i]) { a0 = std::min(a0, i); a1 = std::max(a1, i); b0 = std::min(b0, j); b1 = std::max(b1, j); S.discH = std::max(S.discH, -double(depth[size_t(j) * n + i])); }
+    for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) if (mine[size_t(j) * n + i]) { a0 = std::min(a0, i); a1 = std::max(a1, i); b0 = std::min(b0, j); b1 = std::max(b1, j); S.discH = std::max(S.discH, -double(depth[size_t(j) * n + i])); }
     if (a1 >= 0) {
       S.discX = 0.5 * (S.CellX(a0) + S.CellX(a1)) / kMToCm; S.discY = 0.5 * (S.CellY(b0) + S.CellY(b1)) / kMToCm;
-      for (int j = b0; j <= b1; j++) for (int i = a0; i <= a1; i++) if (land[size_t(j) * n + i]) S.discR = std::max(S.discR, std::hypot(S.CellX(i) / kMToCm - S.discX, S.CellY(j) / kMToCm - S.discY));
+      for (int j = b0; j <= b1; j++) for (int i = a0; i <= a1; i++) if (mine[size_t(j) * n + i]) S.discR = std::max(S.discR, std::hypot(S.CellX(i) / kMToCm - S.discX, S.CellY(j) / kMToCm - S.discY));
       S.discR += 2 * cellM;
+      if (p.snap) { S.discX = std::round(S.discX / kShoreSnapM) * kShoreSnapM; S.discY = std::round(S.discY / kShoreSnapM) * kShoreSnapM; S.discR = std::ceil(S.discR / kShoreSnapM + 1) * kShoreSnapM; }
     }
   }
   const std::vector<float> sd = SignedDistance(land, n, cellM);
@@ -673,8 +695,68 @@ ShoreField BuildShoreField(const Heightfield& hf, int island, int onlyIsland, co
   return S;
 }
 
-void BuildIsleTabDir(const ShoreField& sf, int a, float* out) {
-  const int n = kIsleTabN, sn = sf.n;
+int IsleTileN(int slot, int N, double sizeM, double cellM, int step) {
+  if (slot <= 0) return N;
+  return std::min(N, std::max(N / 2, int(std::ceil(sizeM / cellM / step)) * step));
+}
+
+IslePack PackIsles(const std::vector<int>& sizes, int step, int maxDim) {
+  IslePack best; const int count = int(sizes.size());
+  if (count == 0) return best;
+  std::vector<int> ord; for (int k = 1; k < count; k++) ord.push_back(k);
+  std::stable_sort(ord.begin(), ord.end(), [&](int a, int b) { return sizes[size_t(a)] > sizes[size_t(b)]; });
+  ord.insert(ord.begin(), 0);
+  int widest = 0; for (int s : sizes) widest = std::max(widest, s);
+  for (int w = widest; w <= std::min(maxDim, widest * 3); w += step) {
+    IslePack P; P.w = w; P.t.resize(size_t(count)); std::vector<int> top(size_t(w / step), 0);      // 每一直條已經放到多低
+    for (int k : ord) {
+      const int n = sizes[size_t(k)], c = (n + step - 1) / step; int by = 1 << 30, bx = 0;
+      for (int x = 0; x + c <= int(top.size()); x++) { int y = 0; for (int i = 0; i < c; i++) y = std::max(y, top[size_t(x + i)]); if (y < by) { by = y; bx = x; } }
+      for (int i = 0; i < c; i++) top[size_t(bx + i)] = by + n;
+      P.t[size_t(k)] = AtlasTile{bx * step, by, n}; P.h = std::max(P.h, by + n);
+    }
+    if (P.h <= maxDim && (best.w == 0 || int64_t(P.w) * P.h < int64_t(best.w) * best.h)) best = P;
+  }
+  return best;
+}
+
+ShoreAtlas PackShore(const std::vector<ShoreField>& fields, int tabN) {
+  ShoreAtlas A; const int count = int(fields.size());
+  if (count == 0 || fields[0].n <= 0) return A;
+  std::vector<int> dim, tz;
+  for (int k = 0; k < count; k++) { dim.push_back(fields[size_t(k)].n); tz.push_back(IsleTileN(k, tabN, IsleTabSizeM(fields[size_t(k)].discR), kIsleTabCellM, 8)); }
+  const IslePack P = PackIsles(dim, 8); A.tab = PackIsles(tz, 8, 2048); const int rows = P.h;
+  A.w = P.w; A.h = count > 1 ? rows + kShoreTable : rows; A.rgba.assign(size_t(A.w) * A.h * 4, 0.f);
+  auto put = [&](int x, int y, double r, double g, double b, double a) { float* o = &A.rgba[(size_t(y) * A.w + x) * 4]; o[0] = float(r); o[1] = float(g); o[2] = float(b); o[3] = float(a); };
+  for (int k = 0; k < count; k++) {
+    const ShoreField& f = fields[size_t(k)]; const AtlasTile t = P.t[size_t(k)], u = A.tab.t[size_t(k)];
+    for (int j = 0; j < f.n; j++) std::copy(f.rgba.begin() + size_t(j) * f.n * 4, f.rgba.begin() + size_t(j + 1) * f.n * 4, A.rgba.begin() + (size_t(t.y + j) * A.w + t.x) * 4);
+    if (count == 1) return A;
+    const double s = kShoreSnapM * kMToCm;
+    put(kShoreTable + k * 4, rows, f.x0Cm / s, f.y0Cm / s, f.sizeCm / s, 1);
+    put(kShoreTable + k * 4 + 1, rows, f.discX, f.discY, f.discR, f.discH);
+    put(kShoreTable + k * 4 + 2, rows, t.x, t.y, t.n, 0);
+    put(kShoreTable + k * 4 + 3, rows, u.x, u.y, u.n, 0);
+  }
+  for (int j = 0; j < kShoreTable; j++) for (int i = 0; i < kShoreTable; i++) {
+    const double lx = (i - kShoreTable / 2) * kShoreOwnerM, ly = (j - kShoreTable / 2) * kShoreOwnerM; int own = 0; double best = 1e12;
+    for (int k = 0; k < count; k++) {
+      const ShoreField& f = fields[size_t(k)]; const double x0 = f.x0Cm / kMToCm, y0 = f.y0Cm / kMToCm, sz = f.sizeCm / kMToCm;
+      if (lx + kShoreOwnerM <= x0 || ly + kShoreOwnerM <= y0 || lx >= x0 + sz || ly >= y0 + sz) continue;
+      // 比誰的岸近（格子中心出了這張圖，就用圖邊上那一點加上出去多遠）
+      const double cx = lx + kShoreOwnerM / 2, cy = ly + kShoreOwnerM / 2, qx = std::min(std::max(cx, x0), x0 + sz), qy = std::min(std::max(cy, y0), y0 + sz);
+      const int a = std::min(f.n - 1, int((qx - x0) / sz * f.n)), b = std::min(f.n - 1, int((qy - y0) / sz * f.n));
+      const double d = double(f.rgba[(size_t(b) * f.n + a) * 4]) + std::hypot(cx - qx, cy - qy) + 0.01 * std::hypot(cx - f.discX, cy - f.discY)      // 一樣近時選島心近的
+        + (lx < x0 || ly < y0 || lx + kShoreOwnerM > x0 + sz || ly + kShoreOwnerM > y0 + sz ? 1e5 : 0);      // 沒整格在圖裡的排後面
+      if (d < best) { best = d; own = k + 1; }
+    }
+    put(i, rows + j, own, 0, 0, 0);
+  }
+  return A;
+}
+
+void BuildIsleTabDir(const ShoreField& sf, int a, float* out, int n) {
+  const int sn = sf.n;
   std::fill(out, out + size_t(n) * n * 3, 0.f);
   if (sn < 2 || sf.discR <= 0) return;
   const double size = IsleTabSizeM(sf.discR), ang = 6.283185307179586 * (a + 0.5) / kIsleTabA, dx = std::cos(ang), dy = std::sin(ang), cell = sf.sizeCm / kMToCm / sn;

@@ -1,0 +1,17 @@
+// 「哪裡有雲」的立體圖怎麼算（AzrCloudMidMap.ush）：一格裡面取 4×4×3 點，近看和遠看的粗細各試一次，有一點有雲就算有。c＝第幾格、cam＝鏡頭在哪（東、北）
+#pragma once
+#ifndef AZRQ_LOOP
+#define AZRQ_LOOP
+#endif
+float AzrQ_Bake(float3 c, float2 cam, AZRH_ARGS)
+{
+	const float2 uc = AzrQ_Uv(cam); float2 u0 = F2((c.x + 0.5) / AZRQ_N, (c.y + 0.5) / AZRQ_N); u0.x += floor(uc.x - u0.x + 0.5); u0.y += floor(uc.y - u0.y + 0.5);
+	const float2 p0 = AzrQ_At(u0); if (AzrHi_Mid(p0.x, p0.y, 1500.0, AZRH_PASS).z <= 0.0) return 0.0;      // 四周一兩公里都沒有
+	AZRQ_LOOP for (int i = 0; i < 48; i++)
+	{
+		const float a = float(i & 3), b = float((i >> 2) & 3), h = float(i >> 4); const float2 p = AzrQ_At(F2(u0.x + (0.25 * a - 0.375) * 1.1 / AZRQ_N, u0.y + (0.25 * b - 0.375) * 1.1 / AZRQ_N)); const float3 m = F3(p.x, p.y, AZRQ_Z0 + (c.z + (h + 0.5) / 3.0) * AZRQ_H / AZRQ_NZ);
+		if (AzrHi_MidExt(m, 5.0, 0.0, AZRH_PASS) > 0.0) return 1.0;
+		if (AzrHi_MidExt(m, AZRQ_PIX, 20.0, AZRH_PASS) > 0.0) return 1.0;
+	}
+	return 0.0;
+}

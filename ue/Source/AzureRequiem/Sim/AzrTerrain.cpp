@@ -1,6 +1,7 @@
 // src/world/terrain.ts（第一、二關）與 nukeCrater.ts 的逐行移植（見 AzrTerrain.h）
 //   取樣公式、運算順序照網頁版：高度圖存成 float32（Float32Array），內插用 double
 #include "AzrTerrain.h"
+#include "AzrM3Geo.h"
 #include "AzrSimData.h"
 #include "AzrSimMath.h"
 #include <algorithm>
@@ -44,7 +45,7 @@ TerrainState& T() {
   static TerrainState s = [] { TerrainState t; t.hm = &ISLAND_HM(); t.islands = islandsD01(); return t; }();
   return s;
 }
-const std::vector<IslandHM>& hmFor(const MapId& id) { return id == "D02" ? ISLAND_HM_D02() : ISLAND_HM(); }
+const std::vector<IslandHM>& hmFor(const MapId& id) { static const std::vector<IslandHM> none; return id == "D02" ? ISLAND_HM_D02() : id == "D03" ? none : ISLAND_HM(); }
 
 const std::vector<std::vector<float>>& heightmaps() {
   TerrainState& s = T();
@@ -158,7 +159,7 @@ std::vector<std::vector<float>> gridContours(int W, int H, const std::function<d
 // ------------------------------------------------------------------ 地圖
 ArenaLimits arenaLimits(bool wide) {
   if (!wide) return {ARENA_HALF, ARENA_HARD};
-  double half = ARENA_HALF;
+  double half = T().map == "D03" ? 194400 : ARENA_HALF;      // 第三關地圖預覽：整張地圖
   for (const Island& isl : T().islands) half = std::max({half, std::fabs(isl.x) + isl.r * ISLAND_EXTENT, std::fabs(isl.z) + isl.r * ISLAND_EXTENT});
   return {half, half + 10000};
 }
@@ -166,11 +167,12 @@ std::vector<Island>& ISLANDS() { return T().islands; }
 const MapId& terrainMap() { return T().map; }
 void setTerrainMap(const MapId& id) {
   TerrainState& s = T();
-  if (id != "D01" && id != "D02") throw std::invalid_argument("第三關（D03）的地形沒有移植：" + id);
+  if (id != "D01" && id != "D02" && id != "D03") throw std::invalid_argument("沒有這張地圖：" + id);
   if (id == s.map) return;
   s.map = id; s.hmReady = false; s.HM.clear(); s.coastCache.clear(); s.contourCache.clear();
   s.islands.clear();
   if (id == "D02") { s.hm = &ISLAND_HM_D02(); for (const IslandHM& m : ISLAND_HM_D02()) s.islands.push_back({m.x, m.z, m.r, m.peak, m.seed}); }
+  else if (id == "D03") { static const std::vector<IslandHM> none; s.hm = &none; }      // 高度由 TERRAIN().height 給
   else { s.hm = &ISLAND_HM(); s.islands = islandsD01(); }
 }
 size_t TerrainBinBytesNeeded(const MapId& mapId) {
@@ -222,24 +224,29 @@ double terrainHeightSigned(double x, double z) {
 }
 TerrainFlags& TERRAIN() { return T().flags; }
 TerrainExtra& TERRAIN_EXTRA() { return T().extra; }
+/** 地形本身的高度（海面 = 0）：有掛畫面那份就用它 */
+static double landHeight(double x, double z) {
+  const auto& f = T().flags.height;
+  return std::max(0.0, f ? f(x, z) : visualHeight(terrainHeightSigned(x, z)));
+}
 double terrainHeight(double x, double z) {
   if (T().flags.flat) return 0;
-  const double g = std::max(0.0, visualHeight(terrainHeightSigned(x, z))) + craterDy(x, z);
+  const double g = landHeight(x, z) + craterDy(x, z);
   return T().extra.fn ? std::max(g, T().extra.fn(x, z)) : g;
 }
 double staticTopHeight(double x, double z) {
   if (T().flags.flat) return 0;
-  const double g = std::max(0.0, visualHeight(terrainHeightSigned(x, z))) + craterDy(x, z);
+  const double g = landHeight(x, z) + craterDy(x, z);
   return T().extra.fnStatic ? std::max(g, T().extra.fnStatic(x, z)) : g;
 }
 double terrainHeightAt(double x, double y, double z) {
   if (T().flags.flat) return 0;
-  const double g = std::max(0.0, visualHeight(terrainHeightSigned(x, z))) + craterDy(x, z);
-  // （第三關的隧道判斷省略）
+  const double g = landHeight(x, z) + craterDy(x, z);
+  if (g > 60 && T().map == "D03") if (const auto t = tunnelTop(x, y, z, g)) return *t;
   const auto& f3 = T().extra.fn3;
   return f3 ? std::max(g, f3(x, y, z)) : T().extra.fn ? std::max(g, T().extra.fn(x, z)) : g;
 }
-double groundHeight(double x, double z) { return T().flags.flat ? 0 : std::max(0.0, visualHeight(terrainHeightSigned(x, z))) + craterDy(x, z); }
+double groundHeight(double x, double z) { return T().flags.flat ? 0 : landHeight(x, z) + craterDy(x, z); }
 double surfaceBelow(double x, double y, double z) {
   const double top = terrainHeightAt(x, y, z);
   return y >= top - 4 ? top : groundHeight(x, z);
@@ -255,6 +262,14 @@ bool lineOfSight(double ax, double ay, double az, double bx, double by, double b
   return true;
 }
 bool groundDanger(const XYZ& p, const XYZ& v) {
+  if (T().map == "D03") if (const auto tn = tunnelAt(p.x, p.z, true, 0, 2.5); tn && !tn->open && p.y < tn->ceil + 3) {
+    // 隧道裡：沿著這一管看 1 秒內會不會掉到路面
+    for (double t = 0.25; t <= 1.001; t += 0.25) {
+      const double x = p.x + v.x * t, z = p.z + v.z * t, y = p.y + v.y * t; const auto q = tunnelOnBore(x, z, tn->bore);
+      if (q && q->out <= 0) { if (y < q->deck + 1.5) return true; } else if (y - terrainHeightAt(x, y, z) < 1.5) return true;
+    }
+    return false;
+  }
   if (p.y - terrainHeightAt(p.x, p.y, p.z) < COMMON().pullUpAlt) return true;
   const double clr = 4;
   for (double t = 0.25; t <= 2.001; t += 0.25) { const double y = p.y + v.y * t; if (y - terrainHeightAt(p.x + v.x * t, y, p.z + v.z * t) < clr) return true; }
@@ -277,6 +292,13 @@ std::vector<std::vector<float>> islandContours(int i, double level, int step, do
   return loops;
 }
 double radarContourLevel(const Island& isl) { return jsRound(isl.h * 0.45); }
+std::vector<std::vector<float>> shownContours(const Island& isl, double level, int cells, double tol, double minArea) {
+  const double b = isl.r * ISLAND_EXTENT, cell = 2 * b / cells; const int W = cells + 3;
+  // 取樣的方框會伸到隔壁的島：那些點歸隔壁，這裡當作海，不然方框邊緣會多出直線
+  const auto near = [](const Island& i, double x, double z) { return ((x - i.x) * (x - i.x) + (z - i.z) * (z - i.z)) / (i.r * i.r); };
+  const auto mine = [&](double x, double z) { const double d = near(isl, x, z); for (const Island& i : ISLANDS()) if (&i != &isl && near(i, x, z) < d) return false; return true; };
+  return gridContours(W, W, [&](int ix, int iz) { const double x = isl.x - b + ix * cell, z = isl.z - b + iz * cell; return mine(x, z) ? terrainHeight(x, z) : 0.0; }, isl.x - b - cell, isl.z - b - cell, cell, level, tol, minArea);
+}
 void warmIslandContours() {
   auto& L = T().islands;
   for (size_t i = 0; i < L.size(); i++) { islandContours(int(i), 0); islandContours(int(i), radarContourLevel(L[i])); }
