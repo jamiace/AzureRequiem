@@ -130,7 +130,7 @@ void FAzrCombat::Carry(const FString (&Names)[3])
 
 void FAzrCombat::ApplyCheats()
 {
-	if (!Sim) return; Cheats& C = Sim->cheats; C = Cheat; static const bool bGod = FParse::Param(FCommandLine::Get(), TEXT("AzrGod")); C.noDamage |= bGod;      // -AzrGod 測試用：打不死，才測得到打贏的結尾
+	if (!Sim) return; Cheats& C = Sim->cheats; C = Cheat; static const bool bGod = FParse::Param(FCommandLine::Get(), TEXT("AzrGod")); C.noDamage |= bGod; static const bool bAll = FParse::Param(FCommandLine::Get(), TEXT("AzrCheatAll")); if (bAll) { C.noDamage = C.noMslCooldown = C.infMissiles = C.infFlares = C.noFlareCooldown = C.autoGun = true; C.lockMul = FMath::Max(C.lockMul, 2.0); C.mslSpeedMul = FMath::Max(C.mslSpeedMul, 1.5); }      // -AzrCheatAll 測試用：同作弊頁的「戰鬥輔助全開」，飛彈一直射、煙最多。-AzrGod 測試用：打不死，才測得到打贏的結尾
 	if (Range) C.infMissiles = C.noMslCooldown = C.infFlares = C.noFlareCooldown = true;      // 打靶場：彈數無限、沒有冷卻（src/game/Range.ts 開頭的說明）
 	Sim->applyPlayerPerf();
 }
