@@ -105,25 +105,23 @@ float3 NvFire(float h)      // 多熱 → 顏色（線性）：暗紅、橘、�
 {
 	return float3(1.0, 0.12 + 0.68 * NvS(0.22, 2.3, h), 0.012 + 0.60 * NvS(0.72, 2.3, h)) * (h * h * 2.4) + float3(0.0, 0.22, 0.42) * (NvS(1.7, 2.9, h) * h * h * 2.4);
 }
-// 蘑菇頭和煙柱的火：亮的地方淡黃白、縫是金黃，不會黑。亮度壓在螢幕還分得出深淺的範圍，提亮才不會糊成一片白、看不出在翻
-//   age：這一塊冷到第幾秒；每塊不一樣，外皮先冷。之後團頂先轉橘、轉暗紅，縫裡還亮
+// 多熱（0～1.2）→ 自己發的光。一條曲線管全部：每高 .125 亮一倍，暗紅 → 橙紅 → 金黃 → 黃白 → 白熱。最亮的地方是畫面全白的三四十倍，鏡頭自己會暈開；
+//   以前最亮只有 2.8 倍，傍晚的局部曝光再壓一次，看起來是被照亮的米白、橘灰色棉花，不是火（導演 2027-01-02「灰灰橘橘的…要有那種高亮度alpha感」）【提案】
+float3 NvHot(float h) { return exp2(7.6 * h - 3.0) * float3(1.0, lerp(0.040, 0.60, NvS(0.26, 1.24, h)), lerp(0.001, 0.36, NvS(0.60, 1.12, h))); }
+// 蘑菇頭：lit＝縫 0、團頂 1；age＝這一塊冷到第幾秒。剛噴出來團頂最熱、縫是金橘；冷的時候團頂先結皮，縫一直亮著
 float3 NvGlow(float lit, float age, float t)
 {
-	const float y = NvS(0.16, 0.98, lit), a = NvS(7.5, 14.5, age), b = NvS(16.0, 33.0, age), dim = lerp(lerp(1.0, 0.60, NvS(11.0, 30.0, t)), 0.85, NvS(45.0, 75.0, t)), seam = NvS(0.20, 0.02, lit);
-	const float3 lo = lerp(float3(0.90, 0.20, 0.010), float3(0.55, 0.070, 0.002), a), hi = lerp(float3(2.25, 1.72, 0.95), float3(1.85, 0.52, 0.050), a);
-	float3 fire = lerp(lerp(lo, float3(1.45, 0.29, 0.018), b), lerp(hi, float3(1.35, 0.25, 0.014), b), y); fire = lerp(fire, lerp(float3(2.1, 1.05, 0.16), float3(1.9, 0.55, 0.030), a), seam * 0.75);      // 大團之間：先暗下去，最深的縫裡再透出更亮的火
-	return dim * lerp(fire, float3(0.42, 0.063, 0.006), NvS(1.05 - b * 0.90, 1.85 - b * 0.90, y));      // 結皮從鼓得最高的地方先開始，往縫裡蔓延；縫一直是亮的，所以每一刻都看得出凹凸
+	const float y = NvS(0.10, 0.98, lit), b = NvS(16.0, 36.0, age), core = lerp(1.0, 0.46, NvS(2.0, 32.0, age)), crust = NvS(0.95 - b * 0.90, 1.55 - b * 0.75, y);
+	return NvHot(core - 0.42 * (1.0 - y) * (1.0 - b) - 0.50 * crust + 0.14 * b * (1.0 - y));
 }
-float3 NvStemGlow(float lit, float h, float age)      // h：0 腳、1 頂。上白、中橘、底紅
+float3 NvStemGlow(float lit, float h, float age)      // h：0 腳、1 頂。上面白熱、中間金橘、底下紅
 {
-	const float3 lo = lerp(float3(0.26, 0.024, 0.001), float3(0.85, 0.15, 0.008), NvS(0.2, 0.95, h)), hi = lerp(float3(0.92, 0.17, 0.004), float3(2.6, 1.45, 0.45), NvS(0.25, 0.95, h)); const float a = NvS(8.0, 16.0, age), b = NvS(16.0, 34.0, age);
-	const float3 fire = lerp(lo, hi, lit) * lerp(float3(1.0, 1.0, 1.0), float3(0.80, 0.48, 0.18), a); return lerp(lerp(fire, float3(1.5, 0.30, 0.02), b * (1.0 - lit)), float3(0.34, 0.045, 0.004), NvS(1.05 - b * 0.90, 1.85 - b * 0.90, lit));
+	const float b = NvS(16.0, 36.0, age); return NvHot(lerp(0.42, 0.98, NvS(0.0, 0.9, h)) - 0.34 * NvS(4.0, 34.0, age) - 0.30 * (1.0 - lit) * (1.0 - b) - 0.34 * lit * b);
 }
-// 火圈：前緣貼海白金，往上橘，頂上和後面深紅；46 秒前後團頂先變成褐灰的煙，縫裡還紅，83 秒熄。h：0～1 多熱
+// 火圈：前緣貼海最熱，往上、往後變暗；團頂先冷成褐灰的煙，縫裡還紅，83 秒熄。h：0～1 多熱
 float3 NvRingGlow(float lit, float h, float age)
 {
-	const float y = NvS(0.24, 0.93, lit), b = NvS(13.0, 25.0, age); const float3 hi = lerp(lerp(float3(0.75, 0.085, 0.004), float3(2.1, 0.50, 0.030), NvS(0.10, 0.60, h)), float3(2.7, 1.35, 0.36), NvS(0.60, 1.0, h)), lo = lerp(float3(0.13, 0.008, 0.0), float3(0.75, 0.085, 0.002), NvS(0.15, 1.0, h));
-	return lerp(lerp(lerp(lo, hi, y), float3(1.5, 0.23, 0.010) * ((0.30 + 0.80 * h) * (1.1 - 0.75 * y)), b), float3(0.10, 0.011, 0.001) * (0.3 + 2.5 * h), NvS(1.05 - b * 0.95, 1.80 - b * 0.95, NvS(0.02, 0.72, lit)));
+	const float y = NvS(0.24, 0.93, lit), b = NvS(13.0, 25.0, age); return NvHot(lerp(0.12, 0.92, h) - 0.32 * (1.0 - y) * (1.0 - b) - 0.42 * y * b - 0.10 * b);
 }
 // 往太陽看被自己擋多少：大形走四步，疙瘩只看最近兩步
 float NvShadow(FNv N, float3 p, float3 l, float d0)
@@ -139,7 +137,7 @@ FNvOut NvMarch(FNv N, FNvLight L, float3 e, float3 d, float tmax, inout int n)
 	// 圓柱包住全部
 	const float cr = max(N.surgeR * 1.45 + N.surgeH, max(N.A + N.a * 2.2, N.Rb * 1.2 + N.a * 0.6)) + 0.3, zt = max(N.H + max(N.a * 3.3, N.Rb * 1.1 + N.a * 1.8), 0.5) + (N.t < 9.0 ? 0.5 : 0.0); const float qa = d.x * d.x + d.y * d.y, qb = e.x * d.x + e.y * d.y, qc = e.x * e.x + e.y * e.y - cr * cr, D = qb * qb - qa * qc; if (D <= 0.0) return R;
 	float t0 = max(0.0, (-qb - sqrt(D)) / qa), t1 = min(tmax, (-qb + sqrt(D)) / qa); if (abs(d.z) > 1e-5) { const float a = -e.z / d.z, b = (zt - e.z) / d.z; t0 = max(t0, min(a, b)); t1 = min(t1, max(a, b)); }
-	const float old = NvS(26.0, 75.0, N.u); float t = t0; const float soft = (0.05 + 0.08 * old) * N.a;      // 冷了以後邊緣慢慢變薄、透光，不然像剪紙貼上去（ROG 12-29）【提案】
+	const float old = NvS(26.0, 75.0, N.u); float t = t0; const float soft = (0.05 + 0.08 * old + 0.045 * NvS(40.0, 20.0, N.u)) * N.a;      // 冷了以後邊緣慢慢變薄、透光，不然像剪紙貼上去（ROG 12-29）【提案】
 	const int oc = e.x * e.x + e.y * e.y > 256.0 ? 4 : 5;      // 16 公里外，第五層疙瘩比一點還小，算了也看不到
 	// 進到煙裡每步多長：原本一步 150～200 m，疙瘩只有幾十公尺，相鄰兩個像素踩到的深淺差一點，火亮的地方就一撮黑點、橘點（12-29 側飛片第 60 秒）。
 	//   16 公里內步子減半，24 公里外、煙開始散之後 .8；往太陽看的遮光最貴，隔一步算一次、下一步沿用。離線：近處黑點 835 → 1，讀圖多約一成多到三成；遠處讀圖差不多，離細步的答案反而更近
