@@ -1,0 +1,10 @@
+# 近的雲有沒有固定開銷（2027-01-02）：鏡頭固定不動，飛兩條路線各一趟
+#   near_still_sky_0102.csv：13,500 公尺（44,300 ft）仰角 60 度，在所有雲上面往上看，一條視線都碰不到雲
+#   near_still_sea_0102.csv：空戰最貴那段的起點，看海平線
+# 帶 F-14，1728×1080，開場帶 azr.CloudPass.Async 0、r.Lumen.AsyncCompute 0。倒影那份雲先停掉，不然會混進來
+# 判斷：全天空時「現在」減「不走視線」還有 1 毫秒以上，就是這一步的固定開銷，再談拆程式；不是的話不拆
+skip 4
+rounds 4
+csv 1
+set 現在: azr.Sweep 0; azr.CloudPass.SkySec 600
+set 不走視線: azr.Sweep 1; azr.CloudPass.SkySec 600

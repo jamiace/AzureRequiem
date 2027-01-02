@@ -1308,7 +1308,12 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 	//   每個像素取樣的位置、次數、順序和結果都不變，只換做事的先後（Aila & Laine 2009 的 while-while）
 	int it = 0, bandAt = -1; float tNext = -1.0, sNear = -1.0e6, tNear = 0.0; bool bInThin = false;
 #if AZRP_RINGPART
-	const uint pAt = ((PartV.x * uint(AZRP_RINGH) + px.y) * (TileMax.x - TileMin.x) + px.x - TileMin.x) * 4; uint pUsed = 0; bool bHold = false;
+#if AZRP_CUBE
+	const uint pAt = ((px.y - TileMin.y) * (TileMax.x - TileMin.x) + px.x - TileMin.x) * 4;      // 天空拍攝一次只有一條
+#else
+	const uint pAt = ((PartV.x * uint(AZRP_RINGH) + px.y) * (TileMax.x - TileMin.x) + px.x - TileMin.x) * 4;
+#endif
+	uint pUsed = 0; bool bHold = false;
 	[branch] if (PartV.y == 0)
 	{
 		// 交界在哪、上一點離雲面多遠不記：接著走時重找一次，答案一樣

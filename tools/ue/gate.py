@@ -50,6 +50,7 @@ TRUST = ("我不相信你有好好照著做", "6C1sZWSq1vTmJiC7tyWujf", "省法�
 SAVE_ON = {"azr.CloudPass.NukeSplit": 1, "azr.CloudPass.LampOnly": 1, "azr.CloudPass.MidPts": 5, "azr.CloudPass.Sparse": 1, "azr.CloudPass.Stride": 2, "azr.CloudPass.Core": .02, "azr.CloudPass.StepK": 1.5,
            "azr.CloudPass.Regroup": 1, "azr.CloudPass.TauFirst": 1, "azr.CloudPass.HighTab": 1, "azr.CloudPass.MidTight": 1, "azr.CloudPass.MidShare": 1, "azr.CloudPass.MidCache": 1, "azr.CloudPass.MidMap": 1, "azr.CloudRing.Keep": 1500, "azr.CloudHiRing": 12, "azr.CloudPass.Async": 1}
 SAVE_OFF = {
+    "azr.CloudPass.SkyPart": "01-02 剛寫好，毫秒還沒在 ROG 量；雲最慢 1% 到 4 以下、平均省 .2 以上才開，沒到就刪",
     "azr.CloudPass.LampSee": "ROG 01-02 空戰 7 次，LampOnly 開著再加它看不出多省；鏡頭飛進燈的範圍裡時才可能有用，那種格還沒量",
     "azr.CloudPass.CiJump": "ROG 01-02 量過沒省：平飛 −.13±.18、空戰 −.08±.16 毫秒（負＝變慢）",
     "azr.CloudPass.MidThin": "ROG 01-02 量過沒省：平飛 .07±.25、空戰 −.50±.35 毫秒",
@@ -74,11 +75,11 @@ A = "ue/Source/AzrWeather/"
 REST_ON = [(A + "Ground/AzrOceanActor.cpp", {"azr.OceanMesh": 3, "azr.OceanSkip": 2, "azr.OceanIsleTab": 1, "azr.OceanIsleCol": 1, "azr.OceanNight": 1, "azr.OceanFilter": 1, "azr.OceanWave": 1, "azr.OceanSkyTab": 1}),
            (PASS, {"azr.OceanRate": 2}), ("ue/Source/AzrWeatherShaders/Private/AzrShadowHalf.cpp", {"azr.ShadowHalf": 1}), ("ue/Config/DefaultEngine.ini", {"r.Lumen.AsyncCompute": 0}), ("ue/Source/AzrWeatherShaders/Private/AzrPlaneTone.cpp", {"azr.F14Tight": 1}),
            (A + "Ground/AzrIslandActor.cpp", {"azr.IsleGround": 4, "azr.IsleTreePaint": 1, "azr.IsleTreeMesh": 0}), (A + "Private/AzrIslandShadowMap.cpp", {"azr.IsleShadowMap": 1}), (A + "Private/AzrIsleCloudMap.cpp", {"azr.IsleCloudMap": 1}),
-           (A + "Private/AzrF14.cpp", {"azr.F14EnvFaces": 1, "azr.F14EnvSave": 7, "azr.F14Rate": 1}), (A + "Private/AzrCloudShadowMap.cpp", {"azr.CloudShadowSec": 3.2})]
+           (A + "Private/AzrF14.cpp", {"azr.F14EnvFaces": 1, "azr.F14EnvSave": 7, "azr.F14Rate": 1}), (A + "Private/AzrCloudShadowMap.cpp", {"azr.CloudShadowSec": 3.2}),
+           ("ue/Source/AzureRequiem/Game/AzrJetPawn.cpp", {"azr.NoLumen": 1})]
 REST_OFF = [(A + "Private/AzrF14.cpp", "azr.F14EnvPace", 0, "01-01 各飛一趟，差 .5 毫秒和誤差差不多大，分不出來；等 ROG 用每 3 秒交替重量"),
             (A + "Private/AzrIslandShadowMap.cpp", "azr.SunShadowNear", 0, "同上，等 ROG 用每 3 秒交替重量"),
             (A + "Private/AzrIslandShadowMap.cpp", "azr.PlaneOwnShadow", 0, "01-02 新寫的，舊的影子只有 ROG 有，等新舊並排和毫秒"),
-            ("ue/Source/AzureRequiem/Game/AzrJetPawn.cpp", "azr.NoLumen", 0, "01-02 新寫的，雲端白天、日落看不出差別；島上的樹等 ROG 並排"),
             ("ue/Source/AzureRequiem/Game/AzrJetPawn.cpp", "azr.NaniteOnePass", 0, "01-02 新寫的，雲端沒有 Nanite，等 ROG 並排和毫秒"),
             (A + "Private/AzrIslandShadowMap.cpp", "azr.NightShadowSkip", 0, "夜晚還沒並排過"),
             (A + "Ground/AzrOceanActor.cpp", "azr.OceanNoise", 0, "只在日落、夜晚省約 .26 毫秒，還沒並排過"),

@@ -1,0 +1,8 @@
+# 海面倒影那份雲，一條視線分幾格走完（azr.CloudPass.SkyPart，2027-01-02）。路線 sweep_0102.csv，帶 F-14，1728×1080，開場帶 azr.CloudPass.Async 0、r.Lumen.AsyncCompute 0
+# 判斷：AzrCloud 最慢 1% 到 4 以下、平均省 .2 以上才改預設；沒到就刪。停倒影雲＝最多能省多少，只用來量
+skip 4
+rounds 4
+csv 1
+set 現在: azr.CloudPass.SkySec 3; azr.CloudPass.SkyPart 0
+set 分六格走: azr.CloudPass.SkySec 3; azr.CloudPass.SkyPart 6
+set 停倒影雲: azr.CloudPass.SkySec 600; azr.CloudPass.SkyPart 0
