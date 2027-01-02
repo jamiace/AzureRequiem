@@ -1085,7 +1085,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAzrCloudPairParameters, )
 END_SHADER_PARAMETER_STRUCT()
 struct FAzrSkyJob { const FAzrCloudCS::FParameters* X = nullptr; TShaderRef<FAzrCloudCS> CS; FIntVector Groups = FIntVector::ZeroValue; };
 
-constexpr double kCutFar = 25000.0;      // 換鏡頭跳多遠以內算同一個地方附近，手上的遠雲還能先用（m）【提案】
+constexpr double kCutFar = 45000.0;      // 換鏡頭跳多遠以內算同一個地方附近，手上的遠雲還能先用（m）【提案】
 // 天空拍攝（海面倒影、天光用的六面圖）：引擎分十幾格慢慢更新一輪，其中 State 1 那幾格輪到雲。引擎的雲那時不畫（導演程式把 bVisibleInRealTimeSkyCaptures 關掉），由這裡疊上同樣那幾面
 //   Job：最後那一小條不在這裡算，交給呼叫的人和畫面的雲同一步送出去；沒給就在這裡算
 void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, FAzrCloudCommon C, FRDGTextureRef const (&Tau)[2], FRDGTextureRef Mid, FAzrSkyJob* Job)
