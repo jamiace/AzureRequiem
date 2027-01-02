@@ -49,7 +49,7 @@ static TAutoConsoleVariable<FString> CVarF14Set(TEXT("azr.F14Set"), TEXT(""), TE
 static TAutoConsoleVariable<int32> CVarF14NightPart(TEXT("azr.F14NightPart"), 7, TEXT("拆開量用：1 機身月光＋2 夜間補光＋4 四周實景反光，相加。7＝全部"));
 static TAutoConsoleVariable<int32> CVarF14EnvSave(TEXT("azr.F14EnvSave"), 7, TEXT("飛機四周實景省時間，飛行中可以切：0＝照原本；相加：1＝兩格拍一面（中間混過去）、2＝實景裡不畫影子、4＝關掉引擎的半透明受光立體圖（現在沒有東西讀它；開著時，會受光又不是逐像素打光的半透明材質，例如新做的煙，會變黑）；7＝全部。ROG 12-27 白天 911 m 18.00 → 16.27，照導演 15:08 的合併規則先預設開；並排看到變差就改回"));
 static TAutoConsoleVariable<int32> CVarF14EnvPace(TEXT("azr.F14EnvPace"), 0, TEXT("飛機四周實景看需要才拍，飛行中可以切：0＝每格都拍一面；N（建議 4【提案】）＝四周沒什麼變時 N 格拍一面、中間慢慢混過去，拍的那一格讓雲影圖等背景工作先停；拍到的和上一圈差很多（進雲、出雲、低飛掠過島）就馬上改回密集拍（照 azr.F14EnvSave：有 1 是兩格一面，沒有就每格一面）"));
-static TAutoConsoleVariable<int32> CVarF14EnvSplit(TEXT("azr.F14EnvSplit"), 0, TEXT("飛機四周實景分兩份（要 azr.CloudPass.EnvPair 1）：N＝天、海、島那份每輪到 N 次才真的拍一次，中間只重算雲；7＝約 14 格拍一次、六面一輪約一秒多【提案】。0＝每次都拍。2、3 的倍數會自動加大"));
+static TAutoConsoleVariable<int32> CVarF14EnvSplit(TEXT("azr.F14EnvSplit"), 7, TEXT("飛機四周實景分兩份（要 azr.CloudPass.EnvPair 1）：N＝天、海、島那份每輪到 N 次才真的拍一次，中間只重算雲；7＝約 14 格拍一次、六面一輪約一秒多【提案】。0＝每次都拍。2、3 的倍數會自動加大"));
 static TAutoConsoleVariable<float> CVarF14EnvFast(TEXT("azr.F14EnvFast"), .12f, TEXT("azr.F14EnvPace 用：同一面和上一圈差幾成就算變得快，改回每格拍【提案】"));
 static const TCHAR* const WarmShadeName = TEXT("飛機自己的影子");
 static TAutoConsoleVariable<int32> CVarF14EnvWarm(TEXT("azr.F14EnvWarm"), 60, TEXT("飛機四周實景：開場、瞬間移動、換時間後，六面全拍幾格才改成輪流拍（雲端測試時改小）"));
