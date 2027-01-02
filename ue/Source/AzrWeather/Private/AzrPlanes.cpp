@@ -89,7 +89,7 @@ AAzrPlanes::FPlane* AAzrPlanes::Take(int32 Id, const FString& Type)
 		{
 			const FJoint& J = T->Joints[I]; UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this); C->SetMobility(EComponentMobility::Movable); C->SetupAttachment(J.Parent >= 0 ? static_cast<USceneComponent*>(P.Parts[J.Parent]) : P.Root); C->SetRelativeLocationAndRotation(J.Pos, J.Rest);
 			if (UStaticMesh* M = T->Meshes[I]) { C->SetStaticMesh(M); for (int32 K = 0; K < T->Slots[I].Num(); K++) C->SetMaterial(K, T->Mats[T->Slots[I][K]]); }
-			C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(true); C->bLightAttachmentsAsGroup = I == 0; C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bAffectDistanceFieldLighting = false; C->bAffectDynamicIndirectLighting = false;
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(true); C->bCastInsetShadow = true; C->bLightAttachmentsAsGroup = I == 0; C->bVisibleInReflectionCaptures = false; C->bVisibleInRealTimeSkyCaptures = false; C->bAffectDistanceFieldLighting = false; C->bAffectDynamicIndirectLighting = false;
 			C->RegisterComponent(); P.Parts.Add(C); P.Deg.Add(1e9);
 		}
 		P.Fx.bOther = true; P.Fx.NozAt = T->Noz; P.Fx.NozRad = T->NozR * T->Scale; P.Fx.TipAt = T->Tips; P.Fx.PointAt = [this, &P, T](const PlaneState& S, int32 N, const FVector3f& At) { return PointAt(P, *T, S, N, At); }; P.Fx.Build(this, Lead->Env());

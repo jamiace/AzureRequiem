@@ -424,6 +424,14 @@ void AAzrF14::Apply(const azrw::plane::PlaneState& S)
 		}
 		const azrw::ToneTable Tone = AzrToneAt(Dir->GetSun().elevationDeg); Fx.SetTone(AzrFlameToneAt(Dir->GetSun().elevationDeg, Dir->NukeLook()));
 		FAzrPlaneToneInput Pt; Pt.Center = GetActorLocation(); ON_SCOPE_EXIT { AzrSetPlaneTone(Pt); };
+		{
+			Pt.Pts.Reserve(Parts.Num() * 8);      // 舵面、噴嘴會動，每格重算；幾十個零件，只是乘矩陣
+			for (const UStaticMeshComponent* C : Parts) if (C && C->GetStaticMesh())
+			{
+				const FBox B = C->GetStaticMesh()->GetBoundingBox(); const FTransform& T = C->GetComponentTransform();
+				for (int32 K = 0; K < 8; K++) Pt.Pts.Add(FVector3f(T.TransformPosition(FVector(K & 1 ? B.Max.X : B.Min.X, K & 2 ? B.Max.Y : B.Min.Y, K & 4 ? B.Max.Z : B.Min.Z)) - Pt.Center));
+			}
+		}
 		Pt.BmGain = CVarF14Beam.GetValueOnGameThread(); Pt.BmK = float(Dir->BeamNow(Pt.BmAt, Pt.BmDir, Pt.BmLen) * Dir->DisplayWhite() * Pt.BmGain);
 		{
 			const double El = Dir->GetSun().elevationDeg; Pt.W = CVarF14DayTone.GetValueOnGameThread() * float(1 - AzrToneNight(El)); Pt.Kp = PlaneContrast(El, Storm); Pt.Dusk = DuskReal(El);

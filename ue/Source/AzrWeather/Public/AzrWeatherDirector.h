@@ -175,6 +175,8 @@ public:
 	void ApplyIsleShadowNow(UMaterialInstanceDynamic* Mid) const;
 	/** 影子圖可以用了：島和樹不必再投引擎的影子 */
 	bool IsleShadowReplacesCasters() const;
+	/** 這一關的影子只有飛機、船在用嗎（第三關的樓、第二關的 ANZU 還要靠引擎整套的影子） */
+	void SetPlaneOwnShadowOk(bool bOk) { bPlaneOwnOk = bOk; }
 	/** 從一點往幾點看，隔著低雲各看得到多遠（北、東、高，m）；過幾格才有答案（AzrCloudAsk） */
 	void AskCloud(const FVector& From, TConstArrayView<FVector> To) const;
 	static bool CloudAnswer(TArray<float>& SeeM);
@@ -261,6 +263,9 @@ private:
 	/** 引擎的影子圖只管鏡頭附近（azr.SunShadowNear）；原本的圈數記著，關掉時還原 */
 	void UpdateSunShadowNear(bool bOn);
 	int32 ShadowLevelWas = -1;
+	/** 影子只剩飛機、船在用的關：關掉整套虛擬影子圖，改成一架一張小的（azr.PlaneOwnShadow）；關掉時還原 */
+	void UpdatePlaneOwnShadow();
+	bool bPlaneOwnOk = false, bPlaneOwn = false; int32 VirtualWas = 0; float SunReachWas = 0.f, MoonReachWas = 0.f;
 	/** 山坡雲影圖：高過雲底的山坡，雲影畫成固定在島上的圖（azr.IsleCloudMap，AzrIsleCloudMap.cpp） */
 	void UpdateIsleCloudMap();
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> IcRT;            // 三張輪流
