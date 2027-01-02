@@ -74,7 +74,7 @@ static TAutoConsoleVariable<int32> CVarMidShare(TEXT("azr.CloudPass.MidShare"), 
 static TAutoConsoleVariable<int32> CVarMidMap(TEXT("azr.CloudPass.MidMap"), 1, TEXT("1＝中層雲先記好哪裡有雲（512×512×16，鏡頭 27 公里內），空的直接跨過去。離線：往前走的讀圖少五到七成，透光平均差 .00001；核彈推開的地方照舊。ROG 毫秒還沒量；0＝照舊【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarMidCache(TEXT("azr.CloudPass.MidCache"), 1, TEXT("中層雲往太陽的遮光：1＝前 300～1,000 m 現場取 6 點，更遠的讀預先算好的立體圖（跟著中層雲自己的重複長度鋪，遠近一樣細；要配拿掉地球曲率的版本）；0＝每一點現場取 16～60 點。離線試過，還沒在遊戲裡並排【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarFace(TEXT("azr.CloudPass.FaceTab"), 0, TEXT("1＝雲面朝哪邊（每次打光原本讀 6 次貼圖）改讀一次先算好的小立體圖；只跟雲形有關、跟太陽無關，雲形換了才重算（34 MB）；0＝照舊【提案】"), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<int32> CVarAsync(TEXT("azr.CloudPass.Async"), 1, TEXT("預設 1。雲什麼時候算：1＝場景的底色畫完就開始，放在顯示卡的另一條隊伍，和影子圖、打光、海同時跑；0＝等海和打光都畫完才算；2＝核對用，提早算但留在同一條隊伍。算出來的東西一樣，顯示卡不支援就照舊【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarAsync(TEXT("azr.CloudPass.Async"), 1, TEXT("預設 1。雲什麼時候算：1＝場景的底色畫完就開始，放在顯示卡的另一條隊伍，和影子圖、打光、海同時跑；0＝等海和打光都畫完才算；2＝核對用，提早算但留在同一條隊伍；3＝只給量時間用，再提早到底色之前，畫面不對。算出來的東西一樣，顯示卡不支援就照舊【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarEnvPair(TEXT("azr.CloudPass.EnvPair"), 1, TEXT("機身反光的小圖（飛機四周實景，一次一面）裡的雲：1＝先記下這一面，和主畫面的雲一起送給顯示卡同時算，算完再疊上去（只有幾千點，單獨算時大半在等最長的那條視線走完）；0＝拍的時候單獨算。算法一樣【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarSkyPair(TEXT("azr.CloudPass.SkyPair"), 1, TEXT("天空拍攝裡這一格要更新的那幾排雲：1＝和畫面的雲一起送給顯示卡同時算（只有幾百點，單獨算時大半在等最長的那條視線走完）；0＝單獨算。算出來的東西一樣【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarSwap(TEXT("azr.CloudPass.LightSwap"), 0, TEXT("太陽、月亮換手（太陽 −4 度，每天清晨、傍晚各一次）時，新的立體陽光資料分幾格算好才換上（例如 64），這段時間沿用舊的光；0＝那一格全部重算，連天空拍攝六面也一起重畫【提案】"), ECVF_RenderThreadSafe);
@@ -1608,11 +1608,19 @@ public:
 	virtual void SetupViewFamily(FSceneViewFamily&) override {}
 	virtual void SetupView(FSceneViewFamily&, FSceneView&) override {}
 	virtual void BeginRenderViewFamily(FSceneViewFamily&) override {}
+	const FSceneView* Seen = nullptr;
+	virtual void PreRenderView_RenderThread(FRDGBuilder&, FSceneView& V) override { Seen = &V; }
+	// 只給量時間用（azr.CloudPass.Async 3）：深度畫完、底色還沒畫就送出去，看提早能省多少。這時引擎這一格的空氣表還沒算，雲的空氣讀到舊的，畫面不對
+	virtual void PreRenderBasePass_RenderThread(FRDGBuilder& GB, bool bDepth) override
+	{
+		const FSceneView* const V = Seen; Seen = nullptr; if (!V || !bDepth || CVarAsync.GetValueOnRenderThread() != 3 || !G.In.bOn || V->bIsSceneCapture || V->bIsReflectionCapture || !V->bIsViewInfo) return;
+		if (const FSceneTextures* const T = static_cast<const FViewInfo&>(*V).GetSceneTexturesChecked()) EarlyCloud(GB, static_cast<const FViewInfo&>(*V), T->Depth.Target);
+	}
 	virtual void PostRenderBasePassDeferred_RenderThread(FRDGBuilder& GB, FSceneView& V, const FRenderTargetBindingSlots&, TRDGUniformBufferRef<FSceneTextureUniformParameters>) override
 	{
 		if (!G.In.bOn || V.bIsSceneCapture || V.bIsReflectionCapture || !V.bIsViewInfo) return;
 		const FSceneTextures* T = static_cast<const FViewInfo&>(V).GetSceneTexturesChecked();
-		if (T) EarlyCloud(GB, static_cast<const FViewInfo&>(V), T->Depth.Target);
+		if (T && CVarAsync.GetValueOnRenderThread() != 3) EarlyCloud(GB, static_cast<const FViewInfo&>(V), T->Depth.Target);
 		if (T && CVarVelocity.GetValueOnRenderThread() > 0 && T->Velocity && !T->Velocity->HasBeenProduced()) AddClearRenderTargetPass(GB, T->Velocity, FLinearColor::Transparent);
 	}
 };
@@ -2280,7 +2288,7 @@ void EarlyCloud(FRDGBuilder& GB, const FViewInfo& V, FRDGTextureRef Depth)
 		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("SeaDepthCS"), TShaderMapRef<FAzrCloudSeaDepthCS>(GetGlobalShaderMap(GMaxRHIFeatureLevel)), X, FComputeShaderUtils::GetGroupCount(V.ViewRect.Size(), 8)); Depth = Copy;
 	}
 	FPostOpaqueRenderParameters P; P.ViewMatrix = V.ViewMatrices.GetWorldToView(); P.ProjMatrix = V.ViewMatrices.GetViewToClip(); P.DepthTexture = Depth; P.ViewUniformBuffer = V.ViewUniformBuffer; P.ViewportRect = V.ViewRect; P.GraphBuilder = &GB; P.View = &V;
-	ComputeMain(P, Mode == 1 ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute, GEarly);
+	ComputeMain(P, Mode != 2 && GSupportsEfficientAsyncCompute ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute, GEarly);
 }
 
 void RenderOne(FPostOpaqueRenderParameters& P)
