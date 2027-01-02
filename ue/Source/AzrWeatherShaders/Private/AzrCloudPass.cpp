@@ -1681,8 +1681,9 @@ bool EnvHold(const FPostOpaqueRenderParameters& P, const FSceneView& V)
 {
 	if (V.bIsSceneCaptureCube) return false; const uint32 Had = GEnvHeld; EnvDrop();
 	if (CVarEnvPair.GetValueOnRenderThread() <= 0 || !V.bIsViewInfo || !GEnv->To || GFrameNumberRenderThread - GEnv->ToFrame > 1) return false;
-	const FViewInfo& I = static_cast<const FViewInfo&>(V); if (I.PreExposure != 1.f || FIntPoint(GEnv->To->GetSizeXY()) != P.ViewportRect.Size() || P.ViewportRect.Min != FIntPoint::ZeroValue) return false;
-	GEnv->View = MakeUnique<FSceneView>(V); GEnv->View->bIsViewInfo = false; GEnv->Ub = TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer); GEnv->ViewM = P.ViewMatrix; GEnv->ProjM = P.ProjMatrix; GEnv->R = P.ViewportRect; GEnv->Frame = GFrameNumberRenderThread; GEnv->From = GEnv->At = FVector(P.ViewMatrix.Inverse().GetOrigin());
+	const FViewInfo& I = static_cast<const FViewInfo&>(V); if (!I.CachedViewUniformShaderParameters || I.PreExposure != 1.f || FIntPoint(GEnv->To->GetSizeXY()) != P.ViewportRect.Size() || P.ViewportRect.Min != FIntPoint::ZeroValue) return false;
+	GEnv->View = MakeUnique<FSceneView>(V); GEnv->View->bIsViewInfo = false; GEnv->Ub = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(*I.CachedViewUniformShaderParameters, UniformBuffer_MultiFrame);      // 自己存一份。引擎那份只保證活一格，Windows 上記憶體會被別人蓋掉：沿用舊底的那幾面讀到亂的鏡頭資料，進雲時整架機身一格變暗（ROG 2027-01-03）
+	GEnv->ViewM = P.ViewMatrix; GEnv->ProjM = P.ProjMatrix; GEnv->R = P.ViewportRect; GEnv->Frame = GFrameNumberRenderThread; GEnv->From = GEnv->At = FVector(P.ViewMatrix.Inverse().GetOrigin());
 	GEnv->Keep[0] = I.SkyAtmosphereViewLutTexture; GEnv->Keep[1] = I.SkyAtmosphereCameraAerialPerspectiveVolume; P.GraphBuilder->QueueTextureExtraction(P.DepthTexture, &GEnv->Depth, ERHIAccess::SRVMask); GEnv->bWait = GEnv->bShot = true; GEnvHeld = Had; return true;
 }
 
