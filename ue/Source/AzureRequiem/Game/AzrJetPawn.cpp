@@ -5,6 +5,7 @@
 #include "Game/SAzrJetOverlay.h"
 
 #include "AzrBoom.h"
+#include "AzrCloudPass.h"
 #include "AzrIslandActor.h"
 #include "AzrOceanActor.h"
 #include "AzrStage3Actor.h"
@@ -935,6 +936,7 @@ void AAzrJetPawn::Tick(float DeltaSeconds)
 	azr::CameraOut C = Chase.Update(bHold ? 0.0 : Dt / Slow, Now, Def, Common, CamDef, LookX, LookY, [this](double X, double Z) { return GroundAt(-Z, X); }, Combat.TrackPoint(), Combat.Tracking());
 	const double Frac = FMath::Min(1.0, (DeadFor >= 0 ? DeadAcc : Acc) / SimStep); const bool bCine = Combat.CineCamera(Frac, LastView.Y > 0 ? double(LastView.X) / LastView.Y : 16 / 9., C);      // 演出：換成演出的鏡頭
 	if (const bool bTurn = bCine != bWasCine, bCut = Combat.CineCut(); bTurn || bCut) { bWasCine = bCine; if (bCine || !Combat.CineHome()) if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame(); if (bTurn && Overlay.IsValid()) Overlay->SetVisibility(bCine ? EVisibility::Collapsed : EVisibility::HitTestInvisible); }
+	bool bHome = false; if (azr3::Vector3 To; Combat.CineAhead(To, bHome)) { const azrw::plane::V3 W = azrjet::N(azr::V3(To.x, To.y, To.z)); AzrCloudPassAhead(FVector(W.x, W.y, W.z) * 100.0, bHome); }      // 快要切鏡頭：那邊的遠雲先慢慢畫好
 	const bool bNose = Chase.noseView && !bCine; const azr::Q4& Q = C.quat; auto Rot = [&Q](double X, double Y, double Z) {      // 四元數轉向量
 		const double Tx = 2 * (Q.y * Z - Q.z * Y), Ty = 2 * (Q.z * X - Q.x * Z), Tz = 2 * (Q.x * Y - Q.y * X);
 		return azrjet::N(azr::V3(X + Q.w * Tx + Q.y * Tz - Q.z * Ty, Y + Q.w * Ty + Q.z * Tx - Q.x * Tz, Z + Q.w * Tz + Q.x * Ty - Q.y * Tx)); };

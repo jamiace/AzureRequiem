@@ -220,6 +220,14 @@ void Director::afterFlight(double) {
     a->prevVel.copy(F.v); a->accel.set(0, 0, 0);
   }
 }
+bool Director::cineAhead(Vector3& pos, Vector3& fwd, double& sec, bool& home, bool& sure) const {
+  const double T = sim->time; sure = cine.has_value(); if (cine && cine->name != "cerbCut") return false;      // 開場的鏡頭本來就在玩家身邊
+  home = cine && cine->phase == "hold";
+  if (home) { const Aircraft* p = sim->player; if (!p) return false; sec = std::max(0.0, cine->at - T); pos = p->pos(); pos.addScaledVector(p->vel(), sec); fwd = p->state.fwd; return true; }
+  if (!form || !holdSplit || sim->cine() || (cine && cine->phase != "wait")) return false;
+  sec = std::max(0.0, (cine ? cine->at : waveSpawnT + 10) - T);      // 台詞還沒說完就不知道哪一刻切；隊形照同一條直線飛，差幾公里內都能用
+  pos = form->p0; pos.addScaledVector(form->v, T - form->t0 + sec); fwd = form->v; fwd.normalize(); return true;
+}
 /** 除錯用：直接看 Cerberus 登場演出 */
 bool Director::debugCerbCut() {
   if (cine && cine->name != "cerbCut") endCine(false);

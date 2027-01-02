@@ -95,6 +95,8 @@ AZRWEATHERSHADERS_API void AzrCloudAsk(const FVector3f& From, TConstArrayView<FV
 AZRWEATHERSHADERS_API bool AzrCloudAnswer(TArray<float>& SeeM);
 /** 遊戲執行緒：這一格照秒數更新的步驟（天空裡的雲、立體陽光資料）先不做，欠著，後面幾格補。拍飛機四周實景的那一格用，免得一格重一格輕 */
 AZRWEATHERSHADERS_API void AzrCloudPassRest();
+/** 遊戲執行緒：鏡頭快要一格切到 At（UE 座標，cm）去，切之前每格叫一次。遠雲先分兩秒把那邊的一圈畫好，切過去那格直接換上。bHome＝切回飛機（不是切去演出） */
+AZRWEATHERSHADERS_API void AzrCloudPassAhead(const FVector& At, bool bHome);
 /** azr.CloudPass：1＝用自己的繪製步驟，0＝引擎內建的體積雲 */
 AZRWEATHERSHADERS_API bool AzrCloudPassWanted();
 /** 天空拍攝（海面倒影、天光）裡的雲是不是也由這裡畫；是的話引擎那份要關掉 */
