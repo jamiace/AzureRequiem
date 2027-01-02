@@ -263,6 +263,7 @@ private:
 	int32 ShadowLevelWas = -1;
 	/** 山坡雲影圖：高過雲底的山坡，雲影畫成固定在島上的圖（azr.IsleCloudMap，AzrIsleCloudMap.cpp） */
 	void UpdateIsleCloudMap();
+	float IcOwe = 0.f;      // 山坡雲影圖欠幾塊（azr.SmallDrawPace）
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> IcRT;            // 三張輪流
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> IcMid;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> BlastShadeMid;      // 核爆點光的山影

@@ -70,7 +70,8 @@ static TAutoConsoleVariable<float> CVarF14DayTone(TEXT("azr.F14DayTone"), 1.0f, 
 static TAutoConsoleVariable<int32> CVarF14Weather(TEXT("azr.F14Weather"), 1, TEXT("多雲、陰雨時機身的光照網頁版那兩組（1，預設）；0＝不管什麼天氣都用晴天那組；2＝同 1，但換天氣不用慢慢轉（雲端拍圖用：只拍一兩秒，不設的話拍到的還是晴天的光，機身會白得離譜）"));
 static TAutoConsoleVariable<int32> CVarF14EnvLog(TEXT("azr.F14EnvLog"), 0, TEXT("1＝前幾格把四周實景六面的平均亮度寫進記錄（查反光為什麼是黑的）；2＝每格把六面存成 Saved/EnvDump/格數_面.bin（逐點比對用，很慢）"));
 
-uint64 GAzrEnvCapFrame = 0;
+uint64 GAzrEnvCapFrame = 0, GAzrSmallFrame = 0;
+TAutoConsoleVariable<int32> CVarAzrSmallPace(TEXT("azr.SmallDrawPace"), 0, TEXT("1＝每格在主畫面前面另外畫的小圖（大雲影圖、山坡雲影圖、太陽被雲擋住幾成）不要擠在同一格：山坡雲影圖一輪 .8 秒、太陽那張三格一次【提案】。每多開一張，顯示卡前後就多等約 .2 毫秒。0＝照舊"));
 
 namespace
 {
@@ -326,7 +327,7 @@ void AAzrF14::StepEnv(const FVector& At)
 				AzrPutEnvFace(RHICmdList, Src->GetRenderTargetTexture(), Dst->GetTextureRHI(), Face, Mix, bKeep, bBlur, bMeasure, *H);
 			});
 		}
-		if (EnvStep < Every) { if (EnvStep + 1 >= Every) GAzrEnvCapFrame = GFrameCounter + 1; return; }
+		if (EnvStep < Every) { if (EnvStep + 1 >= Every && (CVarF14EnvSplit.GetValueOnGameThread() <= 1 || EnvTurn + 1 >= CVarF14EnvSplit.GetValueOnGameThread())) GAzrEnvCapFrame = GFrameCounter + 1; return; }
 	}
 	EnvStep = 0; EnvFace = (EnvFace + 1) % 6;
 	static const FVector Fwd[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}, Up[6] = {{0, 1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}};      // 引擎六面的朝向（CalcCubeFaceViewRotationMatrix）
