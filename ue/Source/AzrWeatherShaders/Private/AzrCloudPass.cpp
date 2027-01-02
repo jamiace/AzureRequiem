@@ -97,6 +97,7 @@ static TAutoConsoleVariable<float> CVarRestKm(TEXT("azr.CloudPass.RestKm"), 1.5f
 static TAutoConsoleVariable<float> CVarRedoPx(TEXT("azr.CloudPass.RedoPx"), -1.f, TEXT("核爆推雲：上一格對不上的點，這一格的雲真的被推著走超過幾個像素才重算；沒怎麼動的跟平常飛行一樣用四周補。-1＝一律重算"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarListLog(TEXT("azr.CloudPass.ListLog"), 0, TEXT("1＝記錄寫出這一格有幾成的點是名單上真的重算的（量省多少用，計時的時候不要開）"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarSparse(TEXT("azr.CloudPass.Sparse"), 1.f, TEXT("預設 1（導演 12-27 17:06：「雲1/8」）。隔著點算、中間用過渡（導演 12-27「雲1/8」「第一排 010101 第二排要 101010」）：1＝每格只算八分之一的點，棋盤交錯，其餘用上下左右和上一格補；0～1 之間（例如 .1）＝差不到這個比例才補，差得多的照舊細算；0＝每格算四分之一。Stride 2 才作用"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarSkyPart(TEXT("azr.CloudPass.SkyPart"), 0, TEXT("海面倒影那份雲，一條視線最多分幾格走完（2～8）；0、1＝一格走完。一次只有一千多點，時間都在等最長的那條，集中在更新的那幾格（ROG 01-02：顯示卡最慢 1% 多 1.5 毫秒）。一次多拿幾排、分幾格走，總份量、幾秒一輪、結果都一樣。有核彈、換鏡頭時照舊【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarSkyCoarse(TEXT("azr.CloudPass.SkyCoarse"), 0, TEXT("天空拍攝（海面倒影、天空光）的雲用粗的設定：擋掉 95% 就停、隔遠一點才打光、不加小鼓包，同機身實景；0＝照原本"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarAirTable(TEXT("azr.CloudPass.AirTable"), 0, TEXT("2＝同 1，但只在太陽 8 度以上（低太陽時太陽旁有直條紋）；1＝雲底下的空氣少掉的光先在小圖上加好，每一點讀 2 次；0＝每一點沿視線走 14 段"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarThinLen(TEXT("azr.CloudPass.ThinLen"), 60.f, TEXT("Thin 開著時一層最長幾公尺：越長打光越少，太長遠雲的邊緣會偏暗【提案】"), ECVF_RenderThreadSafe);
@@ -479,7 +480,7 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FUintVector4>, PartSt)
 		SHADER_PARAMETER(FUintVector4, PartV)
 	END_SHADER_PARAMETER_STRUCT()
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { const FPermutationDomain D(P.PermutationId); return Supported(P) && !(D.Get<FPart>() && (!D.Get<FRing>() || D.Get<FAzrCloudDisturbDim>() > 2)) && int32(D.Get<FRing>()) + int32(D.Get<FCube>()) + int32(D.Get<FStats>()) + int32(D.Get<FLamps>()) <= 1 && !(D.Get<FAzrCloudDisturbDim>() == 3 && (D.Get<FRing>() || D.Get<FCube>())) && !(D.Get<FLamps>() && D.Get<FAzrCloudDisturbDim>() > 0); }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { const FPermutationDomain D(P.PermutationId); return Supported(P) && !(D.Get<FPart>() && (!(D.Get<FRing>() || D.Get<FCube>()) || D.Get<FAzrCloudDisturbDim>() > (D.Get<FCube>() ? 0 : 2))) && int32(D.Get<FRing>()) + int32(D.Get<FCube>()) + int32(D.Get<FStats>()) + int32(D.Get<FLamps>()) <= 1 && !(D.Get<FAzrCloudDisturbDim>() == 3 && (D.Get<FRing>() || D.Get<FCube>())) && !(D.Get<FLamps>() && D.Get<FAzrCloudDisturbDim>() > 0); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_CLOUD"), 1); }
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrCloudCS, "/Project/AzrWeather/AzrCloudPass.usf", "CloudCS", SF_Compute);
@@ -926,6 +927,7 @@ struct FState
 	int32 RingStrip = -1;      // 正在畫的那份畫到第幾條；-1＝沒有在畫
 	FVector AheadAt = FVector::ZeroVector; uint32 AheadFrame = 0; int32 AheadKind = 0; bool bRingAhead = false;      // 鏡頭快要切到哪裡（東、北、高，m）、哪一格說的、1＝切去演出 2＝切回飛機；正在畫的這份是不是給那邊用的
 	TRefCountPtr<FRDGPooledBuffer> RingPart; int32 RingTail = 0; uint8 RingAge[16] = {};      // 分幾格走的那幾條：走到哪裡、還沒走完的從第幾條起、各走了幾格
+	TRefCountPtr<FRDGPooledBuffer> SkyPart; int32 SkyAge = 0, SkyParts = 0, SkyNum = 0; FVector SkyFrom = FVector::ZeroVector; FVector3f SkyCamM = FVector3f::ZeroVector;      // 倒影的雲分幾格走的那一條：走到哪裡、走了幾格、分幾格（0＝沒有）、幾排、開始走時的位置
 	float SkyOwe = 0.f, LightOwe = 0.f;      // 照秒數更新時欠了幾排，湊滿 8 排才送一次
 	float RingMix = 1.f, RingOwe = 0.f;
 	bool bRingCut = false; int32 RingPark = 0, SkyHurry = 0;      // Cut＝這一格鏡頭換了地方；Park＝1：正在畫切過去那裡的、2：畫好了，上一份是切走以前那裡的，先別蓋掉；SkyHurry＝倒影的雲還有幾排要趕
@@ -1126,25 +1128,46 @@ void RenderSkyCapture(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& 
 	}
 	// 每格更新幾排，六面輪流；直接改在同一份上，所以每次只差一點點，不會一整片忽然換掉
 	int32 Rows = G.bSkyFull ? 6 * N : FMath::DivideAndRoundUp(6 * N, 8 * FMath::Clamp(CVarSkyFrames.GetValueOnRenderThread(), 1, 512)) * 8;
-	if (G.bSkyFull) G.SkyHurry = 0;
+	bool bPart = false; if (G.bSkyFull) G.SkyHurry = 0;
 	if (G.SkyHurry > 0) { Rows = FMath::DivideAndRoundUp(6 * N, 8 * 16) * 8; G.SkyHurry -= Rows; }      // 換鏡頭：16 格換完
 	else if (G.In.SkyFastSec > 0.f && !G.bSkyFull) Rows = PacedRows(G.SkyOwe, View, G.In.SkyFastSec, 6 * N, FMath::DivideAndRoundUp(6 * N, 8 * 16) * 8);      // 剛引爆：最快 16 格一輪，和引擎拍一輪一樣長
-	else if (const float Sec = CVarSkySec.GetValueOnRenderThread(); Sec > 0.f && !G.bSkyFull) Rows = PacedRows(G.SkyOwe, View, G.In.bDisturb && G.In.DisturbSec > 0.f ? FMath::Min(Sec, 2.f * G.In.DisturbSec) : Sec, 6 * N, Rows);
+	else if (const float Sec = CVarSkySec.GetValueOnRenderThread(); Sec > 0.f && !G.bSkyFull && !G.In.bDisturb && CVarSkyPart.GetValueOnRenderThread() > 1)
+	{
+		bPart = true; Rows = 0; const float World = View.Family->Time.GetDeltaWorldTimeSeconds(), Rate = FMath::Clamp(World > 0.f ? World : View.Family->Time.GetDeltaRealTimeSeconds(), .001f, .1f) * 6 * N / FMath::Max(Sec, .1f);      // 這一格該更新幾排
+		const bool bShared = GRestFrame > 0 && GFrameNumberRenderThread - GRestFrame < 8; G.SkyOwe = FMath::Min(G.SkyOwe + Rate, 64.f);
+		if (!(GRestFrame > 0 && GFrameNumberRenderThread == GRestFrame))      // 輪到機身反光的那一格讓開
+		{
+			if (G.SkyParts == 0)
+			{
+				const float Free = (bShared ? .5f : 1.f) / Rate; int32 Num = Free * 16.f >= 4.f ? 16 : 32; Num = FMath::Min(Num, N - G.SkyRow % N);
+				if (G.SkyOwe >= Num) { G.SkyOwe -= Num; G.SkyAge = 0; G.SkyNum = Num; G.SkyParts = FMath::Clamp(FMath::FloorToInt(Free * Num), 1, FMath::Min(CVarSkyPart.GetValueOnRenderThread(), 8)); G.SkyFrom = Pos; G.SkyCamM = C.CamM; }
+			}
+			if (G.SkyParts > 0) Rows = G.SkyNum;
+		}
+	}
+	else if (Sec > 0.f && !G.bSkyFull) Rows = PacedRows(G.SkyOwe, View, G.In.bDisturb && G.In.DisturbSec > 0.f ? FMath::Min(Sec, 2.f * G.In.DisturbSec) : Sec, 6 * N, Rows);
+	if (!bPart) G.SkyParts = 0;      // 走到一半改成照舊的做法：那一條從頭重畫（走完才換下一條，所以不會漏）
 	if (G.bSkyFull) G.SkyRow = 0;
 	FAzrCloudCS::FPermutationDomain Perm; Perm.Set<FAzrCloudCS::FCube>(true); Perm.Set<FAzrCloudDisturbDim>(G.In.bDisturb ? DisturbKind() : 0); Perm.Set<FAzrCloudFlowDim>(C.FlowT > 0.f);
+	if (bPart)
+	{
+		Perm.Set<FAzrCloudCS::FPart>(true); C.CamM = G.SkyCamM;      // 一條從頭到尾用開始走時的位置
+		if (Rows > 0 && !G.SkyPart) { AllocatePooledBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector4), 32 * N * 4), G.SkyPart, TEXT("Azr.CloudSkyPart")); }
+	}
 	const TShaderMapRef<FAzrCloudCS> CS(Map, Perm);
 	for (int32 Left = Rows; Left > 0;)
 	{
-		const int32 Face = G.SkyRow / N, Y0 = G.SkyRow % N, Num = FMath::Min3(Left, N - Y0, FMath::Max(N / 4, 8));
+		const int32 Face = G.SkyRow / N, Y0 = G.SkyRow % N, Num = bPart ? Left : FMath::Min3(Left, N - Y0, FMath::Max(N / 4, 8));
 		FAzrCloudCS::FParameters* X = GB.AllocParameters<FAzrCloudCS::FParameters>(); X->BeamSplit = 0; X->BeamSkip = CVarBeamSplit.GetValueOnRenderThread() > 1 ? 1.f : 0.f;
 		FillLight(GB, X, C, Tau, Mid, true);
 		X->OutCloud = GB.CreateUAV(Tex[Face]); X->TileMin = FUintVector2(0, Y0); X->TileMax = FUintVector2(N, Y0 + Num); X->ViewMin = FIntPoint::ZeroValue; X->Sparse = X->Parity = 0; X->SparseList = nullptr; X->SparseArgs = nullptr; X->Stride = 1; X->Offset = FUintVector2(0, 0); X->StepK = 1.f;
-		X->CubeFace = Face; X->CubeSize = float(N); X->CubeCam = FVector3f(Pos + View.ViewMatrices.GetPreViewTranslation()); X->CubeAP = GB.RegisterExternalTexture(Scene->RealTimeReflectionCaptureCamera360APLutTexture);
+		X->CubeFace = Face; X->CubeSize = float(N); X->CubeCam = FVector3f((bPart ? G.SkyFrom : Pos) + View.ViewMatrices.GetPreViewTranslation()); X->CubeAP = GB.RegisterExternalTexture(Scene->RealTimeReflectionCaptureCamera360APLutTexture);
 		if (CVarSkyCoarse.GetValueOnRenderThread() > 0) { X->StopT = .05f; X->LightTau = FMath::Max(X->LightTau, .8f); X->StepK = 1.5f; X->Detail = 0.f; X->Fast = FMath::Max(X->Fast, 2.f); }
+		if (bPart) { X->PartSt = GB.CreateUAV(GB.RegisterExternalBuffer(G.SkyPart)); X->PartV = FUintVector4(0, G.SkyAge == 0 ? 1 : 0, G.SkyAge + 1 >= G.SkyParts ? 0 : uint32(FMath::DivideAndRoundUp(960, G.SkyParts)), 0); }      // 最長約九百多步：平均分到每一格，最後一格走到完
 		const FIntVector Groups = FComputeShaderUtils::GetGroupCount(FIntPoint(N, Num), 8);
 		if (Job && Left == Num) { Job->X = X; Job->CS = CS; Job->Groups = Groups; }
 		else FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("SkyFace %d y%d", Face, Y0), CS, X, Groups);
-		Left -= Num; G.SkyRow = (G.SkyRow + Num) % (6 * N);
+		Left -= Num; if (!bPart || ++G.SkyAge >= G.SkyParts) { G.SkyRow = (G.SkyRow + Num) % (6 * N); G.SkyParts = 0; }
 	}
 	G.bSkyFull = false;
 
