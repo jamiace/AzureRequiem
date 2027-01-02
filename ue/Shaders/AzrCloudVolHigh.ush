@@ -56,8 +56,8 @@ float4 AzrHi_Read(float x, float y, float c, float s, float L, float2 off, float
 #if !defined(AZR_DISTURB) || AZR_DISTURB
 	if (AzrDisThin.x > 0.0) k = AzrDis_Melt(F2(x, y), melt, melt > 0.5 ? F2(AzrDisThin.z, AzrDisThin.w) : F2(AzrDisThin.x, AzrDisThin.y));
 #endif
-	// 核彈：上層雲不推，只散開（AzrDis_Hi）
-	if (AzrDisN > 0) { k *= AzrDis_Hi(F2(x, y)).k; }
+	// 核彈：同網頁版，上層雲和低雲用同一個推法（往外推、雲環加濃）。抬高在 AzrCloudPass.usf 的 AzrP_HiSeg。先換好位置再讀，只讀一次
+	if (AzrDisN > 0) { const AzrDisHiPt o = AzrDis_Hi(F2(x, y)); x += o.d.x; y += o.d.y; k *= o.k; }
 	float4 v = AZRH_T(F2((x * c + y * s) / L + off.x, (y * c - x * s) / L + off.y), l); v.x *= k; v.y *= k; v.z *= k; return v;
 }
 float4 AzrHi_Mid(float x, float y, float pix, AZRH_ARGS) { return AzrHi_Read(x, y, 0.9397, -0.3420, 64000.0, F2(0.13, 0.37), AZRH_MELT_MID, pix, AZRH_PASS); }      // 走向方位 110 度

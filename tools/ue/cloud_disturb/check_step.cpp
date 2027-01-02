@@ -2,7 +2,6 @@
 // 每個雲外的點往 16 個方向走回傳的距離，路上碰到雲（> 門檻）就算錯。沒有事件時先量一次當底：貼圖一格 42 m，本來就有一點誤差。
 // 編譯：clang++ -O3 -march=native -ffast-math -std=c++17 -pthread -I../../../ue/Shaders -I../../../ue/Source check_step.cpp -o check_step；用法：check_step <雲>
 #include "../cloud_vol/tex.h"
-static float step(float a, float x) { return x >= a ? 1.f : 0.f; } template <class A, class B, class C, class = std::enable_if_t<std::is_arithmetic_v<A> && std::is_arithmetic_v<B> && std::is_arithmetic_v<C>>> static float lerp(A a, B b, C t) { return float(a + (b - a) * t); }
 static Vol VS, VV; static Noise SH; using std::log2;
 #define AZR_CPP
 #define AZRV_S(u, l) VS.at(u, l, 0)
