@@ -1,0 +1,12 @@
+# 近的雲要不要拆成「找雲」「打光」兩段（2027-01-02）。開發版，只拿來找原因，畫面是錯的；這個開關量完就刪，不進玩家的包
+# 「現在」−「只找雲」＝打光那一半連同它佔的程式大小。拆開以後打光還要另外付錢，所以這是最多能省多少，不是會省多少
+# 看顯示卡的 CloudCS 那一項和整格。沒核爆、沒光束的路線才有作用
+# 判斷：只找雲掉到 1.5 毫秒左右，拆；還有 3 毫秒以上，貴的是找雲本身，不拆，改走法
+skip 4
+rounds 4
+csv 1
+set 現在: azr.CloudPass.LitProbe 0; azr.CloudPass.Scale 1
+set 只找雲: azr.CloudPass.LitProbe 1; azr.CloudPass.Scale 1
+set 現在一半: azr.CloudPass.LitProbe 0; azr.CloudPass.Scale .5
+set 只找雲一半: azr.CloudPass.LitProbe 1; azr.CloudPass.Scale .5
+# 後兩組：點數剩四分之一。拿掉打光以後，1 和 .5 差的比例還是一樣，底價就是最長的那幾條視線，不是程式大小

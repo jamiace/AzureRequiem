@@ -42,6 +42,7 @@ static TAutoConsoleVariable<int32> CVarBeamWall(TEXT("azr.CloudBeam.Wall"), 1, T
 static TAutoConsoleVariable<int32> CVarBeamOff(TEXT("azr.CloudBeam.Off"), 0, TEXT("測速用，畫面會錯，平常 0。要關的加起來：1 推開、2 刪雲、4 光束照雲、8 撕碎花紋、16 往太陽取樣時的推開、32 縮步、64 光的表往上挪、128 缺口裡大步跨"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarPass(TEXT("azr.CloudPass"), 0, TEXT("（真的太陽光才生效）1＝固定立體雲用自己寫的繪製步驟；0＝引擎內建的體積雲。雲影圖一律還是引擎算【提案】"));
 static TAutoConsoleVariable<int32> CVarSky(TEXT("azr.CloudPass.SkyCapture"), 1, TEXT("1＝天空拍攝（海面倒影、天光）裡的雲也用自己的步驟畫；0＝引擎畫。天空拍攝要是分格更新的（TimeSlice 1）才生效【提案】"));
+static TAutoConsoleVariable<int32> CVarLitProbe(TEXT("azr.CloudPass.LitProbe"), 0, TEXT("只用來量時間，量完就刪：1＝照樣沿視線找雲、算多厚，打光整段不算（畫面是錯的）。毫秒＝把打光拆出去以後第一段最便宜能到多少。核爆、光束時沒作用"));
 static TAutoConsoleVariable<int32> CVarSunFirst(TEXT("azr.CloudPass.SunFirst"), 0, TEXT("雲端試拍用：VolSun 只裝後面幾份時，第一份是第幾份（同 AZR_SUN_FIRST）"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarSkyFrames(TEXT("azr.CloudPass.SkyFrames"), 64, TEXT("天空拍攝裡的雲分幾格更新完一輪（每格一樣重，不會每十幾格頓一下）【提案】"), ECVF_RenderThreadSafe);
 // 背景慢慢更新的資料：原本照格數，張數越高每秒做越多，太陽卻沒有走得比較快。照秒數做，60 張時每格的工作就少一截
@@ -369,8 +370,9 @@ class FAzrCloudCS : public FGlobalShader
 	class FCube : SHADER_PERMUTATION_BOOL("AZRP_CUBE");
 	class FRing : SHADER_PERMUTATION_BOOL("AZRP_RING");      // 畫海平線那圈預先畫好的雲
 	class FLamps : SHADER_PERMUTATION_BOOL("AZRP_LAMPS");      // 只有爆炸、尾焰的燈，沒有核爆
+	class FProbe : SHADER_PERMUTATION_BOOL("AZRP_LITPROBE");      // 量時間用：照樣找雲，不打光（azr.CloudPass.LitProbe）
 	class FPart : SHADER_PERMUTATION_BOOL("AZRP_RINGPART");      // 圈一條分幾格走完（azr.CloudRing.Part）
-	using FPermutationDomain = TShaderPermutationDomain<FStats, FCube, FRing, FAzrCloudDisturbDim, FAzrCloudFlowDim, FLamps, FPart>;
+	using FPermutationDomain = TShaderPermutationDomain<FStats, FCube, FRing, FAzrCloudDisturbDim, FAzrCloudFlowDim, FLamps, FPart, FProbe>;
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FAzrCloudCommon, C)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float>, Tau0)
@@ -478,7 +480,7 @@ class FAzrCloudCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FUintVector4>, PartSt)
 		SHADER_PARAMETER(FUintVector4, PartV)
 	END_SHADER_PARAMETER_STRUCT()
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { const FPermutationDomain D(P.PermutationId); return Supported(P) && !(D.Get<FPart>() && (!D.Get<FRing>() || D.Get<FAzrCloudDisturbDim>() > 2)) && int32(D.Get<FRing>()) + int32(D.Get<FCube>()) + int32(D.Get<FStats>()) + int32(D.Get<FLamps>()) <= 1 && !(D.Get<FAzrCloudDisturbDim>() == 3 && (D.Get<FRing>() || D.Get<FCube>())) && !(D.Get<FLamps>() && D.Get<FAzrCloudDisturbDim>() > 0); }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& P) { const FPermutationDomain D(P.PermutationId); return Supported(P) && !(D.Get<FProbe>() && (D.Get<FRing>() || D.Get<FCube>() || D.Get<FStats>() || D.Get<FAzrCloudDisturbDim>() > 0)) && !(D.Get<FPart>() && (!D.Get<FRing>() || D.Get<FAzrCloudDisturbDim>() > 2)) && int32(D.Get<FRing>()) + int32(D.Get<FCube>()) + int32(D.Get<FStats>()) + int32(D.Get<FLamps>()) <= 1 && !(D.Get<FAzrCloudDisturbDim>() == 3 && (D.Get<FRing>() || D.Get<FCube>())) && !(D.Get<FLamps>() && D.Get<FAzrCloudDisturbDim>() > 0); }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& P, FShaderCompilerEnvironment& E) { FGlobalShader::ModifyCompilationEnvironment(P, E); E.SetDefine(TEXT("AZRP_CLOUD"), 1); }
 };
 IMPLEMENT_GLOBAL_SHADER(FAzrCloudCS, "/Project/AzrWeather/AzrCloudPass.usf", "CloudCS", SF_Compute);
@@ -1976,6 +1978,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	// 只有光束的洞時分兩趟：碰不到洞的點用平常那一份（有燈時用照燈的那一份），碰得到的才用光束那一份（azr.CloudBeam.Split）
 	const TShaderMapRef<FAzrCloudCS> BeamCS(Map, Perm); const bool bSplit = (Perm.Get<FAzrCloudDisturbDim>() == 3 || (Perm.Get<FAzrCloudDisturbDim>() == 2 && C.DisA0.Z > 1.f && G.In.BeamN <= 0 && CVarNukeSplit.GetValueOnRenderThread() > 0)) && !bStats && !bCap && !bKit && !Smoke && CVarBeamSplit.GetValueOnRenderThread() > 0;
 	if (bSplit) { Perm.Set<FAzrCloudDisturbDim>(0); Perm.Set<FAzrCloudCS::FLamps>(C.LampN > 0); }
+	if (!bCap && !bStats && CVarLitProbe.GetValueOnRenderThread() > 0 && Perm.Get<FAzrCloudDisturbDim>() == 0) Perm.Set<FAzrCloudCS::FProbe>(true);
 	const TShaderMapRef<FAzrCloudCS> CS(Map, Perm);
 	FRDGBufferRef Stats = nullptr; FRDGBufferUAVRef StatsUav = nullptr;
 	if (bStats)

@@ -1428,6 +1428,14 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #if AZRP_RING
 			if (band == 1 && bBack) h.Ext *= 1.0 - smoothstep(70000.0, 100000.0, te);
 #endif
+#if AZRP_LITPROBE
+			if (h.Ext > 1e-7)
+			{
+				// 不打光：找雲算出來的每一個數都用到，編譯器才不會把它們刪掉
+				const float ph = 1.0 - exp(-h.Ext * len), wh = A.T * ph; A.WT += wh * te; A.WSum += wh; GN[5]++;
+				A.Lum += wh * (E0 * (0.02 + 1e-7 * te) + Six.Up * (0.1 * h.Up + 0.001 * h.Tot + 0.01 * h.Thin)); A.T *= 1.0 - ph; if (gNear > 1e8 && A.T < 0.99) gNear = t;
+			}
+#else
 			if (h.Ext > 1e-7)
 			{
 				float2 rel = q.xy - CamM.xy; float3 pc = AzrVolSun_AirPos((cam + dir * (te * 100.0) - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT);
@@ -1460,6 +1468,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 				AzrP_AddLit(A, h.Ext * len, h.Ext * min(len, segOld) / AZRP_REFSTEP, alb, s.Sky, e0, e1, ph0, ph1, x0, x1, AwayB.z);
 				if (gNear > 1e8 && A.T < 0.99) gNear = t;      // 上層雲也算「最近的雲」（azr.CloudPass.Rest 用）：一段很薄，所以看累積擋掉 1% 沒有，不看單獨一段
 			}
+#endif
 			t = te; continue;
 		}
 
@@ -1534,6 +1543,14 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 		if (bHold) break;
 		pUsed += AZRP_PARTLIT;
 #endif
+#if AZRP_LITPROBE
+		[branch] if (bLit)
+		{
+			const float tm = gT / gTau, ph = 1.0 - exp(-gTau), w = A.T * ph; GN[3]++; A.WT += w * tm; A.WSum += w;
+			A.Lum += w * (E0 * (0.02 + 1e-7 * tm) + Six.Up * (0.1 + 0.001 * gPit / gTau + 1e-5 * gLen)); A.T *= 1.0 - ph; if (gNear > 1e8 && A.T < 0.99) gNear = tm;
+			gTau = 0.0; gT = 0.0; gPit = 0.0; gLen = 0.0; if (bThin) layNext += layStep * max(ceil((1.0 - A.T - layNext) / layStep + 1e-4), 0.0);
+		}
+#else
 		[branch] if (bLit)
 		{
 			AZRP_FORGET
@@ -1592,6 +1609,7 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 			if (gNear > 1e8 && A.T < 0.99) gNear = tm;      // 同上層雲：看累積擋掉 1% 沒有
 			AZRP_BM(gBm = 0.0;) gTau = 0.0; gT = 0.0; gPit = 0.0; gLen = 0.0; if (bThin) layNext += layStep * max(ceil((1.0 - A.T - layNext) / layStep + 1e-4), 0.0);
 		}
+#endif
 	}
 #if AZRP_RINGPART
 	[branch] if (bHold) { PartSt[pAt] = asuint(float4(A.Lum, A.T)); PartSt[pAt + 1] = asuint(float4(A.WSum, A.WT, t, gTau)); PartSt[pAt + 2] = asuint(float4(gT, gPit, gLen, gk)); PartSt[pAt + 3] = uint4(asuint(float3(layNext, tGap, tLay)), (uint(it) << 3) | (hiPhase < 0.0 ? 4u : 0u) | (bInThin ? 2u : 0u) | 1u); return; }
