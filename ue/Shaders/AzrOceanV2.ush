@@ -778,14 +778,15 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	[branch] if (bWv) A = AzrV2_WvLayer(A, W0a, W0b, WS, 0, P, K, FootS, W.z, g0, grp);
 	else A = AzrV2_Cascade(A, A0, A0S, B0, B0S, 0, P, K, W.z, T, FootS, g0, grp, true);
 	const float2 dv0 = float2(A.dxx, A.dyy);
-	float hiFade = 1.0 - 0.6 * hiCam * smoothstep(12.0, 40.0, FootM);
+	float lowK = 1.0 - smoothstep(8.0, 20.0, SunDir.w), hiDay = AzrOc_Off(128.0) ? 0.0 : hiCam * (1.0 - lowK), hiDusk = hiCam - hiDay;      // 高空的白天：浪、太陽反光照低空的算法一路留著（以前飛過 2,500 m 浪全收掉、粗糙度加倍，海像一塊布）；日落照舊。下面的 0.8、0.9、0.15 是【提案】
+	float hiFade = 1.0 - 0.6 * hiDusk * smoothstep(12.0, 40.0, FootM);
 	A.s *= hiFade;      // 高空看遠處：兩份長浪交叉會變成一圈圈指紋，淡掉只留大片濃淡【提案】
 	float2 s0 = A.s;
 	float r0 = A.res;
 	[branch] if (bWv) A = AzrV2_WvLayer(A, W1a, W1b, WS, 1, P, K, FootM, W.z, g1, gst);
 	else A = AzrV2_Cascade(A, A1, A1S, B1, B1S, 1, P, K, W.z, T, FootM, g1, gst, true);
 	// 從高處看，一格 199 m 的中浪最容易露出重複：像素變大就先收小坡度，少掉的算進粗糙度（換成湧浪和陣風起伏）【提案】
-	float kf = (1.0 - 0.65 * smoothstep(1.5, 8.0, FootM) * smoothstep(200.0, 900.0, -CamRelCm.z * 0.01)) * (1.0 - hiCam);
+	float kf = (1.0 - 0.65 * smoothstep(1.5, 8.0, FootM) * smoothstep(200.0, 900.0, -CamRelCm.z * 0.01) * (1.0 - hiDay)) * (1.0 - hiDusk);
 	float2 sMid = A.s - s0;      // 中浪原本的坡度（浪面明暗用；高空也留著，小於像素的已由 mip 平均掉）
 	A.s = s0 + sMid * kf;
 	A.res = r0 + (A.res - r0) * kf * kf;
@@ -820,6 +821,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	gg += 0.60 * (AzrOcean_Noise(float2(0.28 * P.x - 0.96 * P.y, 0.28 * P.y + 0.96 * P.x) / 470.0 + 2.3) - 0.5) * (1.0 - smoothstep(60.0, 220.0, FootL));
 	gg += 0.35 * (AzrOcean_Noise(float2(0.80 * P.x + 0.60 * P.y, 0.80 * P.y - 0.60 * P.x) / 1430.0 + 6.1) - 0.5) * (1.0 - smoothstep(180.0, 650.0, FootL));
 	gg += 0.25 * (AzrOcean_Noise(P / 7300.0 + float2(3.3, 8.1)) - 0.5) * (1.0 - smoothstep(900.0, 3300.0, FootL));
+	gg *= 1.0 - hiDay;      // 高空的白天：這幾層大塊雜訊會變成反光裡一團團灰斑、暗的髒布，不要【提案】
 	float unres = max(sig * sig * exp(gg) - A.res, 2.5e-4);
 	// 上一行把陣風濃淡乘在「總量」上再相減：兩個數字差不多大時，陣風大一點點，剩下的就從 0 變成好幾倍，太陽反光一塊清楚、一塊灰白。改成先相減（在 0 附近圓滑過渡）再乘濃淡。      //cu45
 	// 只給離岸 150 m 外（500 m 全開）、往下看 3.5 度以上（9 度全開）、太陽 26 度以上（36 度全開）【提案】      //cu45
@@ -839,9 +841,8 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float m0 = max(pd + av * cd, 1e-3), m1 = cd / m0, m2 = (av * cd + 2.0 * pd) / m0;
 	// 太陽低時，越貼近海平線收得越小：遠海一律朝鏡頭傾的話，(1) 離太陽要的角度差了 5° 以上，倒影光帶到遠處就斷；(2) 映到的是十幾度高的天，不是海平線那條天，又比較暗，接縫很硬（r19 逐項關閉查到）。
 	// 只看視線角度，沒有起訖距離；白天照舊【提案】
-	float lowK = 1.0 - smoothstep(8.0, 20.0, SunDir.w);
 	grad -= tc * s1 * (m1 + max(av - a0, 0.0)) * AZR_V2_VIS * lerp(1.0, smoothstep(0.0, 0.10, tanC), lowK * smoothstep(600.0, 1500.0, -CamRelCm.z * 0.01));      // r21：低空（約 2,000 呎以下）照認可版 r18，太陽倒影到海平線才是碎亮點，不是一整條黃柱
-	unres *= 0.5 + 0.5 * saturate(m2 - m1 * m1);
+	unres *= (0.5 + 0.5 * saturate(m2 - m1 * m1)) * (1.0 - 0.8 * hiDay);
 	// 認可的日落（第 4、5 份天空，這三個都是 0；別的天空是 1，下面整段不跑）：濾波把比兩點窄的浪全收進粗糙度，海糊成一片、光路變寬。用釘在海面、大小跟著一點蓋到的範圍走的橫紋把收掉的坡度還一部分回來，不是每格換的亂數，不會閃【提案】
 	const float kitSea = 1.0 - saturate(max(max(AZR_SEA22_SKY, AZR_SEA22_GLOW), AZR_SEA22_REAL));
 	const float kitRow = kitSea * (1.0 - smoothstep(300.0, 1200.0, -CamRelCm.z * 0.01));      // 飛高了細浪本來就看不到，不補
@@ -858,7 +859,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	O.Normal = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, 1.0));
 	// 白天近島的太陽碎光（li40）：近岸把倒影糊開（inSh）會連太陽一起糊成一片灰白。只在朝太陽的那一道、比太陽鏡面點遠的海面收回一半；左右和遠近都柔柔淡出，離島 2.8 km 外、太陽低於 28° 都是 0【提案】      //li40
 	float glK = inSh * smoothstep(28.0, 36.0, SunDir.w) * smoothstep(0.77, 0.97, -dot(tc, SunDir.xy / max(length(SunDir.xy), 1e-3))) * (1.0 - smoothstep(0.55, 0.95, tanC / sqrt(1.0 + tanC * tanC) / max(sin(radians(SunDir.w)), 0.1)));      //li40
-	O.Rough = max(sqrt(sqrt(unres)), Mi.y) * (1.0 + hiCam + 1.4 * inSh * (1.0 - (0.5 + 0.4 * wg45 * smoothstep(0.6, 1.4, FootM)) * glK));      // 高空：遠處雲塔的倒影糊開，不是一根直直的光柱【提案】
+	O.Rough = max(sqrt(sqrt(unres)), Mi.y) * (1.0 + hiDusk + 1.4 * inSh * (1.0 - (0.5 + 0.4 * wg45 * smoothstep(0.6, 1.4, FootM)) * glK));      // 高空：遠處雲塔的倒影糊開，不是一根直直的光柱【提案】
 	// 白浪（Jacobian）＋ 0.7 秒前的 J（泡沫留在浪峰經過的地方）
 	float sigJ = max(Fm.y, 1e-4);
 	float fw = saturate((Fm.x - J) / (0.6 * sigJ));
@@ -905,7 +906,7 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	float steepV = inSh * (1.0 - nearK);      // 近處往下看：明暗收小，不然一塊塊深色像水底的髒污【提案】
 	float pch = AzrOcean_Noise(float2(0.60 * P.x - 0.80 * P.y, 0.60 * P.y + 0.80 * P.x) / 830.0 + 1.9);
 	float2 fg = sMid + 0.8 * (A.s - s01) + 0.55 * (0.3 + 1.4 * pch) * s0 + 0.35 * float2(sw.y, sw.z);
-	float face = -dot(fg, 0.75 * vh + 0.45 * sh) * AZR_V2_FACE * (1.0 + 1.5 * AZR_SEA55_ON * smoothstep(135.0, 210.0, -CamRelCm.z * 0.01) * (1.0 - hiCam) * O.Deep);      // 外海看得到浪：短浪向光、背光的明暗加深      //cu55
+	float face = -dot(fg + 0.9 * hiDay * s0, 0.75 * vh + 0.45 * sh) * AZR_V2_FACE * (1.0 + 1.5 * AZR_SEA55_ON * smoothstep(135.0, 210.0, -CamRelCm.z * 0.01) * (1.0 - hiCam) * O.Deep);      // 外海看得到浪：短浪向光、背光的明暗加深      //cu55
 	face = 1.3 * face / (1.0 + abs(face)) - 0.45 * gg;
 	float lift = 1.08 * exp((lerp(0.60, 0.45, O.Deep) * face + 0.12 * O.Crest + 0.06 * clamp(sw.w, -1.0, 1.4)) * min(Sh.w, 2.0) * lerp(0.22, 1.0, O.Deep) * (1.0 - 0.5 * steepV));      // 近岸收小：r13b 的暗面把翠綠壓深了（關掉對照過）
 	O.Scat *= lift; float3 wat49 = O.Scat;      // 海水自己的散射，沒有依時刻染色：夜裡用這一份
@@ -1191,24 +1192,26 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 			// 橫向的方位取固定 18 格之一、交界漸變：同日落那一套，太陽移動時閃光不會跟著滑      //gl26
 			float n26 = atan2(vh.y, vh.x) / 0.3490659, m26 = round(n26), d26 = n26 - m26, x26 = 0.5 * smoothstep(0.36, 0.5, abs(d26)), a26 = m26 * 0.3490659, b26 = a26 + (d26 < 0.0 ? -0.3490659 : 0.3490659);      //gl26
 			AZR_OC_FGRN = 1.8;      // 白天的碎光比日落的細【提案】
-			float gr26 = AzrV2_Grain(NT, NS, P, float2(cos(a26), sin(a26)), max(fx, fy), min(fx, fy), T); if (x26 > 0.0) gr26 = lerp(gr26, AzrV2_Grain(NT, NS, P, float2(cos(b26), sin(b26)), max(fx, fy), min(fx, fy), T), x26);      //gl26
+			float gr26 = 0.5; [branch] if (hiDay < 0.999) { gr26 = AzrV2_Grain(NT, NS, P, float2(cos(a26), sin(a26)), max(fx, fy), min(fx, fy), T); if (x26 > 0.0) gr26 = lerp(gr26, AzrV2_Grain(NT, NS, P, float2(cos(b26), sin(b26)), max(fx, fy), min(fx, fy), T), x26); }      //gl26
 			// 濾波時亮點中間亮、邊漸暗：平頂的亮點濾完會變成一塊塊平斑，太淡又會糊成灰霧；一點蓋到 10～100 m 時收掉三成【提案】
 			float gk26 = AZR_OC_FILTER > 0.5 ? 0.15 + 1.3 * pow(gr26, 2.3) : lerp(0.14, 0.80, smoothstep(0.38, 0.74, gr26)), gf26 = AZR_OC_FILTER > 0.5 ? lerp(1.0, 0.7, smoothstep(10.0, 100.0, max(fx, fy))) : 1.0;
 			float keep26 = lerp(0.42, gk26, lerp(0.35, 1.0, smoothstep(0.02, 0.15, tanC)) * gf26);      // 遠處一個像素有很多浪面，只留淡淡的紋      //gl26
-			AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * lerp(1.0, keep26, w26);      //gl26
+			AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * lerp(1.0, lerp(keep26, 0.15, hiDay), w26);      //gl26
 		}      //gl26
 	}      //gl26
 	// 雲影裡沒有太陽的反光：太陽反光那一塊把引擎的反射收掉，再補回同一個方向的天空倒影（引擎的反射同時含太陽和天空，分不開）
 	const float3 csL = AZR_SEA_MOON.w > 0.5 ? AZR_SEA_MOON.xyz : L3;      // 夜裡是月亮的倒影
+	// 雲影的 AZR_SEA_SUN 最暗留三成一，那是雲透下來的散光，不是直射的太陽：高空白天的反光只看直射的那份，不然雲影裡還有一片亮
+	const float csSunB = lerp(AZR_SEA_SUN, saturate((AZR_SEA_SUN - 0.31) / 0.69), hiDay);
 	AzrV2_gSun = 0.0;
 	if (SunDir.w > 9.0)
 	{
 		float3 sgH = normalize(L3 + V);
-		AzrV2_gSun = AZR_SEA_SUN * smoothstep(9.0, 15.0, SunDir.w) * exp(-dot(sgH.xy, sgH.xy) / max(sgH.z * sgH.z * 4.0 * sig * sig, 1e-4));
+		AzrV2_gSun = csSunB * smoothstep(9.0, 15.0, SunDir.w) * exp(-dot(sgH.xy, sgH.xy) / max(sgH.z * sgH.z * 4.0 * sig * sig, 1e-4));
 	}
 	if (AZR_SEA_SUN < 0.999 && csL.z > 0.0)
 	{
-		float3 csH = normalize(csL + V); float csK = (1.0 - AZR_SEA_SUN) * exp(-dot(csH.xy, csH.xy) / max(csH.z * csH.z * 4.0 * sig * sig, 1e-4));
+		float3 csH = normalize(csL + V); float csK = (1.0 - csSunB) * exp(-dot(csH.xy, csH.xy) / max(csH.z * csH.z * 4.0 * sig * sig, 1e-4));
 		float3 csR = O.Normal * (2.0 * dot(V, O.Normal)) - V; csR.z = abs(csR.z);
 		O.Sss += AzrV2_SkyAt(csR, max(O.Rough, 0.05)) * (csK * (1.0 - AzrV2_gGust) * (1.0 - shFr) * (1.0 - O.Foam));
 		AzrV2_gGust = 1.0 - (1.0 - AzrV2_gGust) * (1.0 - csK);
