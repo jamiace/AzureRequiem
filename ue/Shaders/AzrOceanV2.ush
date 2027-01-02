@@ -900,19 +900,19 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 	caps = lerp(Fm.z, caps, seen);                                     // 看不清楚的距離：用平均覆蓋率
 	// 空中的白天：零星白浪。飛高以後一個點只看得到約一成六的浪，上面的門檻照全部的浪算，永遠達不到。改看長浪：浪擠的程度 u 和順風的坡度 v 差四分之一個浪，√(u²＋v²) 是這群浪多大，v、u 的夾角是浪頭過去多久了，不必再讀以前的浪。
 	// 浪頭一到就白，過去以後約 2～3 秒慢慢淡掉。白在哪一塊由固定在海上的碎紋決定（不然是一顆顆圓點，只用中浪的話半秒就閃掉）。碎紋只有夠大的浪群才算。
-	// 多寡照該有的覆蓋率（Fm.z，風大就多）；一個點蓋得比一朵白浪大就照面積變淡。從約 3,000 ft 起慢慢出現，以下不變。數字是離線數覆蓋率、看持續時間定的【提案】
+	// 多寡照該有的覆蓋率（Fm.z，風大就多）；一個點蓋得比一朵白浪大就照面積變淡。從約 3,000 ft 起先幾朵、再變多（不是半透明慢慢變白，那樣像水面下的石頭），以下不變。數字是離線數覆蓋率、看持續時間定的【提案】
 	const float airW = (1.0 - lowK) * smoothstep(900.0, 2200.0, -CamRelCm.z * 0.01);
 	[branch] if (airW > 0.0 && FootM < 25.0 && Fm.z > 1e-5 && !AzrOc_Off(128.0))
 	{
 		const float2 uv = float2(-dv0.x - dv0.y, dot(s0, AzrOcean_Bearing(W.z))) / max(abs(g0) * AZR_V2_JSIG[0], 1e-4);
-		const float over = length(uv) - (lerp(3.0, 2.5, gust) + 0.42 * (1.0 - smoothstep(0.8, 3.4, FootM)) + 0.14 * min(FootM, 3.0) + 0.7 * smoothstep(4.5, 9.0, FootM) - 0.27 * log2(Fm.z / 0.0032) - 0.37);
+		const float over = length(uv) - (lerp(3.0, 2.5, gust) + 0.42 * (1.0 - smoothstep(0.8, 3.4, FootM)) + 0.14 * min(FootM, 3.0) + 0.7 * smoothstep(4.5, 9.0, FootM) - 0.27 * log2(Fm.z * airW / 0.0032) - 0.34);
 		[branch] if (over > -2.0)
 		{
 			float pat = AzrOcean_Noise(P / 12.0 + 3.7) - 0.5;
-			[branch] if (FootM < 3.0) pat += (AzrOcean_Noise(float2(P.x + 0.6 * P.y, P.y - 0.6 * P.x) / 6.0 + float2(T * 0.03, 8.1)) - 0.5) * (1.0 - smoothstep(1.0, 3.0, FootM));
-			const float capE = 0.6 + 0.5 * min(FootM, 3.0);      // 一個點看到的海越大，邊越軟：只蓋到一半就半白，遠處的小白點才不會一亮一滅
+			[branch] if (FootM < 3.2) pat += (AzrOcean_Noise(float2(P.x + 0.6 * P.y, P.y - 0.6 * P.x) / 6.0 + float2(T * 0.03, 8.1)) - 0.5) * (1.0 - smoothstep(1.3, 3.2, FootM));
+			const float capE = 0.3 + 0.6 * min(FootM, 3.0);      // 一個點看到的海越大，邊越軟：只蓋到一半就半白，遠處的小白點才不會一亮一滅
 			float ag = atan2(uv.y, uv.x); ag += ag < -0.6 ? 6.2831853 : 0.0;
-			caps = max(caps, airW * 0.8 * smoothstep(0.3 - 0.5 * capE, 0.3 + 0.5 * capE, over + 2.6 * pat) * smoothstep(-0.6, 0.0, ag) * (1.0 - max(ag, 0.0) / 5.69) * min(1.0, 25.0 / max(FootM * FootM, 1.0)) * (1.0 - smoothstep(16.0, 25.0, FootM)));
+			caps = max(caps, min(20.0 * airW, 1.0) * 0.8 * smoothstep(0.3 - 0.5 * capE, 0.3 + 0.5 * capE, over + 2.6 * pat) * smoothstep(-0.6, 0.0, ag) * (1.0 - max(ag, 0.0) / 5.69) * min(1.0, 25.0 / max(FootM * FootM, 1.0)) * (1.0 - smoothstep(16.0, 25.0, FootM)));
 		}
 	}
 	float shoreF = AzrV2_ShoreFoam(P, T, FootM, sf) * Fm.w;
