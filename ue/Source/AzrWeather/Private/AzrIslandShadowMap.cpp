@@ -24,6 +24,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAzrIsleShadow, Log, All);
 
 namespace
 {
+TAutoConsoleVariable<int32> CVarOwn(TEXT("azr.PlaneOwnShadow"), 0, TEXT("（azr.IsleShadowMap 1 時才生效，第二、三關不用）島和樹都改查圖以後，引擎那套管到幾十公里的虛擬影子圖只剩飛機、船在用，每格約 1.1 毫秒。1＝整套關掉，改成引擎內建的一架飛機一張小影子圖；自機投在海上、地上的影子用算的（AzrPlaneShade.ush）。0＝照舊"));
 TAutoConsoleVariable<int32> CVarIsleMap(TEXT("azr.IsleShadowMap"), 1, TEXT("（azr.TrueSun 1、azr.CloudVol 1 才生效）0＝島和樹的影子由引擎每格重畫；1＝改查算好的影子圖，島和樹不再投引擎的影子；2＝查圖，但島和樹照樣投（量時間、看近處細部用）"));
 TAutoConsoleVariable<int32> CVarNightSkip(TEXT("azr.NightShadowSkip"), 0, TEXT("（夜晚還沒並排過，先關）1＝太陽或月亮已經照不到海面和島時，不畫它的影子（畫面一樣）；0＝照畫"));
 TAutoConsoleVariable<int32> CVarNear(TEXT("azr.SunShadowNear"), 0, TEXT("（azr.IsleShadowMap 1 時才生效）引擎的影子圖管到第幾圈，只剩飛機要畫；17＝約 850～1,700 m【提案】、15＝那個的四分之一。更遠的機影用算的（AzrPlaneShade.ush）。0＝照舊管 80 km 以上"));
@@ -213,7 +214,8 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 		S.Last = Now;
 	}
 
-	UpdateSunShadowNear(IsleShadowReplacesCasters() && CVarNear.GetValueOnGameThread() > 0);
+	UpdatePlaneOwnShadow();
+	UpdateSunShadowNear(!bPlaneOwn && IsleShadowReplacesCasters() && CVarNear.GetValueOnGameThread() > 0);
 	const float Contact = IsleShadowReplacesCasters() ? 100.f * FMath::Clamp(CVarContact.GetValueOnGameThread(), 0.f, 200.f) : 0.f;
 	for (UDirectionalLightComponent* Li : {SunLight.Get(), MoonLight.Get()})
 		if (Li && Li->ContactShadowLength != Contact) { Li->ContactShadowLengthInWS = true; Li->ContactShadowLength = Contact; Li->MarkRenderStateDirty(); }
@@ -252,6 +254,23 @@ void AAzrWeatherDirector::UpdateIsleShadow(double Dt)
 	}
 }
 
+void AAzrWeatherDirector::UpdatePlaneOwnShadow()
+{
+	// 只照地面的月光晚一點才建，所以每格看：距離不是 0，天亮換光那一下會改用串接影子
+	if (MoonGroundLight) if (const float Want = bPlaneOwn ? 0.f : GetDefault<UDirectionalLightComponent>()->DynamicShadowDistanceMovableLight; MoonGroundLight->DynamicShadowDistanceMovableLight != Want) MoonGroundLight->SetDynamicShadowDistanceMovableLight(Want);
+	// 打開以後，換關、重建島時影子圖會空一下：不跟著關，不然引擎要把全部東西重新登記兩次
+	const bool bOn = bPlaneOwnOk && SunLight && MoonLight && CVarOwn.GetValueOnGameThread() > 0 && (bPlaneOwn || IsleShadowReplacesCasters()); if (bOn == bPlaneOwn) return;
+	static IConsoleVariable* const V = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Enable")); if (!V) return;
+	bPlaneOwn = bOn;
+	if (bOn)
+	{
+		VirtualWas = V->GetInt(); SunReachWas = SunLight->DynamicShadowDistanceMovableLight; MoonReachWas = MoonLight->DynamicShadowDistanceMovableLight;
+		SunLight->SetDynamicShadowDistanceMovableLight(0.f); MoonLight->SetDynamicShadowDistanceMovableLight(0.f); if (VirtualWas) V->SetWithCurrentPriority(0);      // 距離設 0：引擎才不會改用一圈圈的串接影子
+	}
+	else { SunLight->SetDynamicShadowDistanceMovableLight(SunReachWas); MoonLight->SetDynamicShadowDistanceMovableLight(MoonReachWas); if (VirtualWas) V->SetWithCurrentPriority(VirtualWas); }
+	UE_LOG(LogTemp, Display, TEXT("影子：%s"), bOn ? TEXT("一架飛機一張小影子圖，虛擬影子圖關掉") : TEXT("還原成虛擬影子圖"));
+}
+
 void AAzrWeatherDirector::UpdateSunShadowNear(bool bOn)
 {
 	static IConsoleVariable* Last = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Clipmap.LastLevel"));
@@ -265,7 +284,7 @@ void AAzrWeatherDirector::UpdateSunShadowNear(bool bOn)
 
 void AAzrWeatherDirector::EndIsleShadow()
 {
-	UpdateSunShadowNear(false);
+	UpdateSunShadowNear(false); bPlaneOwnOk = false; UpdatePlaneOwnShadow();
 	if (SunLight && !SunLight->CastShadows) SunLight->SetCastShadows(true);
 	if (MoonLight && bIsleMoonOn && !bMoonShadowOn) { MoonLight->SetLightFunctionMaterial(nullptr); MoonLight->MarkRenderStateDirty(); }
 	bIsleMoonOn = false;
@@ -278,7 +297,7 @@ void AAzrWeatherDirector::ApplyIsleShadow(UMaterialInstanceDynamic* Mid, bool bF
 	{
 		const FVector To = -Li->GetComponentRotation().Vector();
 		static const IConsoleVariable* Last = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Clipmap.LastLevel"));
-		const float Reach = Last && ShadowLevelWas >= 0 && To.Z > 0.02 ? 0.33f * FMath::Pow(2.f, float(Last->GetInt() + 1)) / 100.f : 0.f;      // 引擎影子一定管得到多遠：解析度越低管得越近，取 1080p 的一半
+		const float Reach = bPlaneOwn ? (To.Z > 0.02 ? 1.f : 0.f) : Last && ShadowLevelWas >= 0 && To.Z > 0.02 ? 0.33f * FMath::Pow(2.f, float(Last->GetInt() + 1)) / 100.f : 0.f;      // 引擎影子一定管得到多遠：解析度越低管得越近，取 1080p 的一半
 		Mid->SetVectorParameterValue(TEXT("AzrPlL"), FLinearColor(float(To.X), float(To.Y), float(To.Z), Reach));
 	}
 	FLinearColor Box(0.f, 0.f, 1.f, 0.f);

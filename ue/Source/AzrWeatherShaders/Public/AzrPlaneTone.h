@@ -12,6 +12,7 @@ struct FAzrPlaneToneInput
 	FVector3f SunInv = FVector3f(1, 1, 1);      // 1 ÷（引擎燈光倍率 × 太陽換色）：求塗裝原色用
 	FVector Center = FVector::ZeroVector;      // 飛機在哪、多大（cm）：只算畫面上這一塊
 	float Radius = 1500.f;
+	TArray<FVector3f> Pts;      // 每個零件的長方盒八個角（離 Center 多遠，世界方向，cm），每格照舵面、機翼現在的位置：只算畫面上貼著飛機的那一塊。空的就用上面的球
 	// 機身光影隔點算（AzrPlaneLight.usf）：和材質參數同一組數字
 	float Dusk = 0;      // 傍晚用幾成真正的天空（azr.F14DuskReal）
 	bool bQuarter = false; int32 Show = 0;
