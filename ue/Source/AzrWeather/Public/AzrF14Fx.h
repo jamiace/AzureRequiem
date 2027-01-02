@@ -2,11 +2,11 @@
 #pragma once
 #include "Core/AzrToneCore.h"
 #include "CoreMinimal.h"
+#include "AzrFxMesh.h"
 #include "Core/AzrPlaneFx.h"
 
 class AActor;
 class UMaterialInstanceDynamic;
-class UProceduralMeshComponent;
 class UTextureRenderTargetCube;
 
 struct AZRWEATHER_API FAzrF14Fx
@@ -30,13 +30,13 @@ struct AZRWEATHER_API FAzrF14Fx
 	bool bNose = false;      // 機鼻視角：機身、火焰、熱浪不畫；煙 12～30 m 內淡掉（追尾是 2～6 m），網頁 main.ts NEAR_FADE
 
 private:
-	struct FBuf { TArray<FVector> P; TArray<int32> I; TArray<FVector> N; TArray<FVector2D> U0, U1, U2; int32 Vert(const FVector& Pos, const FVector& Nrm, double U, double V, double A, double B, double C, double D) { P.Add(Pos); N.Add(Nrm); U0.Add({U, V}); U1.Add({A, B}); return U2.Add({C, D}); } void Quad(int32 A, int32 B, int32 C, int32 D) { I.Append({A, B, C, A, C, D}); } };
+	// 直接寫進網格的那一段：位置相對 Org（公分）
+	struct FBuf { UAzrFxMesh::FPart& To; FVector Org; int32 Vert(const FVector& Pos, const FVector& Nrm, double U, double V, double A, double B, double C, double D) { To.Nrm.Add(FVector3f(Nrm)); To.Uv.Add({{float(U), float(V), float(A), float(B), float(C), float(D), 0.f, 0.f}}); return To.Pos.Add(FVector3f(Pos - Org)); } void Quad(int32 A, int32 B, int32 C, int32 D) { for (const int32 K : {A, B, C, A, C, D}) To.Index.Add(K); } };
 	void Flames(const azrw::plane::PlaneState& S, double T, const FVector& Cam, double Night, FBuf& B);
 	void Heat(const azrw::plane::PlaneState& S, double T, const FVector& Cam, FBuf& B);
 	void Mist(const azrw::plane::PlanePath& Path, const azrw::plane::PlaneState& S, double T, const FVector& Cam, FBuf& B);
-	bool bHad[3] = {};
-	void Put(int32 Section, FBuf& B, const FVector& Org);
+	bool bDrawn = false;
 	azrw::plane::BoomOnce Boom; azrw::plane::BoomFade Shade; double BoomT = -1;      // 音爆：同聲音那邊的規則
 	double FlowT = 0, Flow1 = 0, Flow2 = 0;      // 火焰亂流的相位
-	UProceduralMeshComponent* Mesh = nullptr; UMaterialInstanceDynamic *Flame = nullptr, *MistMat = nullptr, *HeatMat = nullptr;      // 掛在飛機上，跟著飛機一起回收
+	UAzrFxMesh* Mesh = nullptr; UMaterialInstanceDynamic *Flame = nullptr, *MistMat = nullptr, *HeatMat = nullptr;      // 掛在飛機上，跟著飛機一起回收
 };

@@ -27,5 +27,5 @@ public:
 
 private:
 	void Bake(TCHAR C, FCell& Out);
-	struct FFaces; TUniquePtr<FFaces> Faces; TMap<TCHAR, FCell> Cells; TStrongObjectPtr<UTexture2D> Tex; FSlateBrush Brush; TArray<uint8> Pixels; FString Todo; int32 Next = 0, Used = 0; double Spent = 0; TArray<int32> Dirty; void Uv(int32 At, FVector2f& A, FVector2f& B) const;
+	struct FFaces; TUniquePtr<FFaces> Faces; TMap<TCHAR, FCell> Cells; TStrongObjectPtr<UTexture2D> Tex; FSlateBrush Brush; FString Todo; int32 Next = 0, Used = 0; double Spent = 0; struct FFresh { int32 At; TUniquePtr<uint8[]> Px; }; TArray<FFresh> Fresh; uint8* Sheet(int32 At); void Uv(int32 At, FVector2f& A, FVector2f& B) const;
 };

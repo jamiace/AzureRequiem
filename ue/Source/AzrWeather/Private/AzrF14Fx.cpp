@@ -10,7 +10,6 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "ProceduralMeshComponent.h"
 
 using namespace azrw::plane;
 
@@ -33,18 +32,10 @@ bool FAzrF14Fx::Build(AActor* Owner, UTextureRenderTargetCube* Env)
 	FAzrPrewarm::Get().Add(WarmName); if (!bOther && TipAt.IsEmpty()) for (const WingTip& W : Tips) TipAt.Add({W.node, FVector3f(W.x, W.y, W.z)});
 	UMaterialInterface *F = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrF14Flame.M_AzrF14Flame")), *M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrF14Mist.M_AzrF14Mist")), *H = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/AzrWeather/F14/M_AzrF14Heat.M_AzrF14Heat"));
 	if (!F || !M || !H) return false;
-	Mesh = NewObject<UProceduralMeshComponent>(Owner); Mesh->SetupAttachment(Owner->GetRootComponent()); Mesh->SetUsingAbsoluteRotation(true); Mesh->SetUsingAbsoluteLocation(true); Mesh->SetMobility(EComponentMobility::Movable);
-	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision); Mesh->SetCastShadow(false); Mesh->bUseAsyncCooking = false; Mesh->bAffectDistanceFieldLighting = false; Mesh->bVisibleInReflectionCaptures = false; Mesh->bVisibleInRealTimeSkyCaptures = false; Mesh->RegisterComponent();
+	Mesh = NewObject<UAzrFxMesh>(Owner); Mesh->Used = 3; Mesh->SetupAttachment(Owner->GetRootComponent()); Mesh->SetUsingAbsoluteRotation(true); Mesh->SetUsingAbsoluteLocation(true); Mesh->SetMobility(EComponentMobility::Movable);
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision); Mesh->SetCastShadow(false); Mesh->bAffectDistanceFieldLighting = false; Mesh->bVisibleInReflectionCaptures = false; Mesh->bVisibleInRealTimeSkyCaptures = false; Mesh->RegisterComponent();
 	Flame = UMaterialInstanceDynamic::Create(F, Owner); MistMat = UMaterialInstanceDynamic::Create(M, Owner); MistMat->SetTextureParameterValue(TEXT("Env"), Env); Flame->SetTextureParameterValue(TEXT("Env"), Env); Mesh->SetMaterial(0, MistMat); Mesh->SetMaterial(1, Flame); HeatMat = UMaterialInstanceDynamic::Create(H, Owner); Mesh->SetMaterial(2, HeatMat);
 	Mesh->ComponentTags.Add(TEXT("AzrF14Fx")); return true;
-}
-
-void FAzrF14Fx::Put(int32 Section, FBuf& B, const FVector& Org)
-{
-	if (B.I.IsEmpty()) { if (bHad[Section]) Mesh->ClearMeshSection(Section); bHad[Section] = false; return; }
-	bHad[Section] = true;
-	for (FVector& P : B.P) P -= Org;
-	Mesh->CreateMeshSection_LinearColor(Section, B.P, B.I, B.N, B.U0, B.U1, B.U2, {}, {}, {}, false);
 }
 
 void FAzrF14Fx::Flames(const PlaneState& S, double T, const FVector& Cam, double Night, FBuf& B)
@@ -206,14 +197,14 @@ void FAzrF14Fx::Mist(const PlanePath& Path, const PlaneState& S, double T, const
 }
 
 FVector FAzrF14Fx::NozzleAt(const PlaneState& S, int32 I) const { FVector At = PointAt(S, 0, NozAt[I]), Ax; if (Aim) Aim(S, I, At, Ax); return At; }
-void FAzrF14Fx::Hide() { for (int32 I = 0; Mesh && I < 3; I++) { if (bHad[I]) Mesh->ClearMeshSection(I); bHad[I] = false; } BoomT = -1; }
+void FAzrF14Fx::Hide() { if (Mesh && bDrawn) { Mesh->Begin(); Mesh->Commit(); } bDrawn = false; BoomT = -1; }
 void FAzrF14Fx::SetTone(const azrw::ToneTable& T) { AzrSetTone(Flame, T); }
 
 void FAzrF14Fx::Update(const PlanePath& Path, double T, const FVector& Cam, double Night)
 {
 	if (!Mesh) return;
-	const PlaneState S = Path.At(T); const FVector Org = Vec(S.pos) * 100; Mesh->SetWorldLocation(Org); FBuf A, B, C; Mist(Path, S, T, Cam, A); if (!bNose) { Flames(S, T, Cam, Night, B); Heat(S, T, Cam, C); }
-	if (FAzrPrewarm::Get().Drawing()) for (FBuf* Q : {&A, &B, &C}) if (Q->I.IsEmpty()) { const FVector N = (Cam - Org).GetSafeNormal(); int32 V = 0; for (int32 K = 0; K < 3; K++) V = Q->Vert(Org + FVector(K == 1, K == 2, 0), N, 0, 0, 0, 0, 0, 0); Q->I.Append({V - 2, V - 1, V}); }      // 一公分大、不透明度 0
+	const PlaneState S = Path.At(T); const FVector Org = Vec(S.pos) * 100; Mesh->SetWorldLocation(Org); UAzrFxMesh::FFrame& F = Mesh->Begin(); FBuf A{F.Part[0], Org}, B{F.Part[1], Org}, C{F.Part[2], Org}; Mist(Path, S, T, Cam, A); if (!bNose) { Flames(S, T, Cam, Night, B); Heat(S, T, Cam, C); }
+	if (FAzrPrewarm::Get().Drawing()) for (FBuf* Q : {&A, &B, &C}) if (Q->To.Index.IsEmpty()) { const FVector N = (Cam - Org).GetSafeNormal(); int32 V = 0; for (int32 K = 0; K < 3; K++) V = Q->Vert(Org + FVector(K == 1, K == 2, 0), N, 0, 0, 0, 0, 0, 0); Q->To.Index.Append({uint32(V - 2), uint32(V - 1), uint32(V)}); }      // 一公分大、不透明度 0
 	FAzrPrewarm::Get().Mark(WarmName);
-	Put(0, A, Org); Put(1, B, Org); Put(2, C, Org);
+	Mesh->Commit(); bDrawn = true;
 }

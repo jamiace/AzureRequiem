@@ -43,9 +43,9 @@ struct FAzrGlyphGlow::FFaces
 
 FAzrGlyphGlow::FAzrGlyphGlow() : Faces(MakeUnique<FFaces>())
 {
-	Pixels.SetNumZeroed(Cols * Cell * Rows * Cell * 4); UTexture2D* T = UTexture2D::CreateTransient(Cols * Cell, Rows * Cell, PF_B8G8R8A8); if (!T) return;
+	UTexture2D* T = UTexture2D::CreateTransient(Cols * Cell, Rows * Cell, PF_B8G8R8A8); if (!T) return;
 	T->Filter = TF_Bilinear; T->SRGB = true; T->AddressX = T->AddressY = TA_Clamp; T->NeverStream = true;
-	FMemory::Memzero(T->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE), Pixels.Num()); T->GetPlatformData()->Mips[0].BulkData.Unlock(); T->UpdateResource();
+	FMemory::Memzero(T->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE), Cols * Cell * Rows * Cell * 4); T->GetPlatformData()->Mips[0].BulkData.Unlock(); T->UpdateResource();
 	Tex.Reset(T); Brush.SetResourceObject(T); Brush.ImageSize = FVector2f(Cols * Cell, Rows * Cell); Brush.DrawAs = ESlateBrushDrawType::Image;
 }
 
@@ -81,7 +81,7 @@ void FAzrGlyphGlow::Bake(TCHAR C, FCell& Out)
 	for (int32 Y = 0; Y < int32(B.rows); Y++) for (int32 X = 0; X < int32(B.width); X++) { const int32 U = X0 + X, W = Y0 + Y; if (U >= 0 && W >= 0 && U < Fine && W < Fine) Ink[W * Fine + U] = B.buffer[Y * B.pitch + X] >= 128; }
 	// 窄縫：把筆畫往外撐 GapWidth 再縮回來，還蓋住的地方就是夾在筆畫中間的縫
 	TArray<float> D, Out2; Distance(Ink, D); const float R = GapWidth * Em * Over; for (int32 I = 0; I < Fine * Fine; I++) Far[I] = D[I] > R; Distance(Far, Out2);
-	const int32 At = Used++, Px = At % Cols * Cell, Py = At / Cols * Cell; const float Unit = 1.f / (Em * Over);
+	const int32 At = Used++; uint8* const To = Sheet(At); const float Unit = 1.f / (Em * Over);
 	for (int32 Y = 0; Y < Cell; Y++) for (int32 X = 0; X < Cell; X++)
 	{
 		float Sum = 0; for (int32 J = 0; J < Over; J++) for (int32 I = 0; I < Over; I++)
@@ -90,30 +90,31 @@ void FAzrGlyphGlow::Bake(TCHAR C, FCell& Out)
 			Sum += (NearAmp * FMath::Exp(-N) + SoftAmp * FMath::Exp(-S * S)) * FMath::Lerp(1.f, GapKeep, Gap);
 		}
 		const int32 Edge = FMath::Min(FMath::Min(X, Y), Cell - 1 - FMath::Max(X, Y));
-		uint8* P = &Pixels[((Py + Y) * Cols * Cell + Px + X) * 4]; P[0] = P[1] = P[2] = 255; P[3] = Edge < 1 ? 0 : uint8(255 * FMath::Clamp(Sum / (Over * Over), 0.f, 1.f) + .5f);
+		uint8* P = &To[(Y * Cell + X) * 4]; P[0] = P[1] = P[2] = 255; P[3] = Edge < 1 ? 0 : uint8(255 * FMath::Clamp(Sum / (Over * Over), 0.f, 1.f) + .5f);
 	}
-	Uv(At, Out.Uv0, Out.Uv1); Out.bInk = true; Dirty.Add(At);
+	Uv(At, Out.Uv0, Out.Uv1); Out.bInk = true;
 	// 外面的柔光：筆畫整個模糊開，沒有邊；筆畫多的字不會比較亮
 	constexpr int32 Ew = int32(Cell / WideSpan); TArray<float> W, H; W.SetNumZeroed(Cell * Cell); H.SetNumZeroed(Cell * Cell); const int32 Shift = int32((WidePad - Pad) * Ew);
 	for (int32 I = 0; I < Fine * Fine; I++) if (Ink[I]) W[(Shift + I / Fine * Ew / (Em * Over)) * Cell + Shift + I % Fine * Ew / (Em * Over)] += 1;
 	constexpr int32 Reach = 20; float Ker[Reach + 1]; for (int32 I = 0; I <= Reach; I++) Ker[I] = FMath::Exp(-.5f * FMath::Square(I / (WideSigma * Ew)));
 	const auto Blur = [&](const TArray<float>& A, TArray<float>& B, int32 Sx, int32 Sy) { for (int32 Y = 0; Y < Cell; Y++) for (int32 X = 0; X < Cell; X++) { float V = 0; for (int32 T = -Reach; T <= Reach; T++) { const int32 U = X + T * Sx, Z = Y + T * Sy; if (U >= 0 && Z >= 0 && U < Cell && Z < Cell) V += A[Z * Cell + U] * Ker[FMath::Abs(T)]; } B[Y * Cell + X] = V; } };
 	Blur(W, H, 1, 0); Blur(H, W, 0, 1); const float Top = FMath::Max(1e-6f, FMath::Max(W));
-	const int32 Aw = Used++, Qx = Aw % Cols * Cell, Qy = Aw / Cols * Cell;
+	const int32 Aw = Used++; uint8* const Soft = Sheet(Aw);
 	for (int32 Y = 0; Y < Cell; Y++) for (int32 X = 0; X < Cell; X++)
 	{
-		const int32 Edge = FMath::Min(FMath::Min(X, Y), Cell - 1 - FMath::Max(X, Y)); uint8* P = &Pixels[((Qy + Y) * Cols * Cell + Qx + X) * 4]; P[0] = P[1] = P[2] = 255;
+		const int32 Edge = FMath::Min(FMath::Min(X, Y), Cell - 1 - FMath::Max(X, Y)); uint8* P = &Soft[(Y * Cell + X) * 4]; P[0] = P[1] = P[2] = 255;
 		P[3] = uint8(255 * W[Y * Cell + X] / Top * FMath::SmoothStep(0.f, 8.f, float(Edge)) + .5f);
 	}
-	Uv(Aw, Out.Wide0, Out.Wide1); Dirty.Add(Aw);
+	Uv(Aw, Out.Wide0, Out.Wide1);
 }
 
 void FAzrGlyphGlow::Uv(int32 At, FVector2f& A, FVector2f& B) const { A = FVector2f(float(At % Cols) / Cols, float(At / Cols) / Rows); B = A + FVector2f(1.f / Cols, 1.f / Rows); }
 
+uint8* FAzrGlyphGlow::Sheet(int32 At) { return Fresh.Add_GetRef({At, MakeUnique<uint8[]>(Cell * Cell * 4)}).Px.Get(); }
+
 void FAzrGlyphGlow::Flush()
 {
-	if (Dirty.IsEmpty() || !Tex.IsValid()) return;
-	int32 R0 = Rows, R1 = 0; for (const int32 I : Dirty) { R0 = FMath::Min(R0, I / Cols); R1 = FMath::Max(R1, I / Cols + 1); } Dirty.Reset();
-	const int32 Pitch = Cols * Cell * 4, Bytes = (R1 - R0) * Cell * Pitch; uint8* Copy = static_cast<uint8*>(FMemory::Malloc(Bytes)); FMemory::Memcpy(Copy, &Pixels[R0 * Cell * Pitch], Bytes);
-	Tex->UpdateTextureRegions(0, 1, new FUpdateTextureRegion2D(0, R0 * Cell, 0, 0, Cols * Cell, (R1 - R0) * Cell), Pitch, 4, Copy, [](uint8* Data, const FUpdateTextureRegion2D* Region) { FMemory::Free(Data); delete Region; });
+	// 只留還沒送的小圖，送上去就放掉：以前另外留整張 40 MB，多一個字也重送一整排
+	for (FFresh& F : Fresh) if (Tex.IsValid()) Tex->UpdateTextureRegions(0, 1, new FUpdateTextureRegion2D(F.At % Cols * Cell, F.At / Cols * Cell, 0, 0, Cell, Cell), Cell * 4, 4, F.Px.Release(), [](uint8* Data, const FUpdateTextureRegion2D* Region) { delete[] Data; delete Region; });
+	Fresh.Reset();
 }

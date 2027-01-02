@@ -11,10 +11,11 @@ class AZRWEATHER_API UAzrFxMesh : public UMeshComponent
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 Sections = 2;
+	static constexpr int32 Sections = 3;
+	int32 Used = 2;      // 用前幾段（掛上去以前設）
 	/** 一個頂點的四組貼圖座標，照靜態模型的半精度存 */
 	struct FUv { FFloat16 V[8]; };
-	struct FPart { TArray<FVector3f> Pos; TArray<FUv> Uv; TArray<uint32> Index; void Reset() { Pos.Reset(); Uv.Reset(); Index.Reset(); } };
+	struct FPart { TArray<FVector3f> Pos, Nrm; TArray<FUv> Uv; TArray<uint32> Index; void Reset() { Pos.Reset(); Nrm.Reset(); Uv.Reset(); Index.Reset(); } };      // Nrm：每個頂點自己的法線；空的＝整片用 FFrame::Normal
 	struct FFrame { FPart Part[Sections]; FVector3f Normal = FVector3f(0, 0, 1); void Reset() { for (FPart& P : Part) P.Reset(); } };
 	/** 這一格要畫的，直接寫進來（公分，相對元件位置），寫好叫 Commit */
 	FFrame& Begin();
@@ -22,7 +23,7 @@ public:
 
 	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
-	virtual int32 GetNumMaterials() const override { return Sections; }
+	virtual int32 GetNumMaterials() const override { return Used; }
 
 protected:
 	virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;

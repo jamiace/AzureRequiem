@@ -32,9 +32,9 @@ struct FSection
 		Verts = P.Pos.Num(); Index = P.Index.Num(); if (Index == 0) return; const int32 Nv = Verts, Ni = Index; Room(Cmd, Nv, Ni); Verts = Nv; Index = Ni;
 		const auto Put = [&](FRHIBuffer* B, const void* From, int32 Bytes) { void* To = Cmd.LockBuffer(B, 0, Bytes, RLM_WriteOnly); FMemory::Memcpy(To, From, Bytes); Cmd.UnlockBuffer(B); };
 		Put(Vb.PositionVertexBuffer.VertexBufferRHI, P.Pos.GetData(), Nv * sizeof(FVector3f)); Put(Vb.StaticMeshVertexBuffer.TexCoordVertexBuffer.VertexBufferRHI, P.Uv.GetData(), Nv * sizeof(UAzrFxMesh::FUv)); Put(Ib.IndexBufferRHI, P.Index.GetData(), Ni * sizeof(uint32));
-		// 每個頂點的法線都一樣（朝鏡頭）：先照引擎的寫法壓一個，再整片抄
-		using FTan = TStaticMeshVertexTangentDatum<FPackedNormal>; static_assert(sizeof(FTan) == 8); Vb.StaticMeshVertexBuffer.SetVertexTangents(0, FVector3f(1, 0, 0), FVector3f::CrossProduct(Normal, FVector3f(1, 0, 0)), FPackedNormal(Normal).ToFVector3f());
-		const FTan One = *static_cast<const FTan*>(Vb.StaticMeshVertexBuffer.GetTangentData()); FRHIBuffer* B = Vb.StaticMeshVertexBuffer.TangentsVertexBuffer.VertexBufferRHI; FTan* To = static_cast<FTan*>(Cmd.LockBuffer(B, 0, Nv * sizeof(FTan), RLM_WriteOnly)); for (int32 K = 0; K < Nv; K++) To[K] = One; Cmd.UnlockBuffer(B);
+		// 照引擎的寫法壓；每個頂點的法線都一樣時（朝鏡頭）只壓一個，再整片抄
+		using FTan = TStaticMeshVertexTangentDatum<FPackedNormal>; static_assert(sizeof(FTan) == 8); const auto Tan = [this](const FVector3f& N) { Vb.StaticMeshVertexBuffer.SetVertexTangents(0, FVector3f(1, 0, 0), FVector3f::CrossProduct(N, FVector3f(1, 0, 0)), FPackedNormal(N).ToFVector3f()); return *static_cast<const FTan*>(Vb.StaticMeshVertexBuffer.GetTangentData()); };
+		const bool bEach = P.Nrm.Num() == Nv; const FTan One = Tan(Normal); FRHIBuffer* B = Vb.StaticMeshVertexBuffer.TangentsVertexBuffer.VertexBufferRHI; FTan* To = static_cast<FTan*>(Cmd.LockBuffer(B, 0, Nv * sizeof(FTan), RLM_WriteOnly)); for (int32 K = 0; K < Nv; K++) To[K] = bEach ? Tan(P.Nrm[K]) : One; Cmd.UnlockBuffer(B);
 	}
 };
 
@@ -43,7 +43,7 @@ class FAzrFxProxy final : public FPrimitiveSceneProxy
 public:
 	explicit FAzrFxProxy(UAzrFxMesh* C) : FPrimitiveSceneProxy(C), Seen(C->GetMaterialRelevance(GetScene().GetShaderPlatform()))
 	{
-		for (int32 K = 0; K < UAzrFxMesh::Sections; K++) { Part.Add(MakeUnique<FSection>(GetScene().GetFeatureLevel())); UMaterialInterface* M = C->GetMaterial(K); if (!M) M = UMaterial::GetDefaultMaterial(MD_Surface); Skin.Add(M->GetRenderProxy()); }
+		for (int32 K = 0; K < C->Used; K++) { Part.Add(MakeUnique<FSection>(GetScene().GetFeatureLevel())); UMaterialInterface* M = C->GetMaterial(K); if (!M) M = UMaterial::GetDefaultMaterial(MD_Surface); Skin.Add(M->GetRenderProxy()); }
 	}
 	virtual ~FAzrFxProxy() { for (auto& P : Part) P->Release(); }
 	virtual SIZE_T GetTypeHash() const override { static size_t Unique; return reinterpret_cast<size_t>(&Unique); }

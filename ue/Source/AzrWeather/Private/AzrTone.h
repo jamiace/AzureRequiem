@@ -7,12 +7,13 @@
 inline double AzrToneNight(double SunEl) { return 1 - FMath::SmoothStep(-8.0, -1.0, SunEl); }
 inline azrw::ToneTable AzrToneAt(double SunEl)
 {
-	azrw::ToneTable T = azrw::MakeToneTable(SunEl); const double W = AzrToneNight(SunEl); for (int32 K = 0; K < 8; K++) { T.f[K] *= W; T.i[K] *= W; } return T;
+	static double Was = 1e9; static azrw::ToneTable T; if (SunEl == Was) return T; Was = SunEl;      // 一張表 320 次 pow，自機、每架敵機、爆炸同一格要的都一樣，算一次就好（只在遊戲主執行緒用）
+	T = azrw::MakeToneTable(SunEl); const double W = AzrToneNight(SunEl); for (int32 K = 0; K < 8; K++) { T.f[K] *= W; T.i[K] *= W; } return T;
 }
 /** 尾焰專用。核爆時（Nuke＞0）調色混到 17:45 那一套（AzrWeatherDirector 的 bMix），表也照同一個比例混；另外把 Nuke（分 63 級）×64 藏在 F0.x 裡，AzrFx_Add 讀它來保住火的顏色。Nuke＝0 時和 AzrToneAt 一模一樣 */
 inline azrw::ToneTable AzrFlameToneAt(double SunEl, double Nuke)
 {
-	if (Nuke <= 0) return AzrToneAt(SunEl); const double Nk = FMath::Min(Nuke, 1.0); azrw::ToneTable T = AzrToneAt(SunEl); const azrw::ToneTable D = AzrToneAt(3.8); for (int32 K = 0; K < 8; K++) { T.f[K] += (D.f[K] - T.f[K]) * Nk; T.i[K] += (D.i[K] - T.i[K]) * Nk; }
+	if (Nuke <= 0) return AzrToneAt(SunEl); const double Nk = FMath::Min(Nuke, 1.0); azrw::ToneTable T = AzrToneAt(SunEl); static const azrw::ToneTable D = AzrToneAt(3.8); for (int32 K = 0; K < 8; K++) { T.f[K] += (D.f[K] - T.f[K]) * Nk; T.i[K] += (D.i[K] - T.i[K]) * Nk; }
 	T.f[0] += 64.0 * FMath::RoundToDouble(63.0 * FMath::Min(Nuke, 1.0)); return T;
 }
 inline void AzrSetTone(UMaterialInstanceDynamic* M, const azrw::ToneTable& T)
