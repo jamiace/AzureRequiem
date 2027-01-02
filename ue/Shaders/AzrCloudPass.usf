@@ -49,6 +49,8 @@ float MidShare;         // 中層雲一段共用頭尾的糊圖（azr.CloudPass.
 // 中層雲「哪裡有雲」的立體圖（azr.CloudPass.MidMap，AzrCloudMidMap.ush）：空的地方不必讀二三十次圖才知道是空的
 Texture3D<float> MidMap;
 float MidMapOn;
+Texture3D<float> FarMap;      // 離最近的低雲至少多遠（× 10,200 m，256×256×32，FarCS 算好；雲形換了才重算）
+float FarOn;
 static bool AzrMapUse = false;      // 正在走的這一段能不能用（27 公里內、沒有被核彈推開）。打光的取樣點不用，那邊省不到
 bool AzrP_MapPt(float3 m);
 #define AZRH_OCC(m) (!AzrMapUse || AzrP_MapPt(m))
@@ -345,6 +347,34 @@ void FlowCS(uint3 Id : SV_DispatchThreadID)
 	AzrVolT = FlowT; AzrVolUp = LookUp; const float3 u = (float3(Id) + 0.5) / float3(FlowDim), d = float3(u.x - 0.5, u.y - 0.8, 0.0) * AZRV_L;      // AzrVol_Uvw0 倒過來
 	const float3 m = float3(30000.0 - 0.907044 * d.x + 0.421036 * d.y, 14000.0 + 0.421036 * d.x + 0.907044 * d.y, AZRV_Z0 + u.z * AZRV_H);
 	OutFlow[Id] = float4(AzrVol_Warp(m), AzrVol_Grow(m, VolS, VolV, Shape, Smp));
+}
+#endif
+
+#if AZRP_FARGEN
+// 每一格離最近的低雲至少多遠。VolS 最遠只記到 384 m，空的地方一步跨不出 350 m；這張記到 10 km
+//   FarAxis 0：這一格裡有沒有雲（離雲面 60 m 以內都算）＋往上下找；1、2：再往兩個水平方向找（頭尾相接）。最後扣掉兩格的半對角線，只會少報、不會多報
+Texture3D<float> FarIn;
+RWTexture3D<float> OutFar;
+uint FarAxis;
+#define AZRP_FARXY (AZRV_L / 256.0)
+#define AZRP_FARZ (AZRV_H / 32.0)
+bool AzrP_FarHit(uint3 c)
+{
+	uint3 D; uint Mips; VolS.GetDimensions(0, D.x, D.y, D.z, Mips); const uint3 n = max(D / uint3(256, 256, 32), 1); float s = 0.0;
+	[loop] for (uint z = 0; z < n.z; z++) [loop] for (uint y = 0; y < n.y; y++) [loop] for (uint x = 0; x < n.x; x++) s = max(s, VolS.Load(int4(c * n + uint3(x, y, z), 0)).r);
+	return s * 640.0 - AZRV_OUT > -60.0;
+}
+groupshared uint FarHits[32];
+[numthreads(1, 1, 32)]
+void FarCS(uint3 Id : SV_DispatchThreadID, uint At : SV_GroupIndex)
+{
+	if (FarAxis == 0) FarHits[At] = AzrP_FarHit(Id) ? 1u : 0u;
+	GroupMemoryBarrierWithGroupSync();
+	float d = 1.0e9;
+	if (FarAxis == 0) { [loop] for (int z = 0; z < 32; z++) if (FarHits[z] != 0u) d = min(d, abs(float(z) - float(At)) * AZRP_FARZ); OutFar[Id] = min(d, 2.0e4); return; }
+	[loop] for (int k = -32; k <= 32; k++) { const uint3 q = FarAxis == 1 ? uint3((Id.x + uint(k + 256)) & 255u, Id.yz) : uint3(Id.x, (Id.y + uint(k + 256)) & 255u, Id.z); const float a = FarIn.Load(int4(q, 0)), b = float(k) * AZRP_FARXY; d = min(d, a * a + b * b); }
+	d = sqrt(d); if (FarAxis == 1) { OutFar[Id] = min(d, 2.0e4); return; }
+	OutFar[Id] = floor(saturate((d - sqrt(2.0 * AZRP_FARXY * AZRP_FARXY + AZRP_FARZ * AZRP_FARZ)) / 10200.0) * 255.0) / 255.0;
 }
 #endif
 
@@ -1477,8 +1507,14 @@ void CloudCS(uint2 Id : SV_DispatchThreadID)
 #else
 		float s = sNear - 2.0 * abs(t - tNear);
 #endif
-		AZRP_BM(AzrBmLoose = AZRB_ON(256u);) [branch] if (Regroup < 0.5 || s <= -lim) s = AzrVol_Dist(m, pix, P_VOL); AZRP_BM(AzrBmLoose = false;)
-		float skip = s > -lim ? -s - lim : AzrVol_Skip(s, lim);
+		// 四周很遠都沒有低雲：照粗圖一次跨過去，不讀雲形。被推開的範圍裡、雲在變形時不用。扣一個點的寬度：遠處讀的是糊掉的雲形，雲會胖一點
+		float gone = 0.0;
+		[branch] if (FarOn > 0.5 && AzrDisN == 0 && (Regroup < 0.5 || s <= -lim))
+		{
+			const float3 v = AzrVol_Uvw0(m); gone = FarMap.Load(int4(int2(floor(v.xy * 256.0)) & 255, clamp(int(v.z * 32.0), 0, 31), 0)) * 10200.0 - pix - max(lim - 60.0, 0.0); if (gone < 400.0 || (Plane > 0.0 && t < 160.0)) gone = 0.0;
+		}
+		AZRP_BM(AzrBmLoose = AZRB_ON(256u);) [branch] if (gone <= 0.0 && (Regroup < 0.5 || s <= -lim)) s = AzrVol_Dist(m, pix, P_VOL); AZRP_BM(AzrBmLoose = false;)
+		float skip = gone > 0.0 ? max(min(gone, tEnd - t + 0.02) / 0.92, 0.01) : s > -lim ? -s - lim : AzrVol_Skip(s, lim);
 		 // 前面的雲擋掉六成以後步子漸漸放大，最多 4 倍：再往裡只剩一點點光看得到（離線八個角度：透光平均差千分之二以內，計算量少一到三成）【提案】。近處不放大，穿雲照原樣
 		const float farK = Core > 0.0 ? smoothstep(600.0, 1800.0, t) : 1.0;      // 省法只用在遠處：600 m 內照原本的步子，到 1.8 km 才全開。近處步子一大，雲邊就有粗顆粒（ROG 12-27 爬升第 153 格）【提案】
 		const float ds = max(3.0, 0.22 * (5.0 + soft)) * lerp(1.0, StepK, farK) * gk * (Core > 0.0 ? lerp(1.0, lerp(clamp(0.4 / max(A.T * exp(-gTau), 0.001), 1.0, 4.0), 1.0, glow), farK) : 1.0);
