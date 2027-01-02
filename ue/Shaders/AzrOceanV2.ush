@@ -856,6 +856,13 @@ AzrV2Out AzrOceanV2_Surface(Texture3D A0, SamplerState A0S, Texture3D B0, Sample
 		grad *= lerp(1.0, 0.45, smoothstep(1700.0, 3600.0, dcam) * kitRow);      // 最遠那一帶，大浪的明暗也比認可圖粗，坡度收一半多一點【提案】
 		AzrV2_gKit = kitRow * lerp(0.7, 0.2, smoothstep(1000.0, 4000.0, dcam)); AzrV2_gKitS = AzrV2_KitSand(NT, NS, P, float2(cos(ka), sin(ka)), max(fx, fy), min(fx, fy), T);
 	}
+	// 高空的白天、太陽反光的中心：看得見的大浪太硬，亮點會排成一圈圈。把大浪坡度收小，收掉的一半加進粗糙度（全加會寬到變一片乳白），中間是柔的亮底；越往外收得越少，邊上照舊是碎亮點【提案】
+	[branch] if (hiDay > 0.0 && SunDir.w > 9.0)
+	{
+		const float3 hG = normalize(float3(SunDir.x, SunDir.y, SunDir.z)) + normalize(float3(-CamRelCm.x, -CamRelCm.y, -CamRelCm.z));
+		const float kG = 1.0 - 0.6 * hiDay * exp(-dot(hG.xy, hG.xy) / max(hG.z * hG.z * 2.0 * sig * sig, 1e-5));
+		grad *= kG; unres += 0.5 * (1.0 - kG * kG) * A.res;
+	}
 	O.Normal = normalize(float3(-grad.x * Mi.w, -grad.y * Mi.w, 1.0));
 	// 白天近島的太陽碎光（li40）：近岸把倒影糊開（inSh）會連太陽一起糊成一片灰白。只在朝太陽的那一道、比太陽鏡面點遠的海面收回一半；左右和遠近都柔柔淡出，離島 2.8 km 外、太陽低於 28° 都是 0【提案】      //li40
 	float glK = inSh * smoothstep(28.0, 36.0, SunDir.w) * smoothstep(0.77, 0.97, -dot(tc, SunDir.xy / max(length(SunDir.xy), 1e-3))) * (1.0 - smoothstep(0.55, 0.95, tanC / sqrt(1.0 + tanC * tanC) / max(sin(radians(SunDir.w)), 0.1)));      //li40
