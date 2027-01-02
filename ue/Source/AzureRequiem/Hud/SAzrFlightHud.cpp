@@ -113,6 +113,7 @@ bool ClipSegment(FVector2f& A, FVector2f& B, const FVector2f& Lo, const FVector2
 }  // namespace
 
 /** 一份清單裡所有字的光暈，一個字一個方塊，一次畫完 */
+inline FColor Shadow(float A) { return FColor(30, 10, 0, uint8(255 * FMath::Clamp(A, 0.f, 1.f) + .5f)); }      // 火前面的字、線墊的深褐柔影
 struct FGlowMesh { TArray<FSlateVertex> V; TArray<SlateIndex> Ix; };
 
 void SAzrFlightHud::Construct(const FArguments&)
@@ -227,7 +228,13 @@ void SAzrFlightHud::PaintText(const FGeometry& G, FSlateWindowElementList& Out, 
 void SAzrFlightHud::PaintGlow(FSlateWindowElementList& Out, int32 Layer, FGlowMesh& Glow) const
 {
 	if (Glow.Ix.IsEmpty() || !GlyphGlow.IsValid()) return;
-	GlyphGlow->Flush(); FSlateDrawElement::MakeCustomVerts(Out, Layer, FSlateApplication::Get().GetRenderer()->GetResourceHandle(GlyphGlow->GetBrush()), Glow.V, Glow.Ix, nullptr, 0, 0);
+	GlyphGlow->Flush();
+	if (Bright > .002)      // 同一份光暈的形狀先墊一層深褐，亮的光暈收淡【提案】
+	{
+		TArray<FSlateVertex> Ink = Glow.V; for (FSlateVertex& V : Ink) V.Color = Shadow(V.Color.A / 255.f * float(Bright)); for (FSlateVertex& V : Glow.V) V.Color.A = uint8(V.Color.A * (1 - .45 * Bright) + .5);
+		FSlateDrawElement::MakeCustomVerts(Out, Layer, FSlateApplication::Get().GetRenderer()->GetResourceHandle(GlyphGlow->GetBrush()), Ink, Glow.Ix, nullptr, 0, 0);
+	}
+	FSlateDrawElement::MakeCustomVerts(Out, Layer, FSlateApplication::Get().GetRenderer()->GetResourceHandle(GlyphGlow->GetBrush()), Glow.V, Glow.Ix, nullptr, 0, 0);
 }
 
 /** 一份清單：塗滿的面、線、實心塊、字，照這個順序疊 */
@@ -240,7 +247,7 @@ int32 SAzrFlightHud::PaintList(const FGeometry& G, FSlateWindowElementList& Out,
 	const auto Stroke = [&](TConstArrayView<FVector2f> P, const azr::HudLine& L, bool bClose) {
 		if (P.Num() < 2) return; const float W = FMath::Max(1.f, float(L.width) * K); const int32 C = int32(L.col);
 		const FProfile Glow = FProfile::Glow(W / 2, K), Halo = FProfile::Solid((W + HaloWidth * K) / 2, Edge), Core = FProfile::Solid(W / 2, Edge); const float A = float(L.alpha);
-		const auto Both = [&](TConstArrayView<FVector2f> Q, bool b) { if (L.plain) { Mesh.Add(Core, Q, b, CoreColor[C], A * CoreAlpha[C]); return; } Mesh.Add(Glow, Q, b, CoreColor[C], A * CoreAlpha[C]); Mesh.Add(Halo, Q, b, HaloColor[C], HaloAlpha[C] * A); Mesh.Add(Core, Q, b, CoreColor[C], A * CoreAlpha[C]); };
+		const auto Both = [&](TConstArrayView<FVector2f> Q, bool b) { if (L.plain) { Mesh.Add(Core, Q, b, CoreColor[C], A * CoreAlpha[C]); return; } if (Bright > .002) Mesh.Add(Glow, Q, b, Shadow(1), .8f * A * float(Bright)); Mesh.Add(Glow, Q, b, CoreColor[C], A * CoreAlpha[C] * float(1 - .45 * Bright)); Mesh.Add(Halo, Q, b, HaloColor[C], HaloAlpha[C] * A); Mesh.Add(Core, Q, b, CoreColor[C], A * CoreAlpha[C]); };
 		if (!L.clip) { Both(P, bClose); return; }
 		const FVector2f Lo(float(L.cx0) * K, float(L.cy0) * K), Hi(float(L.cx1) * K, float(L.cy1) * K); bool bIn = true; for (const FVector2f& Q : P) bIn &= Q.X >= Lo.X && Q.X <= Hi.X && Q.Y >= Lo.Y && Q.Y <= Hi.Y;
 		if (bIn) { Both(P, bClose); return; }
