@@ -926,7 +926,7 @@ struct FState
 	bool bRingCut = false; int32 RingPark = 0, SkyHurry = 0;      // Cut＝這一格鏡頭換了地方；Park＝1：正在畫切過去那裡的、2：畫好了，上一份是切走以前那裡的，先別蓋掉；SkyHurry＝倒影的雲還有幾排要趕
 	FVector4f RingDisA[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)}, RingDisB[2] = {FVector4f(0, 0, 0, 0), FVector4f(0, 0, 0, 0)};      // 正在畫（剛畫完）的這一圈照哪一刻的核彈洞；沒碰到圈＝0
 	TStaticArray<FVector3f, 6> RingSky{InPlace, FVector3f::ZeroVector};      // 開始畫這一圈時的天光（核爆的橘光會照亮天空，再慢慢退）
-	bool bRingFull = true, bRingAgain = false, bRingHole = false, bRingUrge = true;      // Urge＝這一份要趕著畫完（不照 azr.CloudRing.Slow）。Again＝照平常一條一條換一份新的
+	bool bRingFull = true, bRingAgain = false, bRingHole = false, bRingUrge = true; int32 RingWhy = 0;      // Why＝為什麼換新（紀錄用，RenderRing 裡有對照）。Urge＝這一份要趕著畫完（不照 azr.CloudRing.Slow）。Again＝照平常一條一條換一份新的
 	FVector RingLast = FVector::ZeroVector, RingVel = FVector::ZeroVector;      // 上一格鏡頭在哪裡、飛多快（m/s）
 	bool bRingSeen = false, bRingReady = false;      // 有沒有上一格；這一份能不能用了（日落停掉一陣子，要重畫一圈才能用）
 	float RingEl = 0.f, RingW = 0.f;      // 上一格太陽多高（度）；圈雲開幾成
@@ -1400,8 +1400,9 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 		const bool bFar = bPark ? false : bKeep ? FMath::Abs(Off.Z) > 200.0 || Flat > 3000.0 || (Flat > Keep && (Off.X * G.RingVel.X + Off.Y * G.RingVel.Y) >= 0.0) : Off.Size() > 200.0;
 		if (bAhead && !bReadyThere && !G.bRingAhead && G.RingStrip >= 0 && G.RingStrip < Total * 6 / 10) { G.RingStrip = -1; G.RingTail = 0; G.RingOwe = 0.f; }      // 手上這份才畫不到六成：放掉，先畫要切過去的，不然 5 秒內來不及
 		if (bAhead && !bReadyThere && G.RingStrip < 0 && G.RingMix >= 1.f) { G.RingStrip = G.RingTail = 0; G.RingOwe = 0.f; G.bRingAhead = G.bRingUrge = true; }
-		else if (G.RingStrip < 0 && (!G.bRingReady || G.RingMix >= 1.f) && (!G.bRingReady || bFar || Turn(G.RingSun, G.In.SunDir) > (bPark ? .9f : !bKeep ? .02f : FMath::Abs(G.In.SunEl) < 10.f ? .1f : .3f) || C.FlowT > 0.f || bHoleNew || (G.bRingAgain && !bReadyThere))) { G.bRingUrge = !G.bRingReady || G.bRingAgain || bHoleNew; G.RingStrip = G.RingTail = 0; G.bRingAhead = false; G.RingOwe = 0.f; G.bRingAgain = false; if (G.Glide == 0) G.bRingCatch = false; }      // 停手以後開始畫的這一份就是新的時刻
+		else if (G.RingStrip < 0 && (!G.bRingReady || G.RingMix >= 1.f) && (!G.bRingReady || bFar || Turn(G.RingSun, G.In.SunDir) > (bPark ? .9f : !bKeep ? .02f : FMath::Abs(G.In.SunEl) < 10.f ? .1f : .3f) || C.FlowT > 0.f || bHoleNew || (G.bRingAgain && !bReadyThere))) { G.bRingUrge = !G.bRingReady || G.bRingAgain || bHoleNew; G.RingWhy = (G.bRingAgain ? 16 : 0) | (Turn(G.RingSun, G.In.SunDir) > .1f ? 1 : 0); G.RingStrip = G.RingTail = 0; G.bRingAhead = false; G.RingOwe = 0.f; G.bRingAgain = false; if (G.Glide == 0) G.bRingCatch = false; }      // 停手以後開始畫的這一份就是新的時刻
 		if (G.RingStrip >= 0 && Parts == 1 && G.RingTail < G.RingStrip) G.RingStrip = G.RingTail;      // 剛改回一格走完：還沒走完的幾條重畫
+		if (G.RingStrip >= 0) G.RingWhy |= (FMath::Abs(Off.Z) > 200.0 ? 2 : 0) | (bFar && FMath::Abs(Off.Z) <= 200.0 ? 4 : 0) | (bHoleNew ? 8 : 0) | (G.bRingCatch || G.Glide != 0 ? 32 : 0) | (C.FlowT > 0.f ? 64 : 0) | (!bCanSlow ? 128 : 0) | (bAhead ? 256 : 0);
 		G.bRingUrge |= !bCanSlow || bFar || bHoleNew || bAhead || G.bRingCatch || G.Glide != 0 || C.FlowT > 0.f;      // 慢慢畫的途中才飛遠：剩下的改回快的畫完
 		if (G.RingStrip >= 0) { G.RingOwe += (G.bRingUrge ? Step : FMath::Min(Dt / FMath::Max(Slow, .2f), Step)) * Total; From = G.RingStrip; To = FMath::Min(From + FMath::FloorToInt(G.RingOwe), Total);
 			if (Parts > 1 && To > G.RingTail + kPartMax) { To = FMath::Max(G.RingTail + kPartMax, From); G.RingOwe = FMath::Min(G.RingOwe, float(To - From) + 1.f); }      // 位置滿了就等前面的走完，不趕
@@ -1497,7 +1498,7 @@ void RenderRing(FRDGBuilder& GB, FGlobalShaderMap* Map, const FSceneView& View, 
 		}
 	}
 	if (!bFull && G.RingStrip >= 0 && G.bRingAhead) { G.RingStrip = To; if (bAll) { R.bDone = true; R.Ahead = G.AheadKind; G.RingStrip = -1; G.bRingAhead = false; UE_LOG(LogTemp, Display, TEXT("[AzrCloudPass] 切鏡頭之前先把那邊的遠雲畫好了：中心 %s m"), *R.At.ToString()); } }      // 先放著，切過去那格才上場
-	else if (!bFull && G.RingStrip >= 0) { G.RingStrip = To; if (bAll) { UE_LOG(LogTemp, Verbose, TEXT("[AzrCloudPass] 遠雲圈換新：%s，畫的時候太陽走了 %.2f 度，中心離鏡頭 %.0f m"), G.bRingUrge ? TEXT("趕著畫") : TEXT("慢慢畫"), Turn(R.Sun, G.In.SunDir), (Cam - R.At).Size()); G.Ring[0].bDone = true; if (G.RingPark == 1) G.RingPark = 2; Swap(G.Ring[0], G.Ring[1]); G.RingMix = G.bRingReady ? 0.f : 1.f; G.RingStrip = -1; G.bRingReady = true; } }      // 畫完：這一份變上一份，新的上場
+	else if (!bFull && G.RingStrip >= 0) { G.RingStrip = To; if (bAll) { UE_LOG(LogTemp, Verbose, TEXT("[AzrCloudPass] 遠雲圈換新：%s，畫的時候太陽走了 %.2f 度，中心離鏡頭 %.0f m，高度差 %.0f m，原因 %d（1 太陽、2 高度超過 200 m、4 飛遠、8 洞、16 換貼圖或剛回到中層雲下、32 有人在拉時刻、64 雲在變形、128 太陽低於 10 度、256 登場）"), G.bRingUrge ? TEXT("趕著畫") : TEXT("慢慢畫"), Turn(R.Sun, G.In.SunDir), (Cam - R.At).Size(), Cam.Z - G.Ring[1].At.Z, G.RingWhy); G.Ring[0].bDone = true; if (G.RingPark == 1) G.RingPark = 2; Swap(G.Ring[0], G.Ring[1]); G.RingMix = G.bRingReady ? 0.f : 1.f; G.RingStrip = -1; G.bRingReady = true; } }      // 畫完：這一份變上一份，新的上場
 }
 
 // 畫面那邊讀圈要的東西。沒開時給空圖、交接距離 0，CloudCS 整段跳過
