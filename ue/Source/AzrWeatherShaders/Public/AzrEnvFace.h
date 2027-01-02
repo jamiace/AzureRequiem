@@ -22,3 +22,5 @@ struct AZRWEATHERSHADERS_API FAzrEnvHistory
 
 /** 繪圖執行緒呼叫。Src：剛拍的一面；Dst：六面圖；Mix：新的占幾成（1＝全部換新）；bKeep：把這一張記下來，下次混合用；bMeasure：量它和上一次那一面差多少（結果晚幾格才到 History.Change） */
 AZRWEATHERSHADERS_API void AzrPutEnvFace(FRHICommandListImmediate& RHICmdList, FRHITexture* Src, FRHITexture* Dst, int32 Face, float Mix, bool bKeep, bool bBlur, bool bMeasure, FAzrEnvHistory& History);
+/** 遊戲執行緒：要拍機身反光以前叫。azr.F14EnvSky 開著時，準備好「拍小圖用小張天空表」 */
+AZRWEATHERSHADERS_API void AzrEnvSkyReady();

@@ -93,6 +93,10 @@ AZRWEATHERSHADERS_API void AzrSetCloudBeams(const FAzrCloudPassInput& In);
 AZRWEATHERSHADERS_API void AzrCloudAsk(const FVector3f& From, TConstArrayView<FVector3f> To);
 /** 最近一次問的有答案了就回傳 true：每個方向看得到幾公尺，沒被擋＝到那一點的距離 */
 AZRWEATHERSHADERS_API bool AzrCloudAnswer(TArray<float>& SeeM);
+/** 繪圖執行緒呼叫：這一格會拍一面機身反光，拍到 To。雲晚一點和主畫面一起算，再疊回 To（azr.CloudPass.EnvPair） */
+AZRWEATHERSHADERS_API void AzrCloudPassEnvFace(class FRHITexture* To, int32 Face, const FVector& At, bool bShot);      // 繪圖執行緒。bShot＝這一格真的拍場景；不拍時拿上次的底、只重算雲
+AZRWEATHERSHADERS_API bool AzrCloudPassEnvHeld(int32 Face);      // 這一面有沒有底可以用
+AZRWEATHERSHADERS_API void AzrCloudPassEnvForget();      // 換位置、換時間：底都不能用了
 /** 遊戲執行緒：這一格照秒數更新的步驟（天空裡的雲、立體陽光資料）先不做，欠著，後面幾格補。拍飛機四周實景的那一格用，免得一格重一格輕 */
 AZRWEATHERSHADERS_API void AzrCloudPassRest();
 /** 遊戲執行緒：鏡頭快要一格切到 At（UE 座標，cm）去，切之前每格叫一次。遠雲先分兩秒把那邊的一圈畫好，切過去那格直接換上。bHome＝切回飛機（不是切去演出） */

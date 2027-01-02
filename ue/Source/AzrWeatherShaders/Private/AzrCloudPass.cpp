@@ -75,6 +75,7 @@ static TAutoConsoleVariable<int32> CVarMidMap(TEXT("azr.CloudPass.MidMap"), 1, T
 static TAutoConsoleVariable<int32> CVarMidCache(TEXT("azr.CloudPass.MidCache"), 1, TEXT("中層雲往太陽的遮光：1＝前 300～1,000 m 現場取 6 點，更遠的讀預先算好的立體圖（跟著中層雲自己的重複長度鋪，遠近一樣細；要配拿掉地球曲率的版本）；0＝每一點現場取 16～60 點。離線試過，還沒在遊戲裡並排【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarFace(TEXT("azr.CloudPass.FaceTab"), 0, TEXT("1＝雲面朝哪邊（每次打光原本讀 6 次貼圖）改讀一次先算好的小立體圖；只跟雲形有關、跟太陽無關，雲形換了才重算（34 MB）；0＝照舊【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarAsync(TEXT("azr.CloudPass.Async"), 1, TEXT("預設 1。雲什麼時候算：1＝場景的底色畫完就開始，放在顯示卡的另一條隊伍，和影子圖、打光、海同時跑；0＝等海和打光都畫完才算；2＝核對用，提早算但留在同一條隊伍。算出來的東西一樣，顯示卡不支援就照舊【提案】"), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<int32> CVarEnvPair(TEXT("azr.CloudPass.EnvPair"), 0, TEXT("機身反光的小圖（飛機四周實景，一次一面）裡的雲：1＝先記下這一面，和主畫面的雲一起送給顯示卡同時算，算完再疊上去（只有幾千點，單獨算時大半在等最長的那條視線走完）；0＝拍的時候單獨算。算法一樣【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarSkyPair(TEXT("azr.CloudPass.SkyPair"), 1, TEXT("天空拍攝裡這一格要更新的那幾排雲：1＝和畫面的雲一起送給顯示卡同時算（只有幾百點，單獨算時大半在等最長的那條視線走完）；0＝單獨算。算出來的東西一樣【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarSwap(TEXT("azr.CloudPass.LightSwap"), 0, TEXT("太陽、月亮換手（太陽 −4 度，每天清晨、傍晚各一次）時，新的立體陽光資料分幾格算好才換上（例如 64），這段時間沿用舊的光；0＝那一格全部重算，連天空拍攝六面也一起重畫【提案】"), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<int32> CVarFxDirect(TEXT("azr.CloudFxDirect"), 0, TEXT("特效要讀的雲：1＝雲直接畫進那兩張圖、不用每格抄；0＝照舊抄。畫面應該完全一樣；專家看過同格並排和 10 秒飛行才改預設"), ECVF_RenderThreadSafe);
@@ -1622,8 +1623,34 @@ bool CanRender(const FSceneView& View)
 	return !View.bIsSceneCapture || (G.Aux && G.Tau[0] && G.Tau[1]);
 }
 
-// 算雲（還沒疊上去）。Fl：放在顯示卡哪一條隊伍
-void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O)
+// ---- 機身反光那一面（azr.CloudPass.EnvPair）：拍的時候只留下深度和鏡頭，等同一格的主畫面算雲時一起算，再疊回那張小圖
+//   azr.F14EnvSplit：六面各留一份沒有雲的底（天、海、島）。輪到的那一面不用再拍場景，拿底、只重算雲（雲用飛機現在的位置），底隔久一點才重拍
+struct FAzrEnvWait
+{
+	TUniquePtr<FSceneView> View; TUniformBufferRef<FViewUniformShaderParameters> Ub; FMatrix ViewM, ProjM; FIntRect R; FVector From = FVector::ZeroVector, At = FVector::ZeroVector; uint32 Frame = 0;      // From＝拍底的位置、At＝現在的位置（cm）
+	TRefCountPtr<IPooledRenderTarget> Depth, Base, Keep[2];      // Base：沒有雲的底。Keep：這個鏡頭的天空表，不抓住的話會被還回去，主畫面拿去重畫，疊雲時就讀到別人的
+	FTextureRHIRef To; uint32 ToFrame = 0; FAzrSkyJob Job; FAzrCloudFrame Now; bool bWait = false, bShot = false;
+};
+FAzrEnvWait* const GEnvs = new FAzrEnvWait[6]; FAzrEnvWait* GEnv = GEnvs;      // GEnv＝這一格輪到的那一面
+std::atomic<uint32> GEnvHeld{0};      // 哪幾面有底可以用（主執行緒看這個決定要不要拍）
+void EnvDrop() { GEnvHeld = 0; for (int32 I = 0; I < 6; I++) { GEnvs[I].bWait = false; GEnvs[I].Now = FAzrCloudFrame(); GEnvs[I].Job = FAzrSkyJob(); } }
+
+bool EnvHold(const FPostOpaqueRenderParameters& P, const FSceneView& V)
+{
+	if (V.bIsSceneCaptureCube) return false; const uint32 Had = GEnvHeld; EnvDrop();
+	if (CVarEnvPair.GetValueOnRenderThread() <= 0 || !V.bIsViewInfo || !GEnv->To || GFrameNumberRenderThread - GEnv->ToFrame > 1) return false;
+	const FViewInfo& I = static_cast<const FViewInfo&>(V); if (I.PreExposure != 1.f || FIntPoint(GEnv->To->GetSizeXY()) != P.ViewportRect.Size() || P.ViewportRect.Min != FIntPoint::ZeroValue) return false;
+	GEnv->View = MakeUnique<FSceneView>(V); GEnv->View->bIsViewInfo = false; GEnv->Ub = TUniformBufferRef<FViewUniformShaderParameters>(P.ViewUniformBuffer); GEnv->ViewM = P.ViewMatrix; GEnv->ProjM = P.ProjMatrix; GEnv->R = P.ViewportRect; GEnv->Frame = GFrameNumberRenderThread; GEnv->From = GEnv->At = FVector(P.ViewMatrix.Inverse().GetOrigin());
+	GEnv->Keep[0] = I.SkyAtmosphereViewLutTexture; GEnv->Keep[1] = I.SkyAtmosphereCameraAerialPerspectiveVolume; P.GraphBuilder->QueueTextureExtraction(P.DepthTexture, &GEnv->Depth, ERHIAccess::SRVMask); GEnv->bWait = GEnv->bShot = true; GEnvHeld = Had; return true;
+}
+
+void EnvParams(FRDGBuilder& GB, FPostOpaqueRenderParameters& P)
+{
+	P.ViewMatrix = FTranslationMatrix(GEnv->From - GEnv->At) * GEnv->ViewM; P.ProjMatrix = GEnv->ProjM; P.DepthTexture = GB.RegisterExternalTexture(GEnv->Depth, TEXT("Azr.EnvDepth")); P.ViewUniformBuffer = GEnv->Ub; P.ViewportRect = GEnv->R; P.GraphBuilder = &GB; P.View = reinterpret_cast<const FViewInfo*>(GEnv->View.Get());
+}
+
+// 算雲（還沒疊上去）。Fl：放在顯示卡哪一條隊伍。Later：最後那一步先不送，交給呼叫的人和主畫面一起送（只給機身反光那一面）
+void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O, FAzrSkyJob* Later = nullptr)
 {
 	const FSceneView& View = reinterpret_cast<const FSceneView&>(*P.View); const bool bCap = View.bIsSceneCapture;
 	FRDGBuilder& GB = *P.GraphBuilder; FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel);
@@ -1908,7 +1935,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	FRDGTextureRef Cloud = GB.CreateTexture(FRDGTextureDesc::Create2D(Size, PF_FloatRGBA, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.Cloud"));
 	FRDGTextureRef Dist = GB.CreateTexture(FRDGTextureDesc::Create2D(Size, PF_R32_FLOAT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Azr.CloudDist"));
 	FRDGTextureUAVRef CloudUav = GB.CreateUAV(Cloud, ERDGUnorderedAccessViewFlags::SkipBarrier), DistUav = GB.CreateUAV(Dist, ERDGUnorderedAccessViewFlags::SkipBarrier);
-	const int32 Tiles = FMath::Clamp(CVarTiles.GetValueOnRenderThread(), 1, 64), H = FMath::DivideAndRoundUp(FMath::DivideAndRoundUp(Size.Y, Tiles), 8) * 8;
+	const int32 Tiles = Later ? 1 : FMath::Clamp(CVarTiles.GetValueOnRenderThread(), 1, 64), H = FMath::DivideAndRoundUp(FMath::DivideAndRoundUp(Size.Y, Tiles), 8) * 8;
 	const int32 Stride = !bCap && CVarStride.GetValueOnRenderThread() >= 2 ? 2 : 1;
 	static const FUintVector2 Order[4] = {{0, 0}, {1, 1}, {1, 0}, {0, 1}};
 	// TSR 每 8 格重複同一組次像素偏移；四點的順序若固定，同一點永遠碰到同兩種偏移，海平線那種上下變化很快的地方就會留下一格一格的直紋。
@@ -2048,9 +2075,18 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 			FAzrCloudCS::FParameters* const Hit = GB.AllocParameters<FAzrCloudCS::FParameters>(); *Hit = *X; X->BeamSplit = 1; Hit->BeamSplit = 2;
 			if (bFar) FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS beam rest"), Fl, BeamCS, Hit, RestArgs, 0); else FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS beam y%d", Y), Fl, BeamCS, Hit, Groups);
 		}
+		if (Later) { Later->X = X; Later->CS = CS; Later->Groups = Groups; continue; }
+		// 這一格有機身反光那一面：排在主畫面前面，最長的那條先走。兩份的鏡頭不同，不能放進同一次送出；改成先送一個空的，把主畫面要讀寫的東西都先切換好，後面兩份之間就不用停下來等
+		const auto EnvAhead = [&](auto* Params)
+		{
+			if (bCap || !GEnv->Job.X) return;
+			GB.AddPass(RDG_EVENT_NAME("CloudReady"), Params, Fl | ERDGPassFlags::NeverCull, [](FRDGAsyncTask, FRHIComputeCommandList&) {});
+			FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS Env"), Fl, GEnv->Job.CS, const_cast<FAzrCloudCS::FParameters*>(GEnv->Job.X), GEnv->Job.Groups); GEnv->Job.X = nullptr;
+		};
+		if (!SkyJob.X || Y > 0) EnvAhead(X);
 		if (bFar && !SkyJob.X) { FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS rest"), Fl, CS, X, RestArgs, 0); continue; }
 		if (Y > 0 || !SkyJob.X) { FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS y%d", Y), Fl, CS, X, Groups); continue; }
-		FAzrCloudPairParameters* const Two = GB.AllocParameters<FAzrCloudPairParameters>(); Two->Main = *X; Two->Sky = *SkyJob.X; if (bSmall) Two->Sky.C.View = X->C.View;      // 同一步只能綁一份鏡頭；天空拍攝不看畫面大小，用小的那份結果一樣
+		FAzrCloudPairParameters* const Two = GB.AllocParameters<FAzrCloudPairParameters>(); Two->Main = *X; Two->Sky = *SkyJob.X; if (bSmall) Two->Sky.C.View = X->C.View; EnvAhead(Two);      // 同一步只能綁一份鏡頭；天空拍攝不看畫面大小，用小的那份結果一樣
 		GB.AddPass(RDG_EVENT_NAME("CloudCS y%d + SkyFace %d", Y, SkyJob.X->CubeFace), Two, Fl, [Two, CS, Groups, SkyJob, bFar](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
 			FComputeShaderUtils::Dispatch(RHICmdList, SkyJob.CS, Two->Sky, SkyJob.Groups);      // 最長的那條先走
@@ -2114,7 +2150,7 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 		if (!Back && GFrameCounterRenderThread % 4 == 0) { Back = MakeUnique<FRHIGPUBufferReadback>(TEXT("Azr.CloudStats")); Px = Size.X * Size.Y; AddEnqueueCopyPass(GB, Back.Get(), Stats, 32); }
 	}
 
-	const int32 FxSet = int32(static_cast<const FViewInfo&>(View).CachedViewUniformShaderParameters->StateFrameIndex & 1u) * 2; bool bFxDirect = false; FRDGTextureRef FxNow[2] = {};      // 材質用同一個格數挑（AzrCloudFx.ush）
+	const int32 FxSet = bCap ? 0 : int32(static_cast<const FViewInfo&>(View).CachedViewUniformShaderParameters->StateFrameIndex & 1u) * 2; bool bFxDirect = false; FRDGTextureRef FxNow[2] = {};      // 材質用同一個格數挑（AzrCloudFx.ush）
 	if (!bCap) GFxSize = (uint64(FullSize.X) << 32) | uint32(FullSize.Y);
 	if (Stride == 2)
 	{
@@ -2175,6 +2211,20 @@ void Compute(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O
 	O.GB = &GB; O.View = &View; O.Cloud = Cloud; O.Dist = Dist; O.Front = Front; O.C = C; O.AaJit = FVector2f(AaJit.X, AaJit.Y); O.Cam = Cam; O.Wind = Wind; O.R = FullR; O.FxSet = FxSet; O.bRing = bRing; O.bFxDirect = bFxDirect; O.FxNow[0] = FxNow[0]; O.FxNow[1] = FxNow[1];
 }
 
+// 主畫面的雲。等著的那一面機身反光先準備好，最後一步和主畫面同一次送出去
+void ComputeMain(FPostOpaqueRenderParameters& P, ERDGPassFlags Fl, FAzrCloudFrame& O)
+{
+	FRDGBuilder& GB = *P.GraphBuilder; const FSceneView& View = reinterpret_cast<const FSceneView&>(*P.View);
+	if (GEnv->bWait && (GFrameNumberRenderThread - GEnv->Frame > 1 || !GEnv->Depth)) GEnv->bWait = false;      // 上一格主畫面沒畫，過期了
+	if (GEnv->bWait)
+	{
+		GEnv->View->Family = View.Family; FPostOpaqueRenderParameters E; EnvParams(GB, E); const FSceneView& Ev = *GEnv->View;
+		if (CanRender(Ev)) Compute(E, Fl, GEnv->Now, &GEnv->Job); else GEnv->bWait = false;
+	}
+	Compute(P, Fl, O);
+	if (GEnv->Job.X) { FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("CloudCS Env"), Fl, GEnv->Job.CS, const_cast<FAzrCloudCS::FParameters*>(GEnv->Job.X), GEnv->Job.Groups); GEnv->Job.X = nullptr; }
+}
+
 // 底色畫完、影子圖和打光還沒開始：先把雲送進另一條隊伍
 void EarlyCloud(FRDGBuilder& GB, const FViewInfo& V, FRDGTextureRef Depth)
 {
@@ -2186,10 +2236,10 @@ void EarlyCloud(FRDGBuilder& GB, const FViewInfo& V, FRDGTextureRef Depth)
 		FComputeShaderUtils::AddPass(GB, RDG_EVENT_NAME("SeaDepthCS"), TShaderMapRef<FAzrCloudSeaDepthCS>(GetGlobalShaderMap(GMaxRHIFeatureLevel)), X, FComputeShaderUtils::GetGroupCount(V.ViewRect.Size(), 8)); Depth = Copy;
 	}
 	FPostOpaqueRenderParameters P; P.ViewMatrix = V.ViewMatrices.GetWorldToView(); P.ProjMatrix = V.ViewMatrices.GetViewToClip(); P.DepthTexture = Depth; P.ViewUniformBuffer = V.ViewUniformBuffer; P.ViewportRect = V.ViewRect; P.GraphBuilder = &GB; P.View = &V;
-	Compute(P, Mode == 1 ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute, GEarly);
+	ComputeMain(P, Mode == 1 ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute, GEarly);
 }
 
-void Render(FPostOpaqueRenderParameters& P)
+void RenderOne(FPostOpaqueRenderParameters& P)
 {
 	if (!P.View || !P.ColorTexture || !P.DepthTexture) return;
 	const FSceneView& View = reinterpret_cast<const FSceneView&>(*P.View); if (!CanRender(View)) return;
@@ -2198,7 +2248,7 @@ void Render(FPostOpaqueRenderParameters& P)
 	FRDGBuilder& GB = *P.GraphBuilder;
 	FGlobalShaderMap* Map = GetGlobalShaderMap(GMaxRHIFeatureLevel); SeaSoft(GB, View, P.ColorTexture, P.DepthTexture);
 
-	FAzrCloudFrame Now; if (!bCap && GEarly.GB == &GB && GEarly.View == &View) Now = GEarly; else Compute(P, ERDGPassFlags::Compute, Now);
+	FAzrCloudFrame Now; if (!bCap && GEarly.GB == &GB && GEarly.View == &View) Now = GEarly; else if (bCap && GEnv->bWait && GEnv->Now.GB == &GB) Now = GEnv->Now; else if (bCap) Compute(P, ERDGPassFlags::Compute, Now); else ComputeMain(P, ERDGPassFlags::Compute, Now);
 	if (!bCap) GEarly = FAzrCloudFrame();
 	RDG_EVENT_SCOPE_STAT(GB, AzrCloud, "AzrCloud");
 	const FRDGTextureRef Cloud = Now.Cloud, Dist = Now.Dist; const FAzrCloudCommon& C = Now.C; const FVector Cam = Now.Cam; const FVector2D Wind = Now.Wind; const FIntRect R = Now.R; const FIntPoint Size = R.Size(); const int32 FxSet = Now.FxSet; const bool bRing = Now.bRing, bFxDirect = Now.bFxDirect; const FRDGTextureRef FxNow[2] = {Now.FxNow[0], Now.FxNow[1]};
@@ -2301,6 +2351,21 @@ void Render(FPostOpaqueRenderParameters& P)
 		FPixelShaderUtils::AddFullscreenPass(GB, Map, RDG_EVENT_NAME("ShowSky"), TShaderMapRef<FAzrCloudShowSkyPS>(Map), Y, R);
 	}
 }
+
+void Render(FPostOpaqueRenderParameters& P)
+{
+	if (!P.View || !P.ColorTexture || !P.DepthTexture) return;
+	const FSceneView& View = reinterpret_cast<const FSceneView&>(*P.View); if (View.bIsSceneCapture && CanRender(View) && EnvHold(P, View)) return;
+	RenderOne(P); if (View.bIsSceneCapture || View.bIsReflectionCapture) return;
+	// 主畫面的雲疊好了：把一起算好的那一面疊回小圖，下一格抄進機身讀的六面圖
+	FRDGBuilder& GB = *P.GraphBuilder;
+	if (GEnv->bWait && GEnv->Now.GB == &GB) { FPostOpaqueRenderParameters E; EnvParams(GB, E); E.ColorTexture = RegisterExternalTexture(GB, GEnv->To, TEXT("Azr.EnvFace"));
+		if (GEnv->bShot) { FRDGTextureRef const Base = GB.CreateTexture(FRDGTextureDesc::Create2D(GEnv->R.Size(), E.ColorTexture->Desc.Format, FClearValueBinding::None, TexCreate_ShaderResource), TEXT("Azr.EnvBase")); AddCopyTexturePass(GB, E.ColorTexture, Base); GB.QueueTextureExtraction(Base, &GEnv->Base); GEnvHeld |= 1u << uint32(GEnv - GEnvs); }
+		else AddCopyTexturePass(GB, GB.RegisterExternalTexture(GEnv->Base), E.ColorTexture);
+		RenderOne(E);
+	}
+	GEnv->bWait = false; GEnv->Now = FAzrCloudFrame();
+}
 }  // namespace
 
 bool AzrSetSeaSky(UTextureRenderTarget2D* RT)
@@ -2318,6 +2383,15 @@ void AzrCloudPassAhead(const FVector& At, bool bHome)
 {
 	ENQUEUE_RENDER_COMMAND(AzrCloudPassAhead)([At, bHome](FRHICommandListImmediate&) { G.AheadAt = FVector(At.Y * .01 - G.In.WindM.Y, At.X * .01 - G.In.WindM.X, At.Z * .01); G.AheadKind = bHome ? 2 : 1; G.AheadFrame = GFrameNumberRenderThread; });
 }
+
+void AzrCloudPassEnvFace(FRHITexture* To, int32 Face, const FVector& At, bool bShot)
+{
+	GEnv = &GEnvs[FMath::Clamp(Face, 0, 5)]; GEnv->To = To; GEnv->ToFrame = GFrameNumberRenderThread; GEnv->At = At; if (bShot || !To) return;
+	if (CVarEnvPair.GetValueOnRenderThread() <= 0 || !GEnv->Base || !GEnv->Depth || !GEnv->View) { EnvDrop(); return; }
+	GEnv->bWait = true; GEnv->bShot = false; GEnv->Frame = GFrameNumberRenderThread;
+}
+bool AzrCloudPassEnvHeld(int32 Face) { return GEnvHeld.load() >> Face & 1; }
+void AzrCloudPassEnvForget() { GEnvHeld = 0; }
 
 void AzrCloudPassRest()
 {

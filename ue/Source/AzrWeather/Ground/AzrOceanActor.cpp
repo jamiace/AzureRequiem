@@ -1,5 +1,6 @@
 // 見 AzrOceanActor.h。未實測（盲寫，ROG 整批編譯）。
 #include "AzrOceanActor.h"
+#include "AzrF14.h"
 #include "AzrSeaTile.h"
 #include "AzrGroundCore.h"
 #include "AzrIslandActor.h"
@@ -235,18 +236,19 @@ void AAzrOceanActor::UpdateSunVis(float DeltaSeconds)
 		UTexture* T = bDraw ? static_cast<UTexture*>(SunVisRT) : LoadObject<UTexture>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
 		if (T) MaterialV2->SetTextureParameterValue(NTex, T);
 	}
-	if (bDraw)
+	if (bDraw) SunVisDt += FMath::Max(DeltaSeconds, 0.f);
+	if (bDraw && (!bSunVisOn || CVarAzrSmallPace.GetValueOnGameThread() <= 0 || GFrameCounter % 3 == 0 || FVector::DistSquared(Cam->GetCameraLocation(), SunVisCam) > FMath::Square(100000.0)))      // 三格畫一次：平均本來就要 .6 秒，少畫看不出來
 	{
 		const FVector C = Cam->GetCameraLocation();
 		const bool bCut = !bSunVisOn || FVector::DistSquared(C, SunVisCam) > FMath::Square(100000.0);      // 剛開始、或一格跳超過 1 km（換鏡頭）：直接換新的，不慢慢接
 		SunVisMat->SetVectorParameterValue(NCam, FLinearColor(float(C.X), float(C.Y), float(C.Z), 0.f));
 		SunVisMat->SetScalarParameterValue(NFrame, float(SunVisFrame));      // 每格換一組視線，累積起來才平均
 		SunVisFrame = (SunVisFrame + 1) % 256;
-		SunVisMat->SetScalarParameterValue(NMix, bCut ? 1.f : 1.f - FMath::Exp(-FMath::Max(DeltaSeconds, 0.f) / 0.6f));
+		SunVisMat->SetScalarParameterValue(NMix, bCut ? 1.f : 1.f - FMath::Exp(-SunVisDt / 0.6f)); SunVisDt = 0.f;
 		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, SunVisRT, SunVisMat);
 		SunVisCam = C;
 	}
-	else if (SunVisMat && SunVisRT && Cam && SunVisWarm < 30)
+	else if (!bDraw && SunVisMat && SunVisRT && Cam && SunVisWarm < 30)
 	{
 		SunVisWarm++;      // 海面還接著白圖，畫了也看不到；真的用到的第一格會整張換新
 		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, SunVisRT, SunVisMat);
